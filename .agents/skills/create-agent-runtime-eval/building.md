@@ -266,11 +266,13 @@ matched by name).
   example `"2027-09-13T09:00:00+02:00"`. The `get_environment` tool returns
   it, with its day of the week, instead of the real clock. The seed, the tool
   mocks and the judge use the same date. Set it on every case with date rules.
+- Memory uses the same date. The run's memory clock starts at `now` and then
+  moves on in real time, so later turns get later times. This clock dates the
+  messages that `read_history` returns, the observation log, and the memory
+  entries that recall returns.
 - `timezone`: the IANA timezone that `get_environment` reports with `now`, for
   example `"Europe/Berlin"`. Default: the instance timezone. It needs `now`.
 - Some clocks stay real, because they live in shared runtime code:
-  - Memory: the times in the observation log, and the `createdAt` that memory
-    recall and `read_history` return.
   - Data Tables: the `createdAt` and `updatedAt` system columns of each row.
   - Workflow tools: `$now`, `$today`, `DateTime.now()` and date helpers such
     as `isInLast()`, in expressions and in Code nodes.

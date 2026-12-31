@@ -1,5 +1,5 @@
 import { heartbeatMessageSchema } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import type { AuthSession, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import type WebSocket from 'ws';
@@ -12,11 +12,11 @@ function heartbeat(this: WebSocket) {
 
 @Service()
 export class WebSocketPush extends AbstractPush<WebSocket> {
-	add(pushRef: string, userId: User['id'], connection: WebSocket) {
+	add(pushRef: string, userId: User['id'], connection: WebSocket, session: AuthSession) {
 		connection.isAlive = true;
 		connection.on('pong', heartbeat);
 
-		super.add(pushRef, userId, connection);
+		super.add(pushRef, userId, connection, session);
 
 		const onMessage = async (data: WebSocket.RawData) => {
 			try {
@@ -35,15 +35,24 @@ export class WebSocketPush extends AbstractPush<WebSocket> {
 					return;
 				}
 
+				if (this.getConnection(pushRef, userId) !== connection) return;
+
 				this.onMessageReceived(pushRef, userId, msg);
 			} catch (error) {
+				const byteLength = Array.isArray(data)
+					? data.reduce((total, chunk) => total + chunk.byteLength, 0)
+					: data instanceof ArrayBuffer || Buffer.isBuffer(data)
+						? data.byteLength
+						: undefined;
+
+				const cause = error instanceof SyntaxError ? new SyntaxError('Invalid JSON') : error;
+
 				this.errorReporter.error(
 					new UnexpectedError('Error parsing push message', {
 						extra: {
-							userId,
-							data,
+							...(byteLength !== undefined && { byteLength }),
 						},
-						cause: error,
+						cause,
 					}),
 				);
 				this.logger.error("Couldn't parse message from editor-UI", {

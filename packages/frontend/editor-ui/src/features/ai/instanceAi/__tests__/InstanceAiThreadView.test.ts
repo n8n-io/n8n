@@ -12,6 +12,7 @@ import type {
 	InstanceAiConfirmation,
 	InstanceAiHandoffContext,
 	SkillDetail,
+	WorkflowSelfHealingStatus,
 } from '@n8n/api-types';
 import { USER_TYPED_MESSAGE } from '../prefills';
 import { setActivePinia } from 'pinia';
@@ -42,6 +43,21 @@ import { injectOpenResource } from '@/features/ai/instanceAi/openResourceContext
 import { useAgentReturnContextStore } from '@/features/agents/agentReturnContext.store';
 import { useRecentWorkflowsStore } from '@/app/stores/recentWorkflows.store';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useAssistantCreditsStore } from '@/features/ai/instanceAi/assistantCredits.store';
+import { createTestWorkflow } from '@/__tests__/mocks';
+import {
+	ProjectTypes,
+	type ProjectListItem,
+} from '@/features/collaboration/projects/projects.types';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	defaultModuleSettings,
 	InstanceAiInputStub,
@@ -123,6 +139,8 @@ vi.mock(
 	}),
 );
 
+vi.mock('@/features/shared/selfHealing/selfHealing.api');
+
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError: showErrorSpy, showMessage: showMessageSpy }),
 }));
@@ -156,6 +174,38 @@ vi.mock('@/features/agents/composables/useAgentCapabilitySummary', () => ({
 		fetch: vi.fn(),
 	}),
 }));
+
+const gatewayActionsOfferState = vi.hoisted(() => ({
+	current: null as unknown,
+	options: undefined as
+		| {
+				artifactTurns: () => unknown[];
+				requestText: () => string;
+				isStreaming: () => boolean;
+				canSend: () => boolean;
+				attachedSlugs: () => string[];
+				hiddenSlugs: () => string[];
+		  }
+		| undefined,
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useGatewayActionsOffer', async () => {
+	const { computed, shallowRef } = await import('vue');
+	// Reactive, so a test can set the offer after the render.
+	const state = shallowRef(gatewayActionsOfferState.current);
+	Object.defineProperty(gatewayActionsOfferState, 'current', {
+		get: () => state.value,
+		set: (value: unknown) => {
+			state.value = value;
+		},
+	});
+	return {
+		useGatewayActionsOffer: (options: NonNullable<typeof gatewayActionsOfferState.options>) => {
+			gatewayActionsOfferState.options = options;
+			return computed(() => gatewayActionsOfferState.current);
+		},
+	};
+});
 
 const mockRouteState = vi.hoisted(() => ({
 	params: { threadId: 'thread-1' } as { threadId?: string },
@@ -990,8 +1040,9 @@ describe('InstanceAiThreadView', () => {
 		const OpenResourceInputStub = defineComponent({
 			setup(_props, { expose }) {
 				const openResource = injectOpenResource();
-				// The conversation focuses its composer after a tab opens.
-				expose({ focus: () => {} });
+				// The conversation focuses its composer after a tab opens. The view reads
+				// the draft state for the post-publish offer.
+				expose({ focus: () => {}, isDirty: () => false });
 				return () =>
 					openResource?.isAvailable()
 						? h('button', {
@@ -3376,7 +3427,7 @@ describe('InstanceAiThreadView', () => {
 			expect(queryByTestId('instance-ai-run-activity')).toBeNull();
 		});
 
-		it('shows the first sentence, not a thinking word, in the control arm', async () => {
+		it('shows only "Thinking…", not a thinking word, in the control arm', async () => {
 			mockedStore(usePostHog).getVariant.mockImplementation((name) =>
 				name === INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_EXPERIMENT.name ? 'control' : undefined,
 			);
@@ -3387,7 +3438,8 @@ describe('InstanceAiThreadView', () => {
 			streamReasoning();
 
 			const step = await findByTestId('instance-ai-thinking-block');
-			await vi.waitFor(() => expect(step).toHaveTextContent('Checking the request.'));
+			await vi.waitFor(() => expect(step).toHaveTextContent('Thinking…'));
+			expect(step).not.toHaveTextContent('Checking the request.');
 			expect(step).not.toHaveTextContent('Tracing the connections');
 		});
 
@@ -3556,6 +3608,72 @@ describe('InstanceAiThreadView', () => {
 			await emitFailure();
 
 			expect(queryByTestId('instance-ai-fix-with-ai-panel')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('Gateway credits actions offer', () => {
+		const readWebPage = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			tags: ['web'],
+		};
+
+		afterEach(() => {
+			gatewayActionsOfferState.current = null;
+		});
+
+		it('reads the thread, the credits and the composer for the offer', async () => {
+			thread.messages = [
+				{
+					id: 'msg-user',
+					role: 'user',
+					content: 'Build an agent that reads web pages',
+					isStreaming: false,
+					createdAt: '2026-04-01T00:00:00.000Z',
+				},
+			] as typeof thread.messages;
+			store.composerGatewayActionSlugs = ['n8n-connect-search-the-web'];
+			store.menuGatewayActionSlugs = [readWebPage.slug];
+			renderView({ props: { threadId: 'thread-1' } });
+			await flushPromises();
+
+			const options = gatewayActionsOfferState.options;
+			expect(options?.artifactTurns()).toEqual(thread.artifactTurns);
+			expect(options?.requestText()).toBe('Build an agent that reads web pages');
+			expect(options?.isStreaming()).toBe(false);
+			expect(options?.attachedSlugs()).toEqual(['n8n-connect-search-the-web']);
+			expect(options?.hiddenSlugs()).toEqual([readWebPage.slug]);
+			expect(options?.canSend()).toBe(true);
+
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			expect(options?.canSend()).toBe(false);
+		});
+
+		it('sends every offered action in one message and hides the card', async () => {
+			gatewayActionsOfferState.current = { targetId: 'agent-1', chips: [readWebPage] };
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await userEvent.click(await findByTestId('instance-ai-gateway-actions-add-all'));
+			await flushPromises();
+
+			expect(thread.sendMessage).toHaveBeenCalledWith(
+				'Add these tools to the agent.',
+				expect.objectContaining({
+					authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+					attachments: [
+						{
+							type: 'gateway-action',
+							slug: readWebPage.slug,
+							nodeTypeName: readWebPage.nodeTypeName,
+							title: readWebPage.title,
+						},
+					],
+				}),
+			);
+			expect(queryByTestId('instance-ai-gateway-actions-offer')).not.toBeInTheDocument();
 		});
 	});
 
@@ -4221,6 +4339,340 @@ describe('InstanceAiThreadView', () => {
 			// focus is requested.
 			expect(queryByTestId('instance-ai-test-agent-preview-try-agent-stub')).toBeInTheDocument();
 			expect(evalsStore.requestEvalsFocus).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('post-publish next steps', () => {
+		const teamProject: ProjectListItem = {
+			id: 'thread-project',
+			name: 'Sales',
+			type: ProjectTypes.Team,
+			icon: null,
+			createdAt: '',
+			updatedAt: '',
+			role: 'project:editor',
+			scopes: ['project:read', 'project:update'],
+		};
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...defaultModuleSettings, workflowSuggestionsEnabled: true },
+			};
+			useProjectsStore().myProjects = [teamProject];
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({});
+			// Mirrors the store's optimistic write, so a dismissal hides the card.
+			store.updateThreadMetadata.mockImplementation(async (threadId, metadata) => {
+				const entry = store.threads.find((item) => item.id === threadId);
+				if (entry) entry.metadata = { ...entry.metadata, ...metadata };
+			});
+
+			thread.producedArtifacts = new Map([
+				['wf-1', { type: 'workflow', id: 'wf-1', name: 'Lead router' }],
+			]) as typeof thread.producedArtifacts;
+			thread.messages = [
+				{
+					id: 'msg-user',
+					role: 'user',
+					content: 'Publish it',
+					isStreaming: false,
+					createdAt: '2026-04-01T00:00:00.000Z',
+				},
+				{
+					id: 'msg-publish',
+					role: 'assistant',
+					content: 'Your workflow is live.',
+					reasoning: '',
+					isStreaming: false,
+					createdAt: '2026-04-01T00:00:01.000Z',
+					agentTree: {
+						agentId: 'agent-1',
+						role: 'orchestrator',
+						status: 'completed',
+						textContent: '',
+						reasoning: '',
+						timeline: [],
+						children: [],
+						toolCalls: [
+							{
+								toolCallId: 'tc-publish',
+								toolName: 'publish_workflow',
+								args: { workflowId: 'wf-1' },
+								isLoading: false,
+								result: { success: true, activeVersionId: 'v-1', publishedWorkflowIds: ['wf-1'] },
+							},
+						],
+					},
+				},
+			] as never;
+		});
+
+		it('replaces the composer, and Continue chatting brings the composer back', async () => {
+			const user = userEvent.setup();
+			const { findByTestId, getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1' },
+			});
+
+			expect(await findByTestId('instance-ai-post-publish-panel')).toHaveTextContent(
+				'What do you want to do next?',
+			);
+			expect(getByTestId('instance-ai-input-stub')).not.toBeVisible();
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+				},
+			);
+
+			inputFocusSpy.mockClear();
+			await user.click(getByTestId('instance-ai-post-publish-continue'));
+
+			await vi.waitFor(() => {
+				expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			});
+			expect(getByTestId('instance-ai-input-stub')).toBeVisible();
+			expect(inputFocusSpy).toHaveBeenCalled();
+			expect(store.updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
+				dismissedContextKeys: ['post-publish:wf-1'],
+			});
+			expect(thread.sendMessage).not.toHaveBeenCalled();
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+					option: 'continue_chatting',
+				},
+			);
+		});
+
+		it('keeps the card closed when the dismissal does not save', async () => {
+			const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+			onTestFinished(() => consoleError.mockRestore());
+			store.updateThreadMetadata.mockImplementation(async (threadId, metadata) => {
+				const entry = store.threads.find((item) => item.id === threadId);
+				if (entry) entry.metadata = { ...entry.metadata, ...metadata };
+				throw new Error('Network error');
+			});
+			const user = userEvent.setup();
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await user.click(await findByTestId('instance-ai-post-publish-continue'));
+
+			await vi.waitFor(() => {
+				expect(consoleError).toHaveBeenCalledWith(
+					'Failed to save the dismissed Assistant offer',
+					new Error('Network error'),
+				);
+			});
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+		});
+
+		it('waits for a fresh status, so a stale cached status does not show the card', async () => {
+			// An earlier page cached the workflow as not covered.
+			await useSelfHealingStatus().fetchWorkflowStatuses(['wf-1']);
+			let finishStatus!: (statuses: Record<string, WorkflowSelfHealingStatus>) => void;
+			vi.mocked(getWorkflowSelfHealingStatuses).mockReturnValueOnce(
+				new Promise((resolve) => {
+					finishStatus = resolve;
+				}),
+			);
+			const { queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+
+			finishStatus({
+				'wf-1': { covered: true, configurationId: 3, openFixCount: 0, latestOpenFix: null },
+			});
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+		});
+
+		it('opens a new self-healing configuration with the published workflow selected', async () => {
+			const user = userEvent.setup();
+			const { findByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await user.click(await findByTestId('instance-ai-post-publish-self-healing'));
+
+			expect(routerPushSpy).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'thread-project', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['wf-1'] },
+			});
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'assistant_post_publish',
+					action: 'create_configuration',
+					project_id: 'thread-project',
+					workflow_id: 'wf-1',
+				},
+			);
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+					option: 'self_healing',
+				},
+			);
+			expect(store.updateThreadMetadata).toHaveBeenCalledWith('thread-1', {
+				dismissedContextKeys: ['post-publish:wf-1'],
+			});
+		});
+
+		it('asks the Assistant to set up error notifications for the published workflow', async () => {
+			const user = userEvent.setup();
+			const { findByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await user.click(await findByTestId('instance-ai-post-publish-error-notifications'));
+
+			expect(thread.sendMessage).toHaveBeenCalledOnce();
+			const [prompt, options] = vi.mocked(thread.sendMessage).mock.calls[0];
+			expect(prompt).toBe('Set up an error workflow that notifies me when this workflow fails');
+			expect(options?.authorship).toEqual({
+				kind: 'prefill',
+				prefillType: 'post_publish_error_notifications',
+			});
+			expect(options?.attachments).toEqual([{ type: 'workflow', id: 'wf-1', name: 'Lead router' }]);
+			expect(telemetryTrackSpy).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'instance-ai',
+					option: 'error_notifications',
+				},
+			);
+			await vi.waitFor(() => {
+				expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			});
+		});
+
+		it('shows the card again when the Assistant does not take the error notifications message', async () => {
+			vi.mocked(thread.sendMessage).mockResolvedValueOnce(false);
+			const user = userEvent.setup();
+			const { findByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await user.click(await findByTestId('instance-ai-post-publish-error-notifications'));
+
+			expect(await findByTestId('instance-ai-post-publish-panel')).toBeVisible();
+			expect(store.updateThreadMetadata).not.toHaveBeenCalled();
+		});
+
+		it('hides the card while no credits are left, and offers it again once they come back', async () => {
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			const { findByTestId, getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1' },
+			});
+
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-stub')).toBeVisible();
+
+			creditsStore.creditsQuota = 200;
+			expect(await findByTestId('instance-ai-post-publish-panel')).toBeVisible();
+		});
+
+		it('hides the card while the workflow builder is not available', async () => {
+			const moduleSettings = { ...defaultModuleSettings, workflowSuggestionsEnabled: true };
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...moduleSettings, workflowBuilderAvailable: false },
+			};
+			const { findByTestId, getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1' },
+			});
+
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-stub')).toBeVisible();
+
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...moduleSettings, workflowBuilderAvailable: true },
+			};
+			expect(await findByTestId('instance-ai-post-publish-panel')).toBeVisible();
+		});
+
+		it('fetches the name of a workflow that the thread only published', async () => {
+			thread.producedArtifacts = new Map() as typeof thread.producedArtifacts;
+			const workflowsListStore = mockedStore(useWorkflowsListStore);
+			// Mirrors the store cache that fetchWorkflow fills.
+			workflowsListStore.fetchWorkflow.mockImplementation(async (id) => {
+				const workflow = createTestWorkflow({ id, name: 'Lead router' });
+				workflowsListStore.getWorkflowById.mockReturnValue(workflow);
+				return workflow;
+			});
+			const user = userEvent.setup();
+			const { findByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await user.click(await findByTestId('instance-ai-post-publish-error-notifications'));
+
+			expect(workflowsListStore.fetchWorkflow).toHaveBeenCalledWith('wf-1');
+			expect(vi.mocked(thread.sendMessage).mock.calls[0][1]?.attachments).toEqual([
+				{ type: 'workflow', id: 'wf-1', name: 'Lead router' },
+			]);
+		});
+
+		it.each([
+			[
+				'self-healing is off',
+				() => {
+					useSettingsStore().moduleSettings = {
+						'instance-ai': { ...defaultModuleSettings, workflowSuggestionsEnabled: false },
+					};
+				},
+			],
+			[
+				'the user cannot configure self-healing in the project',
+				() => {
+					useProjectsStore().myProjects = [{ ...teamProject, scopes: ['project:read'] }];
+				},
+			],
+			[
+				'self-healing already covers the workflow',
+				() => {
+					vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({
+						'wf-1': { covered: true, configurationId: 3, openFixCount: 0, latestOpenFix: null },
+					});
+				},
+			],
+			[
+				'the user dismissed the card before',
+				() => {
+					store.threads[0].metadata = { dismissedContextKeys: ['post-publish:wf-1'] };
+				},
+			],
+			[
+				'the agent still works',
+				() => {
+					thread.isStreaming = true;
+				},
+			],
+			[
+				'the user has a draft',
+				() => {
+					inputState.initialDraft = 'Also post to Slack';
+				},
+			],
+		])('keeps the composer when %s', async (_, arrange) => {
+			arrange();
+			const { getByTestId, queryByTestId } = renderView({ props: { threadId: 'thread-1' } });
+
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-input-stub')).toBeVisible();
+			expect(telemetryTrackSpy).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				expect.anything(),
+			);
 		});
 	});
 

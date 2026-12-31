@@ -313,6 +313,37 @@ describe('agentRun case contract', () => {
 
 		expect(messages.some((m) => m.includes(`seed.${field}`))).toBe(true);
 	});
+
+	describe('knowledge collections', () => {
+		const collection = {
+			name: 'Rooms',
+			description: 'Room types of the hotel',
+			files: [{ name: 'room-types.md', content: '# Room types' }],
+			agentIds: [SEED_AGENT_ID],
+		};
+
+		const withCollection = (overrides: Record<string, unknown>) => {
+			const base = directCase(overrides);
+			const seed = {
+				...(base.seed as Record<string, unknown>),
+				knowledgeCollections: [collection],
+			};
+
+			return { ...base, seed };
+		};
+
+		it('accepts them in a direct agent run', () => {
+			const messages = issueMessages(withCollection({}));
+
+			expect(messages.some((m) => m.includes('knowledgeCollections'))).toBe(false);
+		});
+
+		it('rejects them in a case without agentRun', () => {
+			const messages = issueMessages(withCollection({ agentRun: undefined }));
+
+			expect(messages.some((m) => m.includes('works only in agentRun cases'))).toBe(true);
+		});
+	});
 });
 
 describe('scenario userTurns and sessions', () => {

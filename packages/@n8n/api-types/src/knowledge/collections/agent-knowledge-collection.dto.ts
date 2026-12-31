@@ -4,5 +4,7 @@ export interface AgentKnowledgeCollectionDto {
 	name: string;
 	description: string;
 	fileCount: number;
+	/** The size of all files of the collection. */
+	totalSizeBytes: number;
 	usedByAgent: boolean;
 }

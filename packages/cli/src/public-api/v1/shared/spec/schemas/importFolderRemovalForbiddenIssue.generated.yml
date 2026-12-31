@@ -1,0 +1,19 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - folder-removal-forbidden
+  folderId:
+    type: string
+  name:
+    type: string
+  projectId:
+    type: string
+    description: Project that contains the folder.
+required:
+  - type
+  - folderId
+  - name
+  - projectId
+description: '`folderConflictPolicy=overwrite` would remove this empty folder. You need `folder:delete` in the destination project.'

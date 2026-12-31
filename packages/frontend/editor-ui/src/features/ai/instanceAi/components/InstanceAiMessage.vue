@@ -98,11 +98,14 @@ const formattedTechnicalDetails = computed(() => {
 });
 
 const attachments = computed(() =>
-	(props.message.attachments ?? []).map((attachment) => {
-		if (attachment.type !== 'agent') return attachment;
-		const name = thread.producedArtifacts.get(attachment.id)?.name;
-		return name && name !== attachment.name ? { ...attachment, name } : attachment;
-	}),
+	(props.message.attachments ?? [])
+		// The composer does not show a new agent, so the sent message does not show it either.
+		.filter((attachment) => attachment.type !== 'agent' || !attachment.pending)
+		.map((attachment) => {
+			if (attachment.type !== 'agent') return attachment;
+			const name = thread.producedArtifacts.get(attachment.id)?.name;
+			return name && name !== attachment.name ? { ...attachment, name } : attachment;
+		}),
 );
 
 const resourceAttachments = computed(() =>

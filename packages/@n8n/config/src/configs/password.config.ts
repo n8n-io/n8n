@@ -1,9 +1,9 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 
-const minPasswordLengthSchema = z
-	.number({ coerce: true })
+const minPasswordLengthSchema = z.coerce
+	.number()
 	.int()
 	.transform((v) => Math.min(Math.max(v, 8), 64));
 

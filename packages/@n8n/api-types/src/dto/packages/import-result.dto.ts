@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { importBlockingIssueSchema } from './import-blocking-issue.schema';
@@ -19,131 +17,111 @@ const publishingBlockedReasons = [
 ] as const;
 
 const publishingOutcomeSchema = z.object({
-	state: z.enum(['published', 'unpublished', 'unchanged', 'blocked', 'failed']).openapi({
+	state: z.enum(['published', 'unpublished', 'unchanged', 'blocked', 'failed']).meta({
 		description:
-			'`blocked` means the imported version could not be published and no version is active ' +
-			'(for example because the Agent or workflow uses an empty or incomplete credential, or a node type this ' +
-			'instance does not have, or an Agent channel needs setup while publication is requested). When a prior published version remains active, `state` is ' +
-			'`unchanged` with `skippedPublishReason` instead. `failed` means publish or unpublish was ' +
-			'attempted but did not succeed.',
+			"`blocked` means no version is active. `unchanged` with `skippedPublishReason` means a previous version is still active. `failed` means n8n tried to publish or unpublish but couldn't.",
 	}),
-	error: z.string().optional().openapi({
-		description:
-			'Present when `state` is `failed`. Explains why publish or unpublish could not be applied.',
+	error: z.string().optional().meta({
+		description: 'Why n8n failed to publish or unpublish.',
 	}),
-	blockedReason: z
-		.enum(publishingBlockedReasons)
-		.optional()
-		.openapi({
-			description:
-				'Present when `state` is `blocked`: the imported version could not be published and no ' +
-				'version is active.',
-		}),
-	skippedPublishReason: z
-		.enum(publishingBlockedReasons)
-		.optional()
-		.openapi({
-			description:
-				'Present when `state` is `unchanged` but the policy wanted to publish the imported ' +
-				'version: a prior published version is still active (for example after an update with ' +
-				'empty or incomplete credentials).',
-		}),
+	blockedReason: z.enum(publishingBlockedReasons).optional().meta({
+		description: "Why n8n couldn't publish the imported version when no version was active.",
+	}),
+	skippedPublishReason: z.enum(publishingBlockedReasons).optional().meta({
+		description: 'Why n8n kept the previous version active.',
+	}),
 });
 
 const importedWorkflowSummarySchema = z.object({
-	sourceWorkflowId: z
-		.string()
-		.openapi({ description: 'Workflow id as it appeared in the package.' }),
-	localId: z.string().openapi({
-		description:
-			'Workflow ID on the target instance. New workflows use the package ID. ' +
-			'Updated and skipped workflows keep their destination ID.',
+	sourceWorkflowId: z.string().meta({ description: 'Workflow ID in the package.' }),
+	localId: z.string().meta({
+		description: 'Destination workflow ID. New workflows use the package ID.',
 	}),
 	name: z.string(),
 	projectId: z.string(),
 	parentFolderId: z.string().nullable(),
-	activeVersionId: z
-		.string()
-		.nullable()
-		.openapi({
-			description:
-				'Published version on the target instance, if any. `null` when the workflow is not ' +
-				'published after import.',
-		}),
-	isArchived: z.boolean().openapi({
+	activeVersionId: z.string().nullable().meta({
+		description: 'Published workflow version after import, or `null` if unpublished.',
+	}),
+	isArchived: z.boolean().meta({
 		description:
-			'Whether the workflow is archived on the target after import. Under `new-version` this ' +
-			"follows the package's `isArchived` flag. A skipped workflow keeps its own state.",
+			"`new-version` uses the package's archive status. Skipped workflows keep their status.",
 	}),
-	publishing: publishingOutcomeSchema.openapi({
-		description: 'Outcome of applying the selected publishing policy to this workflow.',
+	publishing: publishingOutcomeSchema.meta({
+		description: 'Publication result for this workflow.',
 	}),
-	status: z.enum(['created', 'updated', 'skipped']).openapi({
-		description: 'Import outcome for this package workflow.',
+	status: z.enum(['created', 'updated', 'skipped']).meta({
+		description: 'Import result for this workflow.',
 	}),
 });
 
 const importedAgentChannelSchema = z.discriminatedUnion('status', [
-	z.object({
-		type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
-		status: z.literal('reused').openapi({
-			description: 'The import kept the channel connection that the destination Agent already had.',
-		}),
-	}),
-	z.object({
-		type: z.string().openapi({ description: 'Channel type, for example `slack`.' }),
-		status: z.literal('setup-required').openapi({
-			description:
-				'The import saved the channel settings without a connection. Set up the channel in the ' +
-				'destination before the Agent can be published.',
-		}),
-		reason: z.enum(['new-channel', 'destination-draft']).openapi({
-			description:
-				'`new-channel`: the destination Agent had no connection for this channel. ' +
-				'`destination-draft`: the destination Agent has this channel, but its setup is not complete.',
-		}),
-		setupUrl: z.string().openapi({
-			description: 'Link to the destination Agent, where you can set up the channel.',
-		}),
-	}),
+	z
+		.object({
+			type: z.string().meta({ description: 'Channel type, for example `slack`.' }),
+			status: z.literal('reused').meta({
+				description: 'The Agent kept its existing channel connection.',
+			}),
+		})
+		.meta({ id: 'ImportedAgentReusedChannel' }),
+	z
+		.object({
+			type: z.string().meta({ description: 'Channel type, for example `slack`.' }),
+			status: z.literal('setup-required').meta({
+				description: 'Set up the imported channel before publishing the Agent.',
+			}),
+			reason: z.enum(['new-channel', 'destination-draft']).meta({
+				description:
+					'`new-channel` means the Agent had no connection. `destination-draft` means the existing channel still needs setup.',
+			}),
+			setupUrl: z.string().meta({
+				description: 'Link to the Agent where you can set up the channel.',
+			}),
+		})
+		.meta({ id: 'ImportedAgentSetupRequiredChannel' }),
 ]);
 
 export type ImportedAgentChannel = z.infer<typeof importedAgentChannelSchema>;
 
 const importedAgentSummarySchema = z.object({
-	sourceAgentId: z.string().openapi({ description: 'Agent ID in the package.' }),
-	localId: z.string().openapi({
-		description:
-			'Agent ID on the target instance. New Agents use the package ID. ' +
-			'Updated and skipped Agents keep their destination ID.',
+	skillRefs: z
+		.array(
+			z.object({
+				type: z.literal('skill'),
+				id: z.string(),
+				versionId: z.guid().optional(),
+			}),
+		)
+		.optional(),
+	sourceAgentId: z.string().meta({ description: 'Agent ID in the package.' }),
+	localId: z.string().meta({
+		description: 'Destination Agent ID. New Agents use the package ID.',
 	}),
 	name: z.string(),
 	projectId: z.string(),
-	activeVersionId: z.string().nullable().openapi({
-		description: 'Published version on the target after import. Null when no version is published.',
+	activeVersionId: z.string().nullable().meta({
+		description: 'Published Agent version after import, or `null` if unpublished.',
 	}),
 	status: z.enum(['created', 'updated', 'skipped']),
-	publishing: publishingOutcomeSchema.openapi({
-		description: 'Publication outcome. A failed publication does not undo the definition import.',
+	publishing: publishingOutcomeSchema.meta({
+		description: 'Publication result. A failure leaves the imported Agent in place.',
 	}),
-	channels: z.array(importedAgentChannelSchema).openapi({
+	channels: z.array(importedAgentChannelSchema).meta({
 		description:
-			'Channel outcome for each external channel in the imported definition. A credential from the ' +
-			'package never connects a channel. Empty for skipped Agents.',
+			"Channel results for this Agent. Package credentials can't connect channels. Empty for skipped Agents.",
 	}),
 });
 
 const removedWorkflowSummarySchema = z.object({
-	workflowId: z.string().openapi({ description: 'Id of the removed workflow on this instance.' }),
+	workflowId: z.string().meta({ description: 'ID of the removed workflow.' }),
 	name: z.string(),
-	projectId: z.string().openapi({ description: 'Project the workflow was reconciled against.' }),
-	parentFolderId: z.string().nullable().openapi({
-		description: 'Folder that held the workflow, or null at the project root.',
+	projectId: z.string().meta({ description: 'Project that contained the workflow.' }),
+	parentFolderId: z.string().nullable().meta({
+		description: 'Previous folder, or `null` for the project root.',
 	}),
-	deletion: z.enum(['archived', 'deleted']).openapi({
+	deletion: z.enum(['archived', 'deleted']).meta({
 		description:
-			'What actually happened, not what `overwriteDeletionPolicy` asked for: a `hard-delete` ' +
-			'whose row could not be dropped yet is reported as `archived`.',
+			"Actual result. If n8n can't delete a workflow immediately, `hard-delete` can return `archived`.",
 	}),
 });
 
@@ -151,79 +129,62 @@ const removedFolderSummarySchema = z.object({
 	folderId: z.string(),
 	name: z.string(),
 	projectId: z.string(),
-	parentFolderId: z.string().nullable().openapi({
-		description: 'Folder that held it, or null at the project root.',
+	parentFolderId: z.string().nullable().meta({
+		description: 'Parent folder, or `null` for the project root.',
 	}),
 });
 
 const importedFolderSummarySchema = z.object({
-	sourceFolderId: z.string().openapi({ description: 'Folder id as it appeared in the package.' }),
-	localId: z.string().openapi({
-		description:
-			'Folder id on the target instance (equal to `sourceFolderId`; folder ids are reused).',
+	sourceFolderId: z.string().meta({ description: 'Folder ID in the package.' }),
+	localId: z.string().meta({
+		description: 'Destination folder ID. Matches `sourceFolderId`.',
 	}),
 	name: z.string(),
-	parentFolderId: z.string().nullable().openapi({
-		description: 'Resolved parent folder on the target, or `null` at the project root.',
+	parentFolderId: z.string().nullable().meta({
+		description: 'Destination parent folder, or `null` for the project root.',
 	}),
-	status: z.enum(['created', 'skipped']).openapi({
-		description: 'Import outcome for this package folder.',
+	status: z.enum(['created', 'skipped']).meta({
+		description: 'Import result for this folder.',
 	}),
 });
 
 const importedProjectSummarySchema = z.object({
-	sourceProjectId: z.string().openapi({ description: 'Project id as it appeared in the package.' }),
-	localId: z.string().openapi({
-		description:
-			'Project id on the target instance (equal to `sourceProjectId`; project ids are reused).',
+	sourceProjectId: z.string().meta({ description: 'Project ID in the package.' }),
+	localId: z.string().meta({
+		description: 'Destination project ID. Matches `sourceProjectId`.',
 	}),
-	name: z.string().openapi({
-		description:
-			"The project's name on the target: the package's under `overwrite`, the pre-existing " +
-			'one under `merge`.',
+	name: z.string().meta({
+		description: 'Project name after import. `merge` keeps the existing name.',
 	}),
-	status: z.enum(['created', 'updated', 'skipped']).openapi({
+	status: z.enum(['created', 'updated', 'skipped']).meta({
 		description:
-			'Import outcome for this package project. `skipped` means the project already existed ' +
-			'and its details stay as they are: `projectConflictPolicy=merge` left them untouched, or ' +
-			'the package changes none of them. Its contents were still imported.',
+			"`skipped` means the project details didn't change. n8n still imported the contents.",
 	}),
 });
 
 const importCredentialSummarySchema = z
 	.object({
-		matched: z.array(z.string()).openapi({
-			description:
-				'Source credential ids from the package that matched existing credentials on the target instance.',
+		matched: z.array(z.string()).meta({
+			description: 'Package IDs of matching credentials that stayed unchanged.',
 		}),
-		stubbed: z.array(z.string()).openapi({
-			description:
-				'Source credential ids for which empty placeholder credentials were created in the target project.',
+		stubbed: z.array(z.string()).meta({
+			description: 'Package IDs of credentials created without values.',
 		}),
-		seeded: z.array(z.string()).openapi({
-			description:
-				'Source credential ids for which credentials were created in the target project with ' +
-				'all their source data from the bundled expression values.',
+		seeded: z.array(z.string()).meta({
+			description: 'Package IDs of credentials created with all source values.',
 		}),
-		incomplete: z.array(z.string()).openapi({
+		incomplete: z.array(z.string()).meta({
 			description:
-				'Source credential ids for which credentials were created in the target project with ' +
-				'bundled expression values, but the package does not confirm that it carries all source ' +
-				'data. These credentials need input. The import does not publish the imported version ' +
-				'of workflows that use them (`incomplete-credential`).',
+				'Package IDs of new credentials that may lack values. Complete them before publishing workflows or Agents that use them.',
 		}),
-		updated: z.array(z.string()).openapi({
+		updated: z.array(z.string()).meta({
 			description:
-				'Source credential ids whose matched credential this import changed under ' +
-				'`credentialConflictPolicy=overwrite`. These ids are not listed under `matched`. ' +
-				'Empty for other policies.',
+				'Package IDs of credentials updated under `overwrite`. Excludes unchanged matches.',
 		}),
 	})
-	.openapi({
+	.meta({
 		description:
-			'Source credential ids grouped by whether they matched an existing credential, were ' +
-			'created as empty stubs, seeded credentials, or incomplete credentials, or matched a ' +
-			'credential that this import updated. Full source→target id mapping is in `bindings.credentials`.',
+			'Credential results by package ID. See `bindings.credentials` for destination IDs.',
 	});
 
 const importDataTableSummarySchema = z.object({
@@ -234,92 +195,62 @@ const importDataTableSummarySchema = z.object({
 
 const importVariableSummarySchema = z
 	.object({
-		matched: z.array(z.string()).openapi({
-			description:
-				"Variable names that resolved to an existing variable (importing project's scope first, " +
-				'then global) and were left untouched. A resolved variable this import rewrote is listed ' +
-				'under `updated` instead.',
+		matched: z.array(z.string()).meta({
+			description: 'Existing variables that kept their values.',
 		}),
-		missing: z.array(z.string()).openapi({
+		missing: z.array(z.string()).meta({
 			description:
-				'Variable names still unresolved after import. Under `variableMissingMode=do-nothing` ' +
-				'these are warnings — the import still succeeds and nothing is created. A successful ' +
-				'`create-stub` or `create-with-value` import normally leaves this empty.',
+				'Variables still missing after import. With `do-nothing`, the import can succeed without them.',
 		}),
-		created: z.array(z.string()).openapi({
-			description:
-				'Variable names created with a package value under `variableMissingMode=create-with-value`. ' +
-				'Empty stubs are listed under `stubbed`.',
+		created: z.array(z.string()).meta({
+			description: 'Variables created with values from the package.',
 		}),
-		stubbed: z.array(z.string()).openapi({
-			description:
-				'Variable names created with an empty value by this import under ' +
-				'`variableMissingMode=create-stub`, or because `create-with-value` had no exported value. ' +
-				'Empty for other outcomes.',
+		stubbed: z.array(z.string()).meta({
+			description: 'Variables created with empty values.',
 		}),
-		updated: z.array(z.string()).openapi({
-			description:
-				'Variable names whose existing value this import replaced with the package value under ' +
-				'`variableConflictPolicy=overwrite`. Empty for other policies.',
+		updated: z.array(z.string()).meta({
+			description: 'Variables whose values the import replaced.',
 		}),
 	})
-	.openapi({
+	.meta({
 		description:
-			"Resolution of the package's variable requirements. Names only — values never travel in " +
-			'the response. For project packages these arrays are package-level unions of ' +
-			'per-destination outcomes and may overlap (for example, a name may be created with a value ' +
-			'in one project and stubbed in another); classification under concurrent external writes is ' +
-			'best-effort.',
+			'Variable names by result. The same name can have different results in different projects. The response omits values.',
 	});
 
 const importTagSummarySchema = z
 	.object({
-		matched: z.array(z.string()).openapi({
-			description:
-				'Tags that resolved to an existing tag with the same id and name; attached as-is.',
+		matched: z.array(z.string()).meta({
+			description: 'Tags with matching IDs and names.',
 		}),
-		created: z.array(z.string()).openapi({
-			description: 'Tags created by this import, by name, under `tagMissingMode=create`.',
+		created: z.array(z.string()).meta({
+			description: 'Names of new tags.',
 		}),
-		renamed: z.array(z.string()).openapi({
-			description:
-				'Target tags renamed to the package name under `tagConflictPolicy=rename`; listed by their new name.',
+		renamed: z.array(z.string()).meta({
+			description: 'New names of existing tags.',
 		}),
-		reconciled: z.array(z.string()).openapi({
-			description:
-				'Existing target tags re-keyed to the package (source) id on a name collision under ' +
-				'`tagConflictPolicy=rename`; their name, workflow and folder taggings are kept.',
+		reconciled: z.array(z.string()).meta({
+			description: 'Tags that kept their names and assignments but took the package IDs.',
 		}),
-		skipped: z.array(z.string()).openapi({
-			description:
-				'Tags dropped from the import — not created, not renamed, and not attached to any ' +
-				'imported workflow — under `tagMissingMode=do-nothing` or `tagConflictPolicy=skip`.',
+		skipped: z.array(z.string()).meta({
+			description: 'Tags the import skipped because they were missing or conflicted.',
 		}),
 	})
-	.openapi({
-		description:
-			'Resolution of the tags referenced by the imported workflows, matched by source id. Tag ' +
-			'names only.',
+	.meta({
+		description: 'Tag names by import result.',
 	});
 
 const serializedBindingsSchema = z
 	.object({
-		agents: z.record(z.string(), z.string()).openapi({
-			description: 'Source-to-target IDs for created, updated, and skipped package Agents.',
+		agents: z.record(z.string(), z.string()).meta({
+			description: 'Package Agent IDs mapped to destination IDs, including skipped Agents.',
 		}),
 		workflows: z.record(z.string(), z.string()),
-		credentials: z.record(z.string(), z.string()).openapi({
-			description:
-				'Credential id from `requirements.credentials` in the package manifest → resolved ' +
-				'target credential id on the target instance. Covers both a matched existing ' +
-				'credential and a credential that the import created under ' +
-				'`credentialMissingMode=create-stub` or `create-with-values`.',
+		credentials: z.record(z.string(), z.string()).meta({
+			description: 'Package credential IDs mapped to existing or new destination credentials.',
 		}),
 	})
-	.openapi({
-		description:
-			'Source id → target id mappings produced during import, one map per entity type. Each ' +
-			'value maps an id as it appeared in the package to the id on the target instance.',
+	.meta({
+		description: 'Package IDs mapped to destination IDs by type.',
 	});
 
 export const importResultSchema = z.object({
@@ -329,17 +260,21 @@ export const importResultSchema = z.object({
 	preferences: z
 		.array(
 			z.discriminatedUnion('scope', [
-				z.object({
-					id: z.string().uuid(),
-					scope: z.literal('project'),
-					projectId: z.string().min(1),
-					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-				}),
-				z.object({
-					id: z.string().uuid(),
-					scope: z.enum(['instance', 'user']),
-					status: z.enum(['created', 'updated', 'deleted', 'skipped']),
-				}),
+				z
+					.object({
+						id: z.guid(),
+						scope: z.literal('project'),
+						projectId: z.string().min(1),
+						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+					})
+					.meta({ id: 'ImportedProjectPreference' }),
+				z
+					.object({
+						id: z.guid(),
+						scope: z.enum(['instance', 'user']),
+						status: z.enum(['created', 'updated', 'deleted', 'skipped']),
+					})
+					.meta({ id: 'ImportedInstanceOrUserPreference' }),
 			]),
 		)
 		.optional(),
@@ -360,23 +295,17 @@ export const importResultSchema = z.object({
 		}),
 	}),
 	workflows: z.array(importedWorkflowSummarySchema),
-	removedWorkflows: z.array(removedWorkflowSummarySchema).openapi({
-		description: 'Workflows removed from the target during this import.',
+	removedWorkflows: z.array(removedWorkflowSummarySchema).meta({
+		description: 'Workflows removed from the destination.',
 	}),
-	removedFolders: z.array(removedFolderSummarySchema).openapi({
-		description:
-			'Folders the package does not define that reconciliation left empty, removed by ' +
-			'`folderConflictPolicy=overwrite`. A folder still holding anything survives, so ' +
-			'target-only content is never swept up. Empty under every other policy.',
+	removedFolders: z.array(removedFolderSummarySchema).meta({
+		description: 'Empty folders removed under `folderConflictPolicy=overwrite`.',
 	}),
-	folders: z.array(importedFolderSummarySchema).openapi({
-		description: 'Folder shells created or skipped in the target project.',
+	folders: z.array(importedFolderSummarySchema).meta({
+		description: 'Folders the import created or skipped.',
 	}),
-	projects: z.array(importedProjectSummarySchema).openapi({
-		description:
-			'Project shells created, or matched and then updated or left as-is (see ' +
-			'`projectConflictPolicy`). Present for project packages; empty when importing loose ' +
-			'workflows/folders.',
+	projects: z.array(importedProjectSummarySchema).meta({
+		description: 'Project results. Empty for packages without projects.',
 	}),
 	bindings: serializedBindingsSchema,
 	credentials: importCredentialSummarySchema,

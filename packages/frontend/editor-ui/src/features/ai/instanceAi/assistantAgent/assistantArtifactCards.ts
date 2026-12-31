@@ -1,4 +1,9 @@
 import {
+	instanceAiNodeVersionChangesResultSchema,
+	WORKFLOW_BUILDER_TOOL_NAMES,
+	type InstanceAiNodeVersionChange,
+} from '@n8n/api-types';
+import {
 	computed,
 	defineAsyncComponent,
 	inject,
@@ -13,7 +18,7 @@ import {
 	type ArtifactInfo,
 } from '@/features/ai/instanceAi/agentTimeline.utils';
 import type { ArtifactThread } from '@/features/ai/instanceAi/artifactThread';
-import type { ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
+import { artifactToolCalls, type ArtifactTurn } from '@/features/ai/instanceAi/artifactTurns';
 import {
 	INSTANCE_AI_EMBED_SUBJECT_KEY,
 	isEmbedSubject,
@@ -25,6 +30,11 @@ import type { AgentsChatInteractionExtension } from '@/features/ai/shared/agents
 export const ASSISTANT_ARTIFACT_CARDS: InjectionKey<
 	ComputedRef<ReadonlyMap<string, ArtifactInfo>>
 > = Symbol('assistantArtifactCards');
+
+/** The node version changes of the open thread, by the save call that made them. */
+export const ASSISTANT_NODE_VERSION_CHANGES: InjectionKey<
+	ComputedRef<ReadonlyMap<string, InstanceAiNodeVersionChange[]>>
+> = Symbol('assistantNodeVersionChanges');
 
 /**
  * The artifact cards of an Assistant agent thread, by the tool call that shows
@@ -69,10 +79,32 @@ export function findAssistantArtifactCards(
 }
 
 /**
- * Provides the artifact cards of `thread` to the card component, and returns
- * the chat extension that shows each card as the footer of its tool step. Call
- * it in the setup of the chat host: it also reads the subject of the embedded
- * panel.
+ * The node version changes of each save of the thread whose result has a change
+ * list. The save tool adds the list only on success. Only a save counts,
+ * because the result of another tool can have the same key.
+ */
+function findNodeVersionChanges(
+	turns: readonly ArtifactTurn[],
+): Map<string, InstanceAiNodeVersionChange[]> {
+	const changes = new Map<string, InstanceAiNodeVersionChange[]>();
+	for (const toolCall of artifactToolCalls(turns)) {
+		// Stored calls without an id would share one entry.
+		if (!toolCall.toolCallId || toolCall.toolName !== WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW) {
+			continue;
+		}
+		const parsed = instanceAiNodeVersionChangesResultSchema.safeParse(toolCall.result);
+		if (parsed.success && parsed.data.nodeVersionChanges?.length) {
+			changes.set(toolCall.toolCallId, parsed.data.nodeVersionChanges);
+		}
+	}
+	return changes;
+}
+
+/**
+ * Provides the artifact cards and the node version changes of `thread` to the
+ * footer component, and returns the chat extension that shows them as the
+ * footer of their tool step. Call it in the setup of the chat host: it also
+ * reads the subject of the embedded panel.
  */
 export function provideAssistantArtifactCards(
 	thread: ArtifactThread,
@@ -82,12 +114,15 @@ export function provideAssistantArtifactCards(
 		findAssistantArtifactCards(thread.artifactTurns, embedSubject?.value),
 	);
 	provide(ASSISTANT_ARTIFACT_CARDS, cards);
+	const versionChanges = computed(() => findNodeVersionChanges(thread.artifactTurns));
+	provide(ASSISTANT_NODE_VERSION_CHANGES, versionChanges);
 
 	return {
 		key: 'assistant_artifact_card',
-		matchToolFooter: (toolCall) => cards.value.has(toolCall.toolCallId),
+		matchToolFooter: (toolCall) =>
+			cards.value.has(toolCall.toolCallId) || versionChanges.value.has(toolCall.toolCallId),
 		toolFooterComponent: defineAsyncComponent(
-			async () => await import('./AssistantArtifactCard.vue'),
+			async () => await import('./AssistantToolFooter.vue'),
 		),
 	};
 }

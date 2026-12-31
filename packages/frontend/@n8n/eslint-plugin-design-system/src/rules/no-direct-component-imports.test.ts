@@ -65,6 +65,7 @@ const menuBan = requireBan('element-plus', 'ElMenu');
 const dialogElementBan = requireBan('element-plus', 'ElDialog');
 const tabsBan = requireBan('element-plus', 'ElTabs');
 const radioBan = requireBan('reka-ui', 'RadioGroup');
+const tooltipBan = requireBan('reka-ui', 'Tooltip');
 
 const paginationWrapper =
 	'/repo/packages/frontend/@n8n/design-system/src/components/N8nPagination/reka-ui.ts';
@@ -85,6 +86,11 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 				filename: wrapperFile(folder),
 			})),
 		),
+		{
+			name: 'tooltip wrapper may read its provider context',
+			code: "import { injectTooltipProviderContext } from 'reka-ui';",
+			filename: wrapperFile('components/N8nTooltip', 'Tooltip.vue'),
+		},
 		{
 			name: 'a reka primitive that is not migrated yet',
 			code: "import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';",
@@ -308,6 +314,12 @@ ruleTester.run('no-direct-component-imports', NoDirectComponentImportsRule, {
 			name: 'menu-item deep path uses the menu ban',
 			code: "import Item from 'element-plus/es/components/menu-item';",
 			errors: [error('element-plus/es/components/menu-item', menuBan)],
+		},
+		{
+			name: 'tooltip context stays inside the tooltip wrapper',
+			code: "import { injectTooltipProviderContext } from 'reka-ui';",
+			filename: wrapperFile('components/N8nButton', 'Button.vue'),
+			errors: [error('injectTooltipProviderContext', tooltipBan)],
 		},
 		{
 			name: 'reka radio context helper',

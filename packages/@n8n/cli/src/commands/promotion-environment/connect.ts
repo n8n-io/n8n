@@ -4,7 +4,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentConnect extends BaseCommand {
 	static override description =
-		'Connect an environment on the instance. For Git, this clones the configured branch into local storage. Safe to run again. This command is optional: other commands prepare the environment when they need it.';
+		'Clone the configured branch on this instance\n\n' +
+		'This step is optional and safe to repeat. Other commands connect automatically.';
 
 	static override examples = ['<%= config.bin %> promotion-environment connect env-1'];
 

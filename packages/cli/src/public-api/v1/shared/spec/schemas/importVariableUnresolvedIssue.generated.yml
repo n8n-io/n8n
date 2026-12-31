@@ -1,0 +1,18 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - variable-unresolved
+  name:
+    type: string
+    description: Variable name missing from both the project and the instance.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+required:
+  - type
+  - name
+  - usedBy
+description: '`variableMissingMode=must-preexist` requires this variable in the destination project or at the global level.'

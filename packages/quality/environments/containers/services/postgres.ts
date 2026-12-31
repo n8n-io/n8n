@@ -8,6 +8,7 @@ import {
 	type PrivateCaFixture,
 } from '../helpers/tls-certs';
 import { createSilentLogConsumer } from '../helpers/utils';
+import { findStackTemplate } from '../stack-template';
 import { TEST_CONTAINER_IMAGES } from '../test-containers';
 import { ENGINE_DATABASE } from './engine';
 import type { FileToMount, HelperContext, Service, ServiceResult, StartContext } from './types';
@@ -245,6 +246,13 @@ export const postgres: Service<PostgresResult> = {
 				};
 				n8nFilesToMount = [{ content: ca.caCertPem.trim(), target: n8nCaCertPath }];
 			} else {
+				const template = ctx && (await findStackTemplate(ctx.config, 'postgres'));
+				if (template) {
+					// The official entrypoint runs this only on an empty data directory.
+					builder.withCopyFilesToContainer([
+						{ source: template, target: '/docker-entrypoint-initdb.d/n8n.sql', mode: 0o644 },
+					]);
+				}
 				builder.withReuse();
 			}
 

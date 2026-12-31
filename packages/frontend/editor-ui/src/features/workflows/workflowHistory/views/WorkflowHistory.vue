@@ -11,7 +11,9 @@ import {
 	EnterpriseEditionFeature,
 } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { useToast } from '@n8n/composables/useToast';
 import type {
 	WorkflowHistoryActionTypes,
@@ -64,7 +66,9 @@ const WORKFLOW_HISTORY_ACTIONS = workflowHistoryActionTypes.reduce(
 
 const route = useRoute();
 const router = useRouter();
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const toast = useToast();
 const pageRedirectionHelper = usePageRedirectionHelper();
 const workflowHistoryStore = useWorkflowHistoryStore();

@@ -10,7 +10,7 @@
  */
 import * as aiModule from 'ai';
 import type { Mock } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { CheckpointStore, SerializableAgentState } from '../../types';
 import type { StreamChunk } from '../../types/sdk/agent';

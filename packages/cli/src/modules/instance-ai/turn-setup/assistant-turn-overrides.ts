@@ -52,7 +52,7 @@ export class AssistantTurnOverrides {
 		return await work();
 	}
 
-	/** The prompt profile version of the thread. `undefined` uses the experiment assignment. */
+	/** The prompt profile version of the thread. `undefined` uses the instance setting. */
 	getPromptVersion(_threadId: string): string | undefined {
 		return undefined;
 	}

@@ -43,6 +43,15 @@ describe('chat tokens', () => {
 		expect(splitChatTokens(text)).toEqual([{ type: 'text', text }]);
 	});
 
+	it('recognizes only image markers with a matching attachment', () => {
+		expect(splitChatTokens('See [Image 2] [Image 3]', 2)).toEqual([
+			{ type: 'text', text: 'See ' },
+			{ type: 'image', imageNumber: 2 },
+			{ type: 'text', text: ' [Image 3]' },
+		]);
+		expect(splitChatTokens('[Image 1]')).toEqual([{ type: 'text', text: '[Image 1]' }]);
+	});
+
 	it('writes tokens as plain @labels', () => {
 		expect(chatTokensToPlainText('Fix [@Orders](n8n-resource://workflow/1) now')).toBe(
 			'Fix @Orders now',

@@ -261,13 +261,11 @@ export const setupTestServer = ({
 						break;
 
 					case 'metrics': {
-						// CacheService must be initialized before PrometheusMetricsService
-						// because cache-metrics.service calls isRedis() during init, which
-						// reads this.cache.kind — only set after CacheService.init() resolves.
+						// Initialize the cache before the metrics collectors.
 						const { CacheService } = await import('@n8n/backend-services');
 						await Container.get(CacheService).init();
 						const { PrometheusMetricsService } = await import('@/metrics/prometheus/index.js');
-						Container.get(PrometheusMetricsService).init(app);
+						await Container.get(PrometheusMetricsService).init(app);
 						break;
 					}
 
@@ -464,6 +462,10 @@ export const setupTestServer = ({
 						await import('@/modules/inbound-auth-core/trusted-source.controller.js');
 						break;
 
+					case 'service-accounts':
+						await import('@/modules/service-accounts/service-accounts.controller.js');
+						break;
+
 					case 'test-webhooks':
 						await import('@/webhooks/test-webhooks.controller.js');
 						break;
@@ -476,6 +478,10 @@ export const setupTestServer = ({
 
 					case 'execution-limits':
 						await import('@n8n/backend-module-execution-limits/module');
+						break;
+
+					case 'custom-fields':
+						await import('@n8n/backend-module-custom-fields/module');
 						break;
 				}
 			}

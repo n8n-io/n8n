@@ -278,6 +278,7 @@ const loadApprovalJudge = lazyModule(
 
 export { MAX_STEPS } from './constants/max-steps';
 export { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from './constants/cloud-browser';
+export { UNTRUSTED_CONTENT_DOCTRINE } from './agent/shared-prompts';
 export { RESOURCE_EXPLORATION_UNAVAILABLE } from './constants/resource-exploration';
 export { parseModelHeadersJson } from './utils/parse-model-headers';
 export { modelConfigId } from './utils/model-config-id';
@@ -357,6 +358,8 @@ export { createThreadApprovalContext } from './approval-review/thread-approval-c
 export const createDomainAccessTracker: typeof DomainAccessMod.createDomainAccessTracker =
 	lazyFunction(() => loadDomainAccess().createDomainAccessTracker);
 export type { DomainAccessTracker } from './domain-access';
+export { buildTrustedDomains } from './domain-access/trusted-domains';
+export type { TrustedDomains } from './domain-access/trusted-domains';
 export type {
 	BrowserExtensionTraceContext,
 	SubmitLangsmithUserFeedbackOptions,
@@ -463,7 +466,6 @@ export type { PromptProfile } from './prompts/prompt-profiles';
 export const resolvePromptProfile: typeof PromptProfilesMod.resolvePromptProfile = lazyFunction(
 	() => loadPromptProfiles().resolvePromptProfile,
 );
-export declare const CONCISE_PROMPT_VERSION: typeof PromptProfilesMod.CONCISE_PROMPT_VERSION;
 export const assertInstanceAiPromptVersion: typeof PromptProfilesMod.assertInstanceAiPromptVersion =
 	lazyFunction(() => loadPromptProfiles().assertInstanceAiPromptVersion);
 export const describePromptProfile: typeof PromptProfilesMod.describePromptProfile = lazyFunction(
@@ -549,6 +551,9 @@ export const createEvalAgent: typeof EvalAgentsMod.createEvalAgent = lazyFunctio
 export const extractText: typeof EvalAgentsMod.extractText = lazyFunction(
 	() => loadEvalAgents().extractText,
 );
+export const evalErrorSummary: typeof EvalAgentsMod.evalErrorSummary = lazyFunction(
+	() => loadEvalAgents().evalErrorSummary,
+);
 export const isRetryableEvalError: typeof EvalAgentsMod.isRetryableEvalError = lazyFunction(
 	() => loadEvalAgents().isRetryableEvalError,
 );
@@ -564,7 +569,6 @@ defineLazyExport(
 	'suspendedInstanceContextSchema',
 	() => loadInstanceContextState().suspendedInstanceContextSchema,
 );
-defineLazyExport('CONCISE_PROMPT_VERSION', () => loadPromptProfiles().CONCISE_PROMPT_VERSION);
 defineLazyExport(
 	'INSTANCE_AI_DEFAULT_LIVENESS_POLICY_CONFIG',
 	() => loadLivenessPolicy().INSTANCE_AI_DEFAULT_LIVENESS_POLICY_CONFIG,
@@ -615,6 +619,7 @@ export const enrichMessageWithBackgroundTasks: typeof BackgroundTaskManagerMod.e
 export type {
 	BackgroundTaskStatus,
 	ManagedBackgroundTask,
+	RunningTaskSummary,
 	SpawnManagedBackgroundTaskOptions,
 } from './runtime/background-task-manager';
 export { MemoryTaskRegistry } from './runtime/memory-task-registry';
@@ -836,12 +841,15 @@ export type {
 	EndpointModelConfig,
 	VertexAnthropicModelConfig,
 	GoogleVertexModelConfig,
+	AwsBedrockModelConfig,
+	AzureOpenAiModelConfig,
 	HelperModelUsageReport,
 	HelperUsageHook,
 	InstanceAiMemoryConfig,
 	CreateInstanceAgentOptions,
 	TaskStorage,
 	OrchestrationContext,
+	CancelBackgroundTaskResult,
 	BackgroundTaskResult,
 	InstanceAiToolTraceOptions,
 	InstanceAiTraceContext,

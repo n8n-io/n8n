@@ -48,7 +48,7 @@ const PROTOTYPE_WORDING: Array<
 		'nameDeclinedBlocked',
 		`The display name “${NAME}” wasn’t approved`,
 		'The agent can’t send messages until you submit a new name in WhatsApp Manager and Meta approves it.',
-		'Submit a new name ↗',
+		'Submit a new name',
 	],
 	[
 		'nameInReview',
@@ -60,13 +60,13 @@ const PROTOTYPE_WORDING: Array<
 		'nameDeclined',
 		`The display name “${NAME}” wasn’t approved`,
 		'The agent can still reply. Submit a new name in WhatsApp Manager to try again.',
-		'Submit a new name ↗',
+		'Submit a new name',
 	],
 	[
 		'businessNotVerified',
 		'Your business isn’t verified with Meta',
 		'The agent can reply, but scheduled messages are limited to 250 people a day until you verify your business.',
-		'Verify your business ↗',
+		'Verify your business',
 	],
 	[
 		'businessInReview',
@@ -123,7 +123,7 @@ describe('WhatsApp Meta callout wording', () => {
 		expect(i18n.baseText(presentation!.descriptionKey)).toBe(
 			'Meta shows this number as disconnected or banned. The agent can’t send or receive messages. Check the number in WhatsApp Manager.',
 		);
-		expect(i18n.baseText(presentation!.action!.labelKey)).toBe('Open WhatsApp Manager ↗');
+		expect(i18n.baseText(presentation!.action!.labelKey)).toBe('Open WhatsApp Manager');
 	});
 
 	it.each([

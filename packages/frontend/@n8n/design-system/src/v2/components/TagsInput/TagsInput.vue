@@ -4,7 +4,8 @@ import { computed, useAttrs, useCssModule, useTemplateRef, type AriaAttributes }
 
 import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
 import { useI18n } from '@n8n/design-system/composables/useI18n';
-import type { IconSize } from '@n8n/design-system/types/icon';
+
+import { fieldControlIconSize } from '../../utils/fieldIconSize';
 
 import {
 	TagsInputInput,
@@ -76,9 +77,7 @@ const sizes: Record<TagsInputSizes, string> = {
 	xlarge: $style.xlarge,
 };
 
-const deleteIconSize = computed(
-	(): IconSize => (props.size === 'mini' || props.size === 'small' ? 'xsmall' : 'small'),
-);
+const deleteIconSize = computed(() => fieldControlIconSize[props.size]);
 
 const rootRef = useTemplateRef<HTMLElement>('root');
 

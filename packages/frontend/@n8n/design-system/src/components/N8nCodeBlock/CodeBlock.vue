@@ -69,21 +69,28 @@ watch(
 	{ immediate: true },
 );
 
-const highlightedCode = computed(() => {
+const highlighted = computed(() => {
 	void languagesReady.value;
 	if (normalizedLanguage.value === 'auto') {
-		return hljs.highlightAuto(props.code, [...CODE_BLOCK_LANGUAGES]).value;
+		const result = hljs.highlightAuto(props.code, [...CODE_BLOCK_LANGUAGES]);
+		return { html: result.value, language: result.language };
 	}
 
 	if (!hljs.getLanguage(normalizedLanguage.value)) {
-		return escapeHtml(props.code.replace(/&/g, '&amp;'));
+		return { html: escapeHtml(props.code.replace(/&/g, '&amp;')), language: undefined };
 	}
 
-	return hljs.highlight(props.code, {
+	const result = hljs.highlight(props.code, {
 		language: normalizedLanguage.value,
 		ignoreIllegals: true,
-	}).value;
+	});
+	return { html: result.value, language: result.language };
 });
+
+/** The theme uses the `language-*` class for language-specific colors, such as JSON keys. **/
+const codeClass = computed(() =>
+	highlighted.value.language ? ['hljs', `language-${highlighted.value.language}`] : 'hljs',
+);
 
 const heightStyle = computed(() => {
 	if (explicitHeight.value) return { height: explicitHeight.value };
@@ -179,7 +186,7 @@ function onHeightTransitionEnd(event: TransitionEvent) {
 			:aria-label="ariaLabel"
 			:tabindex="ariaLabel ? 0 : undefined"
 			@transitionend="onHeightTransitionEnd"
-		><code class="hljs" v-html="highlightedCode" /></pre>
+		><code :class="codeClass" v-html="highlighted.html" /></pre>
 		<div v-if="copyable" :class="$style.actions">
 			<N8nTooltip :content="copyButtonLabel">
 				<N8nButton
@@ -296,6 +303,9 @@ function onHeightTransitionEnd(event: TransitionEvent) {
 	code {
 		/** Override background color injected by hjs **/
 		background: transparent !important;
+		color: var(--text-color);
+		display: block;
+		padding: var(--spacing--sm);
 	}
 }
 .isExpanded {

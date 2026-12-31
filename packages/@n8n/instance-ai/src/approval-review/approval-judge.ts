@@ -11,7 +11,7 @@ import { getLegacyBuilderToolNames } from '@n8n/api-types';
 import { errorChain } from '@n8n/utils/errors/error-chain';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { resolveModelProvider } from '../agent/model-config-identity';
 import { ASK_USER_TOOL_ID } from '../tools/tool-ids';

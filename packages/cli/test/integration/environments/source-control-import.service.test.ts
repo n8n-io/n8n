@@ -1,5 +1,5 @@
 import type { SourceControlledFile } from '@n8n/api-types';
-import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState } from '@n8n/backend-common';
 import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import {
 	createTeamProject,
@@ -15,6 +15,7 @@ import {
 import {
 	type CredentialsEntity,
 	CredentialsRepository,
+	DataSource,
 	type Folder,
 	generateNanoId,
 	type Project,
@@ -27,6 +28,7 @@ import {
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 	WorkflowHistoryRepository,
+	WorkflowDependency,
 	WorkflowDependencyRepository,
 } from '@n8n/db';
 import {
@@ -46,7 +48,6 @@ import { Cipher } from 'n8n-core';
 import type { InstanceSettings } from 'n8n-core';
 import * as utils from 'n8n-workflow';
 import { NodeConnectionTypes, type INode, type INodeType } from 'n8n-workflow';
-import { nanoid } from 'nanoid';
 import { readFile } from 'node:fs/promises';
 import type { Mock, Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -150,8 +151,14 @@ describe('SourceControlImportService', () => {
 			async (context, actor) =>
 				await Container.get(PolicyEnforcementService).enforceContentImport(context, actor),
 		);
-		service = createService(mock());
+		service = createService(credentialsServiceMock());
 	});
+
+	const credentialsServiceMock = () => {
+		const credentialsService = mock<CredentialsService>();
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([]);
+		return credentialsService;
+	};
 
 	const createService = (
 		credentialsService: CredentialsService,
@@ -206,8 +213,9 @@ describe('SourceControlImportService', () => {
 				nodeTypes,
 			),
 			Container.get(WorkflowIndexService),
-			Container.get(ModuleRegistry),
+			Container.get(ProjectMutationHooksProxy),
 			Container.get(ProjectService),
+			mock(), // ownershipService
 		);
 	};
 
@@ -1523,13 +1531,40 @@ describe('SourceControlImportService', () => {
 	});
 
 	describe('importCredentialsFromWorkFolder()', () => {
+		it('gives a team credential to the importing user when Git names a personal owner', async () => {
+			const importingUser = await getGlobalOwner();
+			const project = await createTeamProject('Team');
+			const { id, type } = await createCredentials(undefined, project);
+			const stub: ExportableCredential = {
+				id,
+				type,
+				name: 'Updated credential',
+				data: {},
+				ownedBy: { type: 'personal', personalEmail: (await createMember()).email },
+			};
+			vi.mocked(readFile).mockResolvedValue(JSON.stringify(stub));
+			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
+
+			await service.importCredentialsFromWorkFolder(
+				[mock<SourceControlledFile>({ id })],
+				importingUser.id,
+			);
+
+			await expect(credentialsRepository.findOneByOrFail({ id })).resolves.toMatchObject({
+				name: 'Updated credential',
+			});
+			await expect(
+				sharedCredentialsRepository.findBy({ credentialsId: id, role: 'credential:owner' }),
+			).resolves.toMatchObject([{ projectId: (await getPersonalProject(importingUser)).id }]);
+		});
+
 		describe('if user email specified by `ownedBy` exists at target instance', () => {
 			it('should assign credential ownership to original user', async () => {
 				const [importingUser, member] = await Promise.all([getGlobalOwner(), createMember()]);
 
 				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-				const CREDENTIAL_ID = nanoid();
+				const CREDENTIAL_ID = generateNanoId();
 
 				const stub: ExportableCredential = {
 					id: CREDENTIAL_ID,
@@ -1566,7 +1601,7 @@ describe('SourceControlImportService', () => {
 
 				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-				const CREDENTIAL_ID = nanoid();
+				const CREDENTIAL_ID = generateNanoId();
 
 				const stub: ExportableCredential = {
 					id: CREDENTIAL_ID,
@@ -1603,7 +1638,7 @@ describe('SourceControlImportService', () => {
 
 				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-				const CREDENTIAL_ID = nanoid();
+				const CREDENTIAL_ID = generateNanoId();
 
 				const stub: ExportableCredential = {
 					id: CREDENTIAL_ID,
@@ -1646,7 +1681,7 @@ describe('SourceControlImportService', () => {
 
 				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-				const CREDENTIAL_ID = nanoid();
+				const CREDENTIAL_ID = generateNanoId();
 
 				const stub = {
 					id: CREDENTIAL_ID,
@@ -1683,7 +1718,7 @@ describe('SourceControlImportService', () => {
 
 			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1721,7 +1756,7 @@ describe('SourceControlImportService', () => {
 
 			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1797,7 +1832,7 @@ describe('SourceControlImportService', () => {
 
 			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const project = await createTeamProject('Sales');
 
@@ -1844,7 +1879,7 @@ describe('SourceControlImportService', () => {
 				role: 'credential:owner',
 			});
 
-			const sourceProjectId = nanoid();
+			const sourceProjectId = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: credential.id,
@@ -1902,7 +1937,7 @@ describe('SourceControlImportService', () => {
 
 			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1937,7 +1972,7 @@ describe('SourceControlImportService', () => {
 
 			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1980,9 +2015,9 @@ describe('SourceControlImportService', () => {
 		};
 
 		const makeWorkflowImport = (overrides: Partial<IWorkflowToImport> = {}): IWorkflowToImport => ({
-			id: overrides.id ?? nanoid(),
+			id: overrides.id ?? generateNanoId(),
 			name: overrides.name ?? 'Test Workflow',
-			versionId: overrides.versionId ?? nanoid(),
+			versionId: overrides.versionId ?? generateNanoId(),
 			nodes:
 				overrides.nodes ??
 				([
@@ -2053,7 +2088,7 @@ describe('SourceControlImportService', () => {
 
 			it('allows pulling an existing workflow whose deprecated node is unchanged', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
+				const workflowId = generateNanoId();
 				await createWorkflowWithHistory(
 					{ id: workflowId, name: 'Old name', nodes: [functionNode], connections: {} },
 					importingUser,
@@ -2076,7 +2111,7 @@ describe('SourceControlImportService', () => {
 
 			it('rejects pulling an existing workflow whose deprecated node was edited', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
+				const workflowId = generateNanoId();
 				await createWorkflowWithHistory(
 					{ id: workflowId, name: 'Test Workflow', nodes: [functionNode], connections: {} },
 					importingUser,
@@ -2144,8 +2179,8 @@ describe('SourceControlImportService', () => {
 
 			it('should update workflow history when versionId exists and only the engine changed', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
-				const versionId = nanoid();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 				const nodes = [
 					{
 						id: 'node-1',
@@ -2205,8 +2240,8 @@ describe('SourceControlImportService', () => {
 
 			it('should set v1 when versionId exists and the file has no engine', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
-				const versionId = nanoid();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 				const nodes = [
 					{
 						id: 'node-1',
@@ -2249,8 +2284,8 @@ describe('SourceControlImportService', () => {
 
 			it('should update workflow history when versionId exists but nodes changed', async () => {
 				const importingPerson = (await getGlobalOwner()) as Person;
-				const workflowId = nanoid();
-				const versionId = nanoid();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 
 				// Create initial workflow and history
 				const initialNodes = [
@@ -2310,8 +2345,8 @@ describe('SourceControlImportService', () => {
 
 			it('should not update workflow history when versionId exists and content unchanged', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
-				const versionId = nanoid();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 
 				const nodes = [
 					{
@@ -2419,7 +2454,7 @@ describe('SourceControlImportService', () => {
 				const createPublishedWorkflow = async (user: User, engineType: 'v1' | 'v2') => {
 					const { nodes, connections } = makeWorkflowImport();
 					const workflow = await createWorkflowWithHistory(
-						{ id: nanoid(), name: 'Test Workflow', nodes, connections },
+						{ id: generateNanoId(), name: 'Test Workflow', nodes, connections },
 						user,
 					);
 					await workflowHistoryRepository.update(
@@ -2535,11 +2570,13 @@ describe('SourceControlImportService', () => {
 				const importingUser = await getGlobalOwner();
 				const workflowIndexService = Container.get(WorkflowIndexService);
 				const workflowDependencyRepository = Container.get(WorkflowDependencyRepository);
+				const workflowDependencyRawRepo =
+					Container.get(DataSource).getRepository(WorkflowDependency);
 				const oldCredentialId = 'old-credential-x';
 				const newCredentialId = 'new-credential-y';
 
 				const draftCredentialKeys = async (workflowId: string) => {
-					const deps = await workflowDependencyRepository.find({ where: { workflowId } });
+					const deps = await workflowDependencyRawRepo.find({ where: { workflowId } });
 					return deps
 						.filter((d) => d.dependencyType === 'credentialId' && d.publishedVersionId === null)
 						.map((d) => d.dependencyKey)
@@ -2554,7 +2591,7 @@ describe('SourceControlImportService', () => {
 					},
 					importingUser,
 				);
-				await workflowDependencyRepository.removeDependenciesForWorkflow(localWorkflow.id);
+				await workflowDependencyRepository.removeDependenciesForWorkflow(localWorkflow.id, {});
 				await workflowIndexService.updateIndexForDraft(localWorkflow);
 				expect(await draftCredentialKeys(localWorkflow.id)).toEqual([oldCredentialId]);
 
@@ -2608,11 +2645,80 @@ describe('SourceControlImportService', () => {
 			});
 		});
 
+		it.each(['personal', 'team'] as const)(
+			'uses the same project for preview and import with a %s owner',
+			async (ownerType) => {
+				const importingUser = await getGlobalOwner();
+				const member = await createMember();
+				const project = await getPersonalProject(member);
+				const { id } = await createWorkflowWithHistory({ name: 'Local workflow' }, member);
+				const incomingTeam = ownerType === 'team' ? await createTeamProject() : undefined;
+				const expectedProject = incomingTeam ?? project;
+				const file = putWorkflowFile(id, {
+					...makeWorkflowImport({ id, name: 'Updated workflow' }),
+					owner: incomingTeam
+						? { type: 'team', teamId: incomingTeam.id, teamName: incomingTeam.name }
+						: { type: 'personal', personalEmail: (await createMember()).email },
+				});
+				const status = mock<SourceControlledFile>({
+					id,
+					file,
+					type: 'workflow',
+					status: 'modified',
+					owner: { type: 'personal', projectId: project.id, projectName: project.name },
+				});
+				mockPolicyEnforcementService.evaluateContentImport.mockResolvedValue({ violations: [] });
+
+				await service.previewContentImportPolicy([status], importingUser.id);
+				await service.importWorkflowFromWorkFolder([status], importingUser.id);
+
+				await expect(workflowRepository.findOneByOrFail({ id })).resolves.toMatchObject({
+					name: 'Updated workflow',
+				});
+				await expect(sharedWorkflowRepository.getWorkflowOwningProjectId(id)).resolves.toBe(
+					expectedProject.id,
+				);
+				expect(mockPolicyEnforcementService.evaluateContentImport).toHaveBeenLastCalledWith(
+					expect.objectContaining({ projectId: expectedProject.id }),
+				);
+				expect(mockPolicyEnforcementService.enforceContentImport).toHaveBeenLastCalledWith(
+					expect.objectContaining({ projectId: expectedProject.id }),
+					{ kind: 'user', user: { id: importingUser.id } },
+				);
+			},
+		);
+
+		it.each([
+			['keeps a folder of the same project', true],
+			['drops a folder of another project', false],
+		])('%s', async (_, sameProject) => {
+			const importingUser = await getGlobalOwner();
+			const [project, otherProject] = await Promise.all([
+				createTeamProject('Team'),
+				createTeamProject('Other team'),
+			]);
+			const folder = await createFolder(sameProject ? project : otherProject, { name: 'Folder' });
+			const id = generateNanoId();
+			const file = putWorkflowFile(id, {
+				...makeWorkflowImport({ id, parentFolderId: folder.id }),
+				owner: { type: 'team', teamId: project.id, teamName: project.name },
+			});
+			const status = mock<SourceControlledFile>({ id, file, type: 'workflow', status: 'created' });
+
+			await service.importWorkflowFromWorkFolder([status], importingUser.id);
+
+			const workflow = await workflowRepository.findOneOrFail({
+				where: { id },
+				relations: { parentFolder: true },
+			});
+			expect(workflow.parentFolder?.id ?? null).toBe(sameProject ? folder.id : null);
+		});
+
 		describe('archived workflows', () => {
 			it('should not preserve active state when existing workflow is archived', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
-				const versionId = nanoid();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 
 				await createWorkflowWithHistory(
 					{
@@ -2735,7 +2841,7 @@ describe('SourceControlImportService', () => {
 
 				it('does not create the team project a pull would create', async () => {
 					const importingUser = await getGlobalOwner();
-					const teamId = nanoid();
+					const teamId = generateNanoId();
 					const workflow: IWorkflowToImport = {
 						...makeWorkflowImport(),
 						owner: { type: 'team', teamId, teamName: 'Not yet here' },
@@ -2836,9 +2942,9 @@ describe('SourceControlImportService', () => {
 			});
 
 			const buildSubWorkflowChain = () => {
-				const workflowCId = nanoid();
-				const workflowBId = nanoid();
-				const workflowAId = nanoid();
+				const workflowCId = generateNanoId();
+				const workflowBId = generateNanoId();
+				const workflowAId = generateNanoId();
 
 				const workflowC = makeWorkflowImport({
 					id: workflowCId,
@@ -2862,7 +2968,7 @@ describe('SourceControlImportService', () => {
 					id: workflowAId,
 					name: 'A',
 					nodes: [
-						makeWebhookNode(nanoid()),
+						makeWebhookNode(generateNanoId()),
 						makeExecuteSubWorkflowNode('call-b', 'Call B', workflowBId),
 					],
 					connections: mainConnection('Webhook', 'Call B'),
@@ -2880,7 +2986,7 @@ describe('SourceControlImportService', () => {
 						'n8n-nodes-base.noOp',
 					]),
 				);
-				pullService = createService(mock(), Container.get(WorkflowService));
+				pullService = createService(credentialsServiceMock(), Container.get(WorkflowService));
 			});
 
 			// Clear activeVersionId and publication outbox rows before the shared afterEach
@@ -2955,9 +3061,9 @@ describe('SourceControlImportService', () => {
 			// sub-workflow must publish both instead of leaving the parent unpublished.
 			it('should keep an already-published parent published when pulling a new sub-workflow dependency', async () => {
 				const importingUser = await getGlobalOwner();
-				const parentId = nanoid();
-				const initialVersionId = nanoid();
-				const initialWebhook = makeWebhookNode(nanoid());
+				const parentId = generateNanoId();
+				const initialVersionId = generateNanoId();
+				const initialWebhook = makeWebhookNode(generateNanoId());
 
 				await createWorkflowWithHistory(
 					{
@@ -2971,7 +3077,7 @@ describe('SourceControlImportService', () => {
 				);
 				await setActiveVersion(parentId, initialVersionId);
 
-				const childId = nanoid();
+				const childId = generateNanoId();
 				const remoteChild = makeWorkflowImport({
 					id: childId,
 					name: 'Child',
@@ -2985,7 +3091,7 @@ describe('SourceControlImportService', () => {
 					id: parentId,
 					name: 'Parent',
 					nodes: [
-						makeWebhookNode(nanoid()),
+						makeWebhookNode(generateNanoId()),
 						makeExecuteSubWorkflowNode('call-child', 'Call Child', childId),
 					],
 					connections: mainConnection('Webhook', 'Call Child'),
@@ -3023,10 +3129,10 @@ describe('SourceControlImportService', () => {
 
 			it('should publish acyclic workflows and report errors for circular sub-workflow references', async () => {
 				const importingUser = await getGlobalOwner();
-				const childId = nanoid();
-				const parentId = nanoid();
-				const cycleAId = nanoid();
-				const cycleBId = nanoid();
+				const childId = generateNanoId();
+				const parentId = generateNanoId();
+				const cycleAId = generateNanoId();
+				const cycleBId = generateNanoId();
 
 				const child = makeWorkflowImport({
 					id: childId,
@@ -3041,7 +3147,7 @@ describe('SourceControlImportService', () => {
 					id: parentId,
 					name: 'Parent',
 					nodes: [
-						makeWebhookNode(nanoid()),
+						makeWebhookNode(generateNanoId()),
 						makeExecuteSubWorkflowNode('call-child', 'Call Child', childId),
 					],
 					connections: mainConnection('Webhook', 'Call Child'),
@@ -3112,7 +3218,7 @@ describe('SourceControlImportService', () => {
 				const agents = Container.get(AgentRepository);
 				const agent = hasAgent
 					? await createAgent({
-							id: nanoid(),
+							id: generateNanoId(),
 							name: 'Support',
 							projectId: project.id,
 							parentFolderId: agentFolder.id,
@@ -3151,7 +3257,11 @@ describe('SourceControlImportService', () => {
 			pullService = createService(Container.get(CredentialsService));
 		});
 
-		const credentialAttributes = () => ({ name: `credential-${nanoid()}`, data: '', type: 'test' });
+		const credentialAttributes = () => ({
+			name: `credential-${generateNanoId()}`,
+			data: '',
+			type: 'test',
+		});
 
 		it('deletes the credentials owned by a deleted team project', async () => {
 			const owner = await getGlobalOwner();

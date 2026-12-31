@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	buildCron,
+	formatScheduleInterval,
 	formatTimeOfDay,
 	parseCron,
 	summarizeSchedule,
@@ -102,5 +103,26 @@ describe('summarizeSchedule', () => {
 
 	it('returns null for a custom cron', () => {
 		expect(summarizeSchedule('*/5 9-17 * * 1-5')).toBeNull();
+	});
+});
+
+describe('formatScheduleInterval', () => {
+	const i18n = {
+		baseText: (key: string, options?: { interpolate?: Record<string, string> }) =>
+			options?.interpolate ? `${key}:${JSON.stringify(options.interpolate)}` : key,
+	};
+
+	it('uses the schedule template for builder-supported crons', () => {
+		expect(formatScheduleInterval('0 * * * *', i18n)).toBe(
+			'agents.builder.triggers.schedule.hourly',
+		);
+		expect(formatScheduleInterval('30 9 * * *', i18n)).toBe(
+			`agents.builder.triggers.schedule.daily:{"time":"${formatTimeOfDay(9, 30)}"}`,
+		);
+	});
+
+	it('describes custom crons and returns null for invalid crons', () => {
+		expect(formatScheduleInterval('*/15 * * * *', i18n)).toBe('Every 15 minutes');
+		expect(formatScheduleInterval('not a cron', i18n)).toBeNull();
 	});
 });

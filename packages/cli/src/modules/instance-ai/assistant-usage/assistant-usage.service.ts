@@ -1,6 +1,8 @@
 import type {
 	AssistantUsageDay,
 	AssistantUsageResponse,
+	AssistantUsageProjectsResponse,
+	AssistantUsageProjectsSortBy,
 	AssistantUsageUsersResponse,
 	AssistantUsageUsersSortBy,
 	InstanceAiAutoApprovalDecider,
@@ -158,6 +160,22 @@ export class AssistantUsageService {
 		return await this.repository.countByUser(
 			{ startDate, endDate, projectId },
 			{ skip, take, sortBy: query.sortBy ?? 'messages:desc' },
+			{},
+		);
+	}
+
+	async getProjects(query: {
+		startDate: Date;
+		endDate: Date;
+		skip: number;
+		take: number;
+		sortBy?: AssistantUsageProjectsSortBy;
+	}): Promise<AssistantUsageProjectsResponse> {
+		const { startDate, endDate, skip, take } = query;
+		// Tokens first: admins compare projects to share the cost of the model.
+		return await this.repository.countByProject(
+			{ startDate, endDate },
+			{ skip, take, sortBy: query.sortBy ?? 'tokens:desc' },
 			{},
 		);
 	}

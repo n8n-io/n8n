@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import {
@@ -10,6 +8,7 @@ import {
 } from './workflow-public.openapi';
 import { booleanFromString } from '../../schemas/boolean-from-string';
 import { Z } from '../../zod-class';
+import { customFieldsFilterQueryPublicSchema } from '../custom-fields/custom-field-public.dto';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
 export const WORKFLOW_LIST_SORT_FIELDS = [
@@ -51,31 +50,29 @@ export function isWorkflowListSortOrder(value: string): value is WorkflowListSor
 
 const sortByValidator = z
 	.enum(WORKFLOW_LIST_SORT_FIELDS, {
-		message: `sortBy must be one of: ${WORKFLOW_LIST_SORT_FIELDS.join(', ')}`,
+		error: `sortBy must be one of: ${WORKFLOW_LIST_SORT_FIELDS.join(', ')}`,
 	})
 	.optional()
-	.openapi(workflowListSortByOpenApi);
+	.meta(workflowListSortByOpenApi);
 
 const sortOrderValidator = z
 	.enum(WORKFLOW_LIST_SORT_ORDERS, {
-		message: `sortOrder must be one of: ${WORKFLOW_LIST_SORT_ORDERS.join(', ')}`,
+		error: `sortOrder must be one of: ${WORKFLOW_LIST_SORT_ORDERS.join(', ')}`,
 	})
 	.optional()
-	.openapi(workflowListSortOrderOpenApi);
+	.meta(workflowListSortOrderOpenApi);
 
 export class ListWorkflowsQueryDto extends Z.class({
 	...publicApiPaginationSchema,
 	cursor: z.string().optional(),
 	active: booleanFromString.optional(),
-	isArchived: booleanFromString.optional().openapi(isArchivedFilterOpenApi),
+	isArchived: booleanFromString.optional().meta(isArchivedFilterOpenApi),
 	tags: z.string().optional(),
 	name: z.string().optional(),
 	projectId: z.string().optional(),
-	excludePinnedData: booleanFromString.optional().default('false'),
-	includeParentFolder: booleanFromString
-		.optional()
-		.default('false')
-		.openapi(includeParentFolderOpenApi),
+	excludePinnedData: booleanFromString.prefault('false'),
+	includeParentFolder: booleanFromString.prefault('false').meta(includeParentFolderOpenApi),
 	sortBy: sortByValidator,
 	sortOrder: sortOrderValidator,
+	customFields: customFieldsFilterQueryPublicSchema,
 }) {}

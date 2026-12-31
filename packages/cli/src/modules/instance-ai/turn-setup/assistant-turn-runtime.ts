@@ -10,13 +10,21 @@ import type {
 	DomainAccessTracker,
 	InstanceAiContext,
 	InstanceAiEventBus,
-	ManagedBackgroundTask,
+	RunningTaskSummary,
 	OrchestrationContext,
 	SandboxConfig,
 } from '@n8n/instance-ai';
 
+import type { SystemAgentCloudBrowserJobState } from '@/modules/agents/system-agents/system-agent.types';
+
 import type { InstanceAiCloudBrowserTaskService } from '../browser/instance-ai-cloud-browser-task.service';
 import type { TemporaryWorkflowMarkers } from '../temporary-workflow-markers';
+
+/** A task that the `<running-tasks>` block shows. */
+export interface AssistantRunningTask extends RunningTaskSummary {
+	/** What the task does in the cloud browser now, when it uses one. */
+	cloudBrowserState?: SystemAgentCloudBrowserJobState;
+}
 
 /** The thread memory that the turn setup reads and the agent writes. */
 export type AssistantTurnMemory = ObservationLogObserverMemory;
@@ -84,7 +92,7 @@ export interface AssistantTurnRuntime
 	 */
 	temporaryWorkflowMarkers?: TemporaryWorkflowMarkers;
 	/** Detached background tasks of the thread that still run. */
-	getRunningBackgroundTasks?(): ManagedBackgroundTask[];
+	getRunningBackgroundTasks?(): Promise<AssistantRunningTask[]>;
 	/** Records the tokens of the helper and approval judge calls of the run as Assistant usage. */
 	recordModelUsage?: (usage: BuilderUsageItem[]) => void;
 	/** Records an action that Auto mode approved, so the user saw no card, as Assistant usage. */

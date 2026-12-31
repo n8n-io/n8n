@@ -1,5 +1,5 @@
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
-import { isUniqueConstraintError } from '@n8n/db';
+import { isUniqueConstraintError, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import { DataSource, type Repository } from '@n8n/typeorm';
@@ -65,6 +65,7 @@ describe('Knowledge collection repositories', () => {
 		return id;
 	}
 
+	/** In the project of the agent, so only the kind keeps it out of the shared lookups. */
 	async function createPrivateCollection(agentId: string): Promise<string> {
 		const id = generateNanoId();
 		await collectionTable.insert({
@@ -73,6 +74,7 @@ describe('Knowledge collection repositories', () => {
 			slug: `agent_${id}`.slice(0, 24),
 			kind: 'agent',
 			agentId,
+			projectId,
 		});
 
 		return id;
@@ -98,13 +100,13 @@ describe('Knowledge collection repositories', () => {
 			const otherProjectId = (await createTeamProject()).id;
 
 			await expect(
-				collectionRepo.findByIdAndProjectId(collectionId, projectId, {}),
+				collectionRepo.findSharedByIdAndProjectId(collectionId, projectId, {}),
 			).resolves.toMatchObject({ id: collectionId, projectId });
 			await expect(
-				collectionRepo.findByIdAndProjectId(collectionId, otherProjectId, {}),
+				collectionRepo.findSharedByIdAndProjectId(collectionId, otherProjectId, {}),
 			).resolves.toBeNull();
 			await expect(
-				collectionRepo.findByIdAndProjectId('missing', projectId, {}),
+				collectionRepo.findSharedByIdAndProjectId('missing', projectId, {}),
 			).resolves.toBeNull();
 		});
 
@@ -129,9 +131,12 @@ describe('Knowledge collection repositories', () => {
 		it('throws not found when it adds an agent that does not exist to a collection', async () => {
 			const collectionId = await createCollection();
 
-			await expect(collectionRepo.addAgent(collectionId, 'missing-agent', {})).rejects.toThrow(
-				NotFoundError,
-			);
+			await expect(
+				Container.get(TransactionRunner).run(
+					{},
+					async (ctx) => await collectionRepo.addAgent(collectionId, 'missing-agent', ctx),
+				),
+			).rejects.toThrow(NotFoundError);
 		});
 
 		describe('findSearchableByAgent', () => {
@@ -178,6 +183,31 @@ describe('Knowledge collection repositories', () => {
 					collectionRepo.findSearchableByAgent(agent.id, projectId, {}),
 				).resolves.toEqual([]);
 				expect(await collectionRepo.hasSearchableByAgent(agent.id, projectId, {})).toBe(false);
+			});
+		});
+
+		describe('countSearchableByAgent', () => {
+			it('counts only the shared collections that the project of the agent owns', async () => {
+				const agent = await createAgent({ projectId });
+				const otherProjectId = (await createTeamProject()).id;
+				const firstId = await createCollection();
+				const secondId = await createCollection();
+				const foreignId = await createCollection({ projectId: otherProjectId });
+				const privateId = await createPrivateCollection(agent.id);
+				await dependencyTable.insert(
+					[firstId, secondId, foreignId, privateId].map((knowledgeCollectionId) => ({
+						agentId: agent.id,
+						knowledgeCollectionId,
+					})),
+				);
+
+				expect(await collectionRepo.countSearchableByAgent(agent.id, projectId, {})).toBe(2);
+			});
+
+			it('is zero for an agent without links', async () => {
+				const agent = await createAgent({ projectId });
+
+				expect(await collectionRepo.countSearchableByAgent(agent.id, projectId, {})).toBe(0);
 			});
 		});
 

@@ -18,6 +18,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 jobs:
   merge-tag-to-branch:
     name: Merge release tag to ${{ inputs.target-branch }}

@@ -13,7 +13,7 @@ import {
 	type ChatNodeMessageWithButtons,
 } from 'n8n-workflow';
 import { type RawData, WebSocket } from 'ws';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ChatExecutionManager } from './chat-execution-manager';
 import {

@@ -225,6 +225,21 @@ describe('createLifecycleEventCodec', () => {
 		);
 	});
 
+	it('strips the action from the start of a spawned step over the size limit', () => {
+		const codec = createLifecycleEventCodec(mockLogger(), 512);
+		const started = {
+			...stepStarted('exec-1', 'step-1'),
+			spawnedBy: { stepId: 'step-0' },
+		};
+
+		const frameResult = codec.serialize({
+			...started,
+			actionContext: { input: 'x'.repeat(1000) },
+		} as LifecycleEvent);
+
+		expect(codec.deserialize(frameResult.frame as string)).toEqual({ ok: true, result: started });
+	});
+
 	it('still drops a completed step whose frame is over the size limit without outputs', () => {
 		const logger = mockLogger();
 		const codec = createLifecycleEventCodec(logger, 64);

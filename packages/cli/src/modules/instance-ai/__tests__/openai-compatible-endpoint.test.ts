@@ -14,7 +14,7 @@ import { Container } from '@n8n/di';
 import { applyAgentThinking } from '@n8n/instance-ai';
 import { jsonParse } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -23,6 +23,7 @@ import type { License } from '@/license';
 import type { AiService } from '@/services/ai.service';
 import type { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
+import type { AwsBedrockConnection } from '../aws-bedrock-connection';
 import type { InstanceAiCloudBrowserService } from '../browser/instance-ai-cloud-browser.service';
 import type { CustomModelEndpointConnection } from '../custom-model-endpoint-connection';
 import type { InstanceAiModelService } from '../instance-ai-model.service';
@@ -161,6 +162,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			modelUrl: '',
 			modelApiKey: '',
 			n8nSandboxServiceUrl: '',
+			permissions: '',
 		} as unknown as InstanceAiConfig,
 		deployment: { type: 'default' },
 	} as unknown as GlobalConfig;
@@ -188,6 +190,7 @@ describe('Assistant on an OpenAI-compatible endpoint saved in settings', () => {
 			mock<InstanceAiCloudBrowserService>(),
 			mock<CredentialsOverwrites>(),
 			mock<CustomModelEndpointConnection>(),
+			mock<AwsBedrockConnection>(),
 		);
 	});
 

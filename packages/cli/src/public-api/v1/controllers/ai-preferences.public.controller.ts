@@ -8,7 +8,11 @@ import {
 	UpdateAiPreferencePublicDto,
 	type AiPreferenceDto,
 } from '@n8n/api-types';
-import { AiPreferenceService } from '@n8n/backend-services';
+import {
+	AiPreferenceService,
+	encodeNextCursor,
+	resolveOffsetPagination,
+} from '@n8n/backend-services';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
 	ApiDescription,
@@ -30,10 +34,6 @@ import {
 import type { NextFunction, Request, Response } from 'express';
 
 import { apiKeyScopesSatisfy } from '@/public-api/public-api-route-resolver';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 const tags = ['AiPreference'];

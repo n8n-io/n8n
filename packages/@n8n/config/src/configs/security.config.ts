@@ -1,4 +1,4 @@
-import z from 'zod';
+import z from 'zod/v4';
 
 import {
 	contentSecurityPolicyReportOnlySchema,
@@ -32,7 +32,7 @@ const awsSystemCredentialsSdkSourcesSchema = z.string().refine(
 			.every((source) => (awsSystemCredentialSources as readonly string[]).includes(source));
 	},
 	{
-		message: `Must be 'all', 'none', or a comma-separated list of: ${awsSystemCredentialSources.join(', ')}`,
+		error: `Must be 'all', 'none', or a comma-separated list of: ${awsSystemCredentialSources.join(', ')}`,
 	},
 );
 

@@ -12,7 +12,11 @@ import { getExperimentTelemetryPayload } from '@/experiments/utils';
 
 import { RECOMMENDED_SKILLS, type RecommendedSkillId } from './recommendedSkills';
 
-export type RecommendedSkillsEntryPoint = 'empty_state' | 'create_menu' | 'agent_skill_modal';
+export type RecommendedSkillsEntryPoint =
+	| 'empty_state'
+	| 'create_menu'
+	| 'agent_skill_modal'
+	| 'mcp_server_skill_modal';
 
 /** The IDs of the skills that the user created from each recommended skill. */
 type AddedRecommendedSkills = Partial<Record<RecommendedSkillId, string[]>>;
@@ -58,7 +62,6 @@ export function useRecommendedSkillsExperiment() {
 	);
 	const treatment = computed(() => getRecommendedSkillsTreatment(currentVariant.value));
 	const showRecommendedSkills = computed(() => treatment.value !== undefined);
-	const showDiscovery = computed(() => treatment.value === RECOMMENDED_SKILLS_EXPERIMENT.discovery);
 	const hasVariant = computed(
 		() =>
 			showRecommendedSkills.value || currentVariant.value === RECOMMENDED_SKILLS_EXPERIMENT.control,
@@ -115,7 +118,6 @@ export function useRecommendedSkillsExperiment() {
 
 	return {
 		showRecommendedSkills,
-		showDiscovery,
 		hasVariant,
 		addedSkillIds,
 		trackExposure,

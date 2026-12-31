@@ -3,8 +3,6 @@ import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../fixtures/base';
 
-test.use({ capability: { env: { TEST_ISOLATION: 'form-endpoint-isolation' } } });
-
 test.describe(
 	'Form Endpoint Isolation',
 	{

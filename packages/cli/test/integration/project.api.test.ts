@@ -16,6 +16,7 @@ import type { Project } from '@n8n/db';
 import {
 	FolderRepository,
 	GLOBAL_ADMIN_ROLE,
+	GLOBAL_AGENT_ROLE,
 	ProjectRelationRepository,
 	ProjectRepository,
 	RoleMappingRuleRepository,
@@ -323,7 +324,7 @@ describe('GET /projects/sharing-candidates', () => {
 			agentsConfig.serviceAccountsEnabled = true;
 			const [owner, serviceAccount] = await Promise.all([
 				createOwner(),
-				createServiceAccountWithProject(),
+				createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 			]);
 			const team = await createTeamProject(undefined, owner);
 			const [ownerPersonal, serviceAccountPersonal] = await Promise.all([
@@ -411,7 +412,7 @@ describe('GET /projects account kind', () => {
 		agentsConfig.serviceAccountsEnabled = true;
 		const [owner, serviceAccount] = await Promise.all([
 			createOwner(),
-			createServiceAccountWithProject(),
+			createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
 		]);
 		const team = await createTeamProject();
 		const [ownerPersonal, serviceAccountPersonal] = await Promise.all([

@@ -9,6 +9,11 @@ import {
 } from './tool-adapter';
 import { CALL_TOOL_TOOL_NAME, FIND_TOOLS_TOOL_NAME } from './tool-catalog';
 import {
+	describeInvalidToolInput,
+	INVALID_TOOL_INPUT_PREFIX,
+	isInvalidToolInputError,
+} from './tool-input-error';
+import {
 	guardToolErrorForModel,
 	guardToolMessageForModel,
 	guardToolResultForModel,
@@ -143,7 +148,7 @@ export class ToolCallRunner {
 		// lifecycle end and skip re-execution.
 		const settledBlock = this.findSettledToolCall(list, toolCallId);
 		if (settledBlock) {
-			return await this.completeSettledToolCall(params, settledBlock);
+			return await this.completeSettledToolCall(params, settledBlock, builtTool);
 		}
 
 		if (isCancellation(resumeData) && !builtTool.handleCancellation) {
@@ -152,7 +157,7 @@ export class ToolCallRunner {
 			} catch {
 				return { outcome: 'retryable-error' };
 			}
-			return this.buildCancelledOutcome(params, resumeData.message);
+			return this.buildCancelledOutcome(params, builtTool, resumeData.message);
 		}
 
 		if (params.countToolCall ?? true) {
@@ -247,6 +252,7 @@ export class ToolCallRunner {
 				this.deps.onCancelled();
 				return this.buildCancelledOutcome(
 					params,
+					builtTool,
 					'Run aborted',
 					'[Tool call canceled because the run stopped]',
 				);
@@ -379,6 +385,7 @@ export class ToolCallRunner {
 	private async completeSettledToolCall(
 		params: ProcessToolCallParams,
 		settledBlock: SettledToolCall,
+		builtTool: BuiltTool,
 	): Promise<ToolCallOutcome> {
 		const settledResult =
 			settledBlock.state === 'resolved' ? settledBlock.output : settledBlock.error;
@@ -390,8 +397,13 @@ export class ToolCallRunner {
 			isError: settledBlock.state === 'rejected',
 		});
 		if (settledBlock.state === 'rejected' && !settledBlock.providerExecuted) {
+			// The AI SDK rejects a call whose input fails the schema with a long raw
+			// validation dump. Give the model a short message it can act on.
+			const error = isInvalidToolInputError(settledBlock.error)
+				? ((await describeInvalidToolInput(builtTool, settledBlock.input)) ?? settledBlock.error)
+				: settledBlock.error;
 			const guardedError = await guardToolErrorForModel(
-				settledBlock.error,
+				error,
 				this.deps.tokenCounter,
 				this.getResultStorage(params),
 			);
@@ -403,6 +415,7 @@ export class ToolCallRunner {
 	/** Record a cancelled tool call (user declined / cancelled) and build its outcome. */
 	private buildCancelledOutcome(
 		params: ProcessToolCallParams,
+		builtTool: BuiltTool,
 		userMessage: string,
 		modelOutput = `[Tool call cancelled. User said: "${userMessage}"]`,
 	): ToolCallOutcome {
@@ -417,7 +430,14 @@ export class ToolCallRunner {
 		list.setToolCallResult(toolCallId, modelOutput, { canceled: true });
 		return {
 			outcome: 'cancelled',
-			toolEntry: { tool: toolName, input, output: modelOutput, transformed: false, canceled: true },
+			toolEntry: {
+				tool: toolName,
+				...(builtTool.name !== toolName ? { dispatchedTool: builtTool.name } : {}),
+				input,
+				output: modelOutput,
+				transformed: false,
+				canceled: true,
+			},
 			modelOutput,
 			userMessage,
 			canceled: true,
@@ -446,7 +466,8 @@ export class ToolCallRunner {
 			const reason = result.schemaInvalid
 				? `Tool ${params.toolName} has an input schema that could not be compiled: ${result.error}`
 				: !dispatched && params.toolName === builtTool.name
-					? `Invalid tool input: ${result.error}`
+					? ((await describeInvalidToolInput(builtTool, params.input)) ??
+						`${INVALID_TOOL_INPUT_PREFIX} ${params.toolName}: ${result.error}`)
 					: // Dispatched calls carry no schema in the request, so return it to retry with.
 						`Invalid arguments for ${builtTool.name}: ${result.error}\nInput schema: ${JSON.stringify(
 							isZodSchema(builtTool.inputSchema)
@@ -510,7 +531,10 @@ export class ToolCallRunner {
 					const interceptor = this.deps.toolCallInterceptor;
 					// Guard the result the model receives, also when an interceptor replaces it.
 					const result = interceptor
-						? await interceptor({ tool: builtTool, toolCallId, input }, run)
+						? await interceptor(
+								{ tool: builtTool, toolCallId, input, ...(abortSignal ? { abortSignal } : {}) },
+								run,
+							)
 						: await run();
 					// Final result only: a call that suspended reports once,
 					// after resume. The after-stage check runs inside the span
@@ -634,6 +658,7 @@ export class ToolCallRunner {
 			outcome: 'success',
 			toolEntry: {
 				tool: toolName,
+				...(builtTool.name !== toolName ? { dispatchedTool: builtTool.name } : {}),
 				input,
 				output: toolResult,
 				transformed: !!builtTool.toModelOutput,

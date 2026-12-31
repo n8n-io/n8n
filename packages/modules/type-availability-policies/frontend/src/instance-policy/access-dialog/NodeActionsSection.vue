@@ -5,12 +5,15 @@ import { useI18n } from '@n8n/i18n';
 
 import TypeAccessSelect from './TypeAccessSelect.vue';
 import type { NodeActionGroup } from './nodeActions';
+import type { AccessOption } from '../../policy-access/accessOptions';
 
 defineProps<{
 	groups: NodeActionGroup[];
 	nodeName: string;
 	/** The access of the node. Every action shows it, and none can change it. */
 	access: PolicyAction | undefined;
+	/** The options of the node, so that each action names the access as the node does. */
+	options: readonly AccessOption[];
 	/** Replaces the description or the empty text, for example when another scope decides the access. */
 	notice?: string;
 }>();
@@ -46,6 +49,7 @@ const i18n = useI18n();
 					</N8nText>
 					<TypeAccessSelect
 						:model-value="access"
+						:options="options"
 						:label="action.label"
 						disabled
 						data-test-id="node-action-access"

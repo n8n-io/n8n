@@ -3,6 +3,7 @@ import { expect, type Locator } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { ROUTES } from '../config/constants';
 import { resolveFromRoot } from '../utils/path-helper';
+import { WorkflowSaves } from '../utils/workflow-saves';
 import { ConvertToSubworkflowModal } from './components/ConvertToSubworkflowModal';
 import { CredentialModal } from './components/CredentialModal';
 import { FocusPanel } from './components/FocusPanel';
@@ -19,6 +20,7 @@ export class CanvasPage extends BasePage {
 		await this.page.goto(ROUTES.NEW_WORKFLOW_PAGE);
 	}
 
+	private readonly workflowSaves = new WorkflowSaves(this.page);
 	readonly sticky = new StickyComponent(this.page);
 	readonly logsPanel = new LogsPanel(this.page.getByTestId('logs-panel'));
 	readonly manualChat = new ManualChatModal(this.page.getByTestId('canvas-chat'));
@@ -50,8 +52,11 @@ export class CanvasPage extends BasePage {
 		return this.page.locator(`[data-test-id="canvas-node"][data-node-name="${nodeName}"]`);
 	}
 
-	nodeOverflowButton(nodeName: string): Locator {
-		return this.nodeByName(nodeName).getByTestId('overflow-node-button');
+	/** Focuses the element of a node, as keyboard navigation does. */
+	async focusNode(nodeName: string): Promise<void> {
+		const node = this.nodeByName(nodeName).locator('xpath=..');
+		await node.focus();
+		await expect(node).toBeFocused();
 	}
 
 	nodeIssuesBadge(nodeName: string) {
@@ -170,7 +175,13 @@ export class CanvasPage extends BasePage {
 		await this.nodeDeleteButton(nodeName).click();
 	}
 
+	/** Waits until the edits before this call are saved. The save can end before the call. */
+	async waitForWorkflowSaved(): Promise<void> {
+		await this.workflowSaves.waitForLatest();
+	}
+
 	/**
+	 * Waits for the next save. Call it before the edit. Use `waitForWorkflowSaved` after an edit.
 	 * @param options - Configuration options for waiting for save workflow completion.
 	 * @param options.timeout - Timeout in milliseconds. Defaults to 5000ms: the 1500ms
 	 * autosave debounce plus round-trip headroom, since CI runs one n8n instance for
@@ -219,29 +230,6 @@ export class CanvasPage extends BasePage {
 
 	getRenameInput(): Locator {
 		return this.getRenamePrompt().locator('input');
-	}
-
-	/**
-	 * Get the names of all pinned nodes on the canvas.
-	 * @returns An array of node names.
-	 */
-	async getPinnedNodeNames(): Promise<string[]> {
-		const pinnedNodesLocator = this.page
-			.getByTestId('canvas-node')
-			.filter({ has: this.page.getByTestId('canvas-node-status-pinned') });
-
-		const names: string[] = [];
-		const count = await pinnedNodesLocator.count();
-
-		for (let i = 0; i < count; i++) {
-			const node = pinnedNodesLocator.nth(i);
-			const name = await node.getAttribute('data-node-name');
-			if (name) {
-				names.push(name);
-			}
-		}
-
-		return names;
 	}
 
 	async clickExecutionsTab(): Promise<void> {
@@ -319,6 +307,11 @@ export class CanvasPage extends BasePage {
 		await responsePromise;
 	}
 
+	async openUnpublishModal(): Promise<void> {
+		await this.clickByTestId('version-menu-button');
+		await this.clickByTestId('version-menu-item-unpublish');
+	}
+
 	async openShareModal(): Promise<void> {
 		await this.clickByTestId('workflow-menu');
 		await this.clickByTestId('workflow-menu-item-share');
@@ -371,6 +364,8 @@ export class CanvasPage extends BasePage {
 	async typeInTagInput(text: string): Promise<void> {
 		const input = this.page.getByTestId('workflow-tags-dropdown').locator('input').first();
 		await input.fill(text);
+		// Enter creates the tag only after the select highlights the create option
+		await expect(this.getTagDropdownItems().filter({ hasText: text })).toContainClass('hover');
 	}
 
 	async openTagManagerModal(): Promise<void> {
@@ -391,10 +386,6 @@ export class CanvasPage extends BasePage {
 
 	getTagDropdownItems(): Locator {
 		return this.getVisibleDropdown().locator('li');
-	}
-
-	getTagItemsInDropdown(): Locator {
-		return this.getVisibleDropdown().locator('[data-test-id="tag"].tag');
 	}
 
 	getTagItemInDropdownByName(name: string): Locator {
@@ -554,16 +545,6 @@ export class CanvasPage extends BasePage {
 		return this.getProductionChecklistActionItem('Track time saved');
 	}
 
-	getEvaluationsActionItem(): Locator {
-		return this.getProductionChecklistActionItem('Test reliability of AI steps');
-	}
-
-	getProductionChecklistActionCompletedIcon(index = 0): Locator {
-		return this.getProductionChecklistActionItem()
-			.nth(index)
-			.locator('svg[data-icon="circle-check"]');
-	}
-
 	async duplicateNode(nodeName: string): Promise<void> {
 		await this.nodeByName(nodeName).click({ button: 'right' });
 		await this.clickContextMenuAction('duplicate');
@@ -587,10 +568,6 @@ export class CanvasPage extends BasePage {
 
 	nodeCreatorNodeItems(): Locator {
 		return this.page.getByTestId('node-creator-item-name');
-	}
-
-	nodeCreatorNodeItem(name: string): Locator {
-		return this.nodeCreatorNodeItems().getByText(name, { exact: true });
 	}
 
 	nodeCreatorActionItems(): Locator {
@@ -634,6 +611,10 @@ export class CanvasPage extends BasePage {
 
 	canvasBody(): Locator {
 		return this.page.getByTestId('canvas');
+	}
+
+	getMinimap(): Locator {
+		return this.page.getByTestId('canvas-minimap');
 	}
 
 	toggleFocusPanelButton(): Locator {
@@ -779,17 +760,6 @@ export class CanvasPage extends BasePage {
 		await this.page.keyboard.press(keyMap[direction]);
 	}
 
-	/**
-	 * Visit the workflow page with a specific timestamp for NPS survey testing.
-	 * Uses Playwright's clock API to set a fixed time.
-	 */
-	async visitWithTimestamp(timestamp: number): Promise<void> {
-		// Set fixed time using Playwright's clock API
-		await this.page.clock.setFixedTime(timestamp);
-
-		await this.openNewWorkflow();
-	}
-
 	async openNewWorkflow() {
 		await this.page.goto(ROUTES.NEW_WORKFLOW_PAGE);
 	}
@@ -808,10 +778,6 @@ export class CanvasPage extends BasePage {
 
 	async rightClickNode(nodeName: string): Promise<void> {
 		await this.nodeByName(nodeName).click({ button: 'right' });
-	}
-
-	async rightClickCanvas(): Promise<void> {
-		await this.canvasBody().click({ button: 'right' });
 	}
 
 	getContextMenuItem(itemId: string): Locator {
@@ -903,12 +869,16 @@ export class CanvasPage extends BasePage {
 		return this.manualChat.get();
 	}
 
+	getNodeInputHandleByType(nodeName: string, endpointType: string): Locator {
+		return this.page.locator(
+			`[data-test-id="canvas-node-input-handle"][data-connection-type="${endpointType}"][data-node-name="${nodeName}"]`,
+		);
+	}
+
 	// Input plus endpoints (to add supplemental nodes to parent inputs)
 	getInputPlusEndpointByType(nodeName: string, endpointType: string) {
-		return this.page
-			.locator(
-				`[data-test-id="canvas-node-input-handle"][data-connection-type="${endpointType}"][data-node-name="${nodeName}"] [data-test-id="canvas-handle-plus"]`,
-			)
+		return this.getNodeInputHandleByType(nodeName, endpointType)
+			.getByTestId('canvas-handle-plus')
 			.first();
 	}
 
@@ -984,9 +954,7 @@ export class CanvasPage extends BasePage {
 	 */
 	async getCanvasZoomLevel(): Promise<number> {
 		return await this.page.evaluate(() => {
-			const canvasViewport = document.querySelector(
-				'.vue-flow__transformationpane.vue-flow__container',
-			);
+			const canvasViewport = document.querySelector('.vue-flow__viewport');
 			if (canvasViewport) {
 				const transform = window.getComputedStyle(canvasViewport).transform;
 				if (transform && transform !== 'none') {
@@ -1013,7 +981,7 @@ export class CanvasPage extends BasePage {
 	async waitForCanvasZoomSettled(stableFrames = 5): Promise<void> {
 		await this.page.waitForFunction(
 			(needed) => {
-				const el = document.querySelector('.vue-flow__transformationpane.vue-flow__container');
+				const el = document.querySelector('.vue-flow__viewport');
 				if (!el) return false;
 				const transform = getComputedStyle(el).transform;
 				const w = window as unknown as { n8nZoomSettle?: { last: string; count: number } };
@@ -1190,27 +1158,6 @@ export class CanvasPage extends BasePage {
 		await outputHandle.dragTo(inputHandle);
 	}
 
-	/**
-	 * Drop a node onto the canvas using Playwright's `locator.drop()` API.
-	 *
-	 * Dispatches a synthetic drop with a real DataTransfer carrying the
-	 * `nodesAndConnections` payload that `NodeView.onDragAndDrop` consumes.
-	 * Skips the NodeCreator dragstart path entirely, so tests that only care
-	 * about the resulting canvas state stay fast and deterministic.
-	 */
-	async dropNodeOnCanvas(
-		nodeType: string,
-		position: { x: number; y: number } = { x: 400, y: 400 },
-	): Promise<void> {
-		const payload = JSON.stringify({
-			nodes: [{ type: nodeType, openDetail: false }],
-			connections: [],
-		});
-		await this.canvasPane()
-			.locator('.vue-flow')
-			.drop({ data: { nodesAndConnections: payload } }, { position });
-	}
-
 	getConnectionLabelBetweenNodes(sourceNode: string, targetNode: string): Locator {
 		return this.page.locator(
 			`[data-test-id="edge-label"][data-source-node-name="${sourceNode}"][data-target-node-name="${targetNode}"]`,
@@ -1334,37 +1281,6 @@ export class CanvasPage extends BasePage {
 		await this.page.mouse.down();
 		await this.page.mouse.move(startX + deltaX, startY + deltaY, { steps: 10 });
 		await this.page.mouse.up();
-	}
-
-	async editNodeGroupTitle(oldTitle: string, newTitle: string, commit: 'enter' | 'blur' = 'enter') {
-		const group = await this.lockNodeGroupByTitle(oldTitle);
-		// Scope to the title: an expanded group also renders a description inline edit.
-		const title = group.getByTestId('canvas-node-group-title');
-		await title.getByTestId('inline-edit-preview').click();
-		const input = title.getByTestId('inline-edit-input');
-		await input.fill(newTitle);
-		if (commit === 'enter') {
-			await input.press('Enter');
-		} else {
-			await this.canvasPane().click({ position: { x: 5, y: 5 } });
-		}
-	}
-
-	async cancelNodeGroupTitleEdit(title: string) {
-		const group = await this.lockNodeGroupByTitle(title);
-		const titleEl = group.getByTestId('canvas-node-group-title');
-		await titleEl.getByTestId('inline-edit-preview').click();
-		const input = titleEl.getByTestId('inline-edit-input');
-		await input.fill('temporary');
-		await input.press('Escape');
-	}
-
-	// Resolve a node group to a locator keyed by data-group-id so it stays
-	// stable even when the title text changes during edit mode.
-	private async lockNodeGroupByTitle(title: string): Promise<Locator> {
-		const groupId = await this.getNodeGroupByTitle(title).getAttribute('data-group-id');
-		if (!groupId) throw new Error(`Node group with title "${title}" not found`);
-		return this.page.locator(`[data-test-id="canvas-node-group"][data-group-id="${groupId}"]`);
 	}
 
 	groupToggleButton(title: string): Locator {

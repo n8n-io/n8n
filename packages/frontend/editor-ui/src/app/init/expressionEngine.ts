@@ -1,6 +1,8 @@
 import type { FrontendSettings } from '@n8n/api-types';
 import { Expression } from 'n8n-workflow';
 
+import { loadLegacyExpressionEvaluator } from './legacyExpressionEvaluator';
+
 /**
  * Set up the editor's expression engine from the backend settings payload.
  *
@@ -8,17 +10,25 @@ import { Expression } from 'n8n-workflow';
  * image serves either engine. It is independent of the backend's own
  * `N8N_EXPRESSION_ENGINE`: the editor can evaluate with quickjs while the
  * backend evaluates with vm. `vm` is not an option here — isolated-vm is a
- * native module — so anything other than `quickjs` leaves the legacy evaluator
- * in place.
+ * native module.
  *
- * A failure to load the engine leaves `Expression` without an evaluator, which
- * falls back to the legacy path rather than breaking the editor. Under a policy
- * that denies `'wasm-unsafe-eval'` the WASM module cannot instantiate, and this
- * is the path that keeps the editor usable.
+ * `legacy` loads the legacy evaluator. It is not in the editor until then, so
+ * without an engine each expression throws `ExpressionEngineError`
+ * (`not_started`).
+ *
+ * A failure to load the engine leaves `Expression` with `quickjs` selected and
+ * no evaluator. Native evaluation still resolves simple previews, and
+ * non-native expressions throw `ExpressionEngineError` (`not_started`) instead
+ * of falling back to the legacy evaluator.
  */
 export async function initializeExpressionEngine(
 	engine: FrontendSettings['expressionEngine'] | undefined,
 ): Promise<void> {
+	if (engine === 'legacy') {
+		await loadLegacyExpressionEvaluator();
+		return;
+	}
+
 	if (engine !== 'quickjs') return;
 
 	// Called once when the app boots and again from the login hook, because a
@@ -36,6 +46,13 @@ export async function initializeExpressionEngine(
 let quickJsEngineStart: Promise<void> | undefined;
 
 async function startQuickJsEngine(): Promise<void> {
+	// Record the selected engine before the bundle loads so a failed import does
+	// not leave the legacy evaluator in place for non-native expressions.
+	Expression.setExpressionEngine('quickjs');
+	// Native evaluation needs no engine. Turn it on before the bundle loads so
+	// simple previews still work when the import or WASM start fails.
+	Expression.setNativeEvaluation(true);
+
 	// The bridge needs the runtime bundle as a string: the browser has no
 	// node:fs to read it from disk. Imported here rather than at module scope so
 	// the ~470KB asset is only fetched when the engine is enabled. The

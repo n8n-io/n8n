@@ -63,6 +63,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useKeyboardNavigation } from './useKeyboardNavigation';
 
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type { NodeConnectionType, INodeFilter } from 'n8n-workflow';
 
@@ -113,6 +114,8 @@ export interface ViewStack {
 	connectionType?: NodeConnectionType;
 	sections?: string[] | NodeViewItemSection[];
 	communityNodeDetails?: CommunityNodeDetails;
+	/** List restricted nodes last and locked, instead of hiding them. Lists opened from this one inherit it. */
+	showRestrictedNodes?: boolean;
 }
 
 const nodePopularityMap = Object.values(nodePopularity).reduce((acc, node) => {
@@ -183,17 +186,17 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		}
 
 		// baselineItems stays unfiltered: it is also the search base, where restricted types stay findable.
-		const browseItems = withoutRestrictedNodes(stack.baselineItems, isNodeItemRestricted);
+		const browseItems = stack.showRestrictedNodes
+			? stack.baselineItems
+			: withoutRestrictedNodes(stack.baselineItems, isNodeItemRestricted);
 
 		// Surface n8n Connect-powered nodes in a dedicated section at the top,
 		// extracted before grouping so they don't also land in the AI sections
-		if (showsAiGatewaySection(stack)) {
-			const extracted = extractAiGatewaySection(browseItems);
-			if (extracted) {
-				return finalizeItems([extracted.section, ...groupIfAiNodes(extracted.rest, stack, true)]);
-			}
-		}
-		return finalizeItems(groupIfAiNodes(browseItems, stack, true));
+		const extracted = showsAiGatewaySection(stack) ? extractAiGatewaySection(browseItems) : null;
+		const items = extracted
+			? [extracted.section, ...groupIfAiNodes(extracted.rest, stack, true)]
+			: groupIfAiNodes(browseItems, stack, true);
+		return finalizeItems(sinkRestrictedNodesLast(items, isNodeItemRestricted));
 	});
 
 	const activeViewStack = computed<ViewStack>(() => {
@@ -322,7 +325,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 	// above the registry-derived servers, with a divider in between.
 	function withMcpClientToolFirst(items: INodeCreateElement[]): INodeCreateElement[] {
 		const clientTool = items.find((item) => item.key === AI_MCP_TOOL_NODE_TYPE);
-		if (!clientTool) return items;
+		if (!clientTool || isNodeItemRestricted(AI_MCP_TOOL_NODE_TYPE)) return items;
 
 		const rest = items.filter((item) => item.key !== AI_MCP_TOOL_NODE_TYPE);
 		const clientToolSection: SectionCreateElement = {
@@ -512,6 +515,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 					: undefined,
 				panelClass: relatedAIView?.properties.panelClass,
 				connectionType,
+				showRestrictedNodes: true,
 				baseFilter: (i: INodeCreateElement) => {
 					const displayNode = nodesByConnectionType[connectionType].includes(i.key);
 
@@ -642,6 +646,8 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 			rootView,
 			// Root search should include all nodes and command items.
 			searchItems: getNodeCreatorSearchItems(nodeCreatorStore.mergedNodes, view.items),
+			// A root view opens the main panel, even on top of a sub-node slot list.
+			showRestrictedNodes: false,
 		};
 	}
 
@@ -722,6 +728,7 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 		if (options.resetStacks) {
 			resetViewStacks();
 		}
+		const inherited = getLastActiveStack()?.showRestrictedNodes;
 
 		if (activeViewStack.value.uuid) {
 			updateCurrentViewStack({ activeIndex: getActiveItemIndex() });
@@ -729,12 +736,19 @@ export const useViewStacks = defineStore('nodeCreatorViewStacks', () => {
 
 		const newStackUuid = uuid();
 		viewStacks.value.push({
+			showRestrictedNodes: inherited,
 			...stack,
 			uuid: newStackUuid,
 			transitionDirection: options.transitionDirection ?? 'in',
 			activeIndex: 0,
 		});
 		setStackBaselineItems();
+
+		// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+		if (stack.rootView === TRIGGER_NODE_CREATOR_VIEW) {
+			useTriggerPickerScheduleFirstStore().trackExposed();
+		}
+		// EOF Experiment cleanup
 	}
 
 	function popViewStack() {

@@ -1,7 +1,8 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import { PROJECT_ROOT } from 'n8n-workflow';
 
 import { ProjectService } from '@/services/project.service.ee';
@@ -82,6 +83,15 @@ export class WorkflowImporter {
 			projectPendingCreation?: boolean;
 		},
 	): Promise<WorkflowImportPlan> {
+		// Every source id, not only creates: the lineage column stores it on any policy.
+		// Checked at plan time, so preview fails and apply stops before any write.
+		const invalidIds = prepared.flatMap(({ sourceWorkflowId }) =>
+			isValidSourceWorkflowId(sourceWorkflowId) ? [] : [sourceWorkflowId],
+		);
+		if (invalidIds.length > 0) {
+			throw new BadRequestError(`Invalid workflow ids in package: ${invalidIds.join(', ')}`);
+		}
+
 		const { matches: existingBySourceWorkflowId, lineageConflicts } =
 			await this.workflowImportMatchService.findBySourceWorkflowIds(
 				context.projectId,
@@ -471,9 +481,9 @@ function unresolvedCredentialIds({
 }
 
 /**
- * Mutates node credential ids on `entity` using the resolved import binding map. A package
- * workflow holds no credential name, and a reference that stays unresolved has no credential to
- * read the name from, so it takes the name of its requirement row.
+ * Mutates node credential ids on `entity` using the resolved import binding map. A reference that
+ * stays unresolved has no credential to read the name from, so it takes the name of its
+ * requirement row. An older package workflow holds no credential name.
  */
 function applyCredentialBindingsInPlace(
 	entity: WorkflowEntity,

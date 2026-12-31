@@ -72,7 +72,10 @@ vi.mock('@/app/stores/workflowExecutionState.store', async (importOriginal) => {
 			// Plain accessor (not `computed`) so per-test reassignment of the
 			// non-reactive holder is always picked up.
 			get value() {
-				return { activeExecutionRunData: mockInjectedRunData.value };
+				return {
+					activeExecutionRunData: mockInjectedRunData.value,
+					clearActiveNodeExecutionData: vi.fn(),
+				};
 			},
 		})),
 	};
@@ -97,6 +100,28 @@ describe('useNodeHelpers()', () => {
 		for (const key of Object.keys(mockDocumentStoreUsedCredentials)) {
 			delete mockDocumentStoreUsedCredentials[key];
 		}
+	});
+
+	describe('disableNodes()', () => {
+		const disabledNode = createTestNode({ name: 'Disabled', disabled: true });
+		const enabledNode = createTestNode({ name: 'Enabled', disabled: false });
+
+		it('should disable only the enabled nodes of a mixed selection', () => {
+			useNodeHelpers().disableNodes([disabledNode, enabledNode]);
+
+			expect(mockDocumentStore.updateNodeProperties.mock.calls).toEqual([
+				[{ name: 'Enabled', properties: { disabled: true } }],
+			]);
+		});
+
+		it('should enable all nodes when each node of the selection is disabled', () => {
+			useNodeHelpers().disableNodes([disabledNode, { ...enabledNode, disabled: true }]);
+
+			expect(mockDocumentStore.updateNodeProperties.mock.calls).toEqual([
+				[{ name: 'Disabled', properties: { disabled: false } }],
+				[{ name: 'Enabled', properties: { disabled: false } }],
+			]);
+		});
 	});
 
 	describe('isNodeExecutable()', () => {

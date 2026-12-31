@@ -9,7 +9,7 @@ import { z } from 'zod';
 import {
 	EMPTY_ASSISTANT_MENTION_COUNTS,
 	type AssistantMentionCounts,
-	type AssistantMentionItem,
+	type AssistantMentionKind,
 } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
 
@@ -71,7 +71,9 @@ export function countStagedAttachments(staged: readonly StagedChip[]): number {
 }
 
 /** Mentions by kind, plus a total. */
-export function countMentions(items: readonly AssistantMentionItem[]): AssistantMentionCounts {
+export function countMentions(
+	items: ReadonlyArray<{ kind: AssistantMentionKind }>,
+): AssistantMentionCounts {
 	const counts: AssistantMentionCounts = { ...EMPTY_ASSISTANT_MENTION_COUNTS };
 	for (const item of items) {
 		counts[item.kind]++;

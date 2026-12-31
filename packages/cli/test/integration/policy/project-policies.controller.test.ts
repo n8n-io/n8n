@@ -14,12 +14,14 @@ import { EventService } from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import { ProjectRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import {
 	CREDENTIAL_TYPES_KIND,
 	NODE_TYPES_KIND,
 } from '@/modules/type-availability-policies/constants';
+import { TypeAvailabilityPolicyScope } from '@/modules/type-availability-policies/database/entities/type-availability-policy-scope.entity';
 import { TypeAvailabilityPolicyScopeRepository } from '@/modules/type-availability-policies/database/repositories/type-availability-policy-scope.repository';
 import { HiddenNodeTypes } from '@/modules/type-availability-policies/hidden-node-types';
 import { TypeAvailabilityPolicyService } from '@/modules/type-availability-policies/type-availability-policy.service';
@@ -112,10 +114,9 @@ const entryFor = (projects: ProjectPolicySummary[], projectId: string) =>
 	projects.find((project) => project.projectId === projectId);
 
 async function setUpdatedAt(scopeId: string, isoDate: string) {
-	await Container.get(TypeAvailabilityPolicyScopeRepository).update(
-		{ id: scopeId },
-		{ updatedAt: new Date(isoDate) },
-	);
+	await Container.get(DataSource)
+		.getRepository(TypeAvailabilityPolicyScope)
+		.update({ id: scopeId }, { updatedAt: new Date(isoDate) });
 }
 
 /** SQLite stores `updatedAt` to the second, so an edit must start from a clearly older value. */

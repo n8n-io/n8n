@@ -19,6 +19,11 @@ import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import type { FolderShortInfo } from '@/features/core/folders/folders.types';
 
 import { useToast } from '@n8n/composables/useToast';
+
+defineProps<{
+	showExecutionsMenu?: boolean;
+}>();
+
 const router = useRouter();
 const route = useRoute();
 const locale = useI18n();
@@ -34,7 +39,7 @@ const settingsStore = useSettingsStore();
 
 const activeHeaderTab = ref(MAIN_HEADER_TABS.WORKFLOW);
 const workflowToReturnTo = ref('');
-const executionToReturnTo = ref('');
+const executionToReturnTo = ref<{ workflowId: string; executionId: string } | null>(null);
 const dirtyState = ref(false);
 
 // Track the routes that are used for the tabs
@@ -128,9 +133,13 @@ function syncTabsWithRoute(to: RouteLocation, from?: RouteLocation): void {
 	if (
 		from?.name === VIEWS.EXECUTION_PREVIEW &&
 		to.params.workflowId === from.params.workflowId &&
+		typeof from.params.workflowId === 'string' &&
 		typeof from.params.executionId === 'string'
 	) {
-		executionToReturnTo.value = from.params.executionId;
+		executionToReturnTo.value = {
+			workflowId: from.params.workflowId,
+			executionId: from.params.executionId,
+		};
 	}
 }
 
@@ -186,8 +195,23 @@ async function navigateToWorkflowView(openInNewTab: boolean) {
 	}
 }
 
+// The header stays mounted when the user switches workflows, so the remembered
+// execution can belong to another workflow. Use it only for the current workflow.
+function getExecutionIdToReturnTo(): string | undefined {
+	const activeExecution = executionsStore.activeExecution;
+	if (activeExecution?.id && activeExecution.workflowId === workflowId.value) {
+		return activeExecution.id;
+	}
+
+	if (executionToReturnTo.value?.workflowId === workflowId.value) {
+		return executionToReturnTo.value.executionId;
+	}
+
+	return undefined;
+}
+
 async function navigateToExecutionsView(openInNewTab: boolean) {
-	const executionToReturnToValue = executionsStore.activeExecution?.id || executionToReturnTo.value;
+	const executionToReturnToValue = getExecutionIdToReturnTo();
 
 	const routeToNavigateTo: RouteLocationRaw = executionToReturnToValue
 		? {
@@ -270,6 +294,7 @@ async function onWorkflowDeactivated() {
 						:current-folder="parentFolderForBreadcrumbs"
 						:is-archived="workflowIsArchived"
 						:description="workflowDescription"
+						:show-executions-menu="showExecutionsMenu"
 						@workflow:deactivated="onWorkflowDeactivated"
 					/>
 				</div>

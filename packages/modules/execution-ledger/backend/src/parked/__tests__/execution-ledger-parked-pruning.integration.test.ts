@@ -6,17 +6,12 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
-import { ledgerRow } from '../../__tests__/ledger-rows';
+import { rawRow } from '../../__tests__/ledger-rows';
 import { ExecutionLedgerParkedEntity } from '../../database/entities/execution-ledger-parked.entity';
 import type { RawLedgerRow } from '../../database/ledger-row.parser';
 import { ExecutionLedgerParkedRepository } from '../../database/repositories/execution-ledger-parked.repository';
 import { ExecutionLedgerConfig } from '../../execution-ledger.config';
 import { ExecutionLedgerParkedPruningTask } from '../execution-ledger-parked-pruning.task';
-
-const rawRow = (id: number, occurredAt: Date): RawLedgerRow => ({
-	id: String(id),
-	...ledgerRow({ executionId: `exec-${id}`, occurredAt }),
-});
 
 describe('ExecutionLedgerParkedPruningTask (integration)', () => {
 	let parkedRepository: ExecutionLedgerParkedRepository;
@@ -61,20 +56,19 @@ describe('ExecutionLedgerParkedPruningTask (integration)', () => {
 		const scopedLogger = mock<Logger>();
 		const logger = mock<Logger>({ scoped: vi.fn().mockReturnValue(scopedLogger) });
 
-		// Cutoff for 2026-11-25 with 31-day retention is 2026-10-25T00:00:00.000Z.
-		// park() stamps parkedAt = now (recent), proving prune filters by occurredAt, not parkedAt.
+		// park() stamps parkedAt = now, so these rows are pruned by occurredAt only.
 		await park('workflow_statistics', [
-			rawRow(1, new Date('2026-10-24T23:59:59.999Z')),
-			rawRow(2, new Date('2026-10-25T00:00:00.000Z')),
-			rawRow(3, new Date('2026-11-20T12:00:00.000Z')),
+			rawRow(1, { occurredAt: new Date('2026-10-24T23:59:59.999Z') }),
+			rawRow(2, { occurredAt: new Date('2026-10-25T00:00:00.000Z') }),
+			rawRow(3, { occurredAt: new Date('2026-11-20T12:00:00.000Z') }),
 		]);
 		await park('removed_step', [
-			rawRow(4, new Date('2026-10-01T00:00:00.000Z')),
-			rawRow(5, new Date('2026-11-01T00:00:00.000Z')),
+			rawRow(4, { occurredAt: new Date('2026-10-01T00:00:00.000Z') }),
+			rawRow(5, { occurredAt: new Date('2026-11-01T00:00:00.000Z') }),
 		]);
 		await park(UNREADABLE_ROWS_STEP, [
-			rawRow(6, new Date('2026-10-20T00:00:00.000Z')),
-			rawRow(7, new Date('2026-11-10T00:00:00.000Z')),
+			rawRow(6, { occurredAt: new Date('2026-10-20T00:00:00.000Z') }),
+			rawRow(7, { occurredAt: new Date('2026-11-10T00:00:00.000Z') }),
 		]);
 
 		vi.useFakeTimers();

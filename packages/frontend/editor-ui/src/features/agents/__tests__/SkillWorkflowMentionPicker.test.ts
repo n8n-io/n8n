@@ -162,11 +162,15 @@ describe('SkillWorkflowMentionPicker', () => {
 			expect(wrapper.find('[data-testid="skill-workflow-mention-added"]').exists()).toBe(true);
 		});
 
-		it('gives focus back to the add button when it closes', () => {
-			searchWorkflows.mockResolvedValue([]);
+		it('gives focus back to the add button when dismissed, but not when a workflow is chosen', async () => {
+			searchWorkflows.mockResolvedValue([{ id: 'wf1', name: 'Weekly report' }]);
 			const { menu } = mountPicker();
+			await flushPromises();
 
 			expect(menu().props('suppressCloseAutoFocus')).toBe(false);
+			expect(workflowItems(menu().props('items'))).toEqual([
+				expect.objectContaining({ id: 'wf1', suppressCloseAutoFocus: true }),
+			]);
 		});
 
 		it('does not search when the closing menu clears its search field', async () => {

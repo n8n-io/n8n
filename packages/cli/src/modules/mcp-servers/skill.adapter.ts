@@ -7,7 +7,7 @@ import {
 	type SkillFileContents,
 	type SkillListItem,
 } from '@n8n/backend-module-mcp-servers';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import {
@@ -53,6 +53,11 @@ export class SkillAdapter extends SkillPort {
 			return new Map(skillIds.map((id) => [id, { available: false, reason: 'deleted' }]));
 		}
 		return await this.skillService.checkForMcpServer(projectId, skillIds, reader);
+	}
+
+	async liveVersionIds(skillIds: string[], ctx: OperationContext): Promise<Map<string, string>> {
+		if (!this.skillsActive) return new Map();
+		return await this.skillService.latestVersionIdsForMcpServer(skillIds, ctx);
 	}
 
 	async search(

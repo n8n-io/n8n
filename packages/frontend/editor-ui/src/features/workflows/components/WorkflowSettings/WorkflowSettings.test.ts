@@ -307,30 +307,6 @@ describe('WorkflowSettingsVue', () => {
 		expect(getByTestId('workflow-caller-policy')).toBeVisible();
 	});
 
-	it('spaces selected-workflow IDs like the other settings (LIGO-866)', async () => {
-		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
-		workflowDocumentStore.setSettings({ callerPolicy: 'workflowsFromAList' });
-		const { getByTestId } = createComponent({ pinia });
-
-		await flushPromises();
-
-		const settings = getByTestId('workflow-settings-dialog');
-		const timezoneRow = getByTestId('workflow-settings-timezone').closest('.el-row');
-		const callerPolicyRow = getByTestId('workflow-caller-policy-select').closest('.el-row');
-		const callerIdsRow = getByTestId('workflow-caller-policy-workflow-ids').closest('.el-row');
-
-		// LIGO-866: The dialog's vertical gap only applies to direct children.
-		expect(timezoneRow?.parentElement).toBe(settings);
-		expect(
-			callerIdsRow?.parentElement === settings,
-			'workflow IDs must receive the dialog gap',
-		).toBe(true);
-		expect(
-			callerPolicyRow?.parentElement === settings,
-			'caller policy must receive the dialog gap',
-		).toBe(true);
-	});
-
 	it('should lock caller policy to none when executeWorkflow is excluded', async () => {
 		settingsStore.settings.enterprise[EnterpriseEditionFeature.Sharing] = true;
 		vi.mocked(useNodeTypesStore().isNodeTypeUnavailable).mockImplementation(
@@ -476,6 +452,62 @@ describe('WorkflowSettingsVue', () => {
 					query: undefined,
 				}),
 			);
+		});
+
+		it('should show the settings while the error workflows load', async () => {
+			workflowDocumentStore.setSettings({
+				executionOrder: 'v1',
+				errorWorkflow: '1',
+				callerPolicy: 'workflowsFromAList',
+				callerIds: '1234',
+			});
+			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
+			// The list of error workflows does not arrive. The lookup of the selected workflow does.
+			searchWorkflowsSpy.mockImplementation(async ({ ids }) =>
+				ids ? [selectedWorkflow] : await new Promise(() => {}),
+			);
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			// The dialog fills this field only after it leaves its loading state.
+			expect(getByTestId('workflow-caller-policy-workflow-ids')).toHaveValue('1234');
+			// The field shows the name of the selected workflow, not its id.
+			expect(within(getByTestId('error-workflow')).getByRole('combobox')).toHaveValue(
+				'Test Workflow',
+			);
+			expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ ids: ['1'], select: ['id', 'name', 'active'] }),
+			);
+		});
+
+		it('should keep the selected workflow when a search result does not contain it', async () => {
+			workflowDocumentStore.setSettings({ executionOrder: 'v1', errorWorkflow: '1' });
+			const selectedWorkflow = createTestWorkflow({ id: '1', name: 'Test Workflow', active: true });
+			const otherWorkflow = createTestWorkflow({ id: '2', name: 'Other Workflow', active: true });
+			// The first list does not arrive before the user types.
+			searchWorkflowsSpy.mockImplementation(async ({ ids, query }) => {
+				if (ids) return [selectedWorkflow];
+				if (query) return [otherWorkflow];
+				return await new Promise(() => {});
+			});
+
+			const { getByTestId } = createComponent({ pinia });
+			await flushPromises();
+
+			const input = within(getByTestId('error-workflow')).getByRole('combobox');
+			await userEvent.type(input, 'Other');
+			await vi.waitFor(() =>
+				expect(searchWorkflowsSpy).toHaveBeenCalledWith(
+					expect.objectContaining({ query: 'Other' }),
+				),
+			);
+			await flushPromises();
+			// Abandon the search.
+			await userEvent.keyboard('{Escape}');
+			input.blur();
+
+			await vi.waitFor(() => expect(input).toHaveValue('Test Workflow'));
 		});
 
 		it('shows the placeholder when no error workflow is set and saves that as no workflow', async () => {
@@ -754,18 +786,6 @@ describe('WorkflowSettingsVue', () => {
 			);
 		};
 
-		it('should render the engine type row as the first row, directly above Execution Logic', async () => {
-			const { getByTestId } = createComponent({ pinia });
-			await flushPromises();
-
-			const row = getByTestId('workflow-settings-engine-type');
-			expect(row.parentElement).toBe(getByTestId('workflow-settings-dialog'));
-			expect(row.previousElementSibling).toBeNull();
-			expect(
-				row.nextElementSibling?.querySelector('[data-test-id="workflow-settings-execution-order"]'),
-			).not.toBeNull();
-		});
-
 		it('should not render the engine type row when the engine-v2 module is inactive', async () => {
 			deactivateEngineV2Module();
 
@@ -902,7 +922,11 @@ describe('WorkflowSettingsVue', () => {
 				message: 'Redaction.',
 			};
 			// Two reasons on one node and one on the workflow: two issues.
-			const reasons = [nodeReason('RETRY_ON_FAIL'), nodeReason('EXECUTE_ONCE'), workflowReason];
+			const reasons = [
+				nodeReason('RETRY_ON_FAIL'),
+				nodeReason('CONTINUE_ERROR_OUTPUT'),
+				workflowReason,
+			];
 
 			async function selectEngine(getByTestId: (id: string) => HTMLElement, engine: 'v1' | 'v2') {
 				const dropdownItems = await getDropdownItems(
@@ -1611,14 +1635,14 @@ describe('WorkflowSettingsVue', () => {
 			await userEvent.keyboard('{Enter}');
 			await flushPromises();
 
-			await waitFor(() => {
-				const combobox = within(getByTestId('workflow-settings-credential-resolver')).getByRole(
-					'combobox',
-				);
-				expect(combobox).toHaveValue('N8n Resolver');
-				expect(combobox).toHaveFocus();
-				expect(combobox).toHaveAttribute('aria-expanded', 'false');
+			const combobox = await waitFor(() => {
+				const resolver = within(getByTestId('workflow-settings-credential-resolver'));
+				const input = resolver.getByRole('combobox', { expanded: false });
+				expect(input).toHaveFocus();
+				return input;
 			});
+			expect(combobox).toHaveValue('N8n Resolver');
+			expect(combobox).toHaveAttribute('aria-expanded', 'false');
 		});
 
 		it('should save with empty credentialResolverId when switching back to the system resolver', async () => {

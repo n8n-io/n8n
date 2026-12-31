@@ -124,6 +124,35 @@ describe('InstanceAiMessage', () => {
 		},
 	);
 
+	it.each([
+		{ pending: true as const, shownAgentChips: 0 },
+		{ pending: undefined, shownAgentChips: 1 },
+	])(
+		'shows $shownAgentChips agent chip(s) next to a file when the agent pending flag is $pending',
+		({ pending, shownAgentChips }) => {
+			const { getByTitle, queryAllByTestId } = renderComponent({
+				props: {
+					message: makeMessage({
+						role: 'user',
+						content: 'Build an agent from this file',
+						attachments: [
+							{
+								type: 'file',
+								fileName: 'agent-config.json',
+								mimeType: 'application/json',
+								data: 'e30=',
+							},
+							{ type: 'agent', id: 'agent-1', projectId: 'project-1', name: 'Agent', pending },
+						],
+					}),
+				},
+			});
+
+			expect(getByTitle('agent-config.json')).toBeInTheDocument();
+			expect(queryAllByTestId('attachment-preview-resource')).toHaveLength(shownAgentChips);
+		},
+	);
+
 	it('should render assistant message with assistant wrapper', () => {
 		const { getByTestId, queryByTestId } = renderComponent({
 			props: {

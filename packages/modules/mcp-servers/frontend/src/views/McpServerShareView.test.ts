@@ -96,7 +96,7 @@ describe('McpServerShareView', () => {
 			expect(screen.getByTestId('mcp-share-who').querySelector('strong')).toHaveTextContent(
 				'Marketing',
 			);
-			expect(screen.getByTestId('mcp-client-setup')).toBeInTheDocument();
+			expect(screen.getByTestId('mcp-client-setup-picker-trigger')).toHaveTextContent('Claude.ai');
 			expect(screen.queryByTestId('mcp-share-tools')).not.toBeInTheDocument();
 			expect(screen.queryByText('Pipeline numbers for the sales team.')).not.toBeInTheDocument();
 		});
@@ -191,6 +191,17 @@ describe('McpServerShareView', () => {
 			expect.anything(),
 			'support-tools',
 		);
+	});
+
+	it('shows the unpublished message instead of client setup', async () => {
+		api.getMcpServerPublicShare.mockRejectedValue(
+			new ResponseError('Not found', { httpStatusCode: 404, meta: { reason: 'unpublished' } }),
+		);
+
+		renderComponent();
+
+		expect(await screen.findByText('This server is not published yet.')).toBeInTheDocument();
+		expect(screen.queryByTestId('mcp-client-setup')).not.toBeInTheDocument();
 	});
 
 	it('shows "not found" for an unknown server', async () => {

@@ -2,6 +2,7 @@ import type { NumberFieldRootProps, NumberFieldRootEmits } from 'reka-ui';
 
 export type InputNumberSize = 'mini' | 'small' | 'medium' | 'large' | 'xlarge';
 export type InputNumberControlsPosition = 'both' | 'right';
+export type InputNumberAlign = 'start' | 'end';
 
 export type InputNumberProps = Omit<NumberFieldRootProps, 'formatOptions'> & {
 	size?: InputNumberSize;
@@ -12,6 +13,7 @@ export type InputNumberProps = Omit<NumberFieldRootProps, 'formatOptions'> & {
 	controls?: boolean;
 	controlsPosition?: InputNumberControlsPosition;
 	placeholder?: string;
+	align?: InputNumberAlign;
 };
 
 export type InputNumberEmits = NumberFieldRootEmits & {
@@ -30,8 +32,9 @@ export type InputNumberControlSlotProps = {
 };
 
 export type InputNumberSlots = {
-	/** Content shown inside the input, before the number (e.g. a currency symbol). */
 	prefix?: () => unknown;
+	/** Content shown inside the input, after the number (e.g. a unit or a button). The caller styles it. */
+	suffix?: () => unknown;
 	/** Fully custom increment control. Default: button with plus/chevron icon. */
 	increment?: (props: InputNumberControlSlotProps) => unknown;
 	/** Fully custom decrement control. Default: button with minus/chevron icon. */

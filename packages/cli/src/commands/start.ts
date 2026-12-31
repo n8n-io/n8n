@@ -9,12 +9,11 @@ import {
 	PushProxy,
 	Subscriber,
 } from '@n8n/backend-services';
-import { HTML_NONCE_PLACEHOLDER, LICENSE_FEATURES } from '@n8n/constants';
+import { HTML_NONCE_PLACEHOLDER, LICENSE_FEATURES, Time } from '@n8n/constants';
 import {
 	AuthRolesService,
 	DeploymentKeyRepository,
 	ExecutionRepository,
-	FoldStepRegistry,
 	SettingsRepository,
 } from '@n8n/db';
 import { Command } from '@n8n/decorators';
@@ -22,25 +21,24 @@ import { Container } from '@n8n/di';
 import { McpServer } from '@n8n/n8n-nodes-langchain/mcp/core';
 import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
-import { createReadStream, createWriteStream, existsSync } from 'fs';
-import { mkdir } from 'fs/promises';
+import { existsSync } from 'fs';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { BinaryDataConfig } from 'n8n-core';
 import { jsonParse } from 'n8n-workflow';
 import path from 'path';
-import replaceStream from 'replacestream';
-import { pipeline } from 'stream/promises';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import config from '@/config';
-import { EDITOR_UI_DIST_DIR, N8N_VERSION } from '@/constants';
+import { EDITOR_UI_DIST_DIR, N8N_RELEASE_DATE, N8N_VERSION } from '@/constants';
 import { CrashLoopRecovery } from '@/crash-loop/crash-loop-recovery';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { DeprecationService } from '@/deprecation/deprecation.service';
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { Push } from '@/push';
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
@@ -48,6 +46,7 @@ import { DurableScheduler } from '@/scheduling/durable-scheduler';
 import { PollJobProvider } from '@/scheduling/poll-trigger-node/poll-job-provider';
 import { mainSystemTasks } from '@/scheduling/system-tasks/main-system-tasks';
 import { Server } from '@/server';
+import { CanvasOnlyLocalesService } from '@/services/locales/canvas-only-locales.service';
 
 import { WaitTracker } from '@/wait-tracker';
 
@@ -55,6 +54,8 @@ import { BaseCommand } from './base-command';
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
 const open = require('open');
+
+const SIX_WEEKS_IN_MS = 6 * 7 * Time.days.toMilliseconds;
 
 const flagsSchema = z.object({
 	open: z.boolean().alias('o').describe('opens the UI automatically in browser').optional(),
@@ -140,11 +141,14 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	 * Generates meta tags with base64-encoded configuration values
 	 * for REST endpoint path and Sentry config.
 	 */
-	private generateConfigTags() {
+	generateConfigTags() {
+		const { frontendDsn, environment, deploymentName } = this.globalConfig.sentry;
+		const releaseExpiresAt = N8N_RELEASE_DATE.getTime() + SIX_WEEKS_IN_MS;
+		const isReleaseExpired = releaseExpiresAt <= Date.now();
 		const frontendSentryConfig = JSON.stringify({
-			dsn: this.globalConfig.sentry.frontendDsn,
-			environment: process.env.ENVIRONMENT || 'development',
-			serverName: process.env.DEPLOYMENT_NAME,
+			...(isReleaseExpired ? {} : { dsn: frontendDsn, releaseExpiresAt }),
+			environment: environment || 'development',
+			serverName: deploymentName || undefined,
 			release: `n8n@${N8N_VERSION}`,
 		});
 		const b64Encode = (value: string) => Buffer.from(value).toString('base64');
@@ -162,7 +166,6 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	private async generateStaticAssets() {
-		// Read the index file and replace the path placeholder
 		const n8nPath = this.globalConfig.path;
 		const hooksUrls = this.globalConfig.externalFrontendHooksUrls;
 
@@ -176,35 +179,44 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		const closingTitleTag = '</title>';
 		const { staticCacheDir } = this.instanceSettings;
-		const compileFile = async (fileName: string) => {
-			const filePath = path.join(EDITOR_UI_DIST_DIR, fileName);
-			if (/(index\.html)|.*\.(js|css)/.test(filePath) && existsSync(filePath)) {
-				const destFile = path.join(staticCacheDir, fileName);
-				await mkdir(path.dirname(destFile), { recursive: true });
-				const streams = [
-					createReadStream(filePath, 'utf-8'),
-					replaceStream('%CONFIG_TAGS%', this.generateConfigTags(), { ignoreCase: false }),
-					replaceStream('/{{BASE_PATH}}/', n8nPath, { ignoreCase: false }),
-					replaceStream('/%7B%7BBASE_PATH%7D%7D/', n8nPath, { ignoreCase: false }),
-					replaceStream('/%257B%257BBASE_PATH%257D%257D/', n8nPath, { ignoreCase: false }),
-				];
-				if (filePath.endsWith('index.html')) {
-					streams.push(
-						replaceStream('{{REST_ENDPOINT}}', this.globalConfig.endpoints.rest, {
-							ignoreCase: false,
-						}),
-						replaceStream(closingTitleTag, closingTitleTag + scriptsString, {
-							ignoreCase: false,
-						}),
-					);
-				}
-				streams.push(createWriteStream(destFile, 'utf-8'));
-				return await pipeline(streams);
-			}
+		const replacements: [string, string][] = [
+			['%CONFIG_TAGS%', this.generateConfigTags()],
+			['/{{BASE_PATH}}/', n8nPath],
+			['/%7B%7BBASE_PATH%7D%7D/', n8nPath],
+			['/%257B%257BBASE_PATH%257D%257D/', n8nPath],
+		];
+		const replacePlaceholders = (content: string, pairs: [string, string][]): string =>
+			pairs.reduce(
+				(result, [placeholder, value]) => result.replaceAll(placeholder, () => value),
+				content,
+			);
+		const writeCachedFile = async (fileName: string, content: string): Promise<void> => {
+			const destFile = path.join(staticCacheDir, fileName);
+			await mkdir(path.dirname(destFile), { recursive: true });
+			await writeFile(destFile, content, 'utf-8');
 		};
 
+		const indexPath = path.join(EDITOR_UI_DIST_DIR, 'index.html');
+		if (existsSync(indexPath)) {
+			const source = await readFile(indexPath, 'utf-8');
+			const content = replacePlaceholders(source, [
+				...replacements,
+				['{{REST_ENDPOINT}}', this.globalConfig.endpoints.rest],
+				[closingTitleTag, closingTitleTag + scriptsString],
+			]);
+			await writeCachedFile('index.html', content);
+		}
+
 		const files = await glob('**/*.{css,js}', { cwd: EDITOR_UI_DIST_DIR });
-		await Promise.all([compileFile('index.html'), ...files.map(compileFile)]);
+		for (const fileName of files) {
+			const source = await readFile(path.join(EDITOR_UI_DIST_DIR, fileName), 'utf-8');
+			const content = replacePlaceholders(source, replacements);
+			if (content === source) {
+				await rm(path.join(staticCacheDir, fileName), { force: true });
+			} else {
+				await writeCachedFile(fileName, content);
+			}
+		}
 	}
 
 	async init() {
@@ -309,14 +321,12 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		if (!this.globalConfig.endpoints.disableUi) {
 			await this.generateStaticAssets();
 		}
+		await Container.get(CanvasOnlyLocalesService).init();
 
 		Container.get(PushProxy).registerProvider(Container.get(Push));
 
-		// The step needs cli services, so cli registers it for the ledger module to run.
-		const { WorkflowStatisticsFoldStep } = await import(
-			'@/services/workflow-statistics.fold-step.js'
-		);
-		Container.get(FoldStepRegistry).register(Container.get(WorkflowStatisticsFoldStep));
+		// Registered before the modules init, so the ledger module sees every fold step.
+		await this.registerFoldSteps();
 
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
 
@@ -335,6 +345,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	}
 
@@ -356,10 +369,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		const { RunDataTracker } = await import('@/memory-guard/run-data-tracker.js');
 		Container.get(RunDataTracker);
 		if (this.globalConfig.endpoints.metrics.enable) {
-			const { PrometheusMemoryGuardMetricsService } = await import(
-				'@/metrics/prometheus/memory-guard-metrics.service.js'
+			const { MemoryGuardMetricsCollector } = await import(
+				'@/metrics/prometheus/memory-guard-metrics.collector.js'
 			);
-			Container.get(PrometheusMemoryGuardMetricsService).init();
+			Container.get(MemoryGuardMetricsCollector).init();
 		}
 		const { MemoryGuardService } = await import('@/memory-guard/memory-guard.service.js');
 		Container.get(MemoryGuardService).init();
@@ -405,13 +418,25 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 	}
 
 	/**
-	 * Ensures the multi-main license entitlement is present. Followers retry with
-	 * exponential backoff because the leader may not have written the cert to the
-	 * database yet when the follower starts up.
+	 * An expired cert can start multi-main so that a late renewal does not stop the
+	 * instance. A refused renewal or a second fault must stop it.
+	 * Followers retry with exponential backoff because the leader may
+	 * not have written the cert to the database yet when the follower starts up.
 	 */
 	private async ensureMultiMainLicensed() {
 		// oxlint-disable-next-line typescript/no-deprecated
 		if (this.license.isMultiMainLicensed()) return;
+
+		if (
+			this.license.isCertOnlyExpired() &&
+			this.license.getLastRenewalErrorKind() !== 'refused' &&
+			this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES)
+		) {
+			this.logger.error(
+				`Starting in multi-main on a license cert that expired at ${this.license.getExpiryDate()?.toISOString() ?? 'unknown'}. Renewal is retried in the background; paid features other than multi-main are off until it succeeds.`,
+			);
+			return;
+		}
 
 		if (!this.instanceSettings.isLeader) {
 			const maxRetries = 5;
@@ -441,6 +466,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				cert: {
 					exists: (await this.license.loadCertStr()).length > 0,
 					isValid: this.license.isCertValid(),
+					invalidReasons: this.license.getInvalidReasons(),
 					hasMultiMain: this.license.hasFeatureInCert(LICENSE_FEATURES.MULTIPLE_MAIN_INSTANCES),
 					expiresAt: this.license.getExpiryDate()?.toISOString() ?? null,
 					terminatesAt: this.license.getTerminationDate()?.toISOString() ?? null,
@@ -448,6 +474,20 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				},
 			},
 		});
+	}
+
+	private async loadLeasedTriggerWiring() {
+		if (!this.globalConfig.workflows.useWorkflowPublicationService) return undefined;
+		if (!this.moduleRegistry.isActive('durable-leases')) {
+			if (this.globalConfig.workflows.leasedTriggerNodeTypes.length > 0) {
+				this.logger.warn(
+					'N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set but the durable-leases module is inactive. The leader keeps all triggers.',
+				);
+			}
+			return undefined;
+		}
+		const { LeasedTriggerWiring } = await import('@/workflows/triggers/leased-trigger-wiring.js');
+		return Container.get(LeasedTriggerWiring);
 	}
 
 	async run() {
@@ -469,6 +509,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}
 		}
 
+		// Before the server starts, because a publish request can drain the outbox at once.
+		const leasedTriggerWiring = await this.loadLeasedTriggerWiring();
+		leasedTriggerWiring?.useLeaseRegistrar();
+
 		await this.server.start();
 
 		// The runner provisions the durable system task jobs, so it must finish
@@ -488,6 +532,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		// Start to get active workflows and run their triggers
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
+			// After crash-loop recovery, because a claimed lease can arm a trigger and start executions.
+			leasedTriggerWiring?.registerLeaseKind();
+
 			const { WorkflowPublicationOutboxConsumer } = await import(
 				'@/workflows/publication/workflow-publication-outbox-consumer.js'
 			);

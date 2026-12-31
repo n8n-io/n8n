@@ -54,19 +54,20 @@ export const filterValidator = z
 				return filterSchema.parse(parsed);
 			} catch (e) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: 'Invalid filter fields',
 				});
 				return z.NEVER;
 			}
 		} catch (e) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid filter format',
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // Skip parameter validation
 export const skipValidator = z
@@ -74,7 +75,7 @@ export const skipValidator = z
 	.optional()
 	.transform((val) => (val ? parseInt(val, 10) : 0))
 	.refine((val) => !isNaN(val), {
-		message: 'Skip must be a valid number',
+		error: 'Skip must be a valid number',
 	});
 
 // Take parameter validation
@@ -83,7 +84,7 @@ export const takeValidator = z
 	.optional()
 	.transform((val) => (val ? parseInt(val, 10) : 10))
 	.refine((val) => !isNaN(val), {
-		message: 'Take must be a valid number',
+		error: 'Take must be a valid number',
 	});
 
 // Select parameter validation
@@ -105,27 +106,28 @@ export const selectValidator = z
 				);
 			} catch (e) {
 				ctx.addIssue({
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					message: `Invalid select fields. Valid fields are: ${VALID_SELECT_FIELDS.join(', ')}`,
 				});
 				return z.NEVER;
 			}
 		} catch (e) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Invalid select format',
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // SortBy parameter validation
 const sortByValidator = z
-	.enum(VALID_SORT_OPTIONS, { message: `sortBy must be one of: ${VALID_SORT_OPTIONS.join(', ')}` })
+	.enum(VALID_SORT_OPTIONS, { error: `sortBy must be one of: ${VALID_SORT_OPTIONS.join(', ')}` })
 	.optional();
 
 export class ListFolderQueryDto extends Z.class({
-	resourceType: folderResourceTypeSchema.default('workflow'),
+	resourceType: folderResourceTypeSchema.prefault('workflow'),
 	filter: filterValidator,
 	skip: skipValidator,
 	take: takeValidator,

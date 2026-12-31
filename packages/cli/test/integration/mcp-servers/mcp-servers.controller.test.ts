@@ -58,7 +58,12 @@ async function createServer(
 	projectId = teamProject.id,
 ) {
 	const response = await ownerAgent.post(serversPath(projectId)).send(body).expect(200);
-	return response.body.data as { id: string; slug: string; updatedAt: string };
+	return response.body.data as {
+		id: string;
+		slug: string;
+		updatedAt: string;
+		draftVersionId: string;
+	};
 }
 
 beforeAll(async () => {
@@ -149,11 +154,13 @@ describe('POST /projects/:projectId/mcp-servers', () => {
 	it('refuses a slug that another server uses, also a deleted server', async () => {
 		const other = await createTeamProject();
 		const server = await createServer(body, other.id);
-		await ownerAgent.post(serversPath()).send(body).expect(409);
+		const taken = await ownerAgent.post(serversPath()).send(body).expect(409);
+		expect(taken.body.message).toBe('Another MCP server uses this URL. Choose another URL.');
 
 		await ownerAgent.delete(`${serversPath(other.id)}/${server.id}`).expect(200);
 
-		await ownerAgent.post(serversPath()).send(body).expect(409);
+		const reserved = await ownerAgent.post(serversPath()).send(body).expect(409);
+		expect(reserved.body.message).toBe('This URL is reserved. Choose another URL.');
 	});
 });
 
@@ -405,8 +412,15 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			.expect(400);
 	});
 
-	it('changes the slug, keeps the old slug reserved, deletes active connections, keeps blocks, and emits the URL changed event', async () => {
+	it('moves the URL at the publish: keeps the old slug reserved, deletes active connections, keeps blocks, and emits the URL changed event', async () => {
 		const server = await createServer({ name: 'Sales tools', slug: 'sales-tools' });
+		const editor = agentFor('project:editor');
+		const publish = async (draftVersionId: string) =>
+			await editor
+				.post(`${serversPath()}/${server.id}/publish`)
+				.send({ draftVersionId, versionName: 'Version' })
+				.expect(200);
+		await publish(server.draftVersionId);
 		const ds = Container.get(DataSource);
 		await ds.getRepository(OAuthClient).upsert(
 			{
@@ -435,13 +449,21 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			oauthClientId: 'client-1',
 			clientName: 'Claude Code',
 		});
+		const preview = {
+			serverId: server.id,
+			userId: roleUsers['project:admin'].id,
+			oauthClientId: 'client-1',
+			clientName: 'Claude Code',
+			target: 'preview' as const,
+		};
+		await createMcpServerConnection(preview);
 		await createMcpServerBlock({
 			serverId: server.id,
 			userId: roleUsers['project:viewer'].id,
 			blockedById: owner.id,
 		});
 
-		const response = await agentFor('project:editor')
+		const response = await editor
 			.patch(`${serversPath()}/${server.id}`)
 			.send({ name: 'Revenue tools', slug: 'revenue-tools', expectedSlug: 'sales-tools' })
 			.expect(200);
@@ -450,16 +472,27 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			name: 'Revenue tools',
 			slug: 'revenue-tools',
 		});
+		// Only the test URL moves when the draft changes.
+		const remaining = await findMcpServerConnections(server.id);
+		expect(remaining.map(({ target }) => target)).toEqual(['published', 'published', 'published']);
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
+
+		// The admin reconnects at the new test URL before publish.
+		await createMcpServerConnection(preview);
+		await publish(response.body.data.draftVersionId);
 		// Old slug stays reserved so no other server can take it.
 		expect(
 			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'sales-tools' })).body
 				.data,
 		).toEqual({ available: false, reason: 'reserved' });
 		await ownerAgent.post(serversPath()).send({ name: 'Other', slug: 'sales-tools' }).expect(409);
-		// Connections were cleared, while blocks stayed.
-		expect(await findMcpServerConnections(server.id)).toHaveLength(0);
+		// The connections of the server URL were cleared, while blocks and the Test URL row stayed.
+		expect(await findMcpServerConnections(server.id)).toEqual([
+			expect.objectContaining({ userId: roleUsers['project:admin'].id, target: 'preview' }),
+		]);
 		expect(await findMcpServerBlocks(server.id)).toHaveLength(1);
-		// The connection of the blocked viewer was not active, so it does not count.
+		// The connection of the blocked viewer was not active, so it does not count. The Test URL row
+		// does not count either.
 		expect(emit).toHaveBeenCalledWith('mcp-server-url-changed', {
 			serverId: server.id,
 			userId: roleUsers['project:editor'].id,
@@ -497,10 +530,8 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			.expect(200);
 
 		expect(response.body.data).toMatchObject({ slug: 'sales-tools' });
-		expect(emit).toHaveBeenCalledWith(
-			'mcp-server-url-changed',
-			expect.objectContaining({ serverId: server.id }),
-		);
+		// The server was never published, so no URL went live and no connection ended.
+		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 		// The slug that it left is reserved now, and the slug that it took back is in use.
 		expect(
 			(await ownerAgent.get(`${serversPath()}/slug-available`).query({ slug: 'revenue-tools' }))

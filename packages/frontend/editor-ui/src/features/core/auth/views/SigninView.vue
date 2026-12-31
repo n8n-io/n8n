@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import type { RouteLocationRaw } from 'vue-router';
 
 import AuthView from './AuthView.vue';
 import MfaView from './MfaView.vue';
@@ -173,16 +174,22 @@ const onEmailPasswordSubmitted = async (form: EmailOrLdapLoginIdAndPassword) => 
 	await login(form);
 };
 
+const showLoginError = (error: unknown) => {
+	toast.clearAllStickyNotifications();
+	toast.showError(error, locale.baseText('auth.signin.error'));
+};
+
 const onSsoLogin = async () => {
 	// The user acted, so an error about the SSO URL must be visible even after a
 	// session-expiry redirect suppressed notifications.
 	notificationsStore.setNotificationsSuppressed(false);
+	toast.clearAllStickyNotifications();
 	ssoLoading.value = true;
 	try {
 		window.location.href = await ssoStore.getSsoLoginUrl(getSsoRedirectPath(route.query?.redirect));
 	} catch (error) {
 		ssoLoading.value = false;
-		toast.showError(error, locale.baseText('auth.signin.error'));
+		showLoginError(error);
 	}
 };
 
@@ -211,8 +218,22 @@ const getRedirectQueryParameter = () => {
 	return redirect;
 };
 
+// router.push() gives a failure or an error when the navigation does not occur, for
+// example when a guard stops it or a page does not load. Then the user stays on this
+// page, so make the form available again.
+const openNextPage = async (to: RouteLocationRaw) => {
+	try {
+		const failure = await router.push(to);
+		if (!failure) return;
+	} catch {
+		// The router logs the error. The sign-in did not fail, so do not report a sign-in error.
+	}
+	loading.value = false;
+};
+
 const login = async (form: LoginRequestDto) => {
 	notificationsStore.setNotificationsSuppressed(false);
+	toast.clearAllStickyNotifications();
 	ssoRequired.value = false;
 	try {
 		loading.value = true;
@@ -222,13 +243,12 @@ const login = async (form: LoginRequestDto) => {
 			mfaCode: form.mfaCode,
 			mfaRecoveryCode: form.mfaRecoveryCode,
 		});
-		loading.value = false;
 		await settingsStore.getSettings();
 
 		toast.clearAllStickyNotifications();
 
 		if (settingsStore.isMFAEnforced && !usersStore.currentUser?.mfaAuthenticated) {
-			await router.push({ name: VIEWS.PERSONAL_SETTINGS });
+			await openNextPage({ name: VIEWS.PERSONAL_SETTINGS });
 			return;
 		}
 
@@ -243,12 +263,16 @@ const login = async (form: LoginRequestDto) => {
 				return;
 			}
 
-			void router.push(redirect);
+			await openNextPage(redirect);
 			return;
 		}
 
-		await router.push({ name: VIEWS.HOMEPAGE });
+		await openNextPage({ name: VIEWS.HOMEPAGE });
 	} catch (error) {
+		// After a successful sign-in, the form stays busy until the next page opens.
+		// A failed attempt makes the form available again.
+		loading.value = false;
+
 		if (error.errorCode === MFA_AUTHENTICATION_REQUIRED_ERROR_CODE) {
 			showMfaView.value = true;
 			cacheCredentials(form);
@@ -267,13 +291,11 @@ const login = async (form: LoginRequestDto) => {
 			!showMfaView.value
 		) {
 			ssoRequired.value = true;
-			loading.value = false;
 			return;
 		}
 
 		if (!showMfaView.value) {
-			toast.showError(error, locale.baseText('auth.signin.error'));
-			loading.value = false;
+			showLoginError(error);
 			return;
 		}
 
@@ -324,6 +346,7 @@ const cacheCredentials = (form: EmailOrLdapLoginIdAndPassword) => {
 		<MfaView
 			v-if="showMfaView"
 			:report-error="reportError"
+			:verifying="loading"
 			@submit="onMFASubmitted"
 			@on-back-click="onBackClick"
 			@on-form-changed="onFormChanged"

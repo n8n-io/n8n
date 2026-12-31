@@ -11,6 +11,7 @@ import {
 import type * as McpBrowserCredentialMod from '@n8n/mcp-browser/dist/tools/credential';
 import { isRecord } from '@n8n/utils/is-record';
 import { nanoid } from 'nanoid';
+import { z as z3 } from 'zod/v3';
 import { z } from 'zod';
 import { convertJsonSchemaToZod } from 'zod-from-json-schema-v3';
 import type { JSONSchema } from 'zod-from-json-schema-v3';
@@ -212,7 +213,7 @@ function warnSkippedMcpTool(logger: Logger) {
  *
  * Each tool's input schema is converted from the server's JSON Schema definition
  * to a Zod schema so the LLM receives accurate parameter information. Falls back
- * to `z.record(z.unknown())` if conversion fails for a particular tool.
+ * to `z.record(z.string(), z.unknown())` if conversion fails for a particular tool.
  *
  * When the server responds with `GATEWAY_CONFIRMATION_REQUIRED`, the tool
  * suspends the agent via the native `suspend()` mechanism. This persists
@@ -268,7 +269,8 @@ export function createToolsFromLocalMcpServer({
 			throw error;
 		}
 
-		let inputSchema: z.ZodTypeAny;
+		// mcp-browser builds its schema with zod 3. The JSON Schema converter returns zod 4.
+		let inputSchema: z3.ZodTypeAny | z.ZodType;
 		try {
 			if (toolName === 'browser_create_credential') {
 				// when converting json schema the `inputSchema` has the correct shape and parsed to correct output
@@ -277,7 +279,7 @@ export function createToolsFromLocalMcpServer({
 				// `additionalProperties=false`. Passing the schema directly avoids this.
 				inputSchema = loadMcpBrowserCredential().browserCreateCredentialSchema;
 			} else {
-				// Convert JSON Schema → Zod (v3) so the LLM sees the actual parameter shapes.
+				// Convert JSON Schema to Zod so the LLM sees the actual parameter shapes.
 				// McpTool.inputSchema properties are typed as Record<string, unknown> to
 				// accommodate arbitrary JSON Schema values; the cast is safe here because
 				// the server always sends valid JSON Schema objects.
@@ -285,7 +287,7 @@ export function createToolsFromLocalMcpServer({
 			}
 		} catch {
 			// Fallback: accept any object if conversion fails
-			inputSchema = z.record(z.unknown());
+			inputSchema = z.record(z.string(), z.unknown());
 		}
 
 		const baseTool = new Tool(toolName)

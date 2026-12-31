@@ -11,60 +11,6 @@ test.describe(
 			await n8n.start.fromBlankCanvas();
 		});
 
-		test('should open node creator on trigger tab if no trigger is on canvas', async ({ n8n }) => {
-			await n8n.canvas.clickCanvasPlusButton();
-			await expect(n8n.canvas.nodeCreator.getRoot()).toBeVisible();
-			await expect(n8n.canvas.nodeCreator.getTriggerText()).toBeVisible();
-		});
-
-		test('should navigate subcategory and return', async ({ n8n }) => {
-			await n8n.canvas.nodeCreator.open();
-
-			await n8n.canvas.nodeCreator.navigateToSubcategory('On app event');
-			await expect(n8n.canvas.nodeCreator.getActiveSubcategory()).toContainText('On app event');
-
-			await n8n.canvas.nodeCreator.goBackFromSubcategory();
-			await expect(n8n.canvas.nodeCreator.getActiveSubcategory()).not.toContainText('On app event');
-		});
-
-		test('should search for nodes with various queries', async ({ n8n }) => {
-			await n8n.canvas.nodeCreator.open();
-
-			// Assert by identity rather than exact count
-			await n8n.canvas.nodeCreator.searchFor('manual');
-			await expect(n8n.canvas.nodeCreator.getItem('Manual Trigger')).toBeVisible();
-
-			await n8n.canvas.nodeCreator.clearSearch();
-			await n8n.canvas.nodeCreator.searchFor('manual123');
-			await expect(n8n.canvas.nodeCreator.getNoResults()).toBeVisible();
-			await expect(n8n.canvas.nodeCreator.getNoResults()).toContainText(
-				'No results for "manual123"',
-			);
-			await expect(n8n.canvas.nodeCreator.getItem('Manual Trigger')).toBeHidden();
-
-			await n8n.canvas.nodeCreator.clearSearch();
-			await n8n.canvas.nodeCreator.searchFor('edit image');
-			await expect(n8n.canvas.nodeCreator.getItem('Edit Image')).toBeVisible();
-
-			await n8n.canvas.nodeCreator.clearSearch();
-			await n8n.canvas.nodeCreator.searchFor('this node totally does not exist');
-			await expect(n8n.canvas.nodeCreator.getNoResults()).toBeVisible();
-
-			await n8n.canvas.nodeCreator.clearSearch();
-			await n8n.canvas.nodeCreator.navigateToSubcategory('On app event');
-
-			await n8n.canvas.nodeCreator.searchFor('edit image');
-			await expect(
-				n8n.canvas.nodeCreator.getCategoryItem('Results in other categories'),
-			).toBeVisible();
-			await expect(n8n.canvas.nodeCreator.getItem('Edit Image')).toBeVisible();
-
-			await n8n.canvas.nodeCreator.clearSearch();
-			await n8n.canvas.nodeCreator.searchFor('edit image123123');
-			await expect(n8n.canvas.nodeCreator.getNoResults()).toBeVisible();
-			await expect(n8n.canvas.nodeCreator.getItem('Edit Image')).toBeHidden();
-		});
-
 		test('should check correct view panels after adding manual trigger', async ({ n8n }) => {
 			await n8n.canvas.clickCanvasPlusButton();
 			await expect(n8n.canvas.nodeCreator.getTriggerText()).toBeVisible();
@@ -75,6 +21,14 @@ test.describe(
 
 			await n8n.canvas.clickNodePlusEndpoint(MANUAL_TRIGGER_NODE_DISPLAY_NAME);
 			await expect(n8n.canvas.nodeCreator.getNextText()).toBeVisible();
+
+			await test.step('should add a Send and Wait for Response node', async () => {
+				await n8n.canvas.nodeCreator.navigateToSubcategory('Human review');
+				await n8n.canvas.nodeCreator.selectItem('Slack');
+				await n8n.ndv.setupHelper.setParameter('operation', 'Send and Wait for Response');
+				await n8n.ndv.close();
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
+			});
 		});
 	},
 );

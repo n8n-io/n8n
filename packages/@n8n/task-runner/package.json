@@ -1,14 +1,15 @@
 {
   "name": "@n8n/task-runner",
-  "version": "3.6.0",
+  "version": "3.8.0",
+  "private": true,
   "scripts": {
     "clean": "rimraf dist .turbo",
     "start": "node dist/start.js",
     "dev": "pnpm build && pnpm start",
     "debug": "./scripts/debug.sh",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p ./tsconfig.build.json && tsc-alias -p tsconfig.build.json",
-    "build:unchecked": "tsc -p ./tsconfig.build.json --noCheck && tsc-alias -p tsconfig.build.json",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p ./tsconfig.build.json && tsc-alias -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p ./tsconfig.build.json --noCheck && tsc-alias -p tsconfig.build.json",
     "format": "biome format --write src",
     "format:check": "biome ci src",
     "test": "vitest run",
@@ -16,7 +17,7 @@
     "test:dev": "vitest --silent=false",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
-    "watch": "tsc-watch -p tsconfig.build.json --onCompilationComplete \"tsc-alias -p tsconfig.build.json\""
+    "watch": "tsc-watch --compiler tsrs/bin/tsrs --fast -p tsconfig.build.json --onCompilationComplete \"tsc-alias -p tsconfig.build.json\""
   },
   "main": "dist/start.js",
   "module": "src/start.ts",
@@ -37,13 +38,13 @@
     }
   },
   "dependencies": {
+    "@n8n/code-analyzer-js": "workspace:*",
     "@n8n/config": "workspace:*",
     "@n8n/di": "workspace:*",
     "@n8n/errors": "workspace:*",
+    "@n8n/tournament": "workspace:*",
     "@n8n/utils": "workspace:*",
     "@sentry/core": "catalog:sentry",
-    "acorn": "8.14.0",
-    "acorn-walk": "8.3.4",
     "lodash": "catalog:",
     "luxon": "catalog:",
     "n8n-core": "workspace:*",
@@ -61,8 +62,7 @@
     "@types/ws": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:"

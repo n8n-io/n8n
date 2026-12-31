@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { FROM_AI_AUTO_GENERATED_MARKER } from './constants';
 import { isExpression } from './expressions/expression-helpers';
@@ -159,12 +159,13 @@ function parseDefaultValue(
  * @returns A FromAIArgument object.
  */
 function parseArguments(argsString: string): FromAIArgument {
-	// Split arguments by commas not inside quotes
+	// Only top-level commas separate arguments. JSON defaults can contain nested objects and arrays.
 	const args: string[] = [];
 	let currentArg = '';
 	let inQuotes = false;
 	let quoteChar = '';
 	let escapeNext = false;
+	let jsonDepth = 0;
 
 	for (let i = 0; i < argsString.length; i++) {
 		const char = argsString[i];
@@ -176,6 +177,7 @@ function parseArguments(argsString: string): FromAIArgument {
 		}
 
 		if (char === '\\') {
+			if (jsonDepth > 0) currentArg += char;
 			escapeNext = true;
 			continue;
 		}
@@ -195,7 +197,12 @@ function parseArguments(argsString: string): FromAIArgument {
 			continue;
 		}
 
-		if (char === ',' && !inQuotes) {
+		if (!inQuotes) {
+			if (char === '{' || char === '[') jsonDepth++;
+			if (char === '}' || char === ']') jsonDepth--;
+		}
+
+		if (char === ',' && !inQuotes && jsonDepth === 0) {
 			args.push(currentArg.trim());
 			currentArg = '';
 			continue;

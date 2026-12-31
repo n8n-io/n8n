@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingDependencySchema } from './promotion-apply-check.dto';
 import {
@@ -67,12 +68,12 @@ export type PromotionReviewTab = z.infer<typeof promotionReviewTabSchema>;
 /** One review, as the Inbox and the public API show it. */
 export const promotionReviewItemSchema = z.object({
 	id: z.string(),
-	state: promotionReviewTabSchema.openapi({
-		description: 'The Inbox tab of the review. `closed` covers the merged and the closed reviews.',
+	state: promotionReviewTabSchema.meta({
+		description: 'Inbox tab. `closed` includes merged and closed reviews.',
 	}),
-	reviewState: promotionReviewStateSchema.openapi({
+	reviewState: promotionReviewStateSchema.meta({
 		description:
-			'The state of the review. `open` and `changes_requested` come from the Git host. `merged` and `closed` are final.',
+			'The Git host reports `open` and `changes_requested`. `merged` and `closed` are final.',
 	}),
 	/** The Git host of the review, such as GitLab. */
 	reviewType: promotionReviewTypeSchema,
@@ -82,18 +83,18 @@ export const promotionReviewItemSchema = z.object({
 	environmentName: z.string().nullable(),
 	requester: reviewUserSchema.nullable(),
 	approver: reviewUserSchema.nullable(),
-	remoteError: promotionReviewRemoteErrorSchema.nullable().openapi({
+	remoteError: promotionReviewRemoteErrorSchema.nullable().meta({
 		description:
-			'Why the Git host data is missing. Then `title`, `webUrl` and `headCommitSha` are NULL, and `hasConflicts` is false without a check. NULL when the Git host answered.',
+			"Why n8n couldn't read the merge request, or `null` on success. On error, `title`, `webUrl`, and `headCommitSha` are `null`. n8n sets `hasConflicts` to `false` without checking.",
 	}),
-	headCommitSha: z.string().nullable().openapi({
+	headCommitSha: z.string().nullable().meta({
 		description:
-			'The head of the merge request on the Git host. It differs from `runCommitSha` after a push on the Git host.',
+			'Latest commit on the merge request. A later push can make it differ from `runCommitSha`.',
 	}),
 	runCommitSha: z
 		.string()
 		.nullable()
-		.openapi({ description: 'The commit that n8n pushed in the newest promotion.' }),
+		.meta({ description: 'Commit n8n pushed in the latest promotion.' }),
 	hasConflicts: z.boolean(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
@@ -109,7 +110,7 @@ export class PromotionReviewListPublicDto extends Z.class({
 
 export class ListPromotionReviewsQueryDto extends Z.class(
 	{
-		state: promotionReviewTabSchema.default('open'),
+		state: promotionReviewTabSchema.prefault('open'),
 		limit: publicApiPaginationSchema.limit,
 		cursor: z.string().max(2048).optional(),
 	},
@@ -128,7 +129,7 @@ export type PromotionReviewWarning = z.infer<typeof promotionReviewWarningSchema
 /** How a review ended on the host. The actor is the host user, or the n8n approver. */
 export const promotionReviewOutcomeSchema = z.object({
 	state: z.enum(['merged', 'closed']),
-	at: z.string().datetime().nullable(),
+	at: isoDateTime().nullable(),
 	by: z.string().nullable(),
 	webUrl: z.string(),
 });

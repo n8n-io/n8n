@@ -35,6 +35,7 @@ import { CorsService } from './services/cors-service';
 import { LastActiveAtService } from './services/last-active-at.service';
 import { RateLimitService } from './services/rate-limit.service';
 import type { BodyArg } from './public-api/public-api-route-resolver';
+import { parseRequestInput } from '@/utils/parse-request-input';
 
 @Service()
 export class ControllerRegistry {
@@ -48,16 +49,19 @@ export class ControllerRegistry {
 		private readonly eventService: EventService,
 	) {}
 
-	activate(app: Pick<Router, 'use'>, options: { surface?: 'main' | 'apps' } = {}) {
+	/** @returns The paths that the root-level controllers registered, for example `/mcp-server/http`. */
+	activate(app: Pick<Router, 'use'>, options: { surface?: 'main' | 'apps' } = {}): string[] {
+		const rootPaths: string[] = [];
 		for (const controllerClass of this.metadata.controllerClasses) {
 			const metadata = this.metadata.getControllerMetadata(controllerClass);
 			if (metadata.isPublicApi) continue;
 			if ((metadata.surface ?? 'main') !== (options.surface ?? 'main')) continue;
-			this.activateController(app, controllerClass);
+			rootPaths.push(...this.activateController(app, controllerClass));
 		}
+		return rootPaths;
 	}
 
-	private activateController(app: Pick<Router, 'use'>, controllerClass: Controller) {
+	private activateController(app: Pick<Router, 'use'>, controllerClass: Controller): string[] {
 		const metadata = this.metadata.getControllerMetadata(controllerClass);
 
 		const router = Router({ mergeParams: true });
@@ -66,6 +70,11 @@ export class ControllerRegistry {
 			: `/${this.globalConfig.endpoints.rest}/${metadata.basePath}`;
 		const prefix = basePath.replace(/\/+/g, '/').replace(/\/$/, '');
 		app.use(prefix === '' ? '/' : prefix, router);
+
+		const rootPaths: string[] = [];
+		const addRootPath = (path: string) => {
+			if (metadata.registerOnRootPath) rootPaths.push(prefix + path);
+		};
 
 		const controller = Container.get(controllerClass) as Controller;
 		const controllerMiddlewares = metadata.middlewares.map(
@@ -83,6 +92,7 @@ export class ControllerRegistry {
 				}
 				const middlewares = this.buildMiddlewares(routerConfig, controllerMiddlewares);
 				router.use(routerConfig.path, ...middlewares, routerConfig.router);
+				addRootPath(routerConfig.path);
 
 				// A static router serves every path under its mount, so the bot
 				// filter must let bots through on all of them.
@@ -133,7 +143,7 @@ export class ControllerRegistry {
 					else if (['body', 'query'].includes(arg.type)) {
 						const paramType = argTypes[index] as ZodClass;
 						if (paramType && 'safeParse' in paramType) {
-							const output = paramType.safeParse(req[arg.type]);
+							const output = parseRequestInput(paramType, req[arg.type]);
 							if (output.success) args.push(output.data);
 							else {
 								return res.status(400).json(output.error.issues[0]);
@@ -172,6 +182,7 @@ export class ControllerRegistry {
 				: send(handler);
 
 			router[route.method](route.path, ...middlewares, finalHandler);
+			addRootPath(route.path);
 
 			// Register bot-allowed routes so the global bot filter can exempt them.
 			// Store the full path pattern (prefix + route path) as a regex so the
@@ -183,6 +194,8 @@ export class ControllerRegistry {
 				AbstractServer.botAllowedPaths.push(regexStr);
 			}
 		}
+
+		return rootPaths;
 	}
 
 	/**
@@ -200,12 +213,24 @@ export class ControllerRegistry {
 			licenseFeature?: BooleanLicenseFeature;
 			accessScope?: AccessScope;
 			middlewares?: RequestHandler[];
+			enabledWhen?: () => boolean;
 		},
 		controllerMiddlewares: RequestHandler[],
 		bodyDtoClass?: ZodClass,
 		routeName?: string,
 	): RequestHandler[] {
 		const middlewares: RequestHandler[] = [];
+
+		if (route.enabledWhen) {
+			const isEnabled = route.enabledWhen;
+			middlewares.push((_req, res, next) => {
+				if (isEnabled()) {
+					next();
+					return;
+				}
+				sendErrorResponse(res, new NotFoundError('Not Found'));
+			});
+		}
 
 		// LAYER 1: IP-based rate limiting (always before auth)
 		if (inProduction && route.ipRateLimit) {

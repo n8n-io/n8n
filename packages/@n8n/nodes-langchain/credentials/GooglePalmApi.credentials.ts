@@ -8,7 +8,7 @@ import type {
 export class GooglePalmApi implements ICredentialType {
 	name = 'googlePalmApi';
 
-	displayName = 'Google Gemini(PaLM) Api';
+	displayName = 'Google Gemini API';
 
 	documentationUrl = 'google';
 
@@ -33,8 +33,9 @@ export class GooglePalmApi implements ICredentialType {
 	authenticate: IAuthenticateGeneric = {
 		type: 'generic',
 		properties: {
-			qs: {
-				key: '={{$credentials.apiKey}}',
+			// Some proxies, such as Bifrost, do not read the `key` query parameter.
+			headers: {
+				'x-goog-api-key': '={{$credentials.apiKey}}',
 			},
 		},
 	};

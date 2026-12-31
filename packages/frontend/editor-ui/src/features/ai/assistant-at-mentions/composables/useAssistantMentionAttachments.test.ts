@@ -116,6 +116,7 @@ describe('useAssistantMentionAttachments', () => {
 			node: 0,
 			group: 0,
 			agent: 1,
+			gateway_action: 0,
 		});
 		expect(mentions.snapshotMentionedWorkflowIds()).toEqual([]);
 
@@ -160,6 +161,7 @@ describe('useAssistantMentionAttachments', () => {
 			node: 1,
 			group: 0,
 			agent: 0,
+			gateway_action: 0,
 		});
 		// Both mentions point at the same workflow: one tab, listed once.
 		expect(mentions.snapshotMentionedWorkflowIds()).toEqual(['w1']);
@@ -207,6 +209,7 @@ describe('useAssistantMentionAttachments', () => {
 			node: 0,
 			group: 0,
 			agent: 0,
+			gateway_action: 0,
 		});
 		expect(mentions.select(nodeSelection())).toEqual({ status: 'added', truncated: false });
 		scope.stop();
@@ -226,6 +229,7 @@ describe('useAssistantMentionAttachments', () => {
 			node: 1,
 			group: 0,
 			agent: 0,
+			gateway_action: 0,
 		});
 		scope.stop();
 	});

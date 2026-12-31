@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   workflow_call:
 
+permissions: {}
+
 jobs:
   ensure-release-candidate-branches:
     name: Ensure release-candidate branches

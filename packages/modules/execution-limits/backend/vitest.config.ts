@@ -6,6 +6,7 @@ export default mergeConfig(createVitestConfigWithDecorators({}, { pinCjs: ['@n8n
 	plugins: [tscDecoratorTransform({ filePredicate: (fileName) => /\.entity\.ts$/.test(fileName) })],
 	test: {
 		pool: 'forks',
+		globalSetup: ['./test/setup-sqlite.ts'],
 		setupFiles: ['./test/setup-test-folder.ts'],
 		exclude: ['**/node_modules/**', '**/dist/**'],
 	},

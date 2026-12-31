@@ -7,6 +7,11 @@ import { createComponentRenderer } from '@/__tests__/render';
 import { vi } from 'vitest';
 import { ref } from 'vue';
 import type { PublicInstalledPackage } from 'n8n-workflow';
+import { captureException } from '@sentry/vue';
+
+vi.mock('@sentry/vue', () => ({
+	captureException: vi.fn(),
+}));
 
 // Mock the useInstalledCommunityPackage composable
 const mockInstalledPackage = ref<PublicInstalledPackage>();
@@ -136,5 +141,32 @@ describe('CommunityNodeInfo - links & bugs URL', () => {
 		});
 
 		expect(queryByText(/Package version/)).not.toBeInTheDocument();
+	});
+
+	it('does not report to Sentry when npm registry fetch returns non-ok or rejects', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: false, json: async () => ({}) })
+			.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		vi.stubGlobal('fetch', fetchMock);
+
+		createComponentRenderer(CommunityNodeFooter)({
+			props: {
+				packageName: 'n8n-nodes-test',
+				nodeTypeName: 'n8n-nodes-test.test',
+				showManage: false,
+			},
+		});
+		createComponentRenderer(CommunityNodeFooter)({
+			props: {
+				packageName: 'n8n-nodes-test',
+				nodeTypeName: 'n8n-nodes-test.test',
+				showManage: false,
+			},
+		});
+
+		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+		expect(captureException).not.toHaveBeenCalled();
 	});
 });

@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentDisconnect extends BaseCommand {
 	static override description =
-		'Remove the local checkout of an environment. The environment and its credentials are kept.';
+		'Remove the local checkout and keep the environment and its credentials';
 
 	static override examples = ['<%= config.bin %> promotion-environment disconnect env-1'];
 

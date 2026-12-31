@@ -53,12 +53,13 @@ export type DecidingTestRun = {
 	testedCurrentVersion: boolean;
 	/** When the run finished. */
 	testedAt: Date;
+	usedPinData: boolean;
 };
 
 /**
  * The reminder status from the deciding test run, the trigger, and the pinned data.
- * `ready` needs a passed full run of the current version without pinned data. Any other
- * passed run of a workflow with a real trigger needs one more full test.
+ * `ready` and `manualOnly` need a passed full run of the current version without pinned data.
+ * Any other passed run needs one more full test.
  */
 export function toUnpublishedWorkflowsReminderStatus(
 	run: DecidingTestRun,
@@ -67,7 +68,7 @@ export function toUnpublishedWorkflowsReminderStatus(
 ): UnpublishedWorkflowsReminderWorkflowStatus | undefined {
 	if (run.status === 'error' || run.status === 'crashed') return 'failed';
 	if (run.status !== 'success') return undefined;
-	if (!trigger.isReal) return 'manualOnly';
-	return run.isFull && run.testedCurrentVersion && !hasPinData ? 'ready' : 'needsTest';
+	if (!run.isFull || !run.testedCurrentVersion || hasPinData) return 'needsTest';
+	return trigger.isReal ? 'ready' : 'manualOnly';
 }
 // EOF Experiment cleanup

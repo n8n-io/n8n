@@ -4,7 +4,13 @@ import { Service } from '@n8n/di';
 import { ExecutionLimitUsageRepository } from './execution-limit-usage.repository';
 import { ExecutionUsageCache } from './execution-usage-cache';
 import { periodRange } from './execution-usage-period';
-import { NO_USAGE, toUsage, type ExecutionUsage, type UsageScope } from './execution-usage';
+import {
+	NO_USAGE,
+	toUsage,
+	type CachedUsageScope,
+	type ExecutionUsage,
+	type UsageScope,
+} from './execution-usage';
 
 /** The one way to read execution usage, so the limit check and the reports show the same count. */
 @Service()
@@ -19,7 +25,7 @@ export class ExecutionUsageService {
 	 * execution start. `null` means that this process does not know the usage: it is not
 	 * loaded yet, or the scope has no limit.
 	 */
-	getCachedUsage(scope: UsageScope): ExecutionUsage | null {
+	getCachedUsage(scope: CachedUsageScope): ExecutionUsage | null {
 		return this.cache.read(scope, new Date());
 	}
 

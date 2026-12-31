@@ -3,18 +3,12 @@ import { describe, it, mock } from 'node:test';
 import * as helpers from './github-helpers.mjs';
 
 const versions = { stable: '3.4.1', beta: '3.5.0' };
-const preCutoverVersions = { stable: '2.9.2', beta: '2.10.1' };
 const releaseTag = (version) => (version ? { version, tag: `n8n@${version}` } : null);
 const resolveReleaseTagForTrack = mock.fn((track) => releaseTag(versions[track]));
 
 mock.module('./github-helpers.mjs', {
 	namedExports: {
 		...helpers,
-		listRemoteTagsWithCommits: () =>
-			new Map([
-				['n8n@2.10.1', 'beta'],
-				['n8n@3.0.0', 'prerelease'],
-			]),
 		resolveReleaseTagForTrack,
 		writeGithubOutput: () => {},
 	},
@@ -32,7 +26,6 @@ describe('determineTrack', () => {
 			new_stable_version: null,
 			release_type: 'stable',
 			rc_branch: 'release-candidate/3.4.x',
-			prerelease: false,
 		});
 	});
 
@@ -45,7 +38,6 @@ describe('determineTrack', () => {
 			new_stable_version: null,
 			release_type: 'stable',
 			rc_branch: 'release-candidate/3.5.x',
-			prerelease: false,
 		});
 	});
 
@@ -78,7 +70,6 @@ describe('determineTrack', () => {
 			new_stable_version: '3.5.0',
 			release_type: 'stable',
 			rc_branch: 'release-candidate/3.6.x',
-			prerelease: false,
 		});
 	});
 
@@ -100,35 +91,5 @@ describe('determineTrack', () => {
 		assert.equal(output.new_stable_version, null);
 		assert.equal(output.release_type, 'rc');
 		assert.equal(output.rc_branch, 'release-candidate/3.4.x');
-	});
-});
-
-describe('standalone prereleases', () => {
-	for (const [version, previous, bump] of [
-		['3.0.0', '2.10.1', 'minor'],
-		['3.1.0', '3.0.0', 'minor'],
-		['3.0.1', '3.0.0', 'patch'],
-	]) {
-		it(`plans ${version} after ${previous}`, () => {
-			assert.deepEqual(determineTrack(version, { prerelease: true }), {
-				previous_version: previous,
-				version,
-				track: 'rc',
-				bump,
-				new_stable_version: null,
-				release_type: 'rc',
-				rc_branch: `release-candidate/${version.split('.').slice(0, 2).join('.')}.x`,
-				prerelease: true,
-			});
-		});
-	}
-
-	it('requires a bare v3 version', () => {
-		for (const version of ['2.11.0', '3.1.0-rc.0']) {
-			assert.throws(
-				() => determineTrack(version, { prerelease: true }),
-				/require a bare v3 version/,
-			);
-		}
 	});
 });

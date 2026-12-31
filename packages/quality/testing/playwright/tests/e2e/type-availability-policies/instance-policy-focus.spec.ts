@@ -1,17 +1,13 @@
-import { NO_OP, prepareTypePolicyInstance, SLACK_CREDENTIAL } from './policy-helpers';
+import {
+	NO_OP,
+	prepareTypePolicyInstance,
+	typePolicyTestConfig,
+	SLACK_CREDENTIAL,
+} from './policy-helpers';
 import { expect, test } from '../../../fixtures/base';
 import { policyRule as rule } from '../../../services/type-policy-api-helper';
 
-// An instance policy applies to every workflow on the instance, so the spec needs its own.
-test.use({
-	capability: {
-		env: {
-			TEST_ISOLATION: 'instance-policy-focus',
-			N8N_ENABLED_MODULES: 'type-availability-policies',
-			N8N_ENV_FEAT_NODE_AND_CREDENTIAL_POLICIES_SETTINGS: 'true',
-		},
-	},
-});
+test.use(typePolicyTestConfig);
 
 test.describe(
 	'Instance policy table: focus when a row leaves @licensed',

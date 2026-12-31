@@ -29,7 +29,7 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useModalsStore } from '@n8n/stores/modals.store';
 import { applyThemeToBody, getThemeOverride, isValidTheme } from './ui.utils';
 import { computed, ref, toRef, watch } from 'vue';
-import type { Connection } from '@vue-flow/core';
+import type { CanvasConnectionEndpoints } from '@/features/workflows/canvas/canvas.types';
 import { useLocalStorage, useMediaQuery } from '@vueuse/core';
 import type { EventBus } from '@n8n/utils/event-bus';
 import type { ProjectSharingData } from '@/features/collaboration/projects/projects.types';
@@ -133,7 +133,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 	const appGridDimensions = ref<{ width: number; height: number }>({ width: 0, height: 0 });
 
 	// Last interacted with - Canvas v2 specific
-	const lastInteractedWithNodeConnection = ref<Connection | undefined>();
+	const lastInteractedWithNodeConnection = ref<CanvasConnectionEndpoints | undefined>();
 	const lastInteractedWithNodeHandle = ref<string | null>(null);
 	const lastInteractedWithNodeId = ref<string | undefined>();
 	const lastCancelledConnectionPosition = ref<XYPosition | undefined>();
@@ -512,6 +512,26 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		hasUnsavedWorkflowChanges.value = false;
 	};
 
+	/**
+	 * The number of open layers, such as dialogs, that cover the page canvas.
+	 * A canvas only handles its shortcuts when no layer covers it.
+	 */
+	const canvasCoverCount = ref(0);
+
+	/**
+	 * Covers the canvases below a new layer. Returns a function that removes
+	 * the cover. Calls after the first do nothing.
+	 */
+	function coverCanvas() {
+		canvasCoverCount.value++;
+		let isReleased = false;
+		return function releaseCanvas() {
+			if (isReleased) return;
+			isReleased = true;
+			canvasCoverCount.value--;
+		};
+	}
+
 	return {
 		appGridDimensions,
 		settingsSidebarItems,
@@ -543,6 +563,8 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		currentView,
 		isAnyModalOpen,
 		activeModals,
+		canvasCoverCount: computed(() => canvasCoverCount.value),
+		coverCanvas,
 		isProcessingExecutionResults,
 		setTheme,
 		setModalData,

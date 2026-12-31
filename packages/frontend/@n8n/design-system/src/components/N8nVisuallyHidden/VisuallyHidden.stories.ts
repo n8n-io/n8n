@@ -5,6 +5,7 @@ import N8nVisuallyHidden from './VisuallyHidden.vue';
 const meta: Meta<typeof N8nVisuallyHidden> = {
 	title: 'Core/VisuallyHidden',
 	component: N8nVisuallyHidden,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			description: {

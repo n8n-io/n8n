@@ -15,7 +15,9 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentApplySelectionContinue extends PromotionApplyCommand {
 	static override description =
-		'Continue a selection Apply that was blocked on bindings, after they are set up. Resend the same --workflow, --folder and --credential flags, and pass the environment ID, branch, and commit SHA that the blocked Apply reported. Exits 3 when the reviewed source or preview no longer matches and 4 when bindings are still missing, a destructive data table change is not confirmed with --confirm-destructive-changes, or missing dependencies that do not stop the Apply are not confirmed with --confirm-missing-dependencies; nothing is imported in either case. On exit 4, the output lists the missing dependencies of the workflows by group, but only when the Apply has missing dependencies and you do not pass --quiet.';
+		'Continue applying selected project changes\n\n' +
+		'Resolve the reported issues. Repeat the same --workflow, --folder, and --credential flags. Use the environment ID, branch, and commit SHA from the blocked result.\n\n' +
+		'Exit 3 means the source or preview changed. Exit 4 means issues or confirmations remain. In either case, n8n imports nothing.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment apply-selection-continue proj-abc -w wf-1 --expected-environment-id=env-1 --expected-branch=main --expected-commit-sha=<full sha>',
@@ -28,22 +30,22 @@ export default class PromotionEnvironmentApplySelectionContinue extends Promotio
 		...BaseCommand.baseFlags,
 		workflow: Flags.string({
 			char: 'w',
-			description: 'Workflow ID to apply (repeat for more than one)',
+			description: 'Workflow ID to apply (repeat to select more)',
 			multiple: true,
 		}),
 		folder: Flags.string({
-			description: 'Folder ID to apply (repeat for more than one)',
+			description: 'Folder ID to apply (repeat to select more)',
 			multiple: true,
 		}),
 		credential: Flags.string({
-			description: 'Credential ID to apply (repeat for more than one)',
+			description: 'Credential ID to apply (repeat to select more)',
 			multiple: true,
 		}),
 		...expectedSourceFlags({ required: true }),
 		...expectedPreviewRevisionFlag('applySelection'),
 		confirmDestructiveChanges: Flags.boolean({
 			description:
-				'Also apply data table changes that remove or retype columns. The values in those columns are removed.',
+				'Allow column removals and type changes. Both delete all values in the affected columns.',
 			aliases: ['confirm-destructive-changes'],
 		}),
 		...confirmMissingDependenciesFlag('Apply'),

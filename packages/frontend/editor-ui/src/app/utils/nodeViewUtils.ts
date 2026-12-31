@@ -23,12 +23,12 @@ import { jsonParse, NodeConnectionTypes, NodeHelpers, SEND_AND_WAIT_OPERATION } 
 import type { RouteLocation } from 'vue-router';
 import type { ViewportBoundaries } from '@/features/workflows/canvas/canvas.types';
 import {
-	getRectOfNodes,
+	getNodesBounds,
 	type Dimensions,
-	type GraphNode,
+	type InternalNode,
 	type Rect,
-	type ViewportTransform,
-} from '@vue-flow/core';
+	type Viewport,
+} from '@xyflow/vue';
 import * as workflowUtils from 'n8n-workflow/common';
 import { isRecord } from '@n8n/utils/is-record';
 
@@ -342,32 +342,6 @@ export function calculateElementIntersection(
 }
 
 /**
- * Checks if the mouse event coordinates intersect with the given element's boundaries,
- * adjusted by the specified offset.
- *
- * @param {Element} element - The DOM element to check against.
- * @param {MouseEvent | TouchEvent} mouseEvent - The mouse or touch event with the coordinates.
- * @param {number} offset - Offset to adjust the element's boundaries.
- * @returns {boolean} True if the mouse coordinates intersect with the element.
- */
-export function isElementIntersection(
-	element: Element,
-	mouseEvent: MouseEvent | TouchEvent,
-	offset: number,
-): boolean {
-	const intersection = calculateElementIntersection(element, mouseEvent, offset);
-
-	if (intersection === null) {
-		return false;
-	}
-
-	const isWithinVerticalBounds = intersection.y !== null;
-	const isWithinHorizontalBounds = intersection.x !== null;
-
-	return isWithinVerticalBounds && isWithinHorizontalBounds;
-}
-
-/**
  * Returns the node hints based on the node type and execution data
  */
 export function getGenericHints({
@@ -587,7 +561,7 @@ export const getNodeViewTab = (route: RouteLocation): string | null => {
 };
 
 export function getBounds(
-	{ x, y, zoom }: ViewportTransform,
+	{ x, y, zoom }: Viewport,
 	{ width, height }: Dimensions,
 ): ViewportBoundaries {
 	const xMin = -x / zoom;
@@ -608,11 +582,11 @@ export function addPadding({ x, y, width, height }: Rect, amount: number): Rect 
 }
 
 export function updateViewportToContainNodes(
-	viewport: ViewportTransform,
+	viewport: Viewport,
 	dimensions: Dimensions,
-	nodes: GraphNode[],
+	nodes: InternalNode[],
 	padding: number,
-): ViewportTransform {
+): Viewport {
 	function computeDelta(start: number, end: number, min: number, max: number) {
 		if (start >= min && end <= max) {
 			// Both ends are already in the range, no need for adjustment
@@ -637,7 +611,7 @@ export function updateViewportToContainNodes(
 	}
 
 	const zoom = viewport.zoom;
-	const rect = addPadding(getRectOfNodes(nodes), padding / zoom);
+	const rect = addPadding(getNodesBounds(nodes), padding / zoom);
 	const { xMax, xMin, yMax, yMin } = getBounds(viewport, dimensions);
 	const dx = computeDelta(rect.x, rect.x + rect.width, xMin, xMax);
 	const dy = computeDelta(rect.y, rect.y + rect.height, yMin, yMax);

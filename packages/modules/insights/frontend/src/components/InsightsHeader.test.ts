@@ -52,7 +52,7 @@ describe('InsightsHeader', () => {
 		const { getByTestId } = renderComponent({ pinia: createTestingPinia() });
 
 		expect(getByTestId('insights-subtitle')).toHaveTextContent(
-			'Workflow performance and n8n Assistant usage on this instance',
+			'Workflow performance and Assistant usage on this instance',
 		);
 	});
 

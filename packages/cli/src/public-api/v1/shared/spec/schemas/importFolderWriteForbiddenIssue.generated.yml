@@ -1,0 +1,32 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - folder-write-forbidden
+  sourceFolderId:
+    type: string
+  name:
+    type: string
+  projectId:
+    type: string
+    description: Destination project for the folder.
+  action:
+    type: string
+    enum:
+      - create
+      - update
+    description: Creating a folder requires `folder:create`. Moving or renaming it requires `folder:update`.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+    description: Workflows to import into this folder or its subfolders.
+required:
+  - type
+  - sourceFolderId
+  - name
+  - projectId
+  - action
+  - usedBy
+description: Your role in the destination project doesn't allow this folder change.

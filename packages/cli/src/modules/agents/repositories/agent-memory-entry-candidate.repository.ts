@@ -23,6 +23,8 @@ interface EnqueueCandidateInput {
 	content: string;
 	evidenceText: string;
 	kind: EpisodicMemoryCaptureKind;
+	/** Default: the database time. */
+	createdAt?: Date;
 }
 
 export type CandidateSourceMessage = Pick<AgentMessageEntity, 'author' | 'origin'>;

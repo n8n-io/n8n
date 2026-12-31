@@ -20,7 +20,6 @@ import {
 	type AgentActor,
 } from './agent-modification-telemetry.service';
 import { AgentDefinitionService } from './agent-definition.service';
-import { AgentRuntimeCacheService } from './agent-runtime-cache.service';
 import { AgentSetupCompletionService } from './agent-setup-completion.service';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { AgentSkillVersionTelemetryService } from './agent-skill-version-telemetry.service';
@@ -132,7 +131,6 @@ function toBuilderChatIntegrationDescriptor(
 export class AgentIntegrationPersistenceService {
 	constructor(
 		private readonly agentRepository: AgentRepository,
-		private readonly runtimeCacheService: AgentRuntimeCacheService,
 		private readonly chatIntegrationRegistry: ChatIntegrationRegistry,
 		private readonly eventService: EventService,
 		private readonly modificationTelemetry: AgentModificationTelemetryService,
@@ -305,7 +303,6 @@ export class AgentIntegrationPersistenceService {
 			credentialProvider,
 		);
 		if (!written) return undefined;
-		this.runtimeCacheService.clearRuntimes(agent.id);
 		this.eventService.emit('agent-saved', { agentId: agent.id });
 		await written.emitSetupCompleted?.();
 		await this.recordIntegrationMutation(agent, skillRefs, current, context);

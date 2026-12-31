@@ -83,7 +83,7 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 
 vi.mock('@/features/execution/executions/executions.utils', async (importOriginal) => ({
 	...(await importOriginal()),
-	executionRetryMessage: vi.fn((status: string) => ({
+	executionRetryMessage: vi.fn(({ status }: { status: string }) => ({
 		title: `Execution ${status}`,
 		type: 'info' as const,
 	})),

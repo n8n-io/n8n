@@ -1,6 +1,6 @@
 import { BaseRule } from '@n8n/rules-engine';
 import type { Violation } from '@n8n/rules-engine';
-import type { CompilerOptions, SourceFile } from 'ts-morph';
+import type { CompilerOptions, ts } from 'ts-morph';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -8,9 +8,12 @@ import type { CodeHealthContext } from '../context.js';
 import {
 	MODULES_PATH,
 	entryPointOf,
+	findCliFiles,
+	hasAliasInto,
 	importReferences,
 	isWithin,
-	loadCliFiles,
+	loadCliCompilerOptions,
+	parseSourceFile,
 	resolveLocalImport,
 } from '../utils/cli-imports.js';
 
@@ -62,23 +65,39 @@ export class AgentsInstanceAiBoundaryRule extends BaseRule<CodeHealthContext> {
 	analyze({ rootDir }: CodeHealthContext): Violation[] {
 		const agentsPath = path.join(rootDir, MODULES_PATH, 'agents');
 		const assistantPath = path.join(rootDir, MODULES_PATH, 'instance-ai');
-		const { files, options } = loadCliFiles(rootDir, [
-			`${agentsPath}/**/*.ts`,
-			`${assistantPath}/**/*.ts`,
-		]);
+		const options = loadCliCompilerOptions(rootDir);
+		const filePaths = findCliFiles([`${agentsPath}/**/*.ts`, `${assistantPath}/**/*.ts`]);
 		const sdkEntries = sdkEntryPoints(rootDir);
-		return files.flatMap((file) => this.checkFile(rootDir, file, options, sdkEntries));
+		const assistantHasAlias =
+			hasAliasInto(rootDir, options, assistantPath) ||
+			hasAliasInto(rootDir, options, path.join(rootDir, 'packages/@n8n/instance-ai'));
+		const agentsHasAlias =
+			hasAliasInto(rootDir, options, agentsPath) ||
+			hasAliasInto(rootDir, options, path.join(rootDir, 'packages/@n8n/agents'));
+
+		const violations: Violation[] = [];
+		for (const filePath of filePaths) {
+			const fromAgents = isWithin(agentsPath, filePath);
+			const content = fs.readFileSync(filePath, 'utf8');
+			if (fromAgents && !assistantHasAlias && !content.includes('instance-ai')) continue;
+			if (!fromAgents && !agentsHasAlias && !content.includes('agents')) continue;
+
+			const file = parseSourceFile(filePath, content);
+			violations.push(...this.checkFile(rootDir, file, options, sdkEntries, fromAgents));
+		}
+		return violations;
 	}
 
 	private checkFile(
 		rootDir: string,
-		file: SourceFile,
+		file: ts.SourceFile,
 		options: CompilerOptions,
 		sdkEntries: Set<string>,
+		fromAgents: boolean,
 	): Violation[] {
-		const fromAgents = isWithin(path.join(rootDir, MODULES_PATH, 'agents'), file.getFilePath());
+		const filePath = file.fileName;
 		return importReferences(file).flatMap((reference) => {
-			const target = resolveLocalImport(rootDir, file.getFilePath(), reference.specifier, options);
+			const target = resolveLocalImport(rootDir, filePath, reference.specifier, options);
 			const message = this.boundaryError(
 				rootDir,
 				reference.specifier,
@@ -89,7 +108,7 @@ export class AgentsInstanceAiBoundaryRule extends BaseRule<CodeHealthContext> {
 			if (!message) return [];
 			return [
 				this.createViolation(
-					file.getFilePath(),
+					filePath,
 					reference.line,
 					1,
 					message,

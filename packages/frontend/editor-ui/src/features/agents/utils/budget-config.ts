@@ -11,6 +11,8 @@ export type BudgetAmountField = 'monthlyBudgetUsd' | 'sessionCostCapUsd';
 export interface BudgetAlertInput {
 	enabled: boolean;
 	percent: number;
+	/** Optional human-review destination for the monthly threshold alert. */
+	configurationId?: string;
 }
 
 const ALERT_STEP = 10;
@@ -53,6 +55,9 @@ function buildBudget(
 	if (session !== undefined) budget.sessionCostCapUsd = session;
 	if (enabled && monthly !== undefined && alert.enabled) {
 		budget.alertThresholdPercent = snapAlertPercent(alert.percent);
+		// Drop the review ref when the alert is off or no monthly budget, so a
+		// toggle never leaves a dangling reference the backend would reject.
+		if (alert.configurationId) budget.alertConfigurationId = alert.configurationId;
 	}
 	return budget;
 }
@@ -98,6 +103,7 @@ export function sessionCapSave(
 		buildBudget(parseBudgetAmount(current?.monthlyBudgetUsd), parseBudgetAmount(sessionInput), {
 			enabled: current?.alertThresholdPercent !== undefined,
 			percent: current?.alertThresholdPercent ?? ALERT_DEFAULT,
+			...(current?.alertConfigurationId ? { configurationId: current.alertConfigurationId } : {}),
 		}),
 	);
 }
@@ -124,6 +130,7 @@ export function increasedBudgetConfig(
 		buildBudget(parseBudgetAmount(monthly), parseBudgetAmount(session), {
 			enabled: current?.alertThresholdPercent !== undefined,
 			percent: current?.alertThresholdPercent ?? ALERT_DEFAULT,
+			...(current?.alertConfigurationId ? { configurationId: current.alertConfigurationId } : {}),
 		}),
 	);
 }

@@ -1,5 +1,6 @@
 import {
 	EXTENDED_PROMPT_MAX_LENGTH,
+	type AgentBackgroundJobDto,
 	WORKFLOW_BUILDER_TOOL_NAMES,
 	type AssistantAgentTargetsState,
 	type AssistantThreadTabsState,
@@ -12,10 +13,11 @@ import userEvent from '@testing-library/user-event';
 import { fireEvent, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
-import { defineComponent, h, inject, ref, type Ref } from 'vue';
+import { defineComponent, h, inject, ref, toValue, type MaybeRefOrGetter, type Ref } from 'vue';
 
 import { formatChatToken } from '@n8n/utils/chat-tokens';
 
+import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
 import type { AgentChatSend } from '@/features/agents/types'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -43,6 +45,15 @@ import {
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT,
 } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { createTestWorkflow } from '@/__tests__/mocks';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
+import { defaultModuleSettings } from '@/features/ai/instanceAi/__tests__/createThreadComponentRenderer';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 
 import {
 	getPendingComposerDraft,
@@ -105,6 +116,17 @@ const {
 
 const { routeQuery } = vi.hoisted(() => ({ routeQuery: {} as Record<string, string> }));
 
+const { getSystemAgentBackgroundJobLiveView } = vi.hoisted(() => ({
+	getSystemAgentBackgroundJobLiveView: vi.fn(),
+}));
+vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getSystemAgentBackgroundJobLiveView,
+}));
+
+// The background jobs that the stub panel exposes, as the real panel does.
+const backgroundJobs = ref<AgentBackgroundJobDto[]>([]);
+
 const { fetchTabs, saveTabs } = vi.hoisted(() => ({
 	fetchTabs: vi.fn(),
 	saveTabs: vi.fn(),
@@ -124,6 +146,8 @@ vi.mock('../assistantAgentTargets.api', () => ({
 	bindAssistantAgentTarget: bindTarget,
 	persistAssistantPendingAgent: persistAgent,
 }));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api');
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: telemetryTrack }),
@@ -217,6 +241,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 				isAwaitingUserApproval,
 				focusOpenInteraction,
 				isSubmitting: ref(false),
+				backgroundJobs,
 				isBusy,
 				isLoadingHistory,
 				getInputElement: () => undefined,
@@ -236,6 +261,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 					slots['empty-state']?.(),
 					slots['inline-offers']?.(),
 					slots['above-input']?.(),
+					slots['composer-replacement']?.(),
 					slots['composer-attachments']?.(),
 					slots['footer-start']?.({ disabled: composerBlocked.current }),
 					slots['composer-actions']?.(),
@@ -542,24 +568,31 @@ vi.mock('../../components/NodesAttachmentChips.vue', () => ({
 	}),
 }));
 
-vi.mock('../../components/InstanceAiArtifactsPanel.vue', () => ({
-	default: defineComponent({
-		setup() {
-			// The real panel opens a skill row through this injected opener.
-			const openSkillPreview = inject<((id: string) => boolean) | undefined>(
-				'openSkillPreview',
-				undefined,
-			);
-			return () =>
-				h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
-					h('button', {
-						'data-test-id': 'artifacts-panel-open-skill',
-						onClick: () => openSkillPreview?.('skill-1'),
-					}),
-				]);
-		},
-	}),
-}));
+vi.mock('../../components/InstanceAiArtifactsPanel.vue', async () => {
+	// The real Browsers card lives in the panel. It reads what the view provides.
+	const { default: InstanceAiCloudBrowsersCard } = await import(
+		'../../components/InstanceAiCloudBrowsersCard.vue'
+	);
+	return {
+		default: defineComponent({
+			setup() {
+				// The real panel opens a skill row through this injected opener.
+				const openSkillPreview = inject<((id: string) => boolean) | undefined>(
+					'openSkillPreview',
+					undefined,
+				);
+				return () =>
+					h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
+						h('button', {
+							'data-test-id': 'artifacts-panel-open-skill',
+							onClick: () => openSkillPreview?.('skill-1'),
+						}),
+						h(InstanceAiCloudBrowsersCard),
+					]);
+			},
+		}),
+	};
+});
 
 // The real header also renders the thread list, which has its own tests.
 vi.mock('../../components/InstanceAiViewHeader.vue', () => ({
@@ -598,12 +631,86 @@ vi.mock('@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue', () =
 		},
 	}),
 }));
+// What the Gateway credits composables offer. They have their own tests; these check the wiring.
+const { mentionGatewayActions, gatewayActionsOffer, gatewayActionsOfferOptions } = vi.hoisted(
+	() => ({
+		mentionGatewayActions: {
+			current: [] as unknown[],
+			options: undefined as
+				| { menuOpen: () => boolean; attachedSlugs: MaybeRefOrGetter<readonly string[]> }
+				| undefined,
+		},
+		gatewayActionsOffer: { current: null as unknown },
+		gatewayActionsOfferOptions: {
+			current: undefined as
+				| {
+						artifactTurns: () => unknown[];
+						requestText: () => string;
+						canSend: () => boolean;
+						hiddenSlugs: { value: string[] };
+				  }
+				| undefined,
+		},
+	}),
+);
+vi.mock('../../composables/useMentionGatewayActions', async () => {
+	const { computed } = await import('vue');
+	return {
+		useMentionGatewayActions: (options: typeof mentionGatewayActions.options) => {
+			mentionGatewayActions.options = options;
+			return computed(() => mentionGatewayActions.current);
+		},
+	};
+});
+vi.mock('../../composables/useGatewayActionsOffer', async () => {
+	const { computed, shallowRef } = await import('vue');
+	// Reactive, so a test can change the offer after the render.
+	const state = shallowRef(gatewayActionsOffer.current);
+	Object.defineProperty(gatewayActionsOffer, 'current', {
+		get: () => state.value,
+		set: (value: unknown) => {
+			state.value = value;
+		},
+	});
+	return {
+		useGatewayActionsOffer: (
+			options: NonNullable<typeof gatewayActionsOfferOptions.current> & {
+				isStreaming: () => boolean;
+			},
+		) => {
+			gatewayActionsOfferOptions.current = options;
+			return computed(() => (options.isStreaming() ? null : gatewayActionsOffer.current));
+		},
+	};
+});
+vi.mock('../../components/InstanceAiGatewayActionsOffer.vue', () => ({
+	default: defineComponent({
+		props: { showMoreTools: Boolean },
+		emits: ['addAll', 'dismiss', 'moreTools'],
+		setup(props, { emit }) {
+			return () =>
+				h('div', { 'data-test-id': 'gateway-actions-offer-stub' }, [
+					h('button', { 'data-test-id': 'gateway-actions-add-all', onClick: () => emit('addAll') }),
+					h('button', {
+						'data-test-id': 'gateway-actions-dismiss',
+						onClick: () => emit('dismiss'),
+					}),
+					props.showMoreTools &&
+						h('button', {
+							'data-test-id': 'gateway-actions-more-tools',
+							onClick: () => emit('moreTools'),
+						}),
+				]);
+		},
+	}),
+}));
+const mentionsAvailable = vi.hoisted(() => vi.fn(() => true));
 vi.mock(
 	'@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability',
 	async () => {
 		const { computed } = await import('vue');
 		return {
-			useAssistantMentionAvailability: () => ({ isAvailable: computed(() => true) }),
+			useAssistantMentionAvailability: () => ({ isAvailable: computed(mentionsAvailable) }),
 		};
 	},
 );
@@ -684,9 +791,13 @@ function noTargets(): AssistantAgentTargetsState {
 	return { bound: null, pending: null, targets: [], previewSession: null };
 }
 
+// With loaded preferences, a send reports its telemetry at once.
+const initialState = { instanceAiSettings: { preferencesLoaded: true } };
+
 describe('AssistantAgentThreadView', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia());
+		setActivePinia(createTestingPinia({ initialState }));
+		vi.mocked(usePushConnectionStore().addEventListener).mockReturnValue(() => {});
 		sendMessageFromOutside.mockReset();
 		sendHostMessage.mockReset().mockResolvedValue('sent');
 		telemetryTrack.mockReset();
@@ -705,10 +816,14 @@ describe('AssistantAgentThreadView', () => {
 		referencedMessage.value = undefined;
 		mentionSelection.current = undefined;
 		mentionPickerProps.current = undefined;
+		mentionGatewayActions.current = [];
+		gatewayActionsOffer.current = null;
 		showError.mockReset();
 		chatMessages.value = [];
 		isLoadingHistory.value = true;
 		isBusy.value = false;
+		backgroundJobs.value = [];
+		getSystemAgentBackgroundJobLiveView.mockReset();
 		isPanelStreaming.value = false;
 		isAwaitingUserAnswer.value = false;
 		isAnsweringQuestion.value = false;
@@ -727,6 +842,59 @@ describe('AssistantAgentThreadView', () => {
 		agentPreview.targets = undefined;
 		agentPreview.thread = undefined;
 		agentPreview.openChatPreview = undefined;
+	});
+
+	describe('cloud browser tasks', () => {
+		// The server decides if a browser task can start. The flag in the editor can be out of date.
+		it('loads the background jobs when the cloud browser flag is off in the editor', async () => {
+			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(false);
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(panelProps.current['background-jobs-active']).toBe(true);
+		});
+
+		it('gives the Browsers card the running browser jobs and shows an opened task in a tab', async () => {
+			if (threadArea.width) threadArea.width.value = 1200;
+			getSystemAgentBackgroundJobLiveView.mockResolvedValue({
+				status: 'live',
+				liveViewUrl: 'https://live.example.com/1',
+				userInControl: false,
+			});
+			backgroundJobs.value = [
+				{
+					id: 'job-1',
+					title: 'Read page title',
+					kind: 'subagent',
+					subAgentId: 'assistant-browser',
+					status: 'running',
+					startedAt: '2026-12-10T10:00:00.000Z',
+				},
+			];
+
+			const { getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-cloud-browser-row').textContent).toContain('Read page title');
+			expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledWith(
+				expect.anything(),
+				'assistant',
+				'thread-1',
+				'job-1',
+			);
+			// A tab loads nothing until the user opens it.
+			expect(queryByTestId('instance-ai-browser-preview')).toBeNull();
+
+			await userEvent.click(getByTestId('instance-ai-cloud-browser-open'));
+			await flushPromises();
+
+			expect(
+				getByTestId('instance-ai-browser-preview-frame').getAttribute('data-cloud-browser-task-id'),
+			).toBe('job-1');
+		});
 	});
 
 	describe('draft workflow preview experiment', () => {
@@ -941,6 +1109,7 @@ describe('AssistantAgentThreadView', () => {
 			expect.objectContaining({ key: 'assistant_answered_questions' }),
 			expect.objectContaining({ key: 'assistant_auto_approval' }),
 			expect.objectContaining({ key: 'assistant_preference_card' }),
+			expect.objectContaining({ key: 'assistant_web_sources' }),
 			expect.objectContaining({ key: 'assistant_instance_context' }),
 			expect.objectContaining({ key: 'assistant_status' }),
 			expect.objectContaining({ key: 'assistant_tool_result_table' }),
@@ -1840,6 +2009,252 @@ describe('AssistantAgentThreadView', () => {
 		});
 	});
 
+	describe('post-publish next steps', () => {
+		const PROMPT = 'Set up an error workflow that notifies me when this workflow fails';
+
+		function setThreadMetadata(metadata: Record<string, unknown>) {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: 'Lead router',
+					updatedAt: '2026-12-01T10:00:00.000Z',
+					projectId: 'project-1',
+					metadata,
+				},
+			];
+		}
+
+		async function renderPublished() {
+			const result = renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			isLoadingHistory.value = false;
+			chatMessages.value = [
+				{ id: 'u1', role: 'user', content: 'Publish it' },
+				{
+					id: 'a1',
+					role: 'assistant',
+					content: 'Your workflow is live.',
+					toolCalls: [
+						{
+							tool: WORKFLOW_BUILDER_TOOL_NAMES.PUBLISH_WORKFLOW,
+							toolCallId: 'tc-publish',
+							input: { workflowId: 'wf-1' },
+							output: { success: true, activeVersionId: 'v-1' },
+							state: 'done',
+						},
+					],
+				},
+			];
+			await flushPromises();
+			return result;
+		}
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...defaultModuleSettings, workflowSuggestionsEnabled: true },
+			};
+			useProjectsStore().myProjects = [
+				{
+					id: 'project-1',
+					name: 'Sales',
+					type: ProjectTypes.Team,
+					icon: null,
+					createdAt: '',
+					updatedAt: '',
+					role: 'project:editor',
+					scopes: ['project:read', 'project:update'],
+				},
+			];
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({});
+			setThreadMetadata({});
+			// Mirrors the optimistic write of the store, so a dismissal hides the card.
+			vi.mocked(useAssistantAgentThreadsStore().dismissContextKey).mockImplementation(
+				async (_threadId, key) => setThreadMetadata({ dismissedContextKeys: [key] }),
+			);
+			// A thread that only published the workflow gets its name from the workflow list.
+			const workflowsListStore = mockedStore(useWorkflowsListStore);
+			workflowsListStore.fetchWorkflow.mockImplementation(async (id) => {
+				const workflow = createTestWorkflow({ id, name: 'Lead router' });
+				workflowsListStore.getWorkflowById.mockReturnValue(workflow);
+				return workflow;
+			});
+		});
+
+		it('hides More tools of the Gateway credits card while the composer is replaced', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [{ slug: 'n8n-connect-read-web-page', title: 'Read web page', tags: ['url'] }],
+			};
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeInTheDocument();
+			expect(getByTestId('gateway-actions-add-all')).toBeInTheDocument();
+			expect(queryByTestId('gateway-actions-more-tools')).not.toBeInTheDocument();
+
+			await user.click(getByTestId('instance-ai-post-publish-continue'));
+			await flushPromises();
+
+			expect(getByTestId('gateway-actions-more-tools')).toBeInTheDocument();
+			expect(mentionPickerProps.current?.['model-value']).not.toBe(true);
+		});
+
+		it('replaces the composer, and Continue chatting brings the composer back', async () => {
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toHaveTextContent(
+				'What do you want to do next?',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+				},
+			);
+
+			await user.click(getByTestId('instance-ai-post-publish-continue'));
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+			expect(focusInput).toHaveBeenCalled();
+			expect(useAssistantAgentThreadsStore().dismissContextKey).toHaveBeenCalledWith(
+				'thread-1',
+				'post-publish:wf-1',
+			);
+			expect(sendHostMessage).not.toHaveBeenCalled();
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'continue_chatting',
+				},
+			);
+		});
+
+		it('opens a new self-healing configuration in the project of the thread', async () => {
+			const user = userEvent.setup();
+			const { getByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-self-healing'));
+
+			expect(routerPush).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'project-1', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['wf-1'] },
+			});
+			expect(useAssistantAgentThreadsStore().dismissContextKey).toHaveBeenCalledWith(
+				'thread-1',
+				'post-publish:wf-1',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'self_healing',
+				},
+			);
+		});
+
+		it('asks for error notifications past the composer, with the workflow attached', async () => {
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-error-notifications'));
+			await flushPromises();
+
+			expect(sendMessageFromOutside).not.toHaveBeenCalled();
+			expect(sendHostMessage).toHaveBeenCalledWith(PROMPT, {
+				attachments: [{ type: 'workflow', id: 'wf-1', name: 'Lead router' }],
+			});
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'error_notifications',
+				},
+			);
+			const onMessageSending = panelProps.current.onMessageSending as (payload: unknown) => void;
+			onMessageSending({ text: PROMPT, files: [], isFirstMessage: false });
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
+				expect.objectContaining({
+					prefill_type: 'post_publish_error_notifications',
+					prompt_modified: false,
+				}),
+			);
+		});
+
+		it('shows the card again when the panel refuses the error notifications message', async () => {
+			sendHostMessage.mockResolvedValue('busy');
+			const user = userEvent.setup();
+			const { getByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-error-notifications'));
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeVisible();
+			expect(useAssistantAgentThreadsStore().dismissContextKey).not.toHaveBeenCalled();
+		});
+
+		it('hides the card while no credits are left, and offers it again once they come back', async () => {
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			const { queryByTestId } = await renderPublished();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+
+			creditsStore.creditsQuota = 200;
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).toBeInTheDocument();
+		});
+
+		it('gives the composer back when Add to chat stages a chip', async () => {
+			// Mirrors the real panel: a staged chip makes the composer dirty.
+			isDirty.mockImplementation(() => composerAttachments.value.length > 0);
+			const { getByTestId, queryByTestId } = await renderPublished();
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeVisible();
+
+			composerAttachments.value = [{ chip: { id: 'element', label: 'button: "Save"' } }];
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+		});
+
+		it.each([
+			[
+				'the user dismissed the card before',
+				() => setThreadMetadata({ dismissedContextKeys: ['post-publish:wf-1'] }),
+			],
+			['the agent still works', () => (isBusy.value = true)],
+			['the user has a draft', () => isDirty.mockReturnValue(true)],
+		])('keeps the composer when %s', async (_, arrange) => {
+			arrange();
+			const { queryByTestId } = await renderPublished();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				expect.anything(),
+			);
+		});
+	});
+
 	it('shows the stored title of the thread in the header', async () => {
 		useAssistantAgentThreadsStore().openedThreads = [
 			{
@@ -1897,6 +2312,87 @@ describe('AssistantAgentThreadView', () => {
 		await flushPromises();
 
 		expect(getByTestId('header-title')).toBeEmptyDOMElement();
+	});
+
+	describe('browser tab title', () => {
+		it('names the tab after the stored thread title', () => {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: 'Weekly digest',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+
+			expect(document.title).toBe('Weekly digest - n8n');
+		});
+
+		it('falls back to the first user message when the thread has no stored title', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			chatMessages.value = [{ id: 'u1', role: 'user', content: 'Build a digest' }];
+			await flushPromises();
+
+			expect(document.title).toBe('Build a digest - n8n');
+		});
+
+		it('falls back to the summary firstMessage when the thread has no stored title', async () => {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: null,
+					firstMessage: 'Help me build a webhook notifier',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(document.title).toBe('Help me build a webhook notifier - n8n');
+		});
+
+		it('falls back to the feature title for an untitled empty thread', () => {
+			document.title = 'Previous thread - n8n';
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+
+			expect(document.title).toBe('n8n Assistant - n8n');
+		});
+
+		it('falls back to the feature title when the first message is blank', async () => {
+			document.title = 'Previous thread - n8n';
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			chatMessages.value = [{ id: 'u1', role: 'user', content: '   ' }];
+			await flushPromises();
+
+			expect(document.title).toBe('n8n Assistant - n8n');
+		});
+
+		it('updates the tab title when the thread gets a title or is renamed', async () => {
+			const threadsStore = useAssistantAgentThreadsStore();
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			expect(document.title).toBe('n8n Assistant - n8n');
+
+			threadsStore.recentThreads = [
+				{
+					id: 'thread-1',
+					title: 'Generated title',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+			await flushPromises();
+			expect(document.title).toBe('Generated title - n8n');
+
+			threadsStore.renamedTitles.set('thread-1', 'Renamed thread');
+			await flushPromises();
+			expect(document.title).toBe('Renamed thread - n8n');
+		});
 	});
 
 	it('opens a new Assistant thread from the header', async () => {
@@ -2190,7 +2686,7 @@ describe('AssistantAgentThreadView', () => {
 	describe('canvas nodes', () => {
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2300,7 +2796,7 @@ describe('AssistantAgentThreadView', () => {
 			}) satisfies InstanceAiElementAttachment;
 
 		beforeEach(() => {
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2388,7 +2884,7 @@ describe('AssistantAgentThreadView', () => {
 
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 			stashAssistantAgentLaunch('thread-new', {
 				projectId: 'project-1',
 				source: 'website-template',
@@ -3296,7 +3792,7 @@ describe('AssistantAgentThreadView', () => {
 			expect(telemetryTrack).toHaveBeenCalledWith(
 				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
 				expect.objectContaining({
-					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1 },
+					mention_counts: { total: 2, workflow: 1, node: 0, group: 0, agent: 1, gateway_action: 0 },
 				}),
 			);
 			expect(getByTestId('workflow-preview-stub')).toBeInTheDocument();
@@ -3395,6 +3891,253 @@ describe('AssistantAgentThreadView', () => {
 			const cards = getAllByTestId('attachment-preview-resource');
 			expect(cards).toHaveLength(1);
 			expect(cards[0]).toHaveTextContent('Uptime monitor');
+		});
+	});
+
+	describe('Gateway credits actions', () => {
+		const readWebPage = {
+			slug: 'n8n-connect-read-web-page',
+			nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+			title: 'Read web page',
+			tags: ['url'],
+		};
+		const readWebPageAttachment = {
+			type: 'gateway-action',
+			slug: readWebPage.slug,
+			nodeTypeName: readWebPage.nodeTypeName,
+			title: readWebPage.title,
+		};
+
+		it('gives the @ menu the actions to offer', async () => {
+			mentionGatewayActions.current = [readWebPage];
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(mentionPickerProps.current?.['gateway-actions']).toEqual([readWebPage]);
+		});
+
+		it('loads the actions only while the @ menu is open', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			expect(mentionGatewayActions.options?.menuOpen()).toBe(false);
+
+			const onTokenQuery = panelProps.current.onTokenQuery as (query?: string) => void;
+			onTokenQuery('read');
+			await flushPromises();
+
+			expect(mentionGatewayActions.options?.menuOpen()).toBe(true);
+		});
+
+		function pickAction() {
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+				metrics: { mode: string; resultPosition: number; queryLength: number },
+			) => void;
+			onSelect(readWebPage, { mode: 'browse', resultPosition: 2, queryLength: 0 });
+		}
+
+		it('puts a picked action in the text, sends it, and reports the pick', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			pickAction();
+			await flushPromises();
+
+			const text = draft();
+			expect(text).toBe(
+				'[@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page) ',
+			);
+			expect(composerAttachments.value).toEqual([]);
+			expect(hostClientContext(text).attachments).toEqual([readWebPageAttachment]);
+			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([readWebPage.slug]);
+			expect(gatewayActionsOfferOptions.current?.hiddenSlugs.value).toEqual([readWebPage.slug]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({
+					kind: 'gateway_action',
+					source: 'gateway_actions',
+					mode: 'browse',
+					result_position: 2,
+				}),
+			);
+		});
+
+		it('sends no action after the user deletes it from the text, and offers it again', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			pickAction();
+			await flushPromises();
+
+			(panelProps.current['onUpdate:inputDraft'] as (value: string) => void)('Hello');
+			await flushPromises();
+
+			expect(hostClientContext('Hello').attachments).toBeUndefined();
+			expect(toValue(mentionGatewayActions.options?.attachedSlugs)).toEqual([]);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_REMOVED_AI_ASSISTANT_MENTION,
+				expect.objectContaining({ kind: 'gateway_action' }),
+			);
+		});
+
+		it('does not add an action to a draft that is at the attachment limit', async () => {
+			composerAttachments.value = Array.from({ length: 10 }, (_, index) => ({
+				chip: { id: `workflow:w${index}`, label: `W${index}` },
+				clientContextPatch: { attachments: [{ type: 'workflow', id: `w${index}` }] },
+			}));
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			pickAction();
+			await flushPromises();
+
+			expect(draft()).toBe('');
+			expect(showError).toHaveBeenCalled();
+		});
+
+		it('gives the offer the latest request as plain text, the turns and the send limit', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			const options = gatewayActionsOfferOptions.current;
+			expect(options?.requestText()).toBe('');
+
+			chatMessages.value = [
+				{ id: 'u-1', role: 'user', content: 'Build it' },
+				buildMessage('tc-1'),
+				{
+					id: 'u-2',
+					role: 'user',
+					content: 'Read the news with [@Uptime monitor](n8n-resource://workflow/wf-1)',
+				},
+			];
+			await flushPromises();
+
+			// The offer matches words, so the link target must not be in the text.
+			expect(options?.requestText()).toContain('Read the news with');
+			expect(options?.requestText()).not.toContain('n8n-resource://');
+			expect(options?.artifactTurns()).toHaveLength(3);
+			expect(options?.canSend()).toBe(true);
+
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			expect(options?.canSend()).toBe(false);
+		});
+
+		it('sends every offered action in one message past the composer, and hides the card', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [readWebPage],
+			};
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-add-all'));
+			await flushPromises();
+
+			expect(sendHostMessage).toHaveBeenCalledOnce();
+			const [text, clientContext] = sendHostMessage.mock.calls[0];
+			expect(text).toBe('Add these tools to the agent.');
+			expect(clientContext).toEqual({
+				attachments: [
+					{
+						type: 'gateway-action',
+						slug: readWebPage.slug,
+						nodeTypeName: readWebPage.nodeTypeName,
+						title: readWebPage.title,
+					},
+				],
+			});
+			expect(composerAttachments.value).toHaveLength(0);
+			expect(queryByTestId('gateway-actions-offer-stub')).not.toBeInTheDocument();
+			const onMessageSending = panelProps.current.onMessageSending as (payload: unknown) => void;
+			onMessageSending({ text, files: [], isFirstMessage: false });
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
+				expect.objectContaining({ prefill_type: 'gateway_actions_offer', prompt_modified: false }),
+			);
+		});
+
+		it('shows the card again when the chat refuses the send', async () => {
+			sendHostMessage.mockResolvedValue('busy');
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [readWebPage],
+			};
+			const { findByTestId, getByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-add-all'));
+			await flushPromises();
+
+			expect(getByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
+		});
+
+		it('waits for the user to answer a pending interaction before offering tools', async () => {
+			isBusy.value = true;
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [readWebPage],
+			};
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+			expect(queryByTestId('gateway-actions-offer-stub')).not.toBeInTheDocument();
+			isBusy.value = false;
+			expect(await findByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
+		});
+
+		it('hides the card on dismiss until the offer changes', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [readWebPage],
+			};
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-dismiss'));
+			expect(queryByTestId('gateway-actions-offer-stub')).not.toBeInTheDocument();
+			expect(sendHostMessage).not.toHaveBeenCalled();
+
+			gatewayActionsOffer.current = {
+				targetId: 'agent-2',
+				chips: [readWebPage],
+			};
+			expect(await findByTestId('gateway-actions-offer-stub')).toBeInTheDocument();
+		});
+
+		it('hides More tools while the @ menu is unavailable', async () => {
+			mentionsAvailable.mockReturnValueOnce(false);
+			gatewayActionsOffer.current = { targetId: 'agent-1', chips: [readWebPage] };
+			const { findByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+
+			expect(await findByTestId('gateway-actions-add-all')).toBeInTheDocument();
+			expect(queryByTestId('gateway-actions-more-tools')).not.toBeInTheDocument();
+		});
+
+		it('opens the @ menu for more tools', async () => {
+			gatewayActionsOffer.current = {
+				targetId: 'agent-1',
+				chips: [readWebPage],
+			};
+			const { findByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			await userEvent.click(await findByTestId('gateway-actions-more-tools'));
+			await flushPromises();
+
+			expect(mentionPickerProps.current?.['model-value']).toBe(true);
+			expect(focusInput).toHaveBeenCalled();
 		});
 	});
 });

@@ -3,6 +3,10 @@ import { CHANGE_DATA_TABLES_TOOL_NAME, buildDataTablesSessionGrantKey } from '@n
 import { buildAlwaysAllowKeys } from '../alwaysAllow';
 
 describe('buildAlwaysAllowKeys', () => {
+	it('never offers Always allow for live agent tests', () => {
+		expect(buildAlwaysAllowKeys('agent_builder_call_agent', { message: 'Test' })).toEqual([]);
+	});
+
 	it('never offers Always allow for publishing an agent, which asks every time', () => {
 		expect(buildAlwaysAllowKeys('agent_builder_publish_agent', {})).toEqual([]);
 		expect(buildAlwaysAllowKeys('agent_builder_publish_agent', { versionId: 'v-1' })).toEqual([]);
@@ -194,6 +198,13 @@ describe('buildAlwaysAllowKeys', () => {
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'add-node-tool' })).toEqual([]);
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update-node-tool' })).toEqual([]);
 	});
+
+	it.each(['publish', 'unpublish', 'revert'])(
+		'never offers Always allow for the custom MCP server %s action',
+		(action) => {
+			expect(buildAlwaysAllowKeys('custom-mcp-servers', { action })).toEqual([]);
+		},
+	);
 
 	it.each(['unarchive', 'publish', 'restore-version', 'update-version'])(
 		'matches the backend per-workflow grant for the workflows %s action',

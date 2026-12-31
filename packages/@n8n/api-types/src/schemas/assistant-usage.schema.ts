@@ -65,3 +65,22 @@ export const assistantUsageUsersResponseSchema = z.object({
 	data: z.array(assistantUsageUserSchema),
 });
 export type AssistantUsageUsersResponse = z.infer<typeof assistantUsageUsersResponseSchema>;
+
+export const assistantUsageProjectSchema = z.object({
+	/** `null` groups the usage without a project, and the usage of deleted projects. */
+	projectId: z.string().nullable(),
+	/** A personal project has the name `First Last <email>`. */
+	name: z.string().nullable(),
+	type: z.enum(['personal', 'team']).nullable(),
+	...messageCountsShape,
+	...createdCountsShape,
+	...tokenCountsShape,
+});
+export type AssistantUsageProject = z.infer<typeof assistantUsageProjectSchema>;
+
+/** One page of the projects with usage in the range. */
+export const assistantUsageProjectsResponseSchema = z.object({
+	count: z.number(),
+	data: z.array(assistantUsageProjectSchema),
+});
+export type AssistantUsageProjectsResponse = z.infer<typeof assistantUsageProjectsResponseSchema>;

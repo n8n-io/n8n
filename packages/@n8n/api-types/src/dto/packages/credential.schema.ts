@@ -17,14 +17,17 @@ export type SerializedCredentialDataValue =
 const serializedCredentialDataValueSchema: z.ZodType<SerializedCredentialDataValue> = z.lazy(() =>
 	z.union([
 		z.string(),
-		z.number().finite(),
+		z.number(),
 		z.boolean(),
 		z.array(serializedCredentialDataValueSchema),
-		z.record(serializedCredentialDataValueSchema),
+		z.record(z.string(), serializedCredentialDataValueSchema),
 	]),
 );
 
-export const serializedCredentialDataSchema = z.record(serializedCredentialDataValueSchema);
+export const serializedCredentialDataSchema = z.record(
+	z.string(),
+	serializedCredentialDataValueSchema,
+);
 
 export type SerializedCredentialData = z.infer<typeof serializedCredentialDataSchema>;
 

@@ -31,7 +31,17 @@ import {
 } from '@/modules/mcp-registry/registry/mcp-registry.types';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
-import { UrlService } from '@n8n/backend-services';
+import { PostHogClient, UrlService } from '@n8n/backend-services';
+import { z } from 'zod/v3';
+
+// A malformed optional field is dropped, so that the balance still loads.
+const walletResponseSchema = z.object({
+	budget: z.number(),
+	balance: z.number(),
+	hasEverToppedUp: z.boolean().catch(false),
+	state: z.enum(['healthy', 'running_low', 'empty']).optional().catch(undefined),
+	autoTopUpEnabled: z.boolean().optional().catch(undefined),
+});
 
 interface GatewayTokenResponse {
 	token: string;
@@ -39,12 +49,19 @@ interface GatewayTokenResponse {
 }
 
 /** Who a request made on a user's behalf is for. The gateway bills and attributes it by this. */
-export interface AiGatewayRequestAttribution {
-	/** The Instance AI thread that owns the task. */
-	instanceAiThreadId: string;
-	/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
-	instanceAiTaskId: string;
-}
+export type AiGatewayRequestAttribution =
+	| {
+			/** The Instance AI thread that owns the task. */
+			instanceAiThreadId: string;
+			/** An Instance AI background task. The gateway bills these requests to Assistant credits. */
+			instanceAiTaskId: string;
+	  }
+	| {
+			/** The agent that the request is for. */
+			agentId: string;
+			/** The project of the agent. An instance agent has none. */
+			projectId?: string;
+	  };
 
 /** A gateway response with a status that is not 2xx. */
 export interface AiGatewayErrorResponse {
@@ -59,6 +76,13 @@ interface GatewayUrlContext {
 	agentId?: string;
 	instanceAiThreadId?: string;
 	instanceAiTaskId?: string;
+}
+
+function toRegistryProvider({
+	name,
+	websiteUrl,
+}: NonNullable<AiGatewayMcpServer['provider']>): NonNullable<McpRegistryServer['provider']> {
+	return { name, ...(websiteUrl ? { websiteUrl } : {}) };
 }
 
 /**
@@ -99,6 +123,8 @@ function toAiGatewayRegistryServer(server: AiGatewayMcpServer, baseUrl: string):
 		status: 'active',
 		requiredCapabilities: [AI_GATEWAY_MCP_CAPABILITY],
 		...(server.tags ? { tags: server.tags } : {}),
+		...(server.kind === 'action' ? { aiGatewayKind: 'action' as const } : {}),
+		...(server.provider ? { provider: toRegistryProvider(server.provider) } : {}),
 	};
 }
 
@@ -142,7 +168,26 @@ export class AiGatewayService {
 		private readonly urlService: UrlService,
 		private readonly outboundHttp: OutboundHttp,
 		private readonly credentialTypes: CredentialTypes,
+		private readonly postHogClient: PostHogClient,
 	) {}
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	/**
+	 * Whether a user's own credential can fall back to Gateway credits on this instance.
+	 * Only instances in the variant of the experiment get the backup. The experiment splits
+	 * by instance, so the editor and the backend see the same variant.
+	 */
+	async isOwnCredentialBackupEnabled(): Promise<boolean> {
+		try {
+			const variant = await this.postHogClient.getFeatureFlagForInstance(
+				'171_gateway_credits_adoption_nudges',
+			);
+			return variant === 'variant';
+		} catch {
+			return false;
+		}
+	}
+	// EOF Experiment cleanup
 
 	/**
 	 * Whether this instance is licensed and configured for n8n Connect.
@@ -487,15 +532,11 @@ export class AiGatewayService {
 	}
 
 	private parseWalletResponse(data: unknown): AiGatewayWalletResponse {
-		const d = data as { budget?: unknown; balance?: unknown; hasEverToppedUp?: unknown };
-		if (typeof d.budget !== 'number' || typeof d.balance !== 'number') {
+		const parsed = walletResponseSchema.safeParse(data);
+		if (!parsed.success) {
 			throw new UserError('Gateway credits returned an invalid wallet response.');
 		}
-		return {
-			budget: d.budget,
-			balance: d.balance,
-			hasEverToppedUp: d.hasEverToppedUp === true,
-		};
+		return parsed.data;
 	}
 
 	/**
@@ -709,7 +750,8 @@ export class AiGatewayService {
 	async fetchAiGatewayMcpServers(signal?: AbortSignal): Promise<McpRegistryServer[]> {
 		const baseUrl = this.requireBaseUrl();
 		const data = await this.gatewayRequest<unknown>(
-			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers`, signal },
+			// The AI Gateway lists actions only for clients that ask, so older n8n versions never get them.
+			{ method: 'GET', url: `${baseUrl}/v1/gateway/mcp-servers?actions=true`, signal },
 			'Failed to fetch Gateway credits MCP servers',
 		);
 		const parsed = AiGatewayMcpServersResponse.safeParse(data);

@@ -1,7 +1,7 @@
 {
   "name": "@n8n/utils",
   "type": "module",
-  "version": "2.6.0",
+  "version": "2.8.0",
   "files": [
     "dist"
   ],
@@ -30,7 +30,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --fast --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:dev": "vitest --silent=false",
@@ -53,8 +53,8 @@
     "@types/semver": "catalog:",
     "fast-check": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
-    "tsdown": "catalog:typescript",
+    "tsdown": "catalog:",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript",
     "vite": "catalog:",
     "vitest": "catalog:"

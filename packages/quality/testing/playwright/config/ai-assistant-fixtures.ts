@@ -13,7 +13,7 @@ export const simpleAssistantResponse = {
 	],
 };
 
-export const codeDiffSuggestionResponse = {
+const codeDiffSuggestionResponse = {
 	sessionId: '1',
 	messages: [
 		{
@@ -50,59 +50,6 @@ export const applyCodeDiffResponse = {
 	},
 };
 
-export const nodeExecutionSucceededResponse = {
-	sessionId: '1',
-	messages: [
-		{
-			role: 'assistant',
-			type: 'message',
-			text: '**Code** node ran successfully, did my solution help resolve your issue?',
-			quickReplies: [
-				{
-					text: 'Yes, thanks',
-					type: 'all-good',
-					isFeedback: true,
-				},
-				{
-					text: 'No, I am still stuck',
-					type: 'still-stuck',
-					isFeedback: true,
-				},
-			],
-		},
-	],
-};
-
-export const codeSnippetAssistantResponse = {
-	sessionId:
-		'f1d19ed5-0d55-4bad-b49a-f0c56bd6f76f-705b5dbf-12d4-4805-87a3-1e5b3c716d29-W1JgVNrpfitpSNF9rAjB4',
-	messages: [
-		{
-			role: 'assistant',
-			type: 'message',
-			text: 'To use expressions in n8n, follow these steps:\\n\\n1. Hover over the parameter where you want to use an expression.\\n2. Select **Expressions** in the **Fixed/Expression** toggle.\\n3. Write your expression in the parameter, or select **Open expression editor** to open the expressions editor. You can browse the available data in the **Variable selector**. All expressions have the format `{{ your expression here }}`.\\n\\n### Example: Get data from webhook body\\n\\nIf your webhook data looks like this:\\n\\n```json\\n[\\n  {\\n    \\"headers\\": {\\n      \\"host\\": \\"n8n.instance.address\\",\\n      ...\\n    },\\n    \\"params\\": {},\\n    \\"query\\": {},\\n    \\"body\\": {\\n      \\"name\\": \\"Jim\\",\\n      \\"age\\": 30,\\n      \\"city\\": \\"New York\\"\\n    }\\n  }\\n]\\n```\\n\\nYou can use the following expression to get the value of `city`:\\n\\n```js\\n{{$json.body.city}}\\n```\\n\\nThis expression accesses the incoming JSON-formatted data using n8n\'s custom `$json` variable and finds the value of `city` (in this example, \\"New York\\").',
-			codeSnippet: '{{$json.body.city}}',
-		},
-		{
-			role: 'assistant',
-			type: 'message',
-			text: 'Did this answer solve your question?',
-			quickReplies: [
-				{
-					text: 'Yes, thanks',
-					type: 'all-good',
-					isFeedback: true,
-				},
-				{
-					text: 'No, I am still stuck',
-					type: 'still-stuck',
-					isFeedback: true,
-				},
-			],
-		},
-	],
-};
-
 // #endregion
 
 // #region Test Requirements for different scenarios
@@ -115,16 +62,6 @@ export const codeSnippetAssistantResponse = {
  */
 export const INSTANCE_AI_DISABLED: NonNullable<TestRequirements['config']>['moduleSettings'] = {
 	'instance-ai': { enabled: false },
-};
-
-export const aiDisabledRequirements: TestRequirements = {
-	config: {
-		settings: {
-			aiAssistant: { enabled: false, setup: false, cloudUbbEnabled: false },
-		},
-		moduleSettings: INSTANCE_AI_DISABLED,
-		features: { aiAssistant: false },
-	},
 };
 
 export const aiEnabledRequirements: TestRequirements = {
@@ -228,7 +165,7 @@ export const aiEnabledWithEndSessionRequirements: TestRequirements = {
 	},
 };
 
-export const aiEnabledWorkflowBaseRequirements: TestRequirements = {
+const aiEnabledWorkflowBaseRequirements: TestRequirements = {
 	config: {
 		settings: {
 			aiAssistant: { enabled: true, setup: true, cloudUbbEnabled: false },
@@ -264,35 +201,6 @@ export const aiEnabledWithSimpleChatRequirements: TestRequirements = {
 			url: '**/rest/ai/chat',
 			response: simpleAssistantResponse,
 		},
-	},
-};
-
-export const aiEnabledWithCodeSnippetRequirements: TestRequirements = {
-	config: {
-		settings: {
-			aiAssistant: { enabled: true, setup: true, cloudUbbEnabled: false },
-		},
-		moduleSettings: INSTANCE_AI_DISABLED,
-		features: { aiAssistant: true, setup: true },
-	},
-	intercepts: {
-		aiChat: {
-			url: '**/rest/ai/chat',
-			response: codeSnippetAssistantResponse,
-		},
-	},
-};
-
-export const aiEnabledWithHttpWorkflowRequirements: TestRequirements = {
-	config: {
-		settings: {
-			aiAssistant: { enabled: true, setup: true, cloudUbbEnabled: false },
-		},
-		moduleSettings: INSTANCE_AI_DISABLED,
-		features: { aiAssistant: true, setup: true },
-	},
-	workflow: {
-		'Simple_workflow_with_http_node.json': 'Simple HTTP Workflow',
 	},
 };
 

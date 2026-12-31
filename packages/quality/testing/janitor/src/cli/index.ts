@@ -8,7 +8,6 @@ export {
 	showRulesHelp,
 	showTcrHelp,
 	showDiscoverHelp,
-	showOrchestrateHelp,
 	showAffectedPackagesHelp,
 	showScopeHelp,
 	showTestScopedHelp,

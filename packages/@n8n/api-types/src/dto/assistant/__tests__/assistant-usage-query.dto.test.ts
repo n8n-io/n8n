@@ -1,4 +1,8 @@
-import { AssistantUsageQueryDto, AssistantUsageUsersQueryDto } from '../assistant-usage-query.dto';
+import {
+	AssistantUsageProjectsQueryDto,
+	AssistantUsageQueryDto,
+	AssistantUsageUsersQueryDto,
+} from '../assistant-usage-query.dto';
 
 describe('AssistantUsageQueryDto', () => {
 	it('reads the dates of the range from the query string', () => {
@@ -65,5 +69,29 @@ describe('AssistantUsageUsersQueryDto', () => {
 		const result = AssistantUsageUsersQueryDto.safeParse({ ...range, take: '500' });
 
 		expect(result.data?.take).toBe(100);
+	});
+});
+
+describe('AssistantUsageProjectsQueryDto', () => {
+	const range = { startDate: '2026-11-01T00:00:00.000Z', endDate: '2026-11-30T00:00:00.000Z' };
+
+	it('reads the page and the sort from the query string', () => {
+		const result = AssistantUsageProjectsQueryDto.safeParse({
+			...range,
+			skip: '20',
+			take: '10',
+			sortBy: 'tokens:desc',
+		});
+
+		expect(result.data).toMatchObject({ skip: 20, take: 10, sortBy: 'tokens:desc' });
+	});
+
+	it('refuses the last use sort, which only users have', () => {
+		const result = AssistantUsageProjectsQueryDto.safeParse({
+			...range,
+			sortBy: 'lastUsedAt:desc',
+		});
+
+		expect(result.success).toBe(false);
 	});
 });

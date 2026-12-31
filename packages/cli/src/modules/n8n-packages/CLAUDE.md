@@ -115,3 +115,21 @@ flowchart LR
 The in-tree addition of `idPolicy` is the canonical example — it landed
 in the module types + importer, the DTO (+ form-fields list), the handler, and
 the CLI. Grep `idPolicy` to see every site a new import knob must touch.
+
+## Working with Skill packages
+
+- Use format 1. Validate both `skill.json` and `skill-metadata.json` before planning writes.
+- Select Agent definitions before you collect Skill versions. Preserve snapshot IDs and
+  content, including names. Do not fetch updates from sync sources.
+- Pass the source Skill ID to `SkillSnapshotPlanner` for selected Skills and Agent dependencies.
+  Reject IDs that belong to another scope.
+- Use `SkillSnapshotPlanner` to plan without writes. Recheck existing Skills under lock
+  in the apply transaction, including Skills that the import reuses.
+- Use `PackageSkillSnapshots` to apply the plan. Resolve pins to local version IDs and
+  pass the resulting references to the Agent importer. Refresh consumers only after commit.
+- Report committed Skill changes if a later Agent import fails.
+- Keep the recorded Skill pins when the export uses the published version of an Agent.
+  `latest` uses the draft, even if the Agent has a published version.
+- Gate draft pins and availability settings with `N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS`.
+  Without the preview, export drafts that follow the latest Skill versions, omit
+  availability settings, and reject imports that include those settings.

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { ref } from 'vue';
 
 import N8nSettingsRow from './SettingsRow.vue';
+import N8nBadge from '../N8nBadge';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
 import N8nInput from '../N8nInput';
@@ -12,6 +13,7 @@ import N8nText from '../N8nText';
 
 const meta = {
 	title: 'Areas/Settings/SettingsRow',
+	tags: ['visual'],
 	component: N8nSettingsRow,
 	argTypes: {
 		layout: { control: 'select', options: ['horizontal', 'vertical', 'custom'] },
@@ -30,6 +32,7 @@ const meta = {
 		collapseLabel: { control: 'text' },
 		hoverable: { control: 'boolean' },
 		clickable: { control: 'boolean' },
+		disabled: { control: 'boolean' },
 		revealActionsOnHover: { control: 'boolean' },
 	},
 	parameters: {
@@ -414,6 +417,9 @@ export const ExpandableChevron: Story = {
 };
 
 export const Hoverable: Story = {
+	parameters: {
+		visual: { states: [{ name: 'hover', action: 'hover', selector: '[data-hoverable]' }] },
+	},
 	render: (args) => ({
 		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nButton },
 		setup: () => ({ args }),
@@ -472,6 +478,9 @@ export const ConfigureWithStatus: Story = {
 };
 
 export const RevealActionsOnHover: Story = {
+	parameters: {
+		visual: { states: [{ name: 'hover', action: 'hover', selector: '[data-hoverable]' }] },
+	},
 	render: (args) => ({
 		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nButton, N8nIcon },
 		setup: () => ({ args }),
@@ -489,5 +498,22 @@ export const RevealActionsOnHover: Story = {
 	args: {
 		title: 'Chrome 138 on macOS',
 		description: 'Gdynia, Poland · active now. Hover (or focus) to reveal the action.',
+	},
+};
+
+export const Disabled: Story = {
+	render: (args) => ({
+		components: { N8nSettingsRow, N8nSettingsRowGroup, N8nBadge, N8nIcon },
+		setup: () => ({ args }),
+		template: card(`
+			<N8nSettingsRow v-bind="args" clickable disabled>
+				<template #visual><N8nIcon icon="git-branch" size="xlarge" /></template>
+				<template #action><N8nBadge variant="filled">Coming soon</N8nBadge></template>
+			</N8nSettingsRow>
+		`),
+	}),
+	args: {
+		title: 'GitHub',
+		description: 'Connect a GitHub repository.',
 	},
 };

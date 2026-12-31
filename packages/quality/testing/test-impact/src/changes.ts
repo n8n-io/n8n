@@ -20,6 +20,7 @@
 
 const RUNTIME_BUILD_SCRIPTS = [
 	/^scripts\/build-n8n\.mjs$/,
+	/^scripts\/production-closure\.mjs$/,
 	/^scripts\/dockerize-n8n\.mjs$/,
 	/^scripts\/smoke-n8n-image\.mjs$/,
 	/^scripts\/scan-n8n-image\.mjs$/,
@@ -37,7 +38,7 @@ const NON_IMPACTFUL: Array<(f: string) => boolean> = [
 			f,
 		),
 	(f) =>
-		/^(OWNERS|cubic\.yaml|codecov\.yml|\.poutine\.yml|lefthook\.yml|\.actrc|\.aikido|agent-harness\.lock\.json)$/.test(
+		/^(OWNERS|codecov\.yml|\.poutine\.yml|lefthook\.yml|\.actrc|\.aikido|agent-harness\.lock\.json)$/.test(
 			f,
 		),
 	// Docs + dictionaries + doc assets

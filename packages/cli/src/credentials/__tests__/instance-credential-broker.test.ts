@@ -126,8 +126,11 @@ describe('InstanceCredentialBroker', () => {
 		assignmentRepository.findAvailableCredential.mockResolvedValue(credential);
 		credentialsService.decryptForUse.mockResolvedValue({ apiKey: 'secret' });
 
+		// A caller inside a transaction passes its context, so the read joins the transaction
+		const ctx = {};
+
 		await expect(
-			broker.resolveAvailableForUse(credentialUse, credential.id, user),
+			broker.resolveAvailableForUse(credentialUse, credential.id, user, ctx),
 		).resolves.toEqual({
 			id: credential.id,
 			name: credential.name,
@@ -137,6 +140,7 @@ describe('InstanceCredentialBroker', () => {
 		expect(assignmentRepository.findAvailableCredential).toHaveBeenCalledWith(
 			credential.id,
 			credentialUse.credentialTypes,
+			ctx,
 		);
 		// The secret goes to the provider, so the decrypt is the one that applies the credential policy
 		expect(credentialsService.decryptForUse).toHaveBeenCalledWith(

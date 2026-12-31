@@ -1,0 +1,19 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-removal-forbidden
+  workflowId:
+    type: string
+  name:
+    type: string
+  projectId:
+    type: string
+    description: Project that contains the workflow.
+required:
+  - type
+  - workflowId
+  - name
+  - projectId
+description: You need `workflow:delete` to remove this workflow with `folderConflictPolicy=overwrite` or `deletedWorkflowIds`.

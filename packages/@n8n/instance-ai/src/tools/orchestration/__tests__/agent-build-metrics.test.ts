@@ -262,6 +262,19 @@ describe('agent build metrics', () => {
 		expect(emitBuilderMetric).not.toHaveBeenCalled();
 	});
 
+	it('does not record a test when the user declines the live test', async () => {
+		const { context } = makeContext();
+		recordAgentBuilderToolResult(context, 'agent-1', {
+			toolName: AGENT_BUILDER_TEST_TOOL_NAME,
+			configMutated: false,
+			isError: false,
+			output: { status: 'denied' },
+		});
+		await flushDetached();
+
+		expect(metricCalls('agent_test')).toEqual([]);
+	});
+
 	it.each([
 		{
 			name: 'a completed test',

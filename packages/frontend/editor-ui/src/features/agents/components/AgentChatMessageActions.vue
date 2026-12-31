@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { N8nChatActions, N8nIconButton, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
@@ -17,11 +18,15 @@ defineSlots<{
 }>();
 
 const i18n = useI18n();
+/** A run can end with no response text. The host actions then show without Copy and Read aloud. */
+const hasContent = computed(() => props.content.trim().length > 0);
 </script>
 
 <template>
 	<N8nChatActions
 		:content="props.content"
+		:show-copy="hasContent"
+		:show-read-aloud="hasContent"
 		data-test-id="agent-chat-message-actions"
 		copy-test-id="agent-chat-message-copy"
 		read-aloud-test-id="agent-chat-message-read-aloud"

@@ -3,7 +3,7 @@ import { isZodSchema, zodToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { isRecord } from '@n8n/utils/is-record';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { UnexpectedError, UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { approvalSummaryNeedsRedaction } from '../execution-recorder';
 import { buildToolRegistry } from '../tool-registry';

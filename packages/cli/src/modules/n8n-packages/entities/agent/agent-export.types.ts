@@ -38,8 +38,7 @@ export interface AgentSelectionExportRequest {
 
 export interface AgentSelectionExportResult {
 	folderEntries?: ManifestEntry[];
-	agentEntries: ManifestEntry[];
-	skillEntries: ManifestEntry[];
+	agents: Array<PreparedAgentExport & { basePrefix?: string }>;
 	projectEntries: ManifestEntry[];
 	projectTargetsById: Map<string, string>;
 	requirements: ExportRequirements;

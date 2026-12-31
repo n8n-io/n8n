@@ -343,28 +343,28 @@ describe('useAgentCapabilitiesActions', () => {
 		return { skill, scheduleSkillSave, onConfirm: data.onConfirm };
 	}
 
-	it('saves a restore before it resolves, and a normal save only on schedule', async () => {
-		let finishSave: (result: AutosaveResult) => void = () => {};
-		const flushSkillSave = vi.fn(
-			async () => await new Promise<AutosaveResult>((resolve) => (finishSave = resolve)),
-		);
-		const { skill, scheduleSkillSave, onConfirm } = openSkillForRestore(flushSkillSave);
+	it.each([undefined, 1])(
+		'waits for the skill save to finish (restoredFrom %s)',
+		async (restoredFrom) => {
+			let finishSave: (result: AutosaveResult) => void = () => {};
+			const flushSkillSave = vi.fn(
+				async () => await new Promise<AutosaveResult>((resolve) => (finishSave = resolve)),
+			);
+			const { skill, scheduleSkillSave, onConfirm } = openSkillForRestore(flushSkillSave);
 
-		await onConfirm({ id: 's1', skill: { ...skill, instructions: 'Edited.' } });
-		expect(flushSkillSave).not.toHaveBeenCalled();
+			let settled = false;
+			const save = Promise.resolve(onConfirm({ id: 's1', skill, restoredFrom })).finally(
+				() => (settled = true),
+			);
+			await new Promise(process.nextTick);
+			expect(scheduleSkillSave).toHaveBeenCalledTimes(1);
+			expect(flushSkillSave).toHaveBeenCalledTimes(1);
+			expect(settled).toBe(false);
 
-		let settled = false;
-		const restore = Promise.resolve(onConfirm({ id: 's1', skill, restoredFrom: 1 })).finally(
-			() => (settled = true),
-		);
-		await new Promise(process.nextTick);
-		expect(scheduleSkillSave).toHaveBeenCalledTimes(2);
-		expect(flushSkillSave).toHaveBeenCalledTimes(1);
-		expect(settled).toBe(false);
-
-		finishSave(undefined);
-		await expect(restore).resolves.toBeUndefined();
-	});
+			finishSave(undefined);
+			await expect(save).resolves.toBeUndefined();
+		},
+	);
 
 	it('refuses a restore that the skill save did not persist', async () => {
 		const { skill, onConfirm } = openSkillForRestore(vi.fn().mockResolvedValue('stale'));
@@ -374,7 +374,7 @@ describe('useAgentCapabilitiesActions', () => {
 		});
 	});
 
-	it('persists a skill rename without scheduling a config save', () => {
+	it('keeps the saved name until the skill rename succeeds', () => {
 		const skill: AgentSkill = { name: 'PR Reviewer', description: '', instructions: 'Review.' };
 		const { actions, scheduleConfigUpdate, scheduleSkillSave, agent } = makeActions({
 			skills: [{ type: 'skill', id: 's1' }],
@@ -392,7 +392,7 @@ describe('useAgentCapabilitiesActions', () => {
 			skill: expect.objectContaining({ name: 'Renamed skill' }),
 		});
 		expect(scheduleConfigUpdate).not.toHaveBeenCalled();
-		expect(agent.value.skills?.s1?.name).toBe('Renamed skill');
+		expect(agent.value.skills?.s1?.name).toBe('PR Reviewer');
 	});
 
 	it.each([0, 1, 2, 3])(

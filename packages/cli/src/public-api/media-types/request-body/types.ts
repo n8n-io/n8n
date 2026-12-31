@@ -14,5 +14,5 @@ export interface RequestBodyHandler {
 	/** The value the route's `@Body` DTO validates. */
 	readInput(req: Request): unknown;
 	/** The public message for a value that failed the `@Body` DTO's `.safeParse()`. */
-	formatValidationError(error: ZodError): string;
+	formatValidationError(error: ZodError, input: unknown): string;
 }

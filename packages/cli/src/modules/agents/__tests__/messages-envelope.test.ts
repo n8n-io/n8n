@@ -94,6 +94,34 @@ describe('withOpenSuspensions', () => {
 		expect(suspendPayload.args.password).toBe('secret');
 	});
 
+	it('redacts a secret in the reason of a user action', () => {
+		const checkpoint = {
+			status: 'suspended',
+			pendingToolCalls: {
+				'tc-1': {
+					toolCallId: 'tc-1',
+					runId: 'run-1',
+					suspended: true,
+					suspendPayload: {
+						type: 'userAction',
+						reason: 'Paste ghp_123456789012345678901234567890123456 on the page.',
+					},
+				},
+			},
+			messageList: { messages: [] },
+		} as unknown as SerializableAgentState;
+
+		const result = withOpenSuspensions([], checkpoint);
+
+		expect(result.openSuspensions).toEqual([
+			{
+				toolCallId: 'tc-1',
+				runId: 'run-1',
+				suspendPayload: { type: 'userAction', reason: 'Paste [REDACTED] on the page.' },
+			},
+		]);
+	});
+
 	it('does not append checkpoint-only display cards after persisted history', () => {
 		const displayCardInput = {
 			action: 'respond',

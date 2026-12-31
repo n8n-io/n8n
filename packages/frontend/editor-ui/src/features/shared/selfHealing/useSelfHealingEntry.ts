@@ -1,4 +1,4 @@
-import type { ExecutionSelfHealingStatus } from '@n8n/api-types';
+import type { SelfHealingFixTarget } from '@n8n/api-types';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
 import {
@@ -39,11 +39,6 @@ export type SelfHealingConfigPrefill = {
 	workflowIds?: string[];
 	includeSubWorkflows?: boolean;
 };
-
-export type SelfHealingFixTarget = Pick<
-	ExecutionSelfHealingStatus,
-	'resultId' | 'projectId' | 'workflowId'
->;
 
 export type SelfHealingEntryTelemetryInput = {
 	source: SelfHealingEntrySource;
@@ -214,8 +209,8 @@ export function useSelfHealingEntry() {
 		trackEntry({
 			source: options.source,
 			action: 'view_fix',
-			projectId: options.target?.projectId ?? options.projectId,
-			workflowId: options.target?.workflowId ?? options.workflowId,
+			projectId: options.projectId ?? options.target?.projectId,
+			workflowId: options.workflowId ?? options.target?.workflowId,
 			executionId: options.executionId,
 			resultId: options.target?.resultId,
 		});

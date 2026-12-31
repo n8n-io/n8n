@@ -2,6 +2,7 @@
 import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import {
 	N8nButton,
+	N8nCheckbox,
 	N8nPopover,
 	N8nSelect2 as N8nSelect,
 	N8nTagsInput2 as N8nTagsInput,
@@ -19,10 +20,16 @@ import {
 
 const DATE_TIME_MASK = 'YYYY-MM-DD HH:mm';
 
-const props = defineProps<{ modelValue: AgentSessionFilters }>();
+const props = defineProps<{
+	modelValue: AgentSessionFilters;
+	showReplays?: boolean;
+	/** Offer the replay switch. Only model comparisons make replays. */
+	offerReplays?: boolean;
+}>();
 
 const emit = defineEmits<{
 	filterChanged: [value: AgentSessionFilters];
+	'update:showReplays': [value: boolean];
 }>();
 
 const i18n = useI18n();
@@ -209,6 +216,15 @@ function reset() {
 						/>
 					</div>
 				</div>
+
+				<!-- Comparisons replay chats. They are not chats of users, so they are hidden by default. -->
+				<N8nCheckbox
+					v-if="props.offerReplays"
+					:model-value="props.showReplays"
+					:label="i18n.baseText('agentSessions.filters.showReplays')"
+					data-test-id="agent-sessions-filter-show-replays"
+					@update:model-value="emit('update:showReplays', Boolean($event))"
+				/>
 			</div>
 			<div v-if="activeFilterCount > 0" :class="$style.resetContainer">
 				<N8nButton

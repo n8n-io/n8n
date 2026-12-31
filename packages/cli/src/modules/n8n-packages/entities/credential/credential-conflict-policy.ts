@@ -37,9 +37,8 @@ export type UpdatableCredential = Pick<
 >;
 
 /**
- * Whether a matched destination credential is in the update scope of the conflict policy. Any
- * other match is only bound: it never changes and never blocks. A match in scope also needs
- * `credential:update`, else it blocks: see `CredentialImporter`.
+ * Only a destination project can change its own credentials. Other matches only bind.
+ * CredentialImporter checks the permission for each operation.
  */
 export function isUpdateCandidate(
 	credential: UpdatableCredential,

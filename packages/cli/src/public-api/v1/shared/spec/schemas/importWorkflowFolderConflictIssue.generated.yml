@@ -1,0 +1,28 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-folder-conflict
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+  existingParentFolderId:
+    type: string
+    nullable: true
+    description: Current folder, or `null` for the project root.
+  targetFolderId:
+    type: string
+    nullable: true
+    description: Destination folder, or `null` for the project root.
+  name:
+    type: string
+required:
+  - type
+  - sourceWorkflowId
+  - existingWorkflowId
+  - existingParentFolderId
+  - targetFolderId
+  - name
+description: The matching workflow is in a different folder. The import can't move it during an update.

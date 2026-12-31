@@ -527,6 +527,7 @@ export class WorkflowBuilderAgent {
 		const humanMessage = new HumanMessage({
 			id: payload.id,
 			content: payload.message,
+			// oxlint-disable-next-line typescript/no-deprecated -- The stored message format uses this field.
 			additional_kwargs: additionalKwargs,
 		});
 
@@ -554,6 +555,7 @@ export class WorkflowBuilderAgent {
 											? [
 													new AIMessage({
 														content: JSON.stringify(payload.resumeInterrupt),
+														// oxlint-disable-next-line typescript/no-deprecated -- The stored message format uses this field.
 														additional_kwargs: { messageType: payload.resumeInterrupt.type },
 													}),
 												]

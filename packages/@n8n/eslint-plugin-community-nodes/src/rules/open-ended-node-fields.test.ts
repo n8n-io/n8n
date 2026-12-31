@@ -1,6 +1,8 @@
+import { RuleTester } from '@typescript-eslint/rule-tester';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
+import { OpenEndedNodeFieldsRule } from './open-ended-node-fields.js';
 import { configs } from '../plugin.js';
 
 const linter = new Linter();
@@ -118,5 +120,45 @@ describe.each(['recommended', 'recommendedWithoutN8nCloudSupport'] as const)(
 				),
 			).toEqual([]);
 		});
+	},
+);
+
+new RuleTester().run(
+	'open-ended-node-fields: files without the .node.ts suffix',
+	OpenEndedNodeFieldsRule,
+	{
+		valid: [
+			{
+				name: 'node properties outside a node class, which can be the options of a collection',
+				filename: '/tmp/resources/create.ts',
+				code: `
+				import type { INodeProperties } from 'n8n-workflow';
+
+				export const fields: INodeProperties[] = [
+					{ displayName: 'Configuration', name: 'configuration', type: 'json', default: '{}' },
+				];
+			`,
+			},
+		],
+		invalid: [
+			{
+				name: 'node class in a file without the .node.ts suffix',
+				filename: '/tmp/TestNode.ts',
+				code: `
+				import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
+
+				export class TestNode implements INodeType {
+					description: INodeTypeDescription = {
+						displayName: 'Test',
+						name: 'test',
+						properties: [
+							{ displayName: 'Configuration', name: 'configuration', type: 'json', default: '{}' },
+						],
+					};
+				}
+			`,
+				errors: [{ messageId: 'optionalJson' }],
+			},
+		],
 	},
 );

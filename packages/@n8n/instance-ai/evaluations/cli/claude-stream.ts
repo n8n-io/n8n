@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { TranscriptStep } from '../types';
 
@@ -28,6 +28,7 @@ const streamEventSchema = z
 		type: z.string(),
 		subtype: z.string().optional(),
 		session_id: z.string().optional(),
+		mcp_servers: z.array(z.object({ name: z.string(), status: z.string() })).optional(),
 		message: z
 			.object({ content: z.array(z.unknown()) })
 			.passthrough()
@@ -67,6 +68,7 @@ export interface CreatedAgent {
 export interface ClaudeTurnCapture {
 	/** The closing `result` event, or undefined when the stream never finished. */
 	session: ClaudeSession | undefined;
+	mcpConnectionFailed?: boolean;
 	sessionId: string | undefined;
 	/** Narration and tool calls in stream order. Thinking blocks are left out. */
 	steps: TranscriptStep[];
@@ -116,7 +118,11 @@ function parseLine(line: string): unknown {
  * Parse one turn of `claude` stream-json output. `serverName` is the sanitized
  * MCP server name, used to strip the `mcp__<server>__` tool-name prefix.
  */
-export function parseClaudeStream(stdout: string, serverName: string): ClaudeTurnCapture {
+export function parseClaudeStream(
+	stdout: string,
+	serverName: string,
+	configuredName: string,
+): ClaudeTurnCapture {
 	const toolPrefix = `mcp__${serverName}__`;
 	const capture: ClaudeTurnCapture = {
 		session: undefined,
@@ -139,6 +145,14 @@ export function parseClaudeStream(stdout: string, serverName: string): ClaudeTur
 		const { type, session_id: sessionId, message } = event.data;
 		if (sessionId) capture.sessionId = sessionId;
 
+		if (type === 'system' && event.data.subtype === 'init') {
+			capture.mcpConnectionFailed = event.data.mcp_servers?.some(
+				(server) =>
+					server.name === configuredName &&
+					(server.status === 'failed' || server.status === 'needs-auth'),
+			);
+			continue;
+		}
 		if (type === 'result') {
 			const session = claudeSessionSchema.safeParse(event.data);
 			if (session.success) capture.session = session.data;

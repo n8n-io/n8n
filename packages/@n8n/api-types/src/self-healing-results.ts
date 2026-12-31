@@ -9,13 +9,13 @@ export type SelfHealingResultOutcome = z.infer<typeof selfHealingResultOutcomeSc
 const selfHealingResultTimingSchema = z
 	.object({
 		turns: z.number().int().nonnegative().nullable(),
-		durationSeconds: z.number().finite().nonnegative().nullable(),
+		durationSeconds: z.number().nonnegative().nullable(),
 	})
 	.strict();
 
 export const selfHealingResultUsageSchema = z.union([
 	selfHealingResultTimingSchema.extend({
-		credits: z.number().finite().nonnegative().nullable(),
+		credits: z.number().nonnegative().nullable(),
 	}),
 	selfHealingResultTimingSchema.extend({
 		promptTokens: z.number().int().nonnegative().nullable(),

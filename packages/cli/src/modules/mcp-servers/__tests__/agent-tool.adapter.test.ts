@@ -1,7 +1,10 @@
 import type { Logger, ModuleRegistry } from '@n8n/backend-common';
-import type { User } from '@n8n/db';
+import type { User, UserRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { ForbiddenError, UserError } from '@n8n/errors';
+import { trace } from '@opentelemetry/api';
+import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { mock } from 'vitest-mock-extended';
 
 import { AgentChatExecutionService } from '@/modules/agents/agent-chat-execution.service';
@@ -9,11 +12,14 @@ import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execut
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { runRequiresApproval } from '@/modules/agents/agent-public-run.service';
 import { SESSION_STOPPED_REASON } from '@/modules/agents/agent-session-stop-reason';
+import { AgentTestRunService } from '@/modules/agents/agent-test-run.service';
 import { AgentsService } from '@/modules/agents/agents.service';
 import type { AgentExecutionThread } from '@/modules/agents/entities/agent-execution-thread.entity';
 import type { AgentExecution } from '@/modules/agents/entities/agent-execution.entity';
 import { N8nMemory } from '@/modules/agents/integrations/n8n-memory';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
+import type { CredentialsService } from '@/credentials/credentials.service';
+import { withAgentTraceListener } from '@/observability/agent-trace-listener';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentToolAdapter } from '../agent-tool.adapter';
@@ -29,6 +35,10 @@ vi.mock('@/modules/agents/agent-execution-orchestrator.service', () => ({
 	AgentExecutionOrchestratorService: class {},
 }));
 vi.mock('@/modules/agents/integrations/n8n-memory', () => ({ N8nMemory: class {} }));
+vi.mock('@/modules/agents/agent-test-run.service', () => ({ AgentTestRunService: class {} }));
+vi.mock('@/modules/agents/utils/agent-credential-provider', () => ({
+	createAgentCredentialProvider: vi.fn(() => ({ list: vi.fn() })),
+}));
 
 type ProjectAgent = NonNullable<Awaited<ReturnType<AgentsService['findById']>>>;
 
@@ -71,6 +81,13 @@ function setup({ active = true, enabled = true } = {}) {
 	const executions = mock<AgentExecutionService>();
 	const chatExecution = mock<AgentChatExecutionService>();
 	const memoryThreads = { getThread: vi.fn() };
+	const testRuns = mock<AgentTestRunService>();
+	testRuns.prepareDraftRun.mockImplementation(async ({ sessionId }) => ({
+		status: 'ready',
+		sessionId: sessionId ?? 'draft-session-1',
+		sessionMode: sessionId ? 'existing' : 'new',
+	}));
+	Container.set(AgentTestRunService, testRuns);
 	Container.set(AgentsService, agents);
 	Container.set(N8nMemory, { getImplementation: () => memoryThreads } as unknown as N8nMemory);
 	Container.set(AgentExecutionOrchestratorService, orchestrator);
@@ -81,8 +98,16 @@ function setup({ active = true, enabled = true } = {}) {
 		settings: new Map([['agents', { enabled }]]),
 	} as unknown as ModuleRegistry;
 	vi.mocked(runRequiresApproval).mockReturnValue(false);
+	const users = mock<UserRepository>();
 	return {
-		adapter: new AgentToolAdapter(moduleRegistry, mock<Logger>()),
+		adapter: new AgentToolAdapter(
+			moduleRegistry,
+			mock<Logger>(),
+			users,
+			mock<CredentialsService>(),
+		),
+		users,
+		testRuns,
 		agents,
 		orchestrator,
 		executions,
@@ -108,6 +133,52 @@ describe('AgentToolAdapter', () => {
 		await expect(adapter.canAddAgents(user, PROJECT_ID)).resolves.toBe(false);
 		expect(userHasScopes).toHaveBeenCalledWith(user, ['agent:list', 'agent:execute'], false, {
 			projectId: PROJECT_ID,
+		});
+	});
+
+	describe('the trace of a run', () => {
+		const exporter = new InMemorySpanExporter();
+
+		beforeEach(() => {
+			exporter.reset();
+			new NodeTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }).register();
+		});
+
+		afterEach(() => trace.disable());
+
+		async function runWithTrace(collectTrace: boolean) {
+			const { adapter, agents, orchestrator } = setup();
+			agents.findById.mockResolvedValue(agent());
+			orchestrator.executeForChatPublished.mockImplementation(async function* () {
+				await Promise.resolve();
+				const tracer = withAgentTraceListener(trace.getTracer('agents'));
+				const root = tracer.startSpan('invoke_agent');
+				tracer.startSpan('chat').end();
+				root.end();
+				yield* chunks(
+					{ type: 'text-delta', id: 't', delta: 'Done' } as AgentExecutionStreamChunk,
+					{ type: 'finish', finishReason: 'stop' } as AgentExecutionStreamChunk,
+				);
+			});
+			return await adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi' }, CALLER, {
+				...OPTIONS,
+				...(collectTrace && { collectTrace }),
+			});
+		}
+
+		it('returns the root span of the agent, not a later span', async () => {
+			const result = await runWithTrace(true);
+
+			const root = exporter.getFinishedSpans().find(({ name }) => name === 'invoke_agent');
+			expect(root).toBeDefined();
+			expect(result).toMatchObject({
+				status: 'success',
+				spanContext: { traceId: root?.spanContext().traceId, spanId: root?.spanContext().spanId },
+			});
+		});
+
+		it('returns no span when the caller does not trace', async () => {
+			expect(await runWithTrace(false)).not.toHaveProperty('spanContext');
 		});
 	});
 
@@ -327,6 +398,137 @@ describe('AgentToolAdapter', () => {
 			expect(firstConfig.memory.threadId).toMatch(/^agent-1:mcp-server:[0-9a-f-]{36}$/);
 			expect(firstConfig.memory.threadId).not.toBe(secondConfig.memory.threadId);
 			expect(firstConfig.sandboxPrincipalHash).toBe(secondConfig.sandboxPrincipalHash);
+		});
+
+		it('calls the draft of an unpublished agent as the caller, in the draft memory of the caller', async () => {
+			const { adapter, agents, orchestrator, users, testRuns } = setup();
+			agents.findById.mockResolvedValue(agent({ activeVersionId: null, activeVersion: null }));
+			const user = mock<User>({ id: 'user-1', disabled: false });
+			users.findByIdWithRole.mockResolvedValue(user);
+			orchestrator.executeForChat.mockImplementation(() =>
+				chunks(
+					{ type: 'text-delta', id: '1', delta: 'Draft answer.' },
+					{ type: 'finish', finishReason: 'stop' },
+				),
+			);
+
+			const result = await adapter.run(
+				PROJECT_ID,
+				'agent-1',
+				{ message: 'Write a post.' },
+				CALLER,
+				{ ...OPTIONS, draft: true },
+			);
+
+			const [[config]] = orchestrator.executeForChat.mock.calls;
+			expect(result).toEqual({
+				status: 'success',
+				text: 'Draft answer.',
+				sessionId: 'draft-session-1',
+				finished: expect.any(Promise),
+			});
+			expect(users.findByIdWithRole).toHaveBeenCalledWith('user-1');
+			expect(testRuns.prepareDraftRun).toHaveBeenCalledWith(
+				expect.objectContaining({ agentId: 'agent-1', projectId: PROJECT_ID, user }),
+			);
+			expect(config).toMatchObject({
+				agentId: 'agent-1',
+				projectId: PROJECT_ID,
+				message: 'Write a post.',
+				user,
+				memory: { threadId: 'draft-session-1', resourceId: 'draft-chat:user-1' },
+				sessionMode: 'new',
+				allowBackgroundTasks: false,
+			});
+			expect(orchestrator.executeForChatPublished).not.toHaveBeenCalled();
+		});
+
+		describe('draft checks', () => {
+			const DRAFT = { ...OPTIONS, draft: true };
+
+			function draftSetup() {
+				const context = setup();
+				context.agents.findById.mockResolvedValue(
+					agent({ activeVersionId: null, activeVersion: null }),
+				);
+				context.users.findByIdWithRole.mockResolvedValue(
+					mock<User>({ id: 'user-1', disabled: false }),
+				);
+				return context;
+			}
+
+			it('refuses a disabled caller', async () => {
+				const { adapter, users, orchestrator } = draftSetup();
+				users.findByIdWithRole.mockResolvedValue(mock<User>({ id: 'user-1', disabled: true }));
+
+				await expect(
+					adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi.' }, CALLER, DRAFT),
+				).resolves.toEqual({ status: 'refused', reason: 'not_found' });
+				expect(orchestrator.executeForChat).not.toHaveBeenCalled();
+			});
+
+			it('returns the error of the draft check when the caller cannot run the draft', async () => {
+				const { adapter, testRuns, orchestrator } = draftSetup();
+				testRuns.prepareDraftRun.mockRejectedValue(
+					new ForbiddenError('You do not have permission to run the draft of this agent.'),
+				);
+
+				await expect(
+					adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi.' }, CALLER, DRAFT),
+				).resolves.toMatchObject({
+					status: 'error',
+					message: 'You do not have permission to run the draft of this agent.',
+				});
+				expect(orchestrator.executeForChat).not.toHaveBeenCalled();
+			});
+
+			it('lists what is missing when the draft is not configured', async () => {
+				const { adapter, testRuns, orchestrator } = draftSetup();
+				testRuns.prepareDraftRun.mockResolvedValue({
+					status: 'agent_misconfigured',
+					missing: ['model'],
+				});
+
+				await expect(
+					adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi.' }, CALLER, DRAFT),
+				).resolves.toMatchObject({
+					status: 'error',
+					message: 'The agent is not ready to run. Finish its configuration: model.',
+				});
+				expect(orchestrator.executeForChat).not.toHaveBeenCalled();
+			});
+
+			it('starts a new session when the session of the caller is not found', async () => {
+				const { adapter, testRuns, orchestrator } = draftSetup();
+				testRuns.prepareDraftRun.mockResolvedValueOnce({ status: 'session_not_found' });
+				orchestrator.executeForChat.mockImplementation(() =>
+					chunks({ type: 'text-delta', id: '1', delta: 'New.' }),
+				);
+
+				await expect(
+					adapter.run(
+						PROJECT_ID,
+						'agent-1',
+						{ message: 'Hi.', sessionId: 'lost-session' },
+						CALLER,
+						DRAFT,
+					),
+				).resolves.toMatchObject({ status: 'success', sessionId: 'draft-session-1' });
+				expect(testRuns.prepareDraftRun).toHaveBeenLastCalledWith(
+					expect.objectContaining({ sessionId: undefined }),
+				);
+				expect(orchestrator.executeForChat.mock.calls[0][0]).toMatchObject({ sessionMode: 'new' });
+			});
+		});
+
+		it('refuses an unpublished agent without the draft option', async () => {
+			const { adapter, agents, orchestrator } = setup();
+			agents.findById.mockResolvedValue(agent({ activeVersionId: null, activeVersion: null }));
+
+			await expect(
+				adapter.run(PROJECT_ID, 'agent-1', { message: 'Hi.' }, CALLER, OPTIONS),
+			).resolves.toEqual({ status: 'refused', reason: 'not_published' });
+			expect(orchestrator.executeForChat).not.toHaveBeenCalled();
 		});
 
 		it('continues a session of the same caller and agent', async () => {

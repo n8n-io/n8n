@@ -2,6 +2,13 @@ import { createRequire } from 'node:module';
 import { defineConfig } from 'oxlint';
 
 const require = createRequire(import.meta.url);
+
+// Oxlint runs its type-aware rules on `tsrs-lint`, which it finds in the
+// package's `node_modules/.bin`. Some packages map `.vue` files with Vize in
+// `contentMappers`. `tsrs-lint` starts Vize only when this variable allows it, and
+// reports a `tsconfig` error if not. `--runExternalCode` does the same in `typecheck`.
+process.env.TSRS_LINT_RUN_EXTERNAL_CODE ??= '1';
+
 const localRulesPlugin = {
 	name: 'n8n-local-rules',
 	specifier: require.resolve('@n8n/eslint-config/plugin'),
@@ -242,6 +249,11 @@ export const baseConfig = defineConfig({
 		'n8n-local-rules/no-useless-catch-throw': 'error',
 	},
 	overrides: [
+		{
+			files: ['**/*.test.ts', '**/*.spec.ts'],
+			plugins: ['vitest'],
+			rules: { 'vitest/require-awaited-expect-poll': 'error' },
+		},
 		{
 			// Ignore deprecations in tests, as well as barrel files which are usually just exports
 			files: ['test/**/*.ts', '**/__tests__/**/*.ts', '**/*.test.ts', '**/index.ts'],

@@ -6,7 +6,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentListApplyChanges extends BaseCommand {
 	static override description =
-		'Preview what Apply changes on the whole instance: its projects, folders, workflows, credentials, data tables, variables and tags. The table lists each changed resource with its project. A team project that the package does not hold is listed as deleted, together with everything in it. After the table, the command lists the missing dependencies of the workflows by group. It never names the project of a dependency. Use --json for the full preview, including the check and the revision for --expected-preview-revision. Requires an Apply environment with instance scope.';
+		'Preview changes to this instance before applying a package\n\n' +
+		'Check for deleted projects and their contents, then review missing dependencies. Projects with their own Apply environment are excluded. Use --json to get the full preview and the revision for --expected-preview-revision.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment list-apply-changes env-1',

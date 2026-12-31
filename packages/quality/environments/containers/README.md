@@ -8,8 +8,14 @@ A composable container stack for n8n testing. Describe what you need, it builds 
 #build the container
 pnpm build:docker
 ```
-alternatively, you can set `N8N_DOCKER_IMAGE=n8nio/n8n:latest`
+Alternatively, set `N8N_DOCKER_IMAGE=n8nio/n8n:latest`.
 
+The local Docker build prepares fresh SQLite and PostgreSQL databases once per image.
+CI caches these templates with the test images. Each stack gets its own copy.
+If you already have `n8nio/n8n:local`, run `pnpm --filter n8n-containers stack:prepare` once.
+For migration tests, set `N8N_TEST_DISABLE_TEMPLATE_DB=1` to start with an empty database.
+
+Run the following commands in `packages/quality/environments/containers`.
 
 ```bash
 # Basic n8n (SQLite)
@@ -467,6 +473,7 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
+| `gym` | ✓ | [AI Gym](#ai-gym) for Slack tests |
 | `keycloak` | ✓ | OIDC/SSO provider |
 | `victoriaLogs` | - | VictoriaLogs for log storage |
 | `victoriaMetrics` | - | VictoriaMetrics for metrics |
@@ -484,6 +491,16 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 
 **Note:** For observability (logs + metrics), enable all three: `['victoriaLogs', 'victoriaMetrics', 'vector']`.
 The `observability` capability shortcut handles this automatically: `test.use({ capability: 'observability' })`.
+
+## AI Gym
+
+Sign in to `ghcr.io` with read access to the private `n8n-io/ai-gym` package, or set `TEST_IMAGE_GYM` to a local image.
+
+```bash
+pnpm stack --services gym
+```
+
+The Playwright Slack fixture uses a separate channel for each test on the worker.
 
 ## AI Gateway (LiteLLM)
 

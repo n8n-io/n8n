@@ -234,7 +234,7 @@ describe('AppBindingsService', () => {
 
 		const result = await service.getBindings('p1', APP_ID);
 
-		expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID);
+		expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID, {});
 		expect(result).toMatchObject({ versionId: DRAFT_ID, bindings: [{ key: 'submit' }] });
 	});
 
@@ -343,7 +343,7 @@ describe('AppBindingsService', () => {
 
 			const preview = await service.getPublishPreview(user, 'p1', APP_ID, DRAFT_ID);
 
-			expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID);
+			expect(versions.findVersionById).toHaveBeenCalledWith(DRAFT_ID, {});
 			expect(preview.resources).toEqual([
 				{
 					key: 'submit',

@@ -125,7 +125,9 @@ export class V2Runner implements EngineRunner {
 		}
 
 		const snapshot = await this.engine.getExecution(start.executionId);
-		const { resultData } = toV1RunExecutionData(graph, snapshot.steps ?? []);
+		const { resultData } = toV1RunExecutionData(graph, snapshot.steps ?? [], {
+			journal: snapshot.journal ?? [],
+		});
 		return {
 			kind: 'ran',
 			status: snapshot.status,

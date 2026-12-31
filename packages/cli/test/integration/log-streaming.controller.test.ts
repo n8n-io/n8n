@@ -2,6 +2,7 @@ import { createTeamProject, linkUserToProject, mockInstance } from '@n8n/backend
 import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { GLOBAL_OWNER_ROLE, type CredentialsEntity, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { MessageEventBusDestinationTypeNames } from 'n8n-workflow';
 import nock from 'nock';
 import { v4 as uuid } from 'uuid';
@@ -10,7 +11,7 @@ import type { MockInstance } from 'vitest';
 import { CredentialsFinderService, Publisher } from '@n8n/backend-services';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { ExecutionRecoveryService } from '@/executions/execution-recovery.service';
-import { EventDestinationsRepository } from '@/modules/log-streaming.ee/database/repositories/event-destination.repository';
+import { EventDestinations } from '@/modules/log-streaming.ee/database/entities';
 import { MessageEventBusDestinationWebhook } from '@/modules/log-streaming.ee/destinations/message-event-bus-destination-webhook.ee';
 import { LogStreamingDestinationService } from '@/modules/log-streaming.ee/log-streaming-destination.service';
 
@@ -91,9 +92,11 @@ describe('POST /eventbus/destination', () => {
 				expect(response.statusCode).toBe(200);
 				destinationIds.add(response.body.data.id);
 				expect(response.body.data.id).toEqual(id ?? expect.any(String));
-				const stored = await Container.get(EventDestinationsRepository).findOneByOrFail({
-					id: response.body.data.id,
-				});
+				const stored = await Container.get(DataSource)
+					.getRepository(EventDestinations)
+					.findOneByOrFail({
+						id: response.body.data.id,
+					});
 				expect(stored.destination).toMatchObject(payload);
 			},
 		);
@@ -107,7 +110,7 @@ describe('POST /eventbus/destination', () => {
 					.post('/eventbus/destination')
 					.send({ ...payload, id })
 					.expect(200);
-				const repository = Container.get(EventDestinationsRepository);
+				const repository = Container.get(DataSource).getRepository(EventDestinations);
 				const service = Container.get(LogStreamingDestinationService);
 				const stored = await repository.findOneByOrFail({ id });
 				const active = await service.findDestination(id);
@@ -151,7 +154,9 @@ describe('POST /eventbus/destination', () => {
 				.expect(200);
 
 			expect(response.body.data).toMatchObject(replacement);
-			const stored = await Container.get(EventDestinationsRepository).findOneByOrFail({ id });
+			const stored = await Container.get(DataSource)
+				.getRepository(EventDestinations)
+				.findOneByOrFail({ id });
 			expect(stored.destination).toMatchObject(replacement);
 			expect(await Container.get(LogStreamingDestinationService).findDestination(id)).toEqual([
 				stored.destination,
@@ -165,7 +170,7 @@ describe('POST /eventbus/destination', () => {
 				.post('/eventbus/destination')
 				.send({ ...payload, id })
 				.expect(200);
-			const repository = Container.get(EventDestinationsRepository);
+			const repository = Container.get(DataSource).getRepository(EventDestinations);
 			const stored = await repository.findOneByOrFail({ id });
 			const service = Container.get(LogStreamingDestinationService);
 			await service.close();
@@ -195,7 +200,9 @@ describe('POST /eventbus/destination', () => {
 
 			expect(responses.map((response) => response.statusCode).sort()).toEqual([200, 403]);
 			const created = responses.find((response) => response.statusCode === 200);
-			const stored = await Container.get(EventDestinationsRepository).findOneByOrFail({ id });
+			const stored = await Container.get(DataSource)
+				.getRepository(EventDestinations)
+				.findOneByOrFail({ id });
 			expect(stored.destination).toEqual(created?.body.data);
 			expect(await Container.get(LogStreamingDestinationService).findDestination(id)).toEqual([
 				stored.destination,
@@ -469,7 +476,7 @@ describe('destination credential project roles', () => {
 			const response = await agents[role].post('/eventbus/destination').send(destinationPayload());
 
 			expect(response.statusCode).toBe(statusCode);
-			const stored = await Container.get(EventDestinationsRepository).findOneBy({
+			const stored = await Container.get(DataSource).getRepository(EventDestinations).findOneBy({
 				id: destinationId,
 			});
 			if (statusCode === 403) {

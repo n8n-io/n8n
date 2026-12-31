@@ -18,20 +18,25 @@ n8n-cli login
 # Or configure directly
 n8n-cli config set-url https://my-instance.n8n.cloud
 n8n-cli config set-api-key n8n_api_...
+# Only if the instance sets a custom N8N_PUBLIC_API_ENDPOINT (default: api)
+n8n-cli config set-api-endpoint custom-api
 
 # Or use environment variables (no config file needed)
 export N8N_URL=https://my-instance.n8n.cloud
 export N8N_API_KEY=n8n_api_...
+# Only if the instance sets a custom N8N_PUBLIC_API_ENDPOINT (default: api)
+export N8N_PUBLIC_API_ENDPOINT=custom-api
 ```
 
 ## Global Flags
 
-Every command supports these flags:
+Every command except `login`, `logout`, `config` and `skill` supports these flags:
 
 | Flag | Short | Description |
 |------|-------|-------------|
 | `--url` | `-u` | Instance URL (overrides config/env) |
 | `--apiKey` | `-k` | API key (overrides config/env) |
+| `--api-endpoint` | | Public API path of the instance (default: `api`, overrides config/env) |
 | `--format` | `-f` | Output format: `table`, `json`, `id-only` |
 | `--json` | | Shorthand for `--format=json` |
 | `--jq` | | jq-style filter (implies `--json`), e.g. `'.[0].id'`, `'.[].name'` |
@@ -219,6 +224,8 @@ n8n-cli promotion-environment apply <applyId>
 # apply to it from its project. Create it empty, with the same ID:
 n8n-cli promotion-environment list-missing-projects <applyId>
 n8n-cli promotion-environment create-missing-projects <applyId>   # exits 1 if one fails
+# For a project Apply environment, link the new project before apply-selection:
+n8n-cli promotion-environment add-project <applyId> <projectId>
 ```
 
 GitLab setup. A GitLab provider lists its repositories and branches, so read the
@@ -352,18 +359,44 @@ Key points:
   (`acme/flows`), `id`, or an environment's `remote.repositoryPath`. Do not URL-encode it.
   Read `remoteUrl`, `fullPath` and branch names from `--json` output: the table
   shortens values longer than 60 characters to `...`.
-- `createBranchOnPromotion` is always required in promote settings.
+- `createBranchOnPromotion` is always required in promote settings. It has an
+  effect only with a `gitlab` provider. A `git` provider always pushes to the
+  base branch.
 - `promote` and `apply` work on an `instance` environment of their direction
   only.
 - `connect` is optional. The other commands prepare the environment when they
   need it. Do not run `connect` before each command.
-- A project can have one environment for each direction. A direction without a
-  project environment uses the instance environment.
+- A project can have one environment for each direction. A new link needs an
+  environment without a linked project. A direction without a project
+  environment uses the default environment.
+- `add-project` with an Apply environment links the project only when the
+  repository of the environment holds this project and no other project.
 - `add-project` with a Promote environment commits the removal of the project
-  to the base branch of the instance Promote environment, when that repository
+  to the base branch of the default Promote environment, when that repository
   holds the project. The provider credentials need push access to that base
-  branch. When the Git host rejects the push, for example on a protected branch,
-  the link fails and nothing is saved. Other Git errors are those of a `promote`.
+  branch. When the Git host refuses the push, for example on a protected branch,
+  n8n still links the project and prints a warning on stderr. With `--json`,
+  the `warnings` field holds it instead. The default repository still holds
+  the project, and the next Promote of the default environment includes its
+  removal. Other Git errors are those of a `promote`,
+  and nothing is saved.
+  Open reviews of the default Promote environment that hold the project stop
+  the link. Another operation on the project environment also stops it.
+- `remove-project` and `delete` with a Promote environment first remove the
+  linked project from the base branch of its repository with a commit, when the
+  repository holds the project. The provider credentials need push access to
+  that base branch. When the Git host rejects the push, n8n still unlinks the
+  project or deletes the environment and warns that the files of the project
+  are still in the repository, so remove them by hand if needed.
+  Other Git errors stop the command, and nothing changes. The table output
+  prints the warning on stderr, `--json` keeps it under `warnings`, and
+  `--quiet` prints nothing.
+  With an Apply environment they change nothing in Git. n8n refuses the unlink
+  while project environments are off, and when you cannot update the project. A
+  project that is linked to another environment of that direction stops the
+  unlink. Open reviews of a Promote environment that hold the project stop the
+  unlink and the delete of the environment. Another operation on a Promote
+  environment also stops its unlink (try again later).
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under
@@ -378,13 +411,14 @@ Key points:
   `apply-selection-continue`. Take it from `promote-check` for a Promote of all team
   projects, from `list-apply-changes` for a whole-instance Apply, and from
   `list-changes <projectId> <promote|apply>` for a selection.
-- A missing dependency is a credential, variable, sub-workflow, or error workflow
-  that a workflow uses and that is not there after the operation. `list-changes`,
+- A missing dependency is a credential, variable, data table, sub-workflow, or
+  error workflow that a workflow uses and that is not there after the operation. `list-changes`,
   `list-apply-changes`, `promote-check`, and a `blocked` Apply list them by
   group, with the workflows that use them: `In another project`,
   `Outside your access`, and `Cannot be promoted` for Promote, `Needs your action`
   and `Outside your access` for Apply. Promote also lists `Warnings`: references
-  to something that does not exist on the source instance. `Other` holds the
+  to something that does not exist on the source instance, or to a data table that
+  you can't access. `Other` holds the
   entries of a group that this CLI version does not know. The output names the
   project of a dependency only in the group `In another project`, as
   `in project "<name>"`. `list-changes` and `list-apply-changes` print the

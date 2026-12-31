@@ -38,6 +38,7 @@ export interface IAgentConfigurationTelemetryProperties {
 	tool_count: number;
 	num_skills: number;
 	memory_type: AgentTelemetryMemoryType;
+	collection_count?: number;
 }
 
 export interface IAgentTurnFinishedTrackProperties extends ITelemetryTrackProperties {
@@ -50,6 +51,8 @@ export interface IAgentTurnFinishedTrackProperties extends ITelemetryTrackProper
 	/** Absent for saved agents; 'inline' for node-embedded agent definitions. */
 	agent_type?: 'inline';
 	turn_status: AgentTurnTelemetryStatus;
+	/** Kind of process that ran the turn. Absent counts as a main instance. */
+	turn_location?: 'main' | 'worker';
 	configuration: IAgentConfigurationTelemetryProperties;
 	latency_ms: number;
 	cost: number;

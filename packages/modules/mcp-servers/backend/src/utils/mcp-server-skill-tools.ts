@@ -1,6 +1,6 @@
 import { MCP_SERVER_SKILL_TOOL_NAMES } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { SkillExtensionEntry, SkillFileContents } from '../ports/skill.port';
 

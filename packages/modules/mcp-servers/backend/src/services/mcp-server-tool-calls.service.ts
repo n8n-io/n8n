@@ -35,10 +35,17 @@ function unknownPerson(userId: string): McpServerPerson {
 function toResponse(
 	row: McpServerToolCall,
 	people: Map<string, McpServerPerson>,
+	toolKeys: Map<string, string>,
+	versionNumbers: Map<string, number | null>,
 ): McpServerToolCallResponse {
 	return {
 		id: row.id,
-		toolId: row.toolId,
+		isPreview: row.isPreview,
+		// A draft can get a number after a preview call.
+		versionNumber:
+			row.isPreview || row.versionId === null ? null : (versionNumbers.get(row.versionId) ?? null),
+		// The tools API names a tool by its stable key. The log row holds the row id of the version.
+		toolId: row.toolId === null ? null : (toolKeys.get(row.toolId) ?? null),
 		toolName: row.toolName,
 		toolKind: row.toolKind,
 		targetId: row.targetId,
@@ -78,6 +85,7 @@ export class McpServerToolCallsService {
 				toolName: query.toolName,
 				userId: query.userId,
 				status: query.status,
+				target: query.target,
 				startedAfter: query.startedAfter ? new Date(query.startedAfter) : undefined,
 				startedBefore: query.startedBefore ? new Date(query.startedBefore) : undefined,
 				sortBy: query.sortBy,
@@ -86,7 +94,7 @@ export class McpServerToolCallsService {
 				offset: query.offset,
 			}),
 			this.toolCalls.listFilterOptions(server.id),
-			this.tools.listByServer(server.id),
+			this.tools.listByVersion(server.versionId),
 			this.connections.listUserIdsByServer(server.id),
 		]);
 
@@ -96,7 +104,18 @@ export class McpServerToolCallsService {
 		const allUserIds = [
 			...new Set([...pageUserIds, ...filterOptions.userIds, ...connectedUserIds]),
 		];
-		const people = await this.people(allUserIds);
+		const [people, toolKeys, versionNumbers] = await Promise.all([
+			this.people(allUserIds),
+			this.tools.keysByRowIds(
+				items.map((item) => item.toolId).filter((id): id is string => id !== null),
+			),
+			this.toolCalls.versionNumbersById(
+				server.id,
+				items.flatMap(({ isPreview, versionId }) =>
+					isPreview || versionId === null ? [] : [versionId],
+				),
+			),
+		]);
 
 		const toolNames = [
 			...new Set([
@@ -111,7 +130,7 @@ export class McpServerToolCallsService {
 			.sort((a, b) => personSortKey(a).localeCompare(personSortKey(b)));
 
 		return {
-			items: items.map((item) => toResponse(item, people)),
+			items: items.map((item) => toResponse(item, people, toolKeys, versionNumbers)),
 			total,
 			filters: { tools: toolNames, callers },
 		};

@@ -1,3 +1,4 @@
+export type * from './agent-caller-workflow';
 export * from './agent-chat-attachments.constants';
 export * from './agent-config-lifecycle';
 export * from './agent-config-overrides';
@@ -15,7 +16,8 @@ export * from './agent-skill.schema';
 export * from './skills.schema';
 export * from './skill-names';
 export * from './child-trace';
-export type * from './background-job';
+export * from './background-job';
+export * from './cloud-browser';
 export * from './inline-agent-config.schema';
 export * from './sanitize-agent-json-config';
 export * from './sanitize-agent-tool-name';

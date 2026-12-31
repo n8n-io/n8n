@@ -17,6 +17,7 @@ import {
 	buildThreadContextBlock,
 } from '../../internal-messages';
 import type { AssistantTurnEnvironment } from '../assistant-turn-environment.factory';
+import type { AssistantRunningTask } from '../assistant-turn-runtime';
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import { resolveUnpublishedWorkflowsReminderHandoff } from '../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
 
@@ -813,6 +814,7 @@ async function buildOpeningTurn(
 		user?: User;
 		resumeReason?: string;
 		handoffContext?: Record<string, unknown>;
+		runningTasks?: AssistantRunningTask[];
 	} = {},
 ) {
 	const conversationHistory = {
@@ -830,7 +832,12 @@ async function buildOpeningTurn(
 	const builder = Object.assign(createTurnBuilder(), params.builder);
 	const { fullMessage } = await builder.buildInput(
 		environment,
-		{ eventBus: { publish: vi.fn() } } as never,
+		{
+			eventBus: { publish: vi.fn() },
+			...(params.runningTasks
+				? { getRunningBackgroundTasks: async () => params.runningTasks }
+				: {}),
+		} as never,
 		{
 			user: params.user ?? ({ id: 'user-1' } as never),
 			...(params.resumeReason ? { resumeReason: params.resumeReason as never } : {}),
@@ -851,6 +858,62 @@ async function buildOpeningTurn(
 			conversationHistory.getPastConversationsSection.mock.calls.length > 0,
 	};
 }
+
+describe('AssistantTurnInputBuilder — running background tasks', () => {
+	it('starts the message with the tasks that still run', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+			message: 'Is it done yet?',
+			runningTasks: [{ role: 'Check flight prices', taskId: 'job-1' }],
+		});
+
+		expect(fullMessage).toContain(
+			'<running-tasks>\n[Running task — Check flight prices]: taskId=job-1\n</running-tasks>\n\nIs it done yet?',
+		);
+	});
+
+	it('says what a browser task does now, on which site and since when', async () => {
+		vi.useFakeTimers({ now: new Date('2026-09-01T10:12:00Z'), toFake: ['Date'] });
+		try {
+			const statusChangedAt = new Date('2026-09-01T10:00:00Z');
+			const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+				message: 'What is it doing?',
+				runningTasks: [
+					{
+						role: 'Compare prices',
+						taskId: 'job-1',
+						cloudBrowserState: {
+							status: 'waitingForSignIn',
+							statusChangedAt,
+							hostname: 'example.com',
+						},
+					},
+					{
+						role: 'Find a hotel',
+						taskId: 'job-2',
+						cloudBrowserState: { status: 'working', statusChangedAt },
+					},
+				],
+			});
+
+			expect(fullMessage).toContain(
+				[
+					'<running-tasks>',
+					'[Running task — Compare prices]: taskId=job-1, state=waitingForSignIn, hostname=example.com, since=12m ago',
+					'[Running task — Find a hotel]: taskId=job-2, state=working, since=12m ago',
+					'</running-tasks>',
+				].join('\n'),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('adds no block when no task runs', async () => {
+		const { fullMessage } = await buildOpeningTurn(createMemory({}), { runningTasks: [] });
+
+		expect(fullMessage).not.toContain('<running-tasks>');
+	});
+});
 
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 describe('AssistantTurnInputBuilder — unpublished workflows reminder hand-off', () => {

@@ -46,7 +46,16 @@ const { clipboardCopy, toastShowMessage, toastShowError } = vi.hoisted(() => ({
 	toastShowMessage: vi.fn(),
 	toastShowError: vi.fn(),
 }));
-const agentPermissions = vi.hoisted(() => ({ canExecute: { value: true } }));
+const agentPermissions = vi.hoisted(() => ({
+	canExecute: { value: true },
+	canUpdate: { value: true },
+}));
+const examples = vi.hoisted(() => ({
+	enabled: { value: true },
+	state: {} as Record<string, 'gold' | 'rejected' | 'empty'>,
+	load: vi.fn(),
+	setState: vi.fn(),
+}));
 
 const attentionFlagsState = vi.hoisted(() => ({
 	flags: [] as Array<{ id: string; type: 'session-error'; sessionId: string; createdAt: string }>,
@@ -173,6 +182,13 @@ vi.mock('@n8n/design-system', () => ({
 		template:
 			'<label><input type="checkbox" role="switch" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />{{ label }}</label>',
 	},
+	N8nSegmentControl: {
+		name: 'N8nSegmentControl',
+		props: ['modelValue', 'options'],
+		emits: ['update:modelValue'],
+		template:
+			'<div><button v-for="option in options" :key="option.value" :data-test-id="`view-${option.value}`" @click="$emit(\'update:modelValue\', option.value)"><slot name="option" v-bind="option" /></button></div>',
+	},
 	N8nText: {
 		props: ['color'],
 		template: '<span :data-color="color"><slot /></span>',
@@ -222,7 +238,8 @@ vi.mock('../components/AgentSessionFlagCard.vue', () => ({
 vi.mock('../components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
-		emits: ['filterChanged'],
+		props: ['showReplays', 'offerReplays'],
+		emits: ['filterChanged', 'update:showReplays'],
 		template:
 			"<button data-test-id=\"agent-sessions-filter\" @click=\"$emit('filterChanged', { status: 'error', origin: 'all', startDate: '', endDate: '' })\" />",
 	},
@@ -234,6 +251,24 @@ vi.mock('@n8n/composables/useToast', () => ({
 
 vi.mock('@n8n/composables/useClipboard', () => ({
 	useClipboard: () => ({ copy: clipboardCopy }),
+}));
+
+vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', async () => {
+	const { computed } = await import('vue');
+	return { useAgentsModelComparisonFlag: () => computed(() => examples.enabled.value) };
+});
+
+vi.mock('@/features/agents/agentGoldCases.store', () => ({
+	useAgentGoldCasesStore: () => ({
+		stateFor: (threadId: string) => examples.state[threadId] ?? 'empty',
+		get goldCases() {
+			return Object.entries(examples.state)
+				.filter(([, state]) => state === 'gold')
+				.map(([threadId]) => ({ threadId, state: 'gold' }));
+		},
+		load: examples.load,
+		setState: examples.setState,
+	}),
 }));
 
 vi.mock('../utils/thread-title', () => ({
@@ -343,6 +378,9 @@ describe('AgentSessionsListView', () => {
 	beforeEach(() => {
 		storeState.autoRefresh = true;
 		agentPermissions.canExecute.value = true;
+		agentPermissions.canUpdate.value = true;
+		examples.enabled.value = true;
+		examples.state = {};
 		stopSession.mockReset().mockResolvedValue({ cancelRequested: true });
 		fetchThreads.mockReset();
 		fetchThreads.mockResolvedValue(undefined);
@@ -357,6 +395,102 @@ describe('AgentSessionsListView', () => {
 		unmountAll();
 		documentAddEventListenerSpy.mockRestore();
 		documentRemoveEventListenerSpy.mockRestore();
+	});
+
+	describe('examples', () => {
+		const titles = (wrapper: VueWrapper) =>
+			wrapper.findAll('[data-test-id="agent-session-title"]').map((title) => title.text());
+		const exampleItem = (wrapper: VueWrapper) =>
+			(
+				wrapper.getComponent({ name: 'N8nDropdownMenu' }).props('items') as Array<{
+					id: string;
+					label: string;
+				}>
+			).find(({ id }) => id === 'example');
+
+		it('offers "Use as example" in the row menu and marks the session', async () => {
+			const wrapper = await mountView({ threads: [makeThread()] });
+
+			expect(examples.load).toHaveBeenCalledWith('project-1', 'agent-1');
+			expect(exampleItem(wrapper)?.label).toBe('agentSessions.example.action.mark');
+
+			wrapper.getComponent({ name: 'N8nDropdownMenu' }).vm.$emit('select', 'example');
+			await flushPromises();
+
+			expect(examples.setState).toHaveBeenCalledWith('project-1', 'agent-1', 'thread-1', 'gold');
+		});
+
+		it('offers "Remove from examples" for an example', async () => {
+			examples.state = { 'thread-1': 'gold' };
+			const wrapper = await mountView({ threads: [makeThread()] });
+
+			expect(exampleItem(wrapper)?.label).toBe('agentSessions.example.action.remove');
+		});
+
+		it('offers no example item for a failed session or without the evals flag', async () => {
+			const failed = await mountView({ threads: [makeThread({ status: 'error' })] });
+			expect(exampleItem(failed)).toBeUndefined();
+			failed.unmount();
+
+			examples.enabled.value = false;
+			examples.load.mockClear();
+			const flagOff = await mountView({ threads: [makeThread()] });
+			expect(exampleItem(flagOff)).toBeUndefined();
+			expect(examples.load).not.toHaveBeenCalled();
+		});
+
+		it('asks the server for the replays when the filter shows them', async () => {
+			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
+
+			wrapper.getComponent({ name: 'AgentSessionsFilter' }).vm.$emit('update:showReplays', true);
+			await flushPromises();
+
+			expect(setFilters).toHaveBeenCalledWith(
+				'project-1',
+				'agent-1',
+				expect.objectContaining({ showReplays: true }),
+			);
+		});
+
+		it('offers no replay switch without the comparison flag', async () => {
+			examples.enabled.value = false;
+			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
+
+			expect(wrapper.getComponent({ name: 'AgentSessionsFilter' }).props('offerReplays')).toBe(
+				false,
+			);
+		});
+
+		it('shows no thumbs up button on the row', async () => {
+			const wrapper = await mountView({ threads: [makeThread({ title: 'Refund question' })] });
+
+			expect(wrapper.find('[data-test-id="agent-session-example-toggle"]').exists()).toBe(false);
+		});
+
+		it('marks examples and shows only them in the Examples view', async () => {
+			examples.state = { 'example-1': 'gold' };
+			const wrapper = await mountView({
+				threads: [
+					makeThread({ id: 'example-1', title: 'Refund question' }),
+					makeThread({ id: 'chat-2', title: 'Billing question' }),
+				],
+			});
+			expect(
+				wrapper
+					.findAllComponents({ name: 'N8nDropdownMenu' })
+					.map(
+						(menu) =>
+							(menu.props('items') as Array<{ id: string; label: string }>).find(
+								({ id }) => id === 'example',
+							)?.label,
+					),
+			).toEqual(['agentSessions.example.action.remove', 'agentSessions.example.action.mark']);
+			expect(wrapper.get('[data-test-id="view-examples"]').text()).toContain('1');
+
+			await wrapper.get('[data-test-id="view-examples"]').trigger('click');
+
+			expect(titles(wrapper)).toEqual(['Refund question']);
+		});
 	});
 
 	it('deletes a child through its own agent and refreshes the parent list', async () => {
@@ -799,6 +933,7 @@ describe('AgentSessionsListView', () => {
 				'goToParentRun',
 				'openSession',
 				'copyId',
+				'example',
 				'delete',
 			]);
 

@@ -14,7 +14,7 @@ async function goBack() {
 </script>
 
 <template>
-	<!-- The SSO and LDAP pages predate N8nSettingsLayout; this mirrors its back action. -->
+	<!-- The LDAP page predates N8nSettingsLayout; this mirrors its back action. -->
 	<div :class="$style.backRow">
 		<N8nButton
 			variant="ghost"
@@ -32,13 +32,16 @@ async function goBack() {
 </template>
 
 <style lang="scss" module>
+/* Pinned to the top-leading corner of the settings area, as N8nSettingsLayout does. */
 .backRow {
+	position: absolute;
+	top: var(--spacing--lg);
+	inset-inline-start: var(--spacing--lg);
 	display: flex;
-	margin-bottom: var(--spacing--lg);
 }
 
 .backButton {
-	/* Pull the ghost button's inner padding so the arrow aligns with the page heading. */
+	/* Pull the ghost button's inner padding so the arrow aligns to the 24px inset. */
 	margin-inline-start: calc(-1 * var(--spacing--xs));
 }
 </style>

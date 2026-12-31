@@ -106,9 +106,11 @@ export const getTruncatedProjectName = (projectName: string | null | undefined):
 };
 
 export const enum ResourceType {
+	Agent = 'agent',
 	Credential = 'credential',
 	Workflow = 'workflow',
 	DataTable = 'dataTable',
+	KnowledgeCollection = 'knowledgeCollection',
 }
 
 /**

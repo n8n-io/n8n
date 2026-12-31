@@ -1,0 +1,19 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-removal-conflict
+  sourceWorkflowId:
+    type: string
+  workflowId:
+    type: string
+    description: Destination ID of the selected workflow.
+  projectId:
+    type: string
+required:
+  - type
+  - sourceWorkflowId
+  - workflowId
+  - projectId
+description: "`deletedWorkflowIds` includes a selected workflow's destination ID. This blocks the import even with `conflictPolicy=skip`."

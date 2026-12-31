@@ -29,16 +29,18 @@ import { useMessage } from '@/app/composables/useMessage';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useToast } from '@n8n/composables/useToast';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
-import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { useCredentialsStore } from '../../credentials.store';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	hasOAuthTokenData,
 	isOAuthTokenDataSet,
 	openOAuthPopup,
 	waitForOAuthCallback,
-} from '../../composables/oauthCallback';
+	type OAuthFlowOutcome,
+} from '@/features/credentials/composables/oauthCallback';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -76,6 +78,7 @@ import {
 	N8nMenuItem,
 	N8nSpinner,
 	N8nText,
+	N8nTooltip,
 	type IMenuItem,
 } from '@n8n/design-system';
 import { usePrivateCredentials } from '@/features/resolvers/composables/usePrivateCredentials';
@@ -311,6 +314,12 @@ const {
 	getChangedSharedFields,
 } = form;
 
+const destinationName = computed(() => {
+	const destination = modalOptions.value?.destination;
+	if (!destination) return '';
+	return homeProject.value?.name ?? (destination.kind === 'pending' ? destination.name : '');
+});
+
 watch(currentCredential, (credential) => {
 	credentialDescription.value = credential?.description ?? '';
 });
@@ -544,6 +553,11 @@ onMounted(async () => {
 					// if the credential contains required fields.
 					showValidationWarning.value = true;
 				} else {
+					// The policy of the credential's project starts to load only after the credential loads.
+					if (policyProjectId.value) {
+						await typeAvailabilityPoliciesStore.fetchForProject(policyProjectId.value);
+					}
+					if (isUnmounted || !modalOpen.value || isTestBlockedByPolicy.value) return;
 					await retestCredential();
 				}
 			}
@@ -568,14 +582,15 @@ watch(requiredPropertiesFilled, (filled) => {
 async function beforeClose() {
 	let keepEditing = false;
 
-	if (hasUnsavedChanges.value && !isNewCredential.value) {
+	if (hasUnsavedChanges.value) {
 		const displayName = credentialType.value ? credentialType.value.displayName : '';
 		const confirmAction = await confirmModal(
 			'beforeClose1',
 			{ credentialDisplayName: displayName },
 			{ cancelButtonText: i18n.baseText(`${I18N_PREFIX}.beforeClose1.cancelButtonText`) },
 		);
-		keepEditing = confirmAction === MODAL_CONFIRM;
+		// Only the explicit Close button (the cancel action) discards changes.
+		keepEditing = confirmAction !== MODAL_CANCEL;
 	} else if (
 		credentialPermissions.value.update &&
 		isOAuthType.value &&
@@ -587,7 +602,7 @@ async function beforeClose() {
 		const confirmAction = await confirmModal('beforeClose2', undefined, {
 			cancelButtonText: i18n.baseText(`${I18N_PREFIX}.beforeClose2.cancelButtonText`),
 		});
-		keepEditing = confirmAction === MODAL_CONFIRM;
+		keepEditing = confirmAction !== MODAL_CANCEL;
 	}
 
 	if (!keepEditing) {
@@ -842,7 +857,7 @@ const policyProjectId = computed(() => {
 	return currentCredential.value.homeProject?.id ?? homeProject.value?.id;
 });
 
-const projectBeforeEdit = typeAvailabilityPoliciesStore.requestedProjectId;
+const sourceBeforeEdit = typeAvailabilityPoliciesStore.requestedSource;
 
 watch(
 	policyProjectId,
@@ -853,13 +868,20 @@ watch(
 );
 
 onBeforeUnmount(() => {
-	if (projectBeforeEdit && projectBeforeEdit !== policyProjectId.value) {
-		void typeAvailabilityPoliciesStore.fetchForProject(projectBeforeEdit);
+	if (sourceBeforeEdit && sourceBeforeEdit.projectId !== policyProjectId.value) {
+		void typeAvailabilityPoliciesStore.fetchForSource(sourceBeforeEdit);
 	}
 });
 
-const { restriction: credentialTypeRestriction } = useCredentialTypeRestriction(
-	() => credentialTypeName.value,
+const { restriction: credentialTypeRestriction, isRestricted: isCredentialTypeRestricted } =
+	useCredentialTypeRestriction(() => credentialTypeName.value);
+
+// The backend refuses a test of a restricted type.
+const canRunCredentialTest = computed(
+	() => isCredentialTestable.value && !isCredentialTypeRestricted.value,
+);
+const isTestBlockedByPolicy = computed(
+	() => isCredentialTestable.value && isCredentialTypeRestricted.value,
 );
 
 function scrollToTop() {
@@ -1033,7 +1055,7 @@ async function persistCredential(): Promise<
 			setCredentialPropertyDefaults();
 		}
 
-		if (isCredentialTestable.value) {
+		if (canRunCredentialTest.value) {
 			isTesting.value = true;
 			// Add the full data including defaults for testing
 			credentialDetails.data = credentialData.value;
@@ -1066,7 +1088,7 @@ async function persistCredential(): Promise<
 
 		if (isOAuthType.value) {
 			trackProperties.is_valid = !!isOAuthConnected.value;
-		} else if (isCredentialTestable.value) {
+		} else if (canRunCredentialTest.value) {
 			trackProperties.is_valid = !!testedSuccessfully.value;
 		}
 
@@ -1446,7 +1468,8 @@ async function oAuthCredentialAuthorize() {
 		oauthTokenData: null as unknown as CredentialInformation,
 	};
 
-	const handleOAuthResult = (successfullyConnected: boolean) => {
+	const handleOAuthResult = (outcome: Exclude<OAuthFlowOutcome, { status: 'aborted' }>) => {
+		const successfullyConnected = outcome.status === 'success';
 		const trackProperties: ITelemetryTrackProperties = {
 			credential_type: credentialTypeName.value,
 			workflow_id: telemetryWorkflowId.value || null,
@@ -1491,6 +1514,13 @@ async function oAuthCredentialAuthorize() {
 			if (closeOnSave.value) {
 				closeDialog();
 			}
+		} else if (outcome.status === 'error') {
+			const errorMessage = getOAuthCallbackErrorMessage(outcome.errorCode);
+			toast.showMessage({
+				title: i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'),
+				...(errorMessage ? { message: errorMessage } : {}),
+				type: 'error',
+			});
 		}
 	};
 
@@ -1515,9 +1545,9 @@ async function oAuthCredentialAuthorize() {
 
 	// A superseded or unmounted flow must not report a result: its telemetry
 	// and UI side effects would describe a flow the user is no longer running.
-	if (outcome === 'aborted') return;
+	if (outcome.status === 'aborted') return;
 
-	handleOAuthResult(outcome === 'success');
+	handleOAuthResult(outcome);
 }
 
 async function onDisconnectMyConnection(): Promise<void> {
@@ -1608,7 +1638,7 @@ async function onAuthTypeChanged(payload: CredentialModeOption): Promise<void> {
 
 		pendingAuthType.value = payload.type;
 		// Also update credential name but only if the default name is still used
-		if (!hasUserSpecifiedName.value) {
+		if (!hasUserSpecifiedName.value && !modalOptions.value?.suggestedName) {
 			const newDefaultName = await credentialsStore.getNewCredentialName({
 				credentialTypeName: defaultCredentialTypeName.value,
 			});
@@ -1651,6 +1681,7 @@ const { width } = useElementSize(credNameRef);
 			size="fit"
 			:stacked="appendToBody"
 			:show-close-button="loading"
+			:close-on-overlay-click="false"
 			:container-class="$style.dialogShell"
 			:aria-label="loading ? i18n.baseText('credentials.heading') : undefined"
 			@update:open="onDialogOpenUpdate"
@@ -1704,12 +1735,28 @@ const { width } = useElementSize(credNameRef);
 						in-dialog
 						data-test-id="credential-edit-dependents"
 					/>
+					<N8nTooltip
+						v-if="isTestBlockedByPolicy"
+						:content="i18n.baseText('credentialEdit.credentialEdit.testConnection.restricted')"
+						as-child
+						placement="bottom"
+					>
+						<N8nButton
+							variant="outline"
+							disabled
+							focusable-when-disabled
+							data-test-id="credential-test-connection-button"
+						>
+							{{ i18n.baseText('credentialEdit.credentialEdit.testConnection') }}
+						</N8nButton>
+					</N8nTooltip>
 					<SaveButton
 						v-if="showHeaderSaveButton"
 						:class="$style.saveButton"
 						:disabled="
 							isSaving ||
 							savedCredentialNeedsLoad ||
+							!credentialName ||
 							(!isNewCredential && !hasUnsavedChanges && !isTesting) ||
 							!requiredPropertiesFilled
 						"
@@ -1767,13 +1814,8 @@ const { width } = useElementSize(credNameRef);
 								ref="contentRef"
 								:class="$style.mainContent"
 							>
-								<N8nText v-if="modalOptions?.destination" tag="p">
-									{{
-										homeProject?.name ??
-										(modalOptions.destination.kind === 'pending'
-											? modalOptions.destination.name
-											: '')
-									}}
+								<N8nText v-if="destinationName" tag="p">
+									{{ destinationName }}
 								</N8nText>
 								<N8nCallout v-if="modalOptions?.notice" theme="info">{{
 									modalOptions.notice()
@@ -1900,10 +1942,17 @@ const { width } = useElementSize(credNameRef);
 }
 
 .mainContent {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--lg);
 	flex: 1;
 	overflow: auto;
 	padding-block-end: var(--n8n-dialog-region--padding);
 	padding-inline: var(--n8n-dialog-region--padding);
+
+	> * {
+		flex-shrink: 0;
+	}
 }
 
 .credName {

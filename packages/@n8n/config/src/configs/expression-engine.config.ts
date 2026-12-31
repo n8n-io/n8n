@@ -1,4 +1,4 @@
-import z from 'zod';
+import z from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 
@@ -44,7 +44,7 @@ export class ExpressionEngineConfig {
 	 * The isolate accepts only a positive 32-bit integer: it rejects a fractional value
 	 * outright, and leaves the evaluation effectively unbounded for zero or a negative one.
 	 */
-	@Env('N8N_EXPRESSION_ENGINE_TIMEOUT', z.number({ coerce: true }).int().positive())
+	@Env('N8N_EXPRESSION_ENGINE_TIMEOUT', z.coerce.number().int().positive())
 	bridgeTimeout: number = 5000;
 
 	/**
@@ -53,7 +53,7 @@ export class ExpressionEngineConfig {
 	 * It tolerates a fractional value by truncating it, but whole megabytes are the only
 	 * meaningful unit here, so this rejects a fraction rather than silently truncating.
 	 */
-	@Env('N8N_EXPRESSION_ENGINE_MEMORY_LIMIT', z.number({ coerce: true }).int().min(8))
+	@Env('N8N_EXPRESSION_ENGINE_MEMORY_LIMIT', z.coerce.number().int().min(8))
 	bridgeMemoryLimit: number = 128;
 
 	/**
@@ -74,11 +74,11 @@ export class ExpressionEngineConfig {
 	tracesEnabled: boolean = false;
 
 	/** Threshold in ms above which an evaluation is considered "slow" and gets a span. */
-	@Env('N8N_EXPRESSION_ENGINE_SLOW_EVAL_THRESHOLD_MS', z.number({ coerce: true }).positive())
+	@Env('N8N_EXPRESSION_ENGINE_SLOW_EVAL_THRESHOLD_MS', z.coerce.number().positive())
 	slowEvaluationThresholdMs: number = 50;
 
 	/** Head-based sampling rate (0.0–1.0) for healthy-path spans. Slow and erroring expressions always emit. */
-	@Env('N8N_EXPRESSION_ENGINE_TRACES_SAMPLE_RATE', z.number({ coerce: true }).min(0).max(1))
+	@Env('N8N_EXPRESSION_ENGINE_TRACES_SAMPLE_RATE', z.coerce.number().min(0).max(1))
 	tracesSampleRate: number = 0.0;
 
 	/** If set, scale the pool to 0 warm isolates after this many seconds with no acquire. */
@@ -130,9 +130,6 @@ export class ExpressionEngineConfig {
 	 * Only applies to the `vm` and `quickjs` engines, when `N8N_SENTRY_DSN` is set.
 	 * Ignored while `N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION` is true.
 	 */
-	@Env(
-		'N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION_VERIFY_SAMPLE',
-		z.number({ coerce: true }).min(0).max(1),
-	)
+	@Env('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION_VERIFY_SAMPLE', z.coerce.number().min(0).max(1))
 	nativeEvaluationVerifySample: number = 0;
 }

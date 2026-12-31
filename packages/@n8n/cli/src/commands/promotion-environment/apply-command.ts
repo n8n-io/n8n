@@ -70,8 +70,8 @@ function exitCodeFor(result: ApplyPackageResult): number {
 	return result.status === 'blocked' ? EXIT_BLOCKED : EXIT_SOURCE_CHANGED;
 }
 
-function stillMissingLines({ missingDependencies = [], warnings }: AppliedResult): string[] {
-	const lines = applyDependencyLines(missingDependencies, warnings, { descriptions: false });
+function stillMissingLines({ missingDependencies = [] }: AppliedResult): string[] {
+	const lines = applyDependencyLines(missingDependencies, { descriptions: false });
 	return missingDependencies.length > 0
 		? ['These dependencies are still missing on this instance:', '', ...lines]
 		: lines;
@@ -112,9 +112,9 @@ const DESTRUCTIVE_CHANGES = {
 	},
 	projects: {
 		toAdd:
-			"To also delete the projects listed above, add --confirm-destructive-changes. You can't undo this.",
+			"To confirm project deletions, add --confirm-destructive-changes. Without --expected-preview-revision, n8n can also delete projects created since your review. You can't undo this.",
 		inCommand:
-			"With --confirm-destructive-changes, this command deletes the projects listed above. You can't undo this.",
+			"This command includes --confirm-destructive-changes to delete projects. Without --expected-preview-revision, n8n can also delete projects created since your review. You can't undo this.",
 	},
 };
 
@@ -161,11 +161,12 @@ function blockedMessage(
 				]),
 		...(projectDeletions.length > 0
 			? [
-					'Apply deletes these projects with everything in them:',
+					'If you confirm, n8n deletes these projects and all their contents:',
 					...projectDeletions.map(
 						({ project }) =>
 							`  ${escapeControlCharacters(project.name)} (${escapeControlCharacters(project.id)})`,
 					),
+					'Check whether the source uses a separate Promote environment for these projects or has yet to promote them.',
 				]
 			: []),
 		...(dependencies.length > 0 ? ['', ...dependencies, ''] : []),

@@ -1,10 +1,6 @@
 import { createApp } from 'vue';
 
-import '@vue-flow/core/dist/style.css';
-import '@vue-flow/core/dist/theme-default.css';
-import '@vue-flow/controls/dist/style.css';
-import '@vue-flow/minimap/dist/style.css';
-import '@vue-flow/node-resizer/dist/style.css';
+import '@xyflow/vue/style.css';
 
 import 'vue-json-pretty/lib/styles.css';
 import '@n8n/design-system/css/index.scss';
@@ -35,6 +31,7 @@ import { registerShellModalDefinitions } from '@/app/modalDefinitions.manifest';
 import { registerComponentSlots } from '@/app/componentSlots.manifest';
 import { registerShellCapabilities } from '@/app/capabilities.manifest';
 import { registerUpgradeRedirectGuard } from '@/app/upgradeRedirectGuard.manifest';
+import { registerExperimentTracking } from '@/app/experimentTracking.manifest';
 import { installRenderTracker } from '@/app/dev/render-tracker';
 
 import type { VueScanOptions } from 'z-vue-scan';
@@ -47,7 +44,7 @@ const app = createApp(App);
 
 app.provide(IconBodyLoaderKey, loadLucideIconBody);
 
-app.use(SentryPlugin);
+app.use(SentryPlugin, { router });
 
 // Register module routes
 // We do this here so landing straight on a module page works
@@ -67,6 +64,9 @@ registerShellCapabilities();
 
 // The upgrade-CTA guard modules rely on — see upgradeRedirectGuard.manifest.ts
 registerUpgradeRedirectGuard();
+
+// The experiments the feature-flag store tracks — see experimentTracking.manifest.ts
+registerExperimentTracking();
 
 app.use(TelemetryPlugin);
 app.use(PiniaVuePlugin);

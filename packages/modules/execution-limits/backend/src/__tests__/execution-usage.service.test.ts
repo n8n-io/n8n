@@ -187,7 +187,9 @@ describe('ExecutionUsageService', () => {
 		it('returns null when the cache does not know the usage', () => {
 			cache.read.mockReturnValue(null);
 
-			expect(service.getCachedUsage({ type: 'project', projectId: 'p1' })).toBeNull();
+			expect(
+				service.getCachedUsage({ type: 'project', projectId: 'p1', projectType: 'team' }),
+			).toBeNull();
 		});
 	});
 });

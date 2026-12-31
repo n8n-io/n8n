@@ -14,7 +14,10 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentApply extends PromotionApplyCommand {
 	static override description =
-		'Reset the local checkout to the configured branch tip and import the package, overwriting the instance to match. Pass the three --expected-environment-id, --expected-branch and --expected-commit-sha flags to apply only the reviewed commit, and --expected-preview-revision to apply only when this instance still matches the reviewed preview from list-apply-changes. Exits 3 when the reviewed source or preview no longer matches and 4 when bindings must be set up first or missing dependencies need a confirmation; nothing is imported in either case. On exit 4, the output lists the missing dependencies of the workflows by group, but only when the Apply has missing dependencies and you do not pass --quiet. Workflows and folders move within their project to match the branch, and folders take the name on the branch. A workflow or folder that the branch and this instance hold in different projects is refused before any write. Requires an Apply environment with instance scope.';
+		'Apply the latest package from Git to this instance\n\n' +
+		'Apply can remove workflows and folders missing from the branch. Project deletions block Apply until you run apply-continue with --confirm-destructive-changes. Projects with their own Apply environment are excluded. Workflows and folders can move only within a project.\n\n' +
+		'Use --expected-environment-id, --expected-branch, and --expected-commit-sha together to apply only the reviewed commit. Add --expected-preview-revision to check for local changes.\n\n' +
+		'Exit 3 means the source or preview changed. Exit 4 means the import is blocked. Resolve the issues and run apply-continue.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment apply env-1',

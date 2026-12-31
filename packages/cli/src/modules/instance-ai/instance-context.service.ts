@@ -659,7 +659,7 @@ export class InstanceContextService {
 	 * own access instead. A reader with global `workflow:read` scopes to `'all-projects'` rather
 	 * than to a list: enumerating would bind one parameter per project, and an instance holds one
 	 * per user. Everyone else gets the scoped query unioned with their personal project, because
-	 * that query returns team projects only and directly shared workflows hang off the personal one.
+	 * directly shared workflows hang off the personal one, whatever its role grants.
 	 */
 	private async resolveScope(
 		user: User,
@@ -747,8 +747,8 @@ export class InstanceContextService {
 			if (projectIds !== 'all-projects') {
 				return await this.projectIdsWithScope(user, permission, projectIds, personalProjectId);
 			}
-			// Reading every workflow does not imply reading every credential or run. The scoped
-			// query returns team projects only, so the personal project is added back.
+			// Reading every workflow does not imply reading every credential or run. The personal
+			// project is always added, whatever its role grants.
 			if (hasGlobalScope(user, [permission], { mode: 'allOf' })) return 'all-projects';
 			return await this.projectIdsWithScope(user, permission, null, personalProjectId);
 		};
@@ -1218,7 +1218,7 @@ function versionClause(data: IDataObject): string {
 }
 
 /** Compact on purpose: every row pays for its own width, and the agent only needs the ordering. */
-function formatAge(at: Date, now: Date): string {
+export function formatAge(at: Date, now: Date): string {
 	const elapsed = Math.max(0, now.getTime() - at.getTime());
 	if (elapsed < Time.hours.toMilliseconds) {
 		return `${Math.max(1, Math.floor(elapsed / Time.minutes.toMilliseconds))}m ago`;

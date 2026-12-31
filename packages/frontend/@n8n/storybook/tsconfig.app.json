@@ -1,17 +1,13 @@
 {
 	"extends": "@n8n/typescript-config/tsconfig.frontend.json",
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }],
 	"compilerOptions": {
 		"tsBuildInfoFile": "./dist/tsconfig.app.tsbuildinfo",
 		"rootDirs": [".", "../composables/src"],
 		"noEmit": true,
 		"moduleResolution": "bundler",
 
-		"types": [
-			"vite/client",
-			"vitest/globals",
-			"unplugin-icons/types/vue",
-			"../design-system/src/shims-modules.d.ts"
-		],
+		"types": ["vite/client", "vitest/globals", "unplugin-icons/types/vue"],
 		"paths": {
 			"@n8n/chat*": ["../chat/src*"],
 			"@n8n/design-system": ["../design-system/src/index.ts"],
@@ -23,11 +19,13 @@
 			"@/*": ["../../editor-ui/src/*"]
 		}
 	},
+	// design-system's ambient shims are in `include`: no import adds them to the program.
 	"include": [
 		"src/**/*.ts",
 		"src/**/*.tsx",
 		"src/**/*.vue",
 		".storybook/**/*.ts",
-		"../design-system/src/**/*.stories.ts"
+		"../design-system/src/**/*.stories.ts",
+		"../design-system/src/shims-modules.d.ts"
 	]
 }

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { SelfHealingResultDetail } from '@n8n/api-types';
 import {
-	N8nSpinner,
 	N8nButton,
 	N8nCallout,
+	N8nCount,
 	N8nDropdownMenu,
 	N8nIcon,
 	N8nMarkdown,
+	N8nSpinner,
 	N8nTabs,
 	N8nText,
 	type DropdownMenuItemProps,
@@ -89,7 +90,6 @@ const tabOptions = computed(() => [
 				{
 					label: i18n.baseText('inbox.selfHealing.tabs.changes'),
 					value: 'changes',
-					...(isMultiWorkflow.value ? { tag: String(props.detail.suggestions.length) } : {}),
 				},
 			]
 		: []),
@@ -150,9 +150,17 @@ function onTabChange(tab: string) {
 				<N8nTabs
 					:model-value="activeTab"
 					:options="tabOptions"
+					style="--n8n-tabs--height: var(--height--lg); --n8n-tabs--tab--gap: var(--spacing--3xs)"
 					data-test-id="self-healing-result-tabs"
 					@update:model-value="onTabChange"
-				/>
+				>
+					<template #trailing="{ option }">
+						<N8nCount
+							v-if="option.value === 'changes' && isMultiWorkflow"
+							:count="detail.suggestions.length"
+						/>
+					</template>
+				</N8nTabs>
 				<div v-if="isOpen" :class="$style.actions">
 					<N8nButton
 						variant="ghost"

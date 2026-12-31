@@ -38,7 +38,11 @@ describe('AssistantUsageController', () => {
 		);
 
 		expect(metadata.basePath).toBe('/assistant/usage');
-		for (const [handler, path] of Object.entries({ getUsage: '/', getUsers: '/users' })) {
+		for (const [handler, path] of Object.entries({
+			getUsage: '/',
+			getUsers: '/users',
+			getProjects: '/projects',
+		})) {
 			expect(metadata.routes.get(handler)?.path).toBe(path);
 			expect(metadata.routes.get(handler)?.accessScope).toEqual({
 				scope: 'instanceAi:viewUsage',
@@ -93,8 +97,12 @@ describe('AssistantUsageController', () => {
 		await expect(controller.getUsers(req, res, { ...query, skip: 0, take: 10 })).rejects.toThrow(
 			BadRequestError,
 		);
+		await expect(controller.getProjects(req, res, { ...query, skip: 0, take: 10 })).rejects.toThrow(
+			BadRequestError,
+		);
 		expect(usageService.getUsage).not.toHaveBeenCalled();
 		expect(usageService.getUsers).not.toHaveBeenCalled();
+		expect(usageService.getProjects).not.toHaveBeenCalled();
 	});
 
 	// Local dates, because the limit counts whole days in the time zone of the server.
@@ -117,7 +125,11 @@ describe('AssistantUsageController', () => {
 		await expect(controller.getUsers(req, res, { ...query, skip: 0, take: 10 })).rejects.toThrow(
 			'Your license shows the usage of the last 30 days only',
 		);
+		await expect(controller.getProjects(req, res, { ...query, skip: 0, take: 10 })).rejects.toThrow(
+			'Your license shows the usage of the last 30 days only',
+		);
 		expect(usageService.getUsage).not.toHaveBeenCalled();
 		expect(usageService.getUsers).not.toHaveBeenCalled();
+		expect(usageService.getProjects).not.toHaveBeenCalled();
 	});
 });

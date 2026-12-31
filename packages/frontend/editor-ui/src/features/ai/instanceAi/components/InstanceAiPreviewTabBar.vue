@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import {
+	N8nContextMenu,
 	N8nSpinner,
 	N8nHoverCard,
 	N8nIcon,
@@ -9,13 +10,7 @@ import {
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import {
-	ContextMenuContent,
-	ContextMenuItem,
-	ContextMenuPortal,
-	ContextMenuRoot,
-	ContextMenuTrigger,
-} from 'reka-ui';
+import type { ContextMenuItem } from '@n8n/design-system';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { useTimeoutFn } from '@vueuse/core';
 import { useClipboard } from '@n8n/composables/useClipboard';
@@ -24,7 +19,7 @@ import { useSkillsStore } from '@/features/settings/context/skills.store';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { HOVER_DELAY } from '@/app/constants/durations';
 import { isArtifactTab, type ArtifactTab, type PreviewTab } from '../useCanvasPreview';
-import { useArtifactLinks } from '../artifactLinks';
+import { artifactRoute, useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
 import { hasTabSummary, useArtifactTabSummaries } from '../useArtifactTabSummaries';
 import { TAB_DRAG_IGNORE_ATTRIBUTE, useTabDragReorder } from '../composables/useTabDragReorder';
 import InstanceAiResourcePicker from './InstanceAiResourcePicker.vue';
@@ -60,7 +55,7 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const clipboard = useClipboard();
-const { artifactHref, artifactUrl, openArtifactInNewTab } = useArtifactLinks();
+const { artifactUrl, openArtifactInNewTab } = useArtifactLinks();
 const toast = useToast();
 const skillsStore = useSkillsStore();
 const tabListRef = ref<HTMLElement | null>(null);
@@ -123,9 +118,35 @@ watch(
 	},
 );
 
-/** A browser tab has no page of its own, so it has no link. */
-function tabHref(tab: PreviewTab): string | undefined {
-	return isArtifactTab(tab) ? artifactHref(tab.type, tab.id, tab.projectId) : undefined;
+type TabContextMenuAction = 'open' | 'copyLink';
+
+function tabContextMenuItems(tab: PreviewTab): Array<ContextMenuItem<TabContextMenuAction>> {
+	const disabled = !isArtifactTab(tab) || !artifactRoute(tab.type, tab.id, tab.projectId);
+	return [
+		{
+			type: 'item',
+			id: 'open',
+			label: i18n.baseText(
+				tab.type === 'skill'
+					? 'instanceAi.previewTabBar.openInSkillHub'
+					: 'instanceAi.previewTabBar.openInEditor',
+			),
+			icon: { type: 'icon', value: 'external-link' },
+			disabled,
+		},
+		{
+			type: 'item',
+			id: 'copyLink',
+			label: i18n.baseText('instanceAi.previewTabBar.copyLink'),
+			icon: { type: 'icon', value: 'link' },
+			disabled,
+		},
+	];
+}
+
+function handleTabContextMenuSelect(tab: PreviewTab, action: TabContextMenuAction) {
+	if (action === 'open') handleOpenInEditor(tab);
+	else void handleCopyLink(tab);
 }
 
 function handleOpenInEditor(tab: PreviewTab) {
@@ -288,8 +309,13 @@ async function handleCopyLink(tab: PreviewTab) {
 			:aria-label="i18n.baseText('instanceAi.artifactsPanel.title')"
 			:class="$style.tabList"
 		>
-			<ContextMenuRoot v-for="tab in tabs" :key="tab.id">
-				<ContextMenuTrigger as-child>
+			<N8nContextMenu
+				v-for="tab in tabs"
+				:key="tab.id"
+				:items="tabContextMenuItems(tab)"
+				@select="handleTabContextMenuSelect(tab, $event)"
+			>
+				<template #trigger>
 					<!-- The close button cannot sit inside the trigger button, so both share a wrapper. -->
 					<div
 						:class="[
@@ -355,34 +381,8 @@ async function handleCopyLink(tab: PreviewTab) {
 							/>
 						</span>
 					</div>
-				</ContextMenuTrigger>
-				<ContextMenuPortal>
-					<ContextMenuContent :class="$style.contextMenu">
-						<ContextMenuItem
-							:class="$style.contextMenuItem"
-							:disabled="!tabHref(tab)"
-							@select="handleOpenInEditor(tab)"
-						>
-							<N8nIcon icon="external-link" size="small" />
-							<span>{{
-								i18n.baseText(
-									tab.type === 'skill'
-										? 'instanceAi.previewTabBar.openInSkillHub'
-										: 'instanceAi.previewTabBar.openInEditor',
-								)
-							}}</span>
-						</ContextMenuItem>
-						<ContextMenuItem
-							:class="$style.contextMenuItem"
-							:disabled="!tabHref(tab)"
-							@select="handleCopyLink(tab)"
-						>
-							<N8nIcon icon="link" size="small" />
-							<span>{{ i18n.baseText('instanceAi.previewTabBar.copyLink') }}</span>
-						</ContextMenuItem>
-					</ContextMenuContent>
-				</ContextMenuPortal>
-			</ContextMenuRoot>
+				</template>
+			</N8nContextMenu>
 			<InstanceAiResourcePicker
 				v-if="projectId"
 				:project-id="projectId"
@@ -754,37 +754,5 @@ async function handleCopyLink(tab: PreviewTab) {
 // Keep the hover background while the picker is open, as in the design.
 .newTabButtonOpen {
 	background-color: var(--background--hover);
-}
-
-.contextMenu {
-	min-width: 180px;
-	background-color: var(--color--foreground--tint-2);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-	padding: var(--spacing--3xs);
-	box-shadow:
-		rgba(0, 0, 0, 0.1) 0 10px 15px -3px,
-		rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-	z-index: 9999;
-}
-
-.contextMenuItem {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	width: 100%;
-	height: var(--spacing--xl);
-	padding: 0 var(--spacing--2xs);
-	border-radius: var(--radius);
-	cursor: pointer;
-	user-select: none;
-	font-size: var(--font-size--2xs);
-	line-height: 1;
-	color: var(--color--text);
-	outline: none;
-
-	&[data-highlighted] {
-		background-color: var(--color--foreground--tint-1);
-	}
 }
 </style>

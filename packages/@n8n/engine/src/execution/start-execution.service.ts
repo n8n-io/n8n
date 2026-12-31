@@ -72,6 +72,13 @@ export interface StartExecutionRequest {
 	 * still answer `none`. Defaults to `false`.
 	 */
 	resolveErrorWorkflowOnFailure?: boolean;
+	/**
+	 * When the engine cancels the execution if it has not ended, ISO-8601. The
+	 * host works it out from its timeout settings, which the engine does not
+	 * read. A sub-execution never outlives the deadline of its parent. Missing
+	 * means no timeout.
+	 */
+	deadline?: string;
 }
 
 export interface StartExecutionResult {
@@ -159,6 +166,7 @@ export class StartExecutionService {
 				errorSource: request.errorSource ?? null,
 				resolveErrorWorkflowOnFailure: request.resolveErrorWorkflowOnFailure ?? false,
 				lifecycleEventSubscription: request.lifecycleEventSubscription,
+				deadline: await this.deadlineFor(request),
 			});
 		} catch (error) {
 			endedParentAsInvalid(error);
@@ -176,6 +184,21 @@ export class StartExecutionService {
 		});
 
 		return { executionId };
+	}
+
+	/**
+	 * The requested deadline, or the parent's when that comes first. A
+	 * sub-execution ends with its parent, so it cannot outlive the parent's
+	 * deadline. When the parent's deadline cancels it, the sub-execution also
+	 * reads as timed out.
+	 */
+	private async deadlineFor({ deadline, parent }: StartExecutionRequest): Promise<Date | null> {
+		const own = deadline === undefined ? null : new Date(deadline);
+		if (!parent) return own;
+		const parentDeadline = await this.executionStore.loadDeadline(parent.executionId);
+		if (own === null) return parentDeadline;
+		if (parentDeadline === null) return own;
+		return own < parentDeadline ? own : parentDeadline;
 	}
 
 	/**
@@ -256,8 +279,11 @@ function toStoredGraph(graph: WorkflowGraph, seededSteps: SeededSteps): StoredWo
  * for that pass, so this check makes sure that cannot happen:
  *
  * - The trigger cannot be seeded. Its outputs arrive as `triggerOutputs`.
- * - Every seeded node must be downstream of the trigger. The run never
- *   reaches any other node, so its seeded outputs would never be used.
+ * - A seeded node must be in the graph.
+ * - A seeded node with edges must be downstream of the trigger. The run never
+ *   reaches any other such node, so its seeded outputs would never be used.
+ * - A seeded node without edges need not be reachable: it runs only as a
+ *   spawned step, and every such step completes with its single pass.
  * - A node outside any loop runs once, so it must have exactly one pass.
  * - A loop is seeded whole or not at all. The caller must seed the batch node
  *   with t + 1 passes, where every pass but the last fills the loop slot and
@@ -274,6 +300,8 @@ function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): vo
 	const loops = deriveLoops(graph);
 	const loopMemberIds = union(loops.map((loop) => loop.memberIds));
 	const name = createNodeLabeler(graph);
+	const nodeIds = new Set(graph.nodes.map((node) => node.id));
+	const connected = new Set(graph.edges.flatMap((edge) => [edge.from, edge.to]));
 
 	for (const [nodeId, passes] of Object.entries(seededSteps)) {
 		if (nodeId === trigger?.id) {
@@ -281,7 +309,12 @@ function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): vo
 				'The trigger cannot be seeded; send its payload as triggerOutputs',
 			);
 		}
-		if (!reachable.has(nodeId)) {
+		if (!nodeIds.has(nodeId)) {
+			throw new GraphValidationError(
+				`Seeded step names node ${name(nodeId)}, which is not in the graph`,
+			);
+		}
+		if (connected.has(nodeId) && !reachable.has(nodeId)) {
 			throw new GraphValidationError(
 				`Seeded step names node ${name(nodeId)}, which the trigger does not reach`,
 			);

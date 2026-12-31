@@ -6,14 +6,29 @@ import { createVitestConfigWithDecorators } from '@n8n/vitest-config/node-decora
 // Set before workers are forked so they inherit it.
 process.env.TZ = 'UTC';
 
+// During worker thread shutdown, V8 can collect isolated-vm handles after the native
+// environment is gone. Run only the suites that load isolated-vm in separate processes.
+const mergeSqlTests = [
+	'nodes/Merge/test/v3/combineBtSql.test.ts',
+	'nodes/Merge/test/v3/operations.test.ts',
+];
+
 export default mergeConfig(
-	createVitestConfigWithDecorators({
-		// `vitest doctor` measured threads 18% faster than forks for this suite.
-		pool: 'threads',
-		globalSetup: ['./test/globalSetup.ts'],
-		setupFiles: ['./test/setup.ts'],
-		exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
-	}),
+	createVitestConfigWithDecorators(
+		{
+			// `vitest doctor` measured threads 18% faster than forks for this suite.
+			pool: 'threads',
+			projects: [
+				{ test: { name: 'default', exclude: mergeSqlTests } },
+				{ test: { name: 'merge-sql', include: mergeSqlTests, pool: 'forks' } },
+			],
+			globalSetup: ['./test/globalSetup.ts'],
+			setupFiles: ['./test/setup.ts'],
+			exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
+		},
+		// Share one workflow module with n8n-core instead of loading both builds in every worker.
+		{ pinCjs: ['n8n-workflow'] },
+	),
 	{
 		resolve: {
 			alias: {

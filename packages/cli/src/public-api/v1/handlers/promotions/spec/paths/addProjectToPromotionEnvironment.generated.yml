@@ -1,11 +1,17 @@
 operationId: addProjectToPromotionEnvironment
 tags:
   - Promotions
-summary: 'Beta: Link a project to a promotion environment'
+summary: 'Beta: Link a team project to a promotion environment'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment. A link to a Promote environment first removes the project from the repository of the instance Promote environment, when that repository holds the project. n8n commits the removal to the base branch and pushes it. This commit does not use a promotion branch (`createBranchOnPromotion`) and does not wait for an approval. Another operation on the instance Promote environment returns 423. The provider credentials need push access to the base branch of the instance Promote environment. When the Git host rejects the push, for example on a protected branch, the link fails with 400 and nothing is saved. Other Git errors are those of a Promote (400 or 503).
+  Choose an unlinked project environment. Each project can have one environment per direction. Other directions use the instance default.
+
+  **Apply** requires a branch that contains only this project. Linking leaves Git unchanged.
+
+  **Promote** removes the project from the default repository, if present. Close any open reviews for that project first. n8n pushes the removal directly to the default base branch without approval. The provider needs push access. If the host rejects the push, n8n saves the link and returns `warnings`. The next default promotion includes the removal. Other Git errors stop the link. If the push succeeds but the link fails, retry the request.
+
+  Wait for operations on either environment to finish (HTTP 423).
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments
@@ -21,7 +27,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
 responses:
@@ -40,6 +46,17 @@ responses:
               type: string
               minLength: 1
               maxLength: 36
+            warnings:
+              type: array
+              items:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  linkUrl:
+                    type: string
+                required:
+                  - message
           required:
             - projectId
             - environmentId
@@ -59,5 +76,7 @@ responses:
     $ref: ../../../../shared/spec/responses/locked.yml
   '429':
     $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '500':
+    $ref: ../../../../shared/spec/responses/internalServerError.yml
   '503':
     $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

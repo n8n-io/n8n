@@ -20,6 +20,7 @@ requestBody:
             type: string
             minLength: 1
             maxLength: 1000
+            description: Message of the Git commit
           fileNames:
             type: array
             items:
@@ -45,6 +46,7 @@ requestBody:
             minItems: 1
           force:
             type: boolean
+            description: Whether to push even with conflicts. This overwrites remote commits that the instance has not pulled.
         required:
           - commitMessage
           - fileNames
@@ -132,6 +134,9 @@ responses:
                       - type
                       - projectId
                       - projectName
+                  transferTo:
+                    type: string
+                    nullable: true
                   publishingError:
                     type: string
                   publishingErrorDetails:
@@ -174,6 +179,11 @@ responses:
                               type: string
                             scope:
                               type: string
+                            managedBy:
+                              type: string
+                              enum:
+                                - n8n
+                                - admin
                             matchedRuleId:
                               type: string
                             projectId:
@@ -312,6 +322,9 @@ responses:
                       - type
                       - projectId
                       - projectName
+                  transferTo:
+                    type: string
+                    nullable: true
                   publishingError:
                     type: string
                   publishingErrorDetails:
@@ -354,6 +367,11 @@ responses:
                               type: string
                             scope:
                               type: string
+                            managedBy:
+                              type: string
+                              enum:
+                                - n8n
+                                - admin
                             matchedRuleId:
                               type: string
                             projectId:

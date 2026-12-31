@@ -140,6 +140,16 @@ You need an n8n instance running with Instance AI enabled, a seeded owner accoun
      -H "Content-Type: application/json" \
      -d '{"owner":{"email":"nathan@n8n.io","password":"PlaywrightTest123","firstName":"Eval","lastName":"Owner"},"admin":{"email":"admin@n8n.io","password":"PlaywrightTest123","firstName":"Admin","lastName":"User"},"members":[],"chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}}'
    ```
+   The reset turns off all license features. Turn the project features and the team-project quota back on. CI turns on the same features, except `projectRole:viewer`: only `--build-via-mcp` cases with seeded projects need it, and CI does not run them. Without team projects, the harness builds in a member's personal project, where the owner cannot use the seeded credentials or read execution output:
+   ```bash
+   for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor projectRole:viewer; do
+     curl -sf -X PATCH http://localhost:5678/rest/e2e/feature -H "Content-Type: application/json" \
+       -d "{\"feature\":\"feat:$feature\",\"enabled\":true}"
+   done
+   curl -sf -X PATCH http://localhost:5678/rest/e2e/quota -H "Content-Type: application/json" \
+     -d '{"feature":"quota:maxTeamProjects","value":-1}'
+   ```
+   These settings live in memory. Run the calls again after each reset or server restart.
 
 4. **Run evals** from `packages/@n8n/instance-ai/`:
    ```bash
@@ -167,6 +177,14 @@ docker run -d --name n8n-eval \
 
 # Seed the owner
 curl -sf -X POST http://localhost:5678/rest/e2e/reset -H "Content-Type: application/json" -d '{"owner":{"email":"nathan@n8n.io","password":"PlaywrightTest123","firstName":"Eval","lastName":"Owner"},"admin":{"email":"admin@n8n.io","password":"PlaywrightTest123","firstName":"Admin","lastName":"User"},"members":[],"chat":{"email":"chat@n8n.io","password":"PlaywrightTest123","firstName":"Chat","lastName":"User"}}'
+
+# Turn the project features and the team-project quota back on (the reset turns them off)
+for feature in sharing folders advancedPermissions projectRole:admin projectRole:editor projectRole:viewer; do
+  curl -sf -X PATCH http://localhost:5678/rest/e2e/feature -H "Content-Type: application/json" \
+    -d "{\"feature\":\"feat:$feature\",\"enabled\":true}"
+done
+curl -sf -X PATCH http://localhost:5678/rest/e2e/quota -H "Content-Type: application/json" \
+  -d '{"feature":"quota:maxTeamProjects","value":-1}'
 
 # Run evals against it
 pnpm eval:instance-ai --base-url http://localhost:5678 --verbose
@@ -1246,6 +1264,40 @@ its `find_file`, `search_text` and `read_file` tools have something to find:
   refuses the seed, and the run is reported as a framework issue, never as a
   pass or a fail.
 - Write the documents yourself. Never copy them from a user's agent.
+
+##### `seed.knowledgeCollections` — shared collections for a knowledge agent
+
+A seed can create shared knowledge collections in the run's project and link
+them to seeded agents. Each linked agent then gets the collection tools, and can
+pick a collection by its name and description:
+
+```json
+"knowledgeCollections": [
+  {
+    "name": "Rooms",
+    "description": "Room types, beds and prices of the hotel",
+    "files": [{ "name": "room-types.md", "content": "# Room types\n\nDouble room: one queen bed, 120 EUR a night." }],
+    "agentIds": ["hotelDesk0001"]
+  },
+  {
+    "name": "Restaurant",
+    "description": "Opening hours and menus of the hotel restaurant",
+    "files": [{ "name": "hours.md", "content": "# Hours\n\nBreakfast is served from 7 am to 10 am." }],
+    "agentIds": ["hotelDesk0001"]
+  }
+]
+```
+
+- `agentIds` are `id`s of agents in the same seed. Two collections may hold a file
+  with the same name.
+- Same limits as `knowledgeFiles` for each file, at most 5 collections, and
+  the 512 KB total includes the collection files.
+- Needs `N8N_KNOWLEDGE_COLLECTIONS_ENABLED=true` on the eval instance and Agents
+  turned on. Do not set `N8N_KNOWLEDGE_COLLECTIONS_MANAGED_BY_ENV`: the restore
+  turns the admin switch on when it is off, and cannot when the environment owns it.
+- The harness deletes the collections with the rest of the run's artifacts.
+  `N8nClient.setKnowledgeCollectionsEnabled(false)` turns the switch off while the
+  instance runs: agents lose the collection tools at once and nothing is deleted.
 
 **Each message must carry the envelope** — `id`, `role` (`user` or `assistant`), `type` (`llm`, `custom`, …), `createdAt` (a parseable timestamp; ordering before the live turn depends on it), and `content` as an array of blocks each with a `type`. Only the envelope is validated: **unknown block types are accepted**, because block shapes belong to the agent's message store rather than to the harness, and unknown keys are preserved rather than stripped. A `type: 'custom'` message is the one exception — it's stored but never rendered, so it may omit `role` and carry any `content` shape. The envelope is checked because a malformed message would otherwise be stored verbatim *and* skipped by `transcriptPrefixFromSeed`, leaving the case graded against a transcript that doesn't match what the agent saw.
 

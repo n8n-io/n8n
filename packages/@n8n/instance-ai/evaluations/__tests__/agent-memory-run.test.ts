@@ -4,13 +4,19 @@ import type {
 	InstanceAiEvalAgentRunOptions,
 	InstanceAiEvalAgentThreadTurn,
 } from '@n8n/api-types';
+import { mkdtempSync, readFileSync } from 'fs';
+import { jsonParse } from 'n8n-workflow';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { verifyBuildExpectations } from '../build-expectations/verifier';
 import type { N8nClient } from '../clients/n8n-client';
 import { executeAgentScenario } from '../harness/agent-execution';
 import type { EvalLogger } from '../harness/logger';
-import type { ExecutionScenario } from '../types';
+import { aggregateResults } from '../run/aggregator';
+import { writeEvalResults } from '../run/persist';
+import type { ExecutionScenario, WorkflowTestCase, WorkflowTestCaseResult } from '../types';
 import { createAgentUserProxy, type AgentUserProxy } from '../utils/user-proxy/agent-user';
 
 vi.mock('../harness/scenario-execution', async (importOriginal) => ({
@@ -91,6 +97,24 @@ function memoryAfter(turn: number): InstanceAiEvalAgentMemoryState {
 	};
 }
 
+/** Turn n started n minutes after 10:00 and took n seconds. */
+function turnTiming(turn: number) {
+	return {
+		startedAt: `2026-12-15T10:0${String(turn)}:00.000Z`,
+		endMs: turn * 1000,
+		usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+	};
+}
+
+function subAgentCall(turn: number) {
+	return {
+		agent: 'agent-2',
+		agentName: 'Researcher',
+		mode: 'delegated' as const,
+		usage: { inputTokens: turn, outputTokens: 1, costUsd: 0.1 },
+	};
+}
+
 /** A client whose every turn reports memory and one title side call.
  *  `memoryOf(turn)` overrides a turn's memory; undefined = the read failed. */
 function memoryClient(
@@ -116,6 +140,9 @@ function memoryClient(
 						memoryConfig: { enabled: true, storage: 'n8n' },
 						...(memoryOf(calls.length) ? { memory: memoryOf(calls.length) } : {}),
 						sideCallUsage: [{ task: 'title', model: 'm', inputTokens: 10, outputTokens: 2 }],
+						usage: { inputTokens: 100, outputTokens: 10, costUsd: 0.5 },
+						subAgentUsage: [subAgentCall(calls.length)],
+						turnTimings: [turnTiming(calls.length)],
 					};
 				},
 			),
@@ -226,6 +253,75 @@ describe('executeAgentScenario with memory', () => {
 		expect(context).toContain('observation after turn 3');
 		expect(context).not.toContain('entry after turn 1');
 		expect(context).toContain('embedding down');
+	});
+
+	it('keeps the timing of every turn in order and adds up the usage of the conversation', async () => {
+		const calls: ExecuteCall[] = [];
+
+		const result = await run(twoSessions, calls);
+
+		expect(result.agentEvalResult?.turnTimings).toEqual([
+			turnTiming(1),
+			turnTiming(2),
+			turnTiming(3),
+		]);
+		expect(result.agentEvalResult?.usage).toEqual({
+			inputTokens: 300,
+			outputTokens: 30,
+			costUsd: 1.5,
+		});
+	});
+
+	it('writes every turn and the summed usage of a conversation to eval-results.json', async () => {
+		const calls: ExecuteCall[] = [];
+		const scenarioResult = await run(twoSessions, calls);
+		const testCase: WorkflowTestCase = {
+			complexity: 'simple',
+			tags: [],
+			datasets: ['full'],
+			executionScenarios: [twoSessions],
+			agentRun,
+		};
+		const caseResult: WorkflowTestCaseResult = {
+			testCase,
+			workflowBuildSuccess: true,
+			agentId: 'agent-1',
+			executionScenarioResults: [scenarioResult],
+		};
+		const dir = mkdtempSync(join(tmpdir(), 'agent-memory-run-'));
+		const { jsonPath } = writeEvalResults(
+			aggregateResults([[caseResult]], 1),
+			1234,
+			dir,
+			'exp-conversation',
+			undefined,
+			undefined,
+			new Map([[testCase, 'memory-agent']]),
+			undefined,
+			undefined,
+		);
+		const report = jsonParse<{
+			testCases: Array<{
+				scenarios: Array<{ runs: Array<{ agentEvalResult?: InstanceAiEvalAgentExecutionResult }> }>;
+			}>;
+		}>(readFileSync(jsonPath, 'utf8'));
+		const written = report.testCases[0]?.scenarios[0]?.runs[0]?.agentEvalResult;
+
+		expect(written?.turnTimings).toEqual([turnTiming(1), turnTiming(2), turnTiming(3)]);
+		expect(written?.usage).toEqual({ inputTokens: 300, outputTokens: 30, costUsd: 1.5 });
+	});
+
+	it('keeps the sub-agent usage of every turn, apart from the Agent usage', async () => {
+		const calls: ExecuteCall[] = [];
+
+		const result = await run(twoSessions, calls);
+
+		expect(result.agentEvalResult?.subAgentUsage).toEqual([
+			subAgentCall(1),
+			subAgentCall(2),
+			subAgentCall(3),
+		]);
+		expect(result.agentEvalResult?.usage?.inputTokens).toBe(300);
 	});
 
 	it('records the memory and side-call usage of the whole conversation on the run', async () => {

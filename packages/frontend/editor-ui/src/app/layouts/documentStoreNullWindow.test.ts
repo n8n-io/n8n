@@ -107,7 +107,7 @@ const stubs = {
 	Suspense: { template: '<div><slot /></div>' },
 };
 
-function renderLayout(layout: typeof DemoLayout) {
+function renderLayout(layout: typeof DemoLayout | typeof WorkflowLayout) {
 	return renderComponent(layout, {
 		global: {
 			provide: { [WorkflowDocumentStoreKey as symbol]: providedDocumentStore },

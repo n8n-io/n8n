@@ -8,7 +8,9 @@
  * its fix (see statusOf), from the result of the refresh run in
  * base-image-candidates.mjs.
  *
- * Usage: node base-image-report.mjs --candidates <json> --out <dir>
+ * Usage: node base-image-report.mjs --candidates <json> --out <dir> [--upgrades <json>]...
+ * --upgrades is a plan of base-image-upgrades.mjs (--plan), one for each group.
+ * Without a plan, the report does not show the states of its package upgrades.
  * Needs git, docker buildx and trivy. Writes one JSON for each image to --out, and
  * a summary to $GITHUB_STEP_SUMMARY.
  */
@@ -16,6 +18,7 @@
 import { execFileSync } from 'node:child_process';
 import {
 	appendFileSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -27,9 +30,27 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
-import { PLATFORMS, SEVERITIES, distroOf, readPin, scan } from './base-image-candidates.mjs';
-import { bakeFileAt, commitOf, resolveDigest } from './base-image-chain-pr.mjs';
+import { branchOf, collectPullRequests, upgradesBranchOf } from './base-image-alerts.mjs';
+import {
+	PLATFORMS,
+	SEVERITIES,
+	distroOf,
+	isUpstreamGateStatus,
+	readPin,
+	scan,
+} from './base-image-candidates.mjs';
+import {
+	BASE_PINS,
+	BASE_WORKFLOW,
+	NODE_CHAIN,
+	bakeFileAt,
+	baseDistro,
+	baseLag,
+	chainBranchOf,
+	commitOf,
+	resolveDigest,
+} from './base-image-chain-pr.mjs';
+import { upgradesAtBuild } from './base-image-rebuild.mjs';
 
 /**
  * Report the stable and beta release tracks against the master nightly.
@@ -39,23 +60,28 @@ export const LINES = [
 	{ line: 'beta', track: 'beta', nightly: 'nightly' },
 ];
 
+const BAKE_FILE = 'docker/docker-bake.hcl';
+
 const VERSION_TAG = /^n8n@(\d+)\.(\d+)\.(\d+)$/;
 
 /**
  * The variants of a release, and the pins in docker/docker-bake.hcl that bring
  * their OS packages. `runtime` is the pin of the image that the final stage
- * starts from. For an `n8nio/base` runtime, `base` is the DHI pin that built it.
+ * starts from. For an `n8nio/base` runtime, `base` is the OS image pin.
  */
-const ALPINE_BASE = { runtime: 'RUNTIME_IMAGE', base: 'DHI_REF' };
-const DEBIAN_BASE = { runtime: 'DEBIAN_RUNTIME_IMAGE', base: 'DEBIAN_DHI_REF' };
+const ALPINE_BASE = { runtime: 'RUNTIME_IMAGE', base: 'ALPINE_IMAGE', sources: ['ALPINE_IMAGE'] };
+const DEBIAN_BASE = {
+	runtime: 'DEBIAN_RUNTIME_IMAGE',
+	base: 'DEBIAN_IMAGE',
+	sources: ['DEBIAN_IMAGE'],
+};
 export const IMAGES = [
-	{ name: 'n8n', repository: 'n8nio/n8n', suffix: '', sources: ['DHI_REF'], ...ALPINE_BASE },
-	{ name: 'n8n-pc', repository: 'n8nio/n8n', suffix: '-pc', sources: ['DHI_REF'], ...ALPINE_BASE },
+	{ name: 'n8n', repository: 'n8nio/n8n', suffix: '', ...ALPINE_BASE },
+	{ name: 'n8n-pc', repository: 'n8nio/n8n', suffix: '-pc', ...ALPINE_BASE },
 	{
 		name: 'n8n-debian',
 		repository: 'n8nio/n8n',
 		suffix: '-debian',
-		sources: ['DEBIAN_DHI_REF'],
 		...DEBIAN_BASE,
 	},
 	{
@@ -69,19 +95,22 @@ export const IMAGES = [
 		name: 'runners-debian',
 		repository: 'n8nio/runners',
 		suffix: '-debian',
-		sources: ['DEBIAN_DHI_REF'],
 		...DEBIAN_BASE,
 	},
 	{
 		name: 'runners-distroless',
 		repository: 'n8nio/runners',
 		suffix: '-distroless',
-		sources: ['DISTROLESS_BASE_IMAGE', 'DEBIAN_PYTHON_IMAGE'],
+		// The runner also copies libatomic from the Node builder.
+		sources: ['DISTROLESS_BASE_IMAGE', 'DEBIAN_PYTHON_IMAGE', 'DEBIAN_BUILDER_IMAGE'],
 		runtime: 'DISTROLESS_BASE_IMAGE',
 	},
 ];
 
 const keyOf = (finding) => `${finding.id} ${finding.pkg}`;
+
+/** The branches of the chain PRs that pin the bases: the base chain and the Node chain. */
+const CHAIN_BRANCHES = [chainBranchOf(BASE_WORKFLOW), NODE_CHAIN.branch];
 
 const has = (findings, key) => findings.some((finding) => keyOf(finding) === key);
 
@@ -89,23 +118,53 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  * The status of the fix of one finding, in the order that a fix moves:
  * - `fix-merged`: the nightly image of the line no longer has it. The fix ships with the next release.
  * - `pr-open`: a refresh PR pins a digest that removes it.
- * - `in-24h-gate`: a digest removes it, and waits for the 24-hour gate.
+ * - `in-<hours>h-gate` (`in-72h-gate` by default): a digest removes it, and
+ *   waits for the upstream gate. The name tells the hours of UPSTREAM_GATE_HOURS.
  * - `publisher-check-failed`, `no-publish-time`: a digest removes it, but the refresh holds it back and sends an alert.
  * - `version-update`: a newer patch of the pinned tag removes it. A person updates the version.
- * - `no-upstream-fix`: the newest digest of the pinned tag still has it.
- * - `needs-rebuild`: no base pin has it, so it comes from a package that n8nio/base installs. A rebuild of the base fixes it.
+ * - `in-package-gate`: the OS repository has a fix, which waits for the package gate (see base-image-upgrades.mjs).
+ * - `no-upstream-fix`: the newest digest of the pinned tag still has it, and the OS repository has no fix.
+ * - `needs-rebuild`: a build of the base fixes it: the base installs the package, or the
+ *   upgrades list on master has it, and the next build of the base and its chain PR take it.
+ *   For the Alpine runners image, the next build of the image takes the list.
+ *
+ * An upgrades PR also gives `pr-open`, with its link. `upgrades` holds the
+ * states of the upgrades of each OS image (see upgradeState).
+ *
+ * After a refresh PR of the OS pin merges, the base pin of the image lags the
+ * OS pin (see baseLag) until the chain PR pins the new base. While that chain
+ * PR is open, a finding that the new base removes is `pr-open` with the link
+ * of the chain PR. `chains` maps a base pin that lags to { link, removed } (see
+ * chainFixes).
  */
-export function statusOf(key, image, { results, nightlyKeys, prs, runUrl }) {
+export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains = {}, upgrades }) {
 	if (nightlyKeys && !nightlyKeys.has(key)) return { status: 'fix-merged' };
-	const sources = results.filter((result) => image.sources.includes(result.source));
+	const [, pkg] = key.split(' ');
+	const sources = results.filter(
+		({ source }) =>
+			image.sources.includes(source) && (source !== 'DEBIAN_BUILDER_IMAGE' || pkg === 'libatomic1'),
+	);
 	const removes = (platforms) => platforms?.some((platform) => has(platform.removed, key)) ?? false;
+	const ready = sources.find((result) => result.status === 'ready' && removes(result.platforms));
+	if (ready) {
+		const branch = branchOf(ready);
+		return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
+	}
+	// An open upgrades PR comes before a digest that waits: it moves the fix first.
+	const osImage = image.base ?? image.runtime;
+	const upgrade = upgrades?.find((state) => state.source === osImage);
+	if (upgrade?.pr.includes(key)) {
+		return {
+			status: 'pr-open',
+			link: prs.find((pr) => pr.branch === upgradesBranchOf(osImage))?.url ?? null,
+		};
+	}
 	for (const result of sources) {
 		if (!removes(result.platforms)) continue;
-		if (result.status === 'ready') {
-			const branch = branchOf(result);
-			return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
-		}
-		if (['in-24h-gate', 'unverified', 'no-publish-time'].includes(result.status)) {
+		if (
+			isUpstreamGateStatus(result.status) ||
+			['unverified', 'no-publish-time'].includes(result.status)
+		) {
 			const status = result.status === 'unverified' ? 'publisher-check-failed' : result.status;
 			return { status };
 		}
@@ -114,10 +173,56 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl }) {
 		if (result.status === 'version-update' && removes(result.versionUpdate.platforms))
 			return { status: 'version-update', link: runUrl };
 	}
+	if (upgrade?.gate.includes(key)) return { status: 'in-package-gate' };
+	const chain = image.base ? chains[image.runtime] : undefined;
+	if (chain?.removed.has(key)) return { status: 'pr-open', link: chain.link };
 	const upstream = sources.some((result) =>
 		result.platforms.some((platform) => has(platform.remaining, key)),
 	);
+	if (upgrade?.listed.includes(pkg)) return { status: 'needs-rebuild' };
+	// Without the plan of the upgrades, any package of the Debian base can get a fix.
+	if (!upgrade && upgradesAtBuild(image.base, pkg)) return { status: 'needs-rebuild' };
 	return { status: upstream ? 'no-upstream-fix' : 'needs-rebuild' };
+}
+
+/**
+ * For each base pin that lags its OS pin (see baseLag), the first open chain PR
+ * that pins another image of that base, and the findings that this image
+ * removes: the base pinned on master has them, and the image of the chain PR
+ * does not, on the same platform. The scan of the two bases also covers the
+ * packages that the base installs or upgrades. A base pin without such a
+ * chain PR, or without a commit in a tag, gets no entry.
+ * `scanImage(ref, platform, distro)` returns the findings of an image.
+ */
+export async function chainFixes(hcl, prs, { bakeFileAt: bakeAt, scanImage }) {
+	const chains = {};
+	const open = prs.filter((pr) => CHAIN_BRANCHES.includes(pr.branch));
+	for (const spec of BASE_PINS) {
+		if (open.length === 0) break;
+		const { lags, built } = await baseLag(hcl, spec, bakeAt);
+		if (!lags || !built) continue;
+		const pinned = readPin(hcl, spec.pin).ref;
+		let chain = null;
+		for (const pr of open) {
+			const ref = readPin(await bakeAt(pr.branch), spec.pin).ref;
+			const commit = ref === pinned ? null : commitOf(ref);
+			if (!commit) continue;
+			chain = { link: pr.url, ref, hcl: await bakeAt(commit) };
+			break;
+		}
+		if (!chain) continue;
+		const removed = new Set();
+		for (const platform of PLATFORMS) {
+			const now = new Set(
+				scanImage(chain.ref, platform, baseDistro(chain.hcl, spec.source)).map(keyOf),
+			);
+			for (const finding of scanImage(pinned, platform, baseDistro(built, spec.source))) {
+				if (!now.has(keyOf(finding))) removed.add(keyOf(finding));
+			}
+		}
+		chains[spec.pin] = { link: chain.link, removed };
+	}
+	return chains;
 }
 
 /**
@@ -232,7 +337,7 @@ const distros = new Map();
 
 /**
  * The OS of the runtime image of a variant at a release tag or a branch, as a
- * Trivy distro (see distroOf). An `n8nio/base` runtime has the OS of the DHI
+ * Trivy distro (see distroOf). An `n8nio/base` runtime has the OS of its source
  * pin at the commit that built it. That pin can be newer at `gitRef`: a base
  * update takes two PRs.
  */
@@ -240,7 +345,7 @@ export async function runtimeDistro(image, gitRef, { bakeFileAt: bakeAt = bakeFi
 	const runtime = readPin(await bakeAt(gitRef), image.runtime).ref;
 	if (!image.base) return distroOf(runtime);
 	const commit = commitOf(runtime);
-	return commit ? distroOf(readPin(await bakeAt(commit), image.base).ref) : null;
+	return commit ? baseDistro(await bakeAt(commit), image.base) : null;
 }
 
 async function cachedRuntimeDistro(image, gitRef) {
@@ -251,12 +356,20 @@ async function cachedRuntimeDistro(image, gitRef) {
 
 async function main() {
 	const { values } = parseArgs({
-		options: { candidates: { type: 'string' }, out: { type: 'string' } },
+		options: {
+			candidates: { type: 'string' },
+			out: { type: 'string' },
+			upgrades: { type: 'string', multiple: true, default: [] },
+		},
 	});
 	if (!values.candidates || !values.out) throw new Error('--candidates and --out are required');
 
 	const results = JSON.parse(readFileSync(values.candidates, 'utf8'));
 	const prs = await collectPullRequests();
+	// The rebuild job can fail before it writes a plan. Then the report has no states of that plan.
+	const upgrades = values.upgrades
+		.filter((file) => existsSync(file))
+		.flatMap((file) => JSON.parse(readFileSync(file, 'utf8')));
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const trivy = execFileSync('trivy', ['--version', '--format', 'json'], { encoding: 'utf8' });
@@ -270,6 +383,10 @@ async function main() {
 	const reports = [];
 	const skipped = [];
 	try {
+		const chains = await chainFixes(readFileSync(BAKE_FILE, 'utf8'), prs, {
+			bakeFileAt,
+			scanImage: (ref, platform, distro) => scan(ref, platform, workDir, distro).findings,
+		});
 		for (const line of LINES) {
 			// A line without a release version must not stop the report of the other lines.
 			let version;
@@ -309,6 +426,8 @@ async function main() {
 					results,
 					prs,
 					runUrl,
+					chains,
+					upgrades,
 				});
 				reports.push(report);
 				writeFileSync(

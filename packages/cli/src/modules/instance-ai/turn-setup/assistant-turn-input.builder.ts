@@ -38,7 +38,6 @@ import {
 	parsePendingAppTarget,
 	saveAgentBuilderTarget,
 	type InstanceAiContext,
-	type ManagedBackgroundTask,
 	type ProjectSummary,
 } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -50,10 +49,11 @@ import { nanoid } from 'nanoid';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import type { AssistantTurnEnvironment } from './assistant-turn-environment.factory';
-import type { AssistantTurnRuntime } from './assistant-turn-runtime';
+import type { AssistantRunningTask, AssistantTurnRuntime } from './assistant-turn-runtime';
 import { assertAgentTestHandoffScopes, resolveAgentTestHandoff } from '../agent-test-handoff';
 import { getAgentContextService } from '../agents-access';
 import {
+	formatAge,
 	INSTANCE_CONTEXT_CURSOR,
 	InstanceContextService,
 	readInstanceContextCursor,
@@ -142,6 +142,21 @@ function buildHandoffContextBlock(context: InstanceAiHandoffContext | undefined)
 		.join('\n');
 
 	return `${CREDENTIAL_CONTEXT_OPEN_TAG}\n${JSON.stringify(context)}\n\n${prose}\n${CREDENTIAL_CONTEXT_CLOSE_TAG}`;
+}
+
+/** One line of the `<running-tasks>` block. */
+function formatRunningTask({ role, taskId, cloudBrowserState }: AssistantRunningTask): string {
+	const task = `[Running task — ${role}]: taskId=${taskId}`;
+	if (!cloudBrowserState) return task;
+
+	const { status, statusChangedAt, hostname } = cloudBrowserState;
+	const details = [
+		task,
+		`state=${status}`,
+		...(hostname ? [`hostname=${hostname}`] : []),
+		`since=${formatAge(statusChangedAt, new Date())}`,
+	];
+	return details.join(', ');
 }
 
 export interface AssistantTurnScopeParams {
@@ -319,11 +334,8 @@ export class AssistantTurnInputBuilder {
 
 		const enrichedMessage = await enrichMessageWithBackgroundTasks(
 			message,
-			runtime.getRunningBackgroundTasks?.() ?? [],
-			{
-				formatTask: async (task: ManagedBackgroundTask) =>
-					`[Running task — ${task.role}]: taskId=${task.taskId}`,
-			},
+			(await runtime.getRunningBackgroundTasks?.()) ?? [],
+			{ formatTask: formatRunningTask },
 		);
 
 		let handoffContextBlock = '';

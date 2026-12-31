@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { n8nIdSchema } from '../../schemas/id.schema';
@@ -22,10 +20,9 @@ export class PromotePackageDto extends Z.class(
 	{
 		commitMessage: promotionCommitMessageSchema,
 		force: z.boolean().optional(),
-		expectedPreviewRevision: expectedPreviewRevisionSchema.openapi({
+		expectedPreviewRevision: expectedPreviewRevisionSchema.meta({
 			description:
-				'The `revision` of the reviewed Promote check. The Promote reads the check again. ' +
-				'When it differs, the Promote returns status `preview-changed` and pushes nothing.',
+				'Send the `revision` from the promotion check. If the results change, n8n returns `preview-changed` and pushes nothing.',
 		}),
 		confirmMissingDependencies: confirmPromoteMissingDependenciesSchema,
 	},
@@ -55,7 +52,7 @@ export const promotePackageCountsSchema = z.object({
 	tags: count(),
 });
 
-/** A follow-up step that failed after the push. `linkUrl` is an http(s) URL that n8n wrote. */
+/** A side step that failed while the main change succeeded. `linkUrl` is an http(s) URL that n8n wrote. */
 export const promotionPromoteWarningSchema = z.object({
 	message: z.string(),
 	linkUrl: z.string().optional(),
@@ -72,8 +69,8 @@ const promotedResultSchema = z.object({
 	review: promotionReviewResultSchema.optional(),
 	/** The push succeeded, but a follow-up step did not. The admin can finish it on the host. */
 	warnings: z.array(promotionPromoteWarningSchema).optional(),
-	missingDependencies: z.array(promotionMissingDependencySchema).openapi({
-		description: 'The confirmed missing dependencies. The branch does not hold them.',
+	missingDependencies: z.array(promotionMissingDependencySchema).meta({
+		description: 'Dependencies you agreed to leave off the branch.',
 	}),
 });
 
@@ -81,16 +78,20 @@ export type PromotedResult = z.infer<typeof promotedResultSchema>;
 
 /** The result of a Promote, of a project or of the instance. Read `status` before the other fields. */
 export const promotePackageResultSchema = z.discriminatedUnion('status', [
-	promotedResultSchema,
+	promotedResultSchema.meta({ id: 'PromotionPromotedResult' }),
 	/** The projects or the branch changed after the reviewed preview. Nothing was pushed. */
-	z.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema }),
+	z
+		.object({ status: z.literal('preview-changed'), environmentId: n8nIdSchema })
+		.meta({ id: 'PromotionPromotePreviewChangedResult' }),
 	/** Nothing was pushed. */
-	z.object({
-		status: z.literal('missing-dependencies'),
-		environmentId: n8nIdSchema,
-		missingDependencies: z.array(promotionMissingDependencySchema).min(1),
-		dependencyWarnings: z.array(promotionDependencyWarningSchema),
-	}),
+	z
+		.object({
+			status: z.literal('missing-dependencies'),
+			environmentId: n8nIdSchema,
+			missingDependencies: z.array(promotionMissingDependencySchema).min(1),
+			dependencyWarnings: z.array(promotionDependencyWarningSchema),
+		})
+		.meta({ id: 'PromotionPromoteMissingDependenciesResult' }),
 ]);
 
 export const PromotePackageResultDto = {
@@ -106,16 +107,15 @@ export const applyPackageCountsSchema = z.object({
 	projects: z.object({ created: count(), updated: count(), skipped: count(), deleted: count() }),
 	folders: z.object({
 		created: count(),
-		updated: count().openapi({
-			description: 'Existing folders that Apply moved or renamed to match the branch.',
+		updated: count().meta({
+			description: 'Folders moved or renamed to match the branch.',
 		}),
 		skipped: count(),
-		moved: count().openapi({
-			description:
-				'Updated folders that Apply moved under another parent of their project. Included in `updated`.',
+		moved: count().meta({
+			description: 'Folders moved to another parent. Included in `updated`.',
 		}),
-		renamed: count().openapi({
-			description: 'Updated folders that Apply gave the name on the branch. Included in `updated`.',
+		renamed: count().meta({
+			description: 'Renamed folders. Included in `updated`.',
 		}),
 		removed: count(),
 	}),
@@ -123,9 +123,8 @@ export const applyPackageCountsSchema = z.object({
 		created: count(),
 		updated: count(),
 		skipped: count(),
-		moved: count().openapi({
-			description:
-				'Updated workflows that Apply also moved to another folder of their project. Included in `updated`.',
+		moved: count().meta({
+			description: 'Workflows moved within the project. Included in `updated`.',
 		}),
 		archived: count(),
 		deleted: count(),
@@ -172,29 +171,15 @@ export class ApplyPackageDto extends Z.class(
 	{ strict: true },
 ) {}
 
-const confirmApplyMissingDependenciesSchema = z
-	.boolean()
-	.optional()
-	.openapi({
-		description:
-			'Continues without the entries of `check.missingDependencies` that have `blocking: false`. ' +
-			'Without it, such an entry returns status `blocked`. ' +
-			'Without `expectedPreviewRevision`, it covers every such entry when Continue runs, including those that are not in the reviewed result.',
-	});
+const confirmApplyMissingDependenciesSchema = z.boolean().optional().meta({
+	description:
+		'Continue without missing dependencies marked `blocking: false`. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.',
+});
 
-const confirmDestructiveChangesSchema = z
-	.boolean()
-	.optional()
-	.openapi({
-		description:
-			'Also applies destructive data table changes, which a `destructive-change` conflict reports: ' +
-			'removed or retyped columns. The values in those columns are removed. ' +
-			'Rows and other columns are kept. ' +
-			'On a full apply, also deletes the team projects that a `project-deletion` conflict reports, ' +
-			'with everything in them. ' +
-			'Without `expectedPreviewRevision`, the confirmation covers every such change and deletion ' +
-			'when Continue runs, including those that are not in the reviewed result.',
-	});
+const confirmDestructiveChangesSchema = z.boolean().optional().meta({
+	description:
+		'Allow column removals and type changes. Both delete all values in those columns. An instance Apply also deletes team projects missing from the branch and all their contents, unless they have their own Apply environment. Without `expectedPreviewRevision`, you also confirm changes since your review, including deletion of new projects.',
+});
 
 /** Continue must name the source that the paused Apply reported. */
 export class ContinueApplyPackageDto extends Z.class(
@@ -213,13 +198,12 @@ export class ContinueApplyPackageDto extends Z.class(
  */
 const applySelectionShape = {
 	workflowIds: promotionSelectedIdsSchema('workflowIds'),
-	folderIds: promotionSelectedIdsSchema('folderIds').openapi({
-		description:
-			'Folders of the project on the branch. Apply creates a selected folder, or moves and renames it to match the branch.',
+	folderIds: promotionSelectedIdsSchema('folderIds').meta({
+		description: 'Folder IDs to create, move, or rename to match the branch.',
 	}),
-	credentialIds: promotionSelectedIdsSchema('credentialIds').openapi({
+	credentialIds: promotionSelectedIdsSchema('credentialIds').meta({
 		description:
-			'Credentials of the project on the branch. Apply updates only the name, description and expressions of a selected credential, so its secrets stay. A credential that does not exist in the project blocks Apply.',
+			'IDs of existing project credentials. Apply updates their names, descriptions, and expressions. Secrets and settings stay unchanged. A missing credential blocks Apply.',
 	}),
 };
 
@@ -249,21 +233,29 @@ const applyPackageIdentitySchema = z.object({
 });
 
 export const applyPackageResultSchema = z.discriminatedUnion('status', [
-	applyPackageIdentitySchema.extend({
-		status: z.literal('applied'),
-		counts: applyPackageCountsSchema,
-		warnings: z.array(promotionApplyWarningSchema),
-		missingDependencies: z.array(promotionMissingDependencySchema).openapi({
-			description: 'The confirmed missing dependencies. They are still missing on this instance.',
-		}),
-	}),
-	applyPackageIdentitySchema.extend({
-		status: z.literal('blocked'),
-		check: promotionApplyCheckSchema,
-	}),
-	applyPackageIdentitySchema.extend({ status: z.literal('source-changed') }),
+	applyPackageIdentitySchema
+		.extend({
+			status: z.literal('applied'),
+			counts: applyPackageCountsSchema,
+			warnings: z.array(promotionApplyWarningSchema),
+			missingDependencies: z.array(promotionMissingDependencySchema).meta({
+				description: 'Dependencies you agreed to leave unresolved on this instance.',
+			}),
+		})
+		.meta({ id: 'PromotionAppliedResult' }),
+	applyPackageIdentitySchema
+		.extend({
+			status: z.literal('blocked'),
+			check: promotionApplyCheckSchema,
+		})
+		.meta({ id: 'PromotionApplyBlockedResult' }),
+	applyPackageIdentitySchema
+		.extend({ status: z.literal('source-changed') })
+		.meta({ id: 'PromotionApplySourceChangedResult' }),
 	/** This instance changed after the reviewed preview. Nothing was imported. */
-	applyPackageIdentitySchema.extend({ status: z.literal('preview-changed') }),
+	applyPackageIdentitySchema
+		.extend({ status: z.literal('preview-changed') })
+		.meta({ id: 'PromotionApplyPreviewChangedResult' }),
 ]);
 
 export const ApplyPackageResultDto = {

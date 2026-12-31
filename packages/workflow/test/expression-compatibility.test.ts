@@ -3,7 +3,7 @@
 /* eslint-disable n8n-local-rules/no-interpolation-in-regular-string -- `${...}` is literal corpus data, not a template */
 
 import * as Helpers from './helpers';
-import { createRunExecutionData } from '../src';
+import { createRunExecutionData, ExpressionError } from '../src';
 import type { IExecuteData } from '../src/interfaces';
 import { Workflow } from '../src/workflow';
 
@@ -879,10 +879,20 @@ describe('Expression — compatibility corpus', () => {
 		['"}}"', '={{ "}}" }}'],
 		['"{{" + "}}"', '={{ "{{" + "}}" }}'],
 		['literal {{ }} braces? {{ 1 + 1', '=literal {{ }} braces? {{ 1 + 1 }}'],
-		['dot URL path segment', '={{ toPathSegment("..") }}'],
 	];
 
 	it.each(REJECTED)('rejects: %s', (_name, expr) => {
 		expect(() => evaluate(expr)).toThrow();
+	});
+
+	// ── URL path segments that toPathSegment must refuse ─────────────────
+	const REJECTED_PATH_SEGMENTS: Array<[string, string]> = [
+		['dot URL path segment', '={{ toPathSegment("..") }}'],
+		['URL path segment that cannot be encoded (string)', '=/items/{{ toPathSegment("\\ud800") }}'],
+		['URL path segment that cannot be encoded (object)', '={{ toPathSegment({ toString: 1 }) }}'],
+	];
+
+	it.each(REJECTED_PATH_SEGMENTS)('rejects: %s', (_name, expr) => {
+		expect(() => evaluate(expr)).toThrow(ExpressionError);
 	});
 });
