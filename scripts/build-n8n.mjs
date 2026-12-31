@@ -8,7 +8,6 @@
  */
 
 import { $, echo, fs, chalk } from 'zx';
-import { parseAllDocuments } from 'yaml';
 import {
 	linuxBindingTargets,
 	stripProductionFiles,
@@ -17,7 +16,6 @@ import {
 import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
-import os from 'os';
 
 // Check if running in a CI environment
 const isCI = process.env.CI === 'true';
@@ -94,11 +92,11 @@ printDivider();
 echo(chalk.yellow('INFO: Starting local application pre-build...'));
 startTimer('package_build');
 
+const lockfileFlags = isCI ? ['--trust-lockfile'] : [];
 try {
 	// setup-nodejs already installed this checkout with the frozen lockfile.
 	if (process.env.N8N_BUILD_DEPS_INSTALLED !== 'true') {
-		const installFlags = ['--frozen-lockfile', ...(isCI ? ['--trust-lockfile'] : [])];
-		const installProcess = $`cd ${config.rootDir} && pnpm install ${installFlags}`;
+		const installProcess = $`cd ${config.rootDir} && pnpm install --frozen-lockfile ${lockfileFlags}`;
 		installProcess.pipe(process.stdout);
 		await installProcess;
 	}
@@ -255,56 +253,29 @@ async function prepareNativePackages() {
 		path.join(config.compiledAppDir, 'kafka-deps'),
 	);
 
-	// `--no-optional` drops the napi-rs bindings. npm rejects regular dependencies
-	// for a different host. Add both Linux architectures and C libraries here so
-	// the wrappers and the release SBOM can find them in top-level node_modules.
-	echo(chalk.yellow('INFO: Adding Linux bindings for @napi-rs/canvas and @napi-rs/image...'));
-	// pnpm-lock.yaml holds two documents: pnpm's own install, then the workspace.
-	const lockfilePackages = Object.assign(
-		{},
-		...parseAllDocuments(
-			await fs.readFile(path.join(config.rootDir, 'pnpm-lock.yaml'), 'utf8'),
-		).map((doc) => doc.toJS()?.packages),
-	);
-
-	async function addLinuxBindings(name) {
+	// Deploy excludes optional packages. Install only the two wrappers for both Linux
+	// architectures and C libraries, without changing the host's node_modules.
+	await $`cd ${config.rootDir} && pnpm build:linux-bindings ${lockfileFlags}`;
+	for (const name of ['@napi-rs/canvas', '@napi-rs/image']) {
 		const { optionalDependencies } = await fs.readJson(path.join(packageDir(name), 'package.json'));
-		const bindings = linuxBindingTargets.map((target) => {
+		for (const target of linuxBindingTargets) {
 			const binding = `${name}-linux-${target}`;
-			const version = optionalDependencies[binding];
-			if (!version) throw new Error(`${name} does not list ${binding}`);
-			const spec = `${binding}@${version}`;
-			const expected = lockfilePackages[spec]?.resolution?.integrity;
-			if (!expected) throw new Error(`pnpm-lock.yaml has no integrity for ${spec}`);
-			return { binding, spec, expected };
-		});
-
-		// Run npm only once per wrapper. Check every tarball before extraction.
-		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
-		try {
-			const specs = bindings.map(({ spec }) => spec);
-			const { stdout } =
-				await $`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
-			const tarballs = Object.values(JSON.parse(stdout));
-			for (const { binding, spec, expected } of bindings) {
-				const tarball = tarballs.find(({ id }) => id === spec);
-				if (tarball?.integrity !== expected) {
-					throw new Error(`${spec} does not match the pnpm-lock.yaml integrity`);
-				}
-				const bindingDir = path.join(config.compiledAppDir, 'node_modules', binding);
-				await fs.ensureDir(bindingDir);
-				await $`tar -xzf ${path.join(dir, tarball.filename)} -C ${bindingDir} --strip-components=1`;
+			const source = path.join(config.rootDir, 'node_modules/.linux-bindings', binding);
+			const { version } = await fs.readJson(path.join(source, 'package.json'));
+			if (version !== optionalDependencies[binding]) {
+				throw new Error(`Unexpected version of ${binding}: ${version}`);
 			}
-		} finally {
-			await fs.remove(dir);
+			await fs.copy(source, path.join(config.compiledAppDir, 'node_modules', binding), {
+				dereference: true,
+			});
 		}
 	}
-	await Promise.all([addLinuxBindings('@napi-rs/canvas'), addLinuxBindings('@napi-rs/image')]);
 	echo(chalk.green('✅ Linux bindings added'));
 }
 
 async function prepareApplication() {
-	await Promise.all([addSdkBundle(), prepareNativePackages()]);
+	await prepareNativePackages();
+	await addSdkBundle();
 	// Size is diagnostic only. A failed traversal during verification still fails the build.
 	const measureKb = async (dir) =>
 		Number((await $`du -sk ${dir} | cut -f1`.nothrow()).stdout.trim()) || 0;
@@ -334,20 +305,8 @@ async function prepareApplication() {
 }
 
 async function prepareRunner() {
-	// The runners image and images derived from it extend this closure with `pnpm add`
-	// (docker/images/runners/Dockerfile, docs "Adding extra dependencies"). That flow
-	// was built on the shape the legacy deploy produced, so give the closure that shape:
-	// - package.json keeps the source specifiers (`workspace:*`, `catalog:`), not the
-	//   `file:` and peer-suffixed specifiers the dedicated-lockfile deploy resolves them
-	//   to, which pnpm cannot resolve again outside the workspace.
-	// - The virtual store's lockfile records the closure under the project's workspace
-	//   path, with an empty root importer, as the legacy deploy did. `pnpm add` prunes
-	//   packages no importer needs. It only rewrites the root importer, so the closure
-	//   stays reachable through the other one; keyed under `.` instead, the workspace
-	//   packages (not on the registry) would fall out of the wanted importer and pnpm
-	//   would delete the runner.
-	// - The workspace settings and dedicated lockfile point at patch files that only
-	//   exist in this checkout.
+	// Restore the source specifiers so the Dockerfile can remove workspace and catalog
+	// dependencies before pnpm add. The deployed file: URLs only work in this checkout.
 	echo(chalk.yellow('INFO: Making the task runner closure extendable with pnpm add...'));
 	const runnerProjectDir = 'packages/@n8n/task-runner';
 	const runnerManifestPath = path.join(config.compiledTaskRunnerDir, 'package.json');
@@ -360,20 +319,6 @@ async function prepareRunner() {
 		else delete runnerManifest[field];
 	}
 	await fs.writeJson(runnerManifestPath, runnerManifest, { spaces: 2 });
-
-	const virtualStoreLockfilePath = path.join(
-		config.compiledTaskRunnerDir,
-		'node_modules/.pnpm/lock.yaml',
-	);
-	const virtualStoreLockfile = await fs.readFile(virtualStoreLockfilePath, 'utf8');
-	const rootImporter = /^importers:\n\n {2}\.:\n/m;
-	if (!rootImporter.test(virtualStoreLockfile)) {
-		throw new Error(`Unexpected importers block in ${virtualStoreLockfilePath}`);
-	}
-	await fs.writeFile(
-		virtualStoreLockfilePath,
-		virtualStoreLockfile.replace(rootImporter, `importers:\n\n  .: {}\n\n  ${runnerProjectDir}:\n`),
-	);
 	echo(chalk.green('✅ Task runner closure is extendable'));
 }
 

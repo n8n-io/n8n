@@ -180,7 +180,6 @@ catalog:
   '@types/semver': ^7.7.0
   '@types/ssh2': 1.15.0
   '@types/turndown': ^5.0.6
-  '@types/uuid': ^11.0.0
   '@types/validator': ^13.7.0
   '@types/ws': ^8.18.1
   '@types/xml2js': ^0.4.14
@@ -499,7 +498,6 @@ overrides:
   socks@2: 2.8.9
   brace-expansion@5: 5.0.13
   domutils@4: 4.1.0
-  '@tootallnate/once@2': 2.0.1
   '@vue/server-renderer@<3.5.46': 3.5.47
   '@vue/compiler-dom@<3.5.46': catalog:frontend
   '@vue/shared@<3.5.46': 3.5.47
