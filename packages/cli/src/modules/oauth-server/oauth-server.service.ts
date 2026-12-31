@@ -23,7 +23,7 @@ import {
 	advertisedScopesOf,
 } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
-import { INSTANCE_MCP_RESOURCE_ID, Time } from '@n8n/constants';
+import { INSTANCE_MCP_RESOURCE_ID, PUBLIC_API_RESOURCE_ID, Time } from '@n8n/constants';
 import { accountSummary, isPerson, type OperationContext, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
@@ -36,7 +36,11 @@ import { UserManagementMailer } from '@/user-management/email';
 
 import type { OAuthClient } from './database/entities/oauth-client.entity';
 import { OAuthClientRepository } from './database/repositories/oauth-client.repository';
-import { UserConsentRepository } from './database/repositories/oauth-user-consent.repository';
+import {
+	type GrantKey,
+	UserConsentRepository,
+} from './database/repositories/oauth-user-consent.repository';
+import type { ResourceFilter } from './database/resource-filter';
 import { OAuthAuthorizationCodeService } from './oauth-authorization-code.service';
 import { OAuthConsentService } from './oauth-consent.service';
 import {
@@ -903,7 +907,8 @@ export class OAuthServerService implements OAuthServerProvider {
 	}
 
 	/**
-	 * Get OAuth clients users have consented to (excluding sensitive data),
+	 * Get the MCP clients users have consented to (excluding sensitive data). An app that is
+	 * connected to the public API is in `ConnectedAppsService`. Returns the clients
 	 * together with the grant details of each consent. `ownership: 'all'`
 	 * returns every user's consents with owner info and requires `mcp:manage`.
 	 *
@@ -943,6 +948,7 @@ export class OAuthServerService implements OAuthServerProvider {
 			clientIds?.length === 0
 				? { rows: [], total: 0 }
 				: await this.userConsentRepository.findConnectedClients({
+						isPublicApi: false,
 						userId: listAll ? undefined : user.id,
 						withOwner: listAll,
 						name: options.name,
@@ -977,8 +983,10 @@ export class OAuthServerService implements OAuthServerProvider {
 		// dedicated counts rather than the filtered page above.
 		const [consentOwners, mineCount, allCount] = await Promise.all([
 			listAll ? this.userConsentRepository.findConsentOwners() : undefined,
-			this.userConsentRepository.countConnectedConsents(user.id),
-			canSeeAll ? this.userConsentRepository.countConnectedConsents() : undefined,
+			this.userConsentRepository.countConnectedConsents({ isPublicApi: false, userId: user.id }),
+			canSeeAll
+				? this.userConsentRepository.countConnectedConsents({ isPublicApi: false })
+				: undefined,
 		]);
 		const owners = consentOwners ? sortOwners(consentOwners) : undefined;
 		const totals: ConnectedOAuthClientTotals = { mine: mineCount };
@@ -995,14 +1003,33 @@ export class OAuthServerService implements OAuthServerProvider {
 	}
 
 	/**
-	 * Revoke a user's grant for a client: their consent, tokens, and
-	 * authorization codes. Other users' grants for the same client are
-	 * untouched. The client registration itself is garbage-collected once the
-	 * last consent is gone, freeing a slot under the instance client cap.
+	 * Revoke a user's grant for an MCP client. Its access to the public API, if any, stays.
 	 * When a `revoker` other than the grant owner is given (admin revoke),
 	 * the owner is notified by email.
 	 */
 	async deleteClient(clientId: string, userId: string, revoker?: User): Promise<void> {
+		const { clientName, owner } = await this.revokeGrant({ clientId, userId, isPublicApi: false });
+
+		// Only a person has an email to send to.
+		if (revoker && revoker.id !== userId && isPerson(owner)) {
+			this.mailer.notifyMcpClientRevoked({ clientName, owner, revoker }).catch((e) => {
+				this.logger.error('Failed to send MCP client revocation email', {
+					clientId,
+					ownerId: userId,
+					error: e instanceof Error ? e.message : String(e),
+				});
+			});
+		}
+	}
+
+	/**
+	 * Revoke one grant: its consent, tokens, and authorization codes. The other grant of the
+	 * same user and client, and the grants of other users, are untouched. The client
+	 * registration itself is garbage-collected once the last consent is gone, freeing a slot
+	 * under the instance client cap.
+	 */
+	async revokeGrant(grant: GrantKey): Promise<{ clientName: string; owner: User }> {
+		const { clientId, userId } = grant;
 		// First check if the client exists
 		const client = await this.oauthClientRepository.findById(clientId, {});
 
@@ -1011,22 +1038,21 @@ export class OAuthServerService implements OAuthServerProvider {
 		}
 
 		// Verify the target user has a consent relationship with this client
-		const consent = await this.userConsentRepository.findOne({
-			where: { clientId, userId },
-			relations: ['user'],
-		});
+		const consent = await this.userConsentRepository.findGrantWithUser(grant, {});
 		if (!consent) {
 			throw new Error(`OAuth client with ID ${clientId} not found`);
 		}
 
-		this.logger.info('Revoking OAuth client access for user', { clientId, userId });
+		this.logger.info('Revoking OAuth client access for user', { ...grant });
+
+		const filter = this.resourceFilterOf(grant);
 
 		// Independent deletes across separate tables; the GC step below only needs
 		// the consent gone, so run them together rather than serially.
 		await Promise.all([
-			this.tokenService.revokeAllTokensForGrant(clientId, userId),
-			this.authorizationCodeService.deleteForGrant(clientId, userId),
-			this.userConsentRepository.delete({ clientId, userId }),
+			this.tokenService.revokeAllTokensForGrant(clientId, userId, filter),
+			this.authorizationCodeService.deleteForGrant(clientId, userId, filter),
+			this.userConsentRepository.deleteGrant(grant, {}),
 		]);
 
 		if (await this.oauthClientRepository.deleteIfUnused(clientId, {})) {
@@ -1036,18 +1062,14 @@ export class OAuthServerService implements OAuthServerProvider {
 			});
 		}
 
-		// Only a person has an email to send to.
-		if (revoker && revoker.id !== userId && isPerson(consent.user)) {
-			this.mailer
-				.notifyMcpClientRevoked({ clientName: client.name, owner: consent.user, revoker })
-				.catch((e) => {
-					this.logger.error('Failed to send MCP client revocation email', {
-						clientId,
-						ownerId: userId,
-						error: e instanceof Error ? e.message : String(e),
-					});
-				});
-		}
+		return { clientName: client.name, owner: consent.user };
+	}
+
+	/** The tokens of a grant. Without the public API module, all tokens are for other resources. */
+	private resourceFilterOf({ isPublicApi }: GrantKey): ResourceFilter | undefined {
+		const publicApiUrl = this.resourceRegistry.getById(PUBLIC_API_RESOURCE_ID)?.getResourceUrl();
+		if (!publicApiUrl) return undefined;
+		return isPublicApi ? { only: publicApiUrl } : { except: publicApiUrl };
 	}
 }
 

@@ -652,6 +652,7 @@ erDiagram
   varchar clientId FK
   bigint grantedAt
   INTEGER id
+  boolean isPublicApi
   datetime_3_ lastUsedAt
   TEXT scope
   varchar userId FK

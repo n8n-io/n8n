@@ -129,6 +129,7 @@ describe('GET /rest/mcp/oauth-clients', () => {
 		await userConsentRepository.recordLastUsed({
 			userId: owner.id,
 			clientId: client.id,
+			isPublicApi: false,
 			accessToken: 'used-client-token',
 			usedAt,
 			minIntervalMs: 60_000,

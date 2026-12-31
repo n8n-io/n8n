@@ -330,16 +330,16 @@ describe('OAuthConsentService', () => {
 
 			oauthSessionService.verifySession.mockReturnValue(sessionPayload);
 			oauthClientRepository.findById.mockResolvedValue(client);
-			userConsentRepository.findOneBy.mockResolvedValueOnce({
+			userConsentRepository.findGrant.mockResolvedValueOnce({
 				scope: ['workflow:read', 'no-longer-supported:scope'],
 			} as unknown as UserConsent);
 
 			const result = await service.getConsentDetails(sessionToken, mock<User>({ id: 'user-1' }));
 
-			expect(userConsentRepository.findOneBy).toHaveBeenCalledWith({
-				userId: 'user-1',
-				clientId: 'client-123',
-			});
+			expect(userConsentRepository.findGrant).toHaveBeenCalledWith(
+				{ userId: 'user-1', clientId: 'client-123', isPublicApi: false },
+				{},
+			);
 			// stale scopes from the previous grant are dropped
 			expect(result).toMatchObject({ ok: true, previousScopes: ['workflow:read'] });
 		});
@@ -685,8 +685,7 @@ describe('OAuthConsentService', () => {
 			expect(result.redirectUrl).toContain('state=state-xyz');
 			expect(new URL(result.redirectUrl).searchParams.get('iss')).toBe(issuer);
 			expect(userConsentRepository.saveGrant).toHaveBeenCalledWith(
-				'user-123',
-				'client-123',
+				{ userId: 'user-123', clientId: 'client-123', isPublicApi: false },
 				['workflow:read'],
 				{},
 			);
@@ -779,8 +778,7 @@ describe('OAuthConsentService', () => {
 			]);
 
 			expect(userConsentRepository.saveGrant).toHaveBeenCalledWith(
-				'user-123',
-				'client-123',
+				{ userId: 'user-123', clientId: 'client-123', isPublicApi: false },
 				[],
 				{},
 			);
@@ -792,6 +790,32 @@ describe('OAuthConsentService', () => {
 				null,
 				'https://n8n.example.com/mcp/wf-123',
 				[],
+				{},
+			);
+		});
+
+		it('should save consent for the public API apart from the other consent of the client', async () => {
+			oauthSessionService.verifySession.mockReturnValue({
+				clientId: 'client-123',
+				redirectUri: 'http://127.0.0.1/callback',
+				codeChallenge: 'challenge-abc',
+				state: null,
+				resource: 'https://n8n.example.com/api/v1',
+			});
+			protectedResourceRegistry.getByResourceUrl.mockResolvedValue({
+				id: 'public-api',
+				scopes: ['tag:list'],
+				authorize: async () => true,
+			} as unknown as ProtectedResource);
+			authorizationCodeService.createAuthorizationCode.mockResolvedValue('code');
+
+			await service.handleConsentDecision('token', mock<User>({ id: 'user-123' }), true, [
+				'tag:list',
+			]);
+
+			expect(userConsentRepository.saveGrant).toHaveBeenCalledWith(
+				{ userId: 'user-123', clientId: 'client-123', isPublicApi: true },
+				['tag:list'],
 				{},
 			);
 		});
@@ -881,8 +905,7 @@ describe('OAuthConsentService', () => {
 
 			expect(userConsentRepository.saveGrant).toHaveBeenCalledTimes(2);
 			expect(userConsentRepository.saveGrant).toHaveBeenLastCalledWith(
-				'user-123',
-				'client-123',
+				{ userId: 'user-123', clientId: 'client-123', isPublicApi: false },
 				['workflow:write'],
 				{},
 			);

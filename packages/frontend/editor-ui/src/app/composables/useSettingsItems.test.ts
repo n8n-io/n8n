@@ -131,6 +131,7 @@ describe('useSettingsItems', () => {
 				'settings-context',
 				'settings-chat-hub',
 				'settings-api',
+				'settings-connected-apps',
 				'settings-community-nodes',
 				'settings-security',
 				'settings-external-secrets',
@@ -182,7 +183,7 @@ describe('useSettingsItems', () => {
 				{
 					id: 'integrations',
 					title: 'settings.sections.integrations',
-					items: ['settings-api', 'settings-community-nodes'],
+					items: ['settings-api', 'settings-connected-apps', 'settings-community-nodes'],
 				},
 				{
 					id: 'security',

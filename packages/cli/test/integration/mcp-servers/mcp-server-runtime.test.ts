@@ -1535,8 +1535,16 @@ describe('Custom MCP server connections', () => {
 
 	it('sets Last used of the client grant for a served request, and not for a refused one', async () => {
 		const consents = Container.get(UserConsentRepository);
-		await consents.saveGrant(member.id, CLIENT_ID, [], {});
-		await consents.saveGrant(outsider.id, CLIENT_ID, [], {});
+		await consents.saveGrant(
+			{ userId: member.id, clientId: CLIENT_ID, isPublicApi: false },
+			[],
+			{},
+		);
+		await consents.saveGrant(
+			{ userId: outsider.id, clientId: CLIENT_ID, isPublicApi: false },
+			[],
+			{},
+		);
 		const lastUsedAt = async (user: User) =>
 			(await consents.findOneBy({ userId: user.id, clientId: CLIENT_ID }))?.lastUsedAt ?? null;
 		const recordLastUsed = vi.spyOn(consents, 'recordLastUsed');

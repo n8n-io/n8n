@@ -745,6 +745,12 @@ export {
 	InstanceMcpClientStatsResponseDto,
 } from './oauth/oauth-client.dto';
 export {
+	ListConnectedAppsQueryDto,
+	ListConnectedAppsResponseDto,
+	RevokeConnectedAppQueryDto,
+	type ConnectedApp,
+} from './oauth/connected-app.dto';
+export {
 	ProvisioningConfigDto,
 	ProvisioningConfigPatchDto,
 	type ProvisioningMode,

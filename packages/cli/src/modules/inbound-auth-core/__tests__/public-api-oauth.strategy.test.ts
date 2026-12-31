@@ -1,7 +1,16 @@
 import type { Logger } from '@n8n/backend-common';
 import { JwtService, type EventService } from '@n8n/backend-services';
-import type { AuthenticatedRequest, User, UserRepository } from '@n8n/db';
-import type { AuthenticationPipeline, AuthenticationService } from '@n8n/inbound-auth';
+import {
+	principalFromUser,
+	type AuthenticatedRequest,
+	type User,
+	type UserRepository,
+} from '@n8n/db';
+import type {
+	AuthenticationPipeline,
+	AuthenticationService,
+	LocalAuthorizationServer,
+} from '@n8n/inbound-auth';
 import { getApiKeyScopesForRole, type Scope, type SecurityContext } from '@n8n/permissions';
 import type { Response } from 'express';
 import { sign } from 'jsonwebtoken';
@@ -25,6 +34,7 @@ const resource = mock<PublicApiProtectedResource>({ surface: 'public-api' });
 const pipeline = mock<AuthenticationPipeline>();
 const authenticationService = mock<AuthenticationService>();
 const userRepository = mock<UserRepository>();
+const localServer = mock<LocalAuthorizationServer>();
 
 let strategy: PublicApiOAuthStrategy;
 
@@ -74,6 +84,7 @@ beforeEach(() => {
 		),
 		jwtService,
 		userRepository,
+		localServer,
 	);
 });
 
@@ -143,6 +154,39 @@ describe('PublicApiOAuthStrategy', () => {
 				);
 			},
 		);
+
+		describe('recording the use', () => {
+			const serve = async (statusCode: number) => {
+				const user = makeUser('alice', []);
+				pipeline.run.mockResolvedValue({
+					ok: true,
+					value: { subject: principalFromUser(user), authMethod: 'oauth-access-token' },
+				});
+				userRepository.findByIdWithRole.mockResolvedValue(user);
+				const token = tokenFrom('http://localhost:5678');
+				const { req, res } = makeReq({ authorization: `Bearer ${token}` });
+
+				expect(await strategy.authenticate(req)).toEqual({ outcome: 'authenticated' });
+				expect(localServer.recordPublicApiUse).not.toHaveBeenCalled();
+
+				res.statusCode = statusCode;
+				const [, onFinish] = res.once.mock.calls.find(([event]) => event === 'finish')!;
+				onFinish();
+				return token;
+			};
+
+			it('records the token after the API served the request', async () => {
+				const token = await serve(200);
+
+				expect(localServer.recordPublicApiUse).toHaveBeenCalledExactlyOnceWith(token);
+			});
+
+			it('does not record a request that the API refused', async () => {
+				await serve(403);
+
+				expect(localServer.recordPublicApiUse).not.toHaveBeenCalled();
+			});
+		});
 
 		describe('on a pipeline reject', () => {
 			it('rejects with the advertised challenge, error=invalid_token and the reason, and leaves the response alone', async () => {

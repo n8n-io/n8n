@@ -15,7 +15,12 @@ type ConsentOwner = {
 	email: string;
 };
 
+/** Names one grant: a client can have one for the public API and one for all other resources. */
+export type GrantKey = Pick<UserConsent, 'userId' | 'clientId' | 'isPublicApi'>;
+
 export type FindConnectedClientsOptions = {
+	/** The grants for the public API, or the grants for all other resources. */
+	isPublicApi: boolean;
 	/** Restrict to a single user's consents (the "mine" view). */
 	userId?: string;
 	/** Join the owner so the caller can surface it (the "all" view). */
@@ -46,28 +51,43 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	}
 
 	/**
-	 * Creates or renews the grant. A renewal keeps `lastUsedAt`: one grant covers every
-	 * resource of the client, so consent for another resource must not hide a recent use.
+	 * Creates or renews the grant. A renewal keeps `lastUsedAt`: one grant can cover several
+	 * resources of the client, so consent for another resource must not hide a recent use.
 	 */
 	async saveGrant(
-		userId: string,
-		clientId: string,
+		{ userId, clientId, isPublicApi }: GrantKey,
 		scope: string[],
 		ctx: OperationContext,
 	): Promise<void> {
 		await this.managerFor(ctx).upsert(
 			UserConsent,
-			{ userId, clientId, scope, grantedAt: Date.now() },
-			['userId', 'clientId'],
+			{ userId, clientId, isPublicApi, scope, grantedAt: Date.now() },
+			['userId', 'clientId', 'isPublicApi'],
 		);
 	}
 
 	async findGrant(
-		userId: string,
-		clientId: string,
+		{ userId, clientId, isPublicApi }: GrantKey,
 		ctx: OperationContext,
 	): Promise<UserConsent | null> {
-		return await this.managerFor(ctx).findOneBy(UserConsent, { userId, clientId });
+		return await this.managerFor(ctx).findOneBy(UserConsent, { userId, clientId, isPublicApi });
+	}
+
+	async findGrantWithUser(
+		{ userId, clientId, isPublicApi }: GrantKey,
+		ctx: OperationContext,
+	): Promise<UserConsent | null> {
+		return await this.managerFor(ctx).findOne(UserConsent, {
+			where: { userId, clientId, isPublicApi },
+			relations: ['user'],
+		});
+	}
+
+	async deleteGrant(
+		{ userId, clientId, isPublicApi }: GrantKey,
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.managerFor(ctx).delete(UserConsent, { userId, clientId, isPublicApi });
 	}
 
 	/**
@@ -83,12 +103,11 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	async recordLastUsed({
 		userId,
 		clientId,
+		isPublicApi,
 		accessToken,
 		usedAt,
 		minIntervalMs,
-	}: {
-		userId: string;
-		clientId: string;
+	}: GrantKey & {
 		accessToken: string;
 		usedAt: Date;
 		minIntervalMs: number;
@@ -107,6 +126,7 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 			.where({
 				userId,
 				clientId,
+				isPublicApi,
 				lastUsedAt: Or(IsNull(), LessThanOrEqual(staleBefore)),
 			})
 			.andWhere(`EXISTS (${activeToken.getQuery()})`, activeToken.getParameters())
@@ -127,7 +147,8 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 			.leftJoinAndSelect('consent.client', 'client')
 			// First-party clients are internal per-resource virtual clients (e.g. form
 			// triggers), not user-manageable OAuth clients — keep them out of the list.
-			.andWhere('client.isFirstParty = :isFirstParty', { isFirstParty: false });
+			.andWhere('client.isFirstParty = :isFirstParty', { isFirstParty: false })
+			.andWhere('consent.isPublicApi = :isPublicApi', { isPublicApi: options.isPublicApi });
 
 		if (options.withOwner) {
 			// A query builder skips eager relations, and a service account's name is in `details`.
@@ -162,7 +183,7 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	}
 
 	/**
-	 * Distinct owners across every consent, for the "Connected by" filter. Not
+	 * Distinct owners across every consent of an MCP client, for the "Connected by" filter. Not
 	 * scoped by the current filters, so the dropdown always lists all owners.
 	 * First-party (internal) client consents are excluded, matching the list.
 	 */
@@ -171,6 +192,7 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 			.innerJoin('consent.user', 'user')
 			.innerJoin('consent.client', 'client')
 			.where('client.isFirstParty = :isFirstParty', { isFirstParty: false })
+			.andWhere('consent.isPublicApi = :isPublicApi', { isPublicApi: false })
 			.select('user.id', 'id')
 			.addSelect('user.firstName', 'firstName')
 			.addSelect('user.lastName', 'lastName')
@@ -184,9 +206,13 @@ export class UserConsentRepository extends BaseRepository<UserConsent> {
 	 * the "mine"/"all" tab totals. Excludes first-party (internal) client consents
 	 * so the totals match the listing.
 	 */
-	async countConnectedConsents(userId?: string): Promise<number> {
+	async countConnectedConsents({
+		isPublicApi,
+		userId,
+	}: { isPublicApi: boolean; userId?: string }): Promise<number> {
 		return await this.count({
 			where: {
+				isPublicApi,
 				...(userId ? { userId } : {}),
 				client: { isFirstParty: false },
 			},

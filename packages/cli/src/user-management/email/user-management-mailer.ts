@@ -54,6 +54,7 @@ type TemplateName =
 	| 'workflow-failure'
 	| 'api-key-revoked'
 	| 'mcp-client-revoked'
+	| 'connected-app-revoked'
 	| 'email-change-requested'
 	| 'email-change-completed'
 	| 'agent-budget-alert'
@@ -182,6 +183,35 @@ export class UserManagementMailer {
 				revokedBy: formatRevokedBy(revoker),
 				revokedAt: formatRevokedAt(new Date()),
 				mcpSettingsUrl: `${baseUrl}/settings/mcp`,
+			}),
+		});
+	}
+
+	async notifyConnectedAppRevoked({
+		appName,
+		owner,
+		revoker,
+	}: {
+		appName: string;
+		owner: { email: string; firstName?: string | null };
+		revoker: User;
+	}): Promise<SendEmailResult> {
+		if (!this.mailer) return { emailSent: false };
+
+		const baseUrl = this.urlService.getInstanceBaseUrl();
+		const template = await this.getTemplate('connected-app-revoked');
+
+		return await this.mailer.sendMail({
+			emailRecipients: owner.email,
+			subject: 'Access of an app to your n8n account was revoked',
+			body: template({
+				...this.basePayload,
+				email: owner.email,
+				firstName: owner.firstName ?? 'there',
+				appName,
+				revokedBy: formatRevokedBy(revoker),
+				revokedAt: formatRevokedAt(new Date()),
+				connectedAppsUrl: `${baseUrl}/settings/connected-apps`,
 			}),
 		});
 	}

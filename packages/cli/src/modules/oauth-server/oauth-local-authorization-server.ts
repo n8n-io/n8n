@@ -1,4 +1,4 @@
-import { UrlService } from '@n8n/backend-services';
+import { JwtService, UrlService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { Service } from '@n8n/di';
 import {
@@ -11,6 +11,7 @@ import {
 import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
 
 import { AccessTokenRepository } from './database/repositories/oauth-access-token.repository';
+import { OAuthClientUsageService } from './oauth-client-usage.service';
 import { OAuthSigningJwksProvider } from './oauth-signing-jwks.provider';
 
 /**
@@ -24,6 +25,8 @@ export class OAuthServerLocalAuthorizationServer extends LocalAuthorizationServe
 		private readonly resourceRegistry: ProtectedResourceRegistry,
 		private readonly jwksProvider: OAuthSigningJwksProvider,
 		private readonly accessTokens: AccessTokenRepository,
+		private readonly jwtService: JwtService,
+		private readonly clientUsage: OAuthClientUsageService,
 	) {
 		super();
 	}
@@ -78,5 +81,23 @@ export class OAuthServerLocalAuthorizationServer extends LocalAuthorizationServe
 	 */
 	async isAccessTokenActive(token: string): Promise<boolean> {
 		return await this.accessTokens.isActive(token, {});
+	}
+
+	/** The admission verified the token, so its claims are safe to read here. */
+	recordPublicApiUse(token: string): void {
+		const claims = this.jwtService.decodeUnverified<Record<string, unknown> | null>(token);
+		if (claims?.iss !== this.urlService.getInstanceBaseUrl()) return;
+
+		const { sub: userId, client_id: clientId, jti: tokenId } = claims;
+		if (typeof userId !== 'string' || typeof clientId !== 'string' || typeof tokenId !== 'string') {
+			return;
+		}
+		this.clientUsage.recordUse({
+			userId,
+			clientId,
+			isPublicApi: true,
+			tokenId,
+			accessToken: token,
+		});
 	}
 }

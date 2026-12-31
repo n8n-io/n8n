@@ -45,6 +45,10 @@ export class LocalAuthorizationServerProxy extends LocalAuthorizationServer {
 		return this.provider ? await this.provider.isAccessTokenActive(token) : false;
 	}
 
+	recordPublicApiUse(token: string): void {
+		this.provider?.recordPublicApiUse(token);
+	}
+
 	private required(): LocalAuthorizationServer {
 		if (!this.provider) throw new OperationalError('No local authorization server is registered');
 		return this.provider;

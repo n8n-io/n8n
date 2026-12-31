@@ -533,7 +533,7 @@ describe('consent reuse on a second visit', () => {
 		);
 		await Container.get(UserConsentRepository).upsert(
 			{ userId: owner.id, clientId: resourceUrl, grantedAt: Date.now(), scope: [] },
-			['userId', 'clientId'],
+			['userId', 'clientId', 'isPublicApi'],
 		);
 
 		// Not authenticated yet on this first hit — the browser has no n8n-auth cookie.

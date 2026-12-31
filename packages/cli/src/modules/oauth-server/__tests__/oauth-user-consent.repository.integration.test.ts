@@ -27,6 +27,7 @@ const recordLastUsed = async (usedAt: Date, token = accessToken, client = client
 	await consents.recordLastUsed({
 		userId: user.id,
 		clientId: client,
+		isPublicApi: false,
 		accessToken: token,
 		usedAt,
 		minIntervalMs: MIN_INTERVAL_MS,
@@ -36,7 +37,7 @@ const recordLastUsed = async (usedAt: Date, token = accessToken, client = client
 const saveGrantAt = async (grantedAt: Date, scope = ['workflow:read']) => {
 	const now = vi.spyOn(Date, 'now').mockReturnValue(grantedAt.getTime());
 	try {
-		await consents.saveGrant(user.id, clientId, scope, {});
+		await consents.saveGrant({ userId: user.id, clientId, isPublicApi: false }, scope, {});
 	} finally {
 		now.mockRestore();
 	}

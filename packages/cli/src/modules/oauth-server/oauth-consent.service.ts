@@ -5,7 +5,10 @@ import type { User, OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { OAuthClientRepository } from './database/repositories/oauth-client.repository';
-import { UserConsentRepository } from './database/repositories/oauth-user-consent.repository';
+import {
+	type GrantKey,
+	UserConsentRepository,
+} from './database/repositories/oauth-user-consent.repository';
 import { OAuthAuthorizationCodeService } from './oauth-authorization-code.service';
 import { OAuthSessionService, type OAuthSessionPayload } from './oauth-session.service';
 import { OAuthGrantService } from './oauth-grant.service';
@@ -13,6 +16,7 @@ import type { OAuthFlowOutcome } from './oauth-server.events';
 import { OAuthHelpers } from './oauth.helpers';
 import { ForbiddenError, UserError } from '@n8n/errors';
 import { EventService, UrlService } from '@n8n/backend-services';
+import { PUBLIC_API_RESOURCE_ID } from '@n8n/constants';
 import {
 	ProtectedResourceRegistry,
 	type ProtectedResource,
@@ -56,6 +60,10 @@ type ConsentDetailsResult =
 			/** Set when the resource says why it refused, so the page can name the reason. */
 			refusal?: ConsentRefusalDetails;
 	  };
+
+/** The public API has its own consent. One other consent covers all other resources. */
+const isPublicApi = (resource: ProtectedResource | undefined) =>
+	resource?.id === PUBLIC_API_RESOURCE_ID;
 
 /**
  * Manages the consent flow for the shared OAuth server.
@@ -130,7 +138,10 @@ export class OAuthConsentService {
 					resourceName: resource.displayName,
 					redirectUri: sessionPayload.redirectUri,
 					scopes,
-					previousScopes: await this.previousScopes(user.id, client.id, scopes),
+					previousScopes: await this.previousScopes(
+						{ userId: user.id, clientId: client.id, isPublicApi: isPublicApi(resource) },
+						scopes,
+					),
 					scopeTools: await resource.getScopeTools?.(),
 					uiHints: resource.uiHints,
 					isFirstParty: client.isFirstParty,
@@ -156,7 +167,10 @@ export class OAuthConsentService {
 				clientId: client.id,
 				redirectUri: sessionPayload.redirectUri,
 				scopes,
-				previousScopes: await this.previousScopes(user.id, client.id, scopes),
+				previousScopes: await this.previousScopes(
+					{ userId: user.id, clientId: client.id, isPublicApi: isPublicApi(defaultResource) },
+					scopes,
+				),
 				scopeTools: await defaultResource?.getScopeTools?.(),
 				uiHints: defaultResource?.uiHints,
 				isFirstParty: client.isFirstParty,
@@ -214,13 +228,12 @@ export class OAuthConsentService {
 	 * respects the user's earlier decision.
 	 */
 	private async previousScopes(
-		userId: string,
-		clientId: string,
+		grant: GrantKey,
 		grantableScopes: string[],
 	): Promise<string[] | undefined> {
 		if (grantableScopes.length === 0) return undefined;
 
-		const consent = await this.userConsentRepository.findOneBy({ userId, clientId });
+		const consent = await this.userConsentRepository.findGrant(grant, {});
 		if (!consent?.scope) return undefined;
 
 		const previous = consent.scope.filter((scope) => grantableScopes.includes(scope));
@@ -286,7 +299,7 @@ export class OAuthConsentService {
 
 			const grantedScopes = await this.resolveGrantedScopes(sessionPayload, scopes, user);
 
-			const result = await this.issueGrant(user, sessionPayload, grantedScopes);
+			const result = await this.issueGrant(user, sessionPayload, resource, grantedScopes);
 			this.recordConsentStep('approved', sessionPayload.resource, resource);
 			return result;
 		} catch (error) {
@@ -341,6 +354,7 @@ export class OAuthConsentService {
 	private async issueGrant(
 		user: User,
 		sessionPayload: OAuthSessionPayload,
+		resource: ProtectedResource | undefined,
 		grantedScopes: string[],
 		ctx: OperationContext = {},
 	): Promise<{ redirectUrl: string }> {
@@ -350,8 +364,11 @@ export class OAuthConsentService {
 				const issuer = this.urlService.getInstanceBaseUrl();
 
 				await this.userConsentRepository.saveGrant(
-					user.id,
-					sessionPayload.clientId,
+					{
+						userId: user.id,
+						clientId: sessionPayload.clientId,
+						isPublicApi: isPublicApi(resource),
+					},
 					grantedScopes,
 					ctx,
 				);
@@ -443,14 +460,15 @@ export class OAuthConsentService {
 				await this.supportedScopesFor(resource, user),
 				sessionPayload.requestedScopes,
 			);
-			return await this.issueGrant(user, sessionPayload, scopes);
+			return await this.issueGrant(user, sessionPayload, resource, scopes);
 		}
 
-		const consent = await this.userConsentRepository.findGrant(
-			user.id,
-			sessionPayload.clientId,
-			{},
-		);
+		const grant: GrantKey = {
+			userId: user.id,
+			clientId: sessionPayload.clientId,
+			isPublicApi: isPublicApi(resource),
+		};
+		const consent = await this.userConsentRepository.findGrant(grant, {});
 
 		if (!consent) {
 			return null;
@@ -491,18 +509,14 @@ export class OAuthConsentService {
 
 		return await this.grantService.runForActiveUser(user.id, async (ctx) => {
 			// Recheck after the user lock: consent can change while resource checks run.
-			const currentConsent = await this.userConsentRepository.findGrant(
-				user.id,
-				sessionPayload.clientId,
-				ctx,
-			);
+			const currentConsent = await this.userConsentRepository.findGrant(grant, ctx);
 			if (
 				!currentConsent ||
 				currentConsent.id !== consent.id ||
 				currentConsent.grantedAt !== consent.grantedAt
 			)
 				return null;
-			return await this.issueGrant(user, sessionPayload, consented, ctx);
+			return await this.issueGrant(user, sessionPayload, resource, consented, ctx);
 		});
 	}
 

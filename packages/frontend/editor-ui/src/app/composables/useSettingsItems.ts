@@ -149,6 +149,18 @@ export function useSettingsItems() {
 				route: { to: { name: VIEWS.API_SETTINGS } },
 			},
 			{
+				id: 'settings-connected-apps',
+				order: 15,
+				section: 'integrations',
+				icon: 'link',
+				label: i18n.baseText('settings.connectedApps'),
+				position: 'top',
+				available:
+					settingsStore.isPublicApiEnabled &&
+					canUserAccessRouteByName(VIEWS.CONNECTED_APPS_SETTINGS),
+				route: { to: { name: VIEWS.CONNECTED_APPS_SETTINGS } },
+			},
+			{
 				id: 'settings-community-nodes',
 				order: 20,
 				section: 'integrations',

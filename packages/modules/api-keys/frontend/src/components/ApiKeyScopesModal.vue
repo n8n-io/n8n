@@ -5,7 +5,8 @@ import type { ApiKey } from '@n8n/api-types';
 import { N8nDialog, N8nDialogBody, N8nText } from '@n8n/design-system';
 
 const props = defineProps<{
-	apiKey: ApiKey | null;
+	/** An API key, or a connected app with its name as the label. */
+	apiKey: (Pick<ApiKey, 'label'> & { scopes: string[] }) | null;
 	open: boolean;
 }>();
 

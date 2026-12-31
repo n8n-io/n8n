@@ -1,10 +1,10 @@
 import { DateTimeColumn, JsonColumn, User } from '@n8n/db';
-import { Column, Entity, Index, ManyToOne, PrimaryGeneratedColumn, Unique } from '@n8n/typeorm';
+import { Column, Entity, Index, ManyToOne, PrimaryGeneratedColumn } from '@n8n/typeorm';
 
 import { OAuthClient } from './oauth-client.entity';
 
 @Entity('oauth_user_consents')
-@Unique(['userId', 'clientId'])
+@Index('IDX_oauth_user_consents_grant', ['userId', 'clientId', 'isPublicApi'], { unique: true })
 export class UserConsent {
 	@PrimaryGeneratedColumn()
 	id: number;
@@ -34,7 +34,11 @@ export class UserConsent {
 	@JsonColumn()
 	scope: string[];
 
-	/** Last time the client used this grant on an MCP server or a trigger. `null` if never. */
+	/** Whether the grant is for the public API. One other grant covers all other resources. */
+	@Column({ type: Boolean, default: false })
+	isPublicApi: boolean;
+
+	/** Last time the client used this grant. `null` if never. */
 	@DateTimeColumn({ nullable: true })
 	lastUsedAt: Date | null;
 }

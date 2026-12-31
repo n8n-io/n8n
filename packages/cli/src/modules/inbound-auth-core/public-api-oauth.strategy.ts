@@ -6,6 +6,7 @@ import {
 	inboundFrom,
 	inboundRequestOf,
 	isUrlIssuer,
+	LocalAuthorizationServer,
 	ResourceAdmission,
 } from '@n8n/inbound-auth';
 import {
@@ -36,6 +37,7 @@ export class PublicApiOAuthStrategy implements AuthStrategy {
 		private readonly admission: ResourceAdmission,
 		private readonly jwtService: JwtService,
 		private readonly userRepository: UserRepository,
+		private readonly localServer: LocalAuthorizationServer,
 	) {}
 
 	async buildTokenGrant(): Promise<TokenGrant | false | null> {
@@ -69,7 +71,8 @@ export class PublicApiOAuthStrategy implements AuthStrategy {
 			return { outcome: 'abstained' };
 		}
 
-		if (!this.isOAuthIssuer(extracted.value.credential.token)) {
+		const { token } = extracted.value.credential;
+		if (!this.isOAuthIssuer(token)) {
 			return { outcome: 'abstained' };
 		}
 
@@ -100,6 +103,12 @@ export class PublicApiOAuthStrategy implements AuthStrategy {
 		req.ctx = {
 			security: admitted.context,
 		};
+
+		// A request that the API refused, for example for a missing scope, is not a use.
+		const { res } = req;
+		res?.once('finish', () => {
+			if (res.statusCode < 400) this.localServer.recordPublicApiUse(token);
+		});
 		return { outcome: 'authenticated' };
 	}
 }

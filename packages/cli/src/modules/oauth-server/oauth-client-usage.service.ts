@@ -15,6 +15,8 @@ const MAX_TRACKED_TOKENS = 1000;
 export type OAuthClientUse = {
 	userId: string;
 	clientId: string;
+	/** Whether the request went to the public API. */
+	isPublicApi?: boolean;
 	/** The token's `jti` claim. */
 	tokenId: string;
 	/** The bearer itself, so the write applies only while this token is still active. */
@@ -23,9 +25,9 @@ export type OAuthClientUse = {
 
 /**
  * Records when an OAuth client last used a user's grant, on the instance MCP
- * server, a custom MCP server, or a workflow trigger that n8n's own authorization
- * server protects.
- * The connected clients list shows this time as "Last used".
+ * server, a custom MCP server, the public API, or a workflow trigger that n8n's own
+ * authorization server protects.
+ * The connected clients and connected apps lists show this time as "Last used".
  */
 @Service()
 export class OAuthClientUsageService {
@@ -56,7 +58,7 @@ export class OAuthClientUsageService {
 	 * Best-effort: never blocks or fails the request. The database update
 	 * holds the throttle, so it applies across mains.
 	 */
-	recordUse({ userId, clientId, tokenId, accessToken }: OAuthClientUse) {
+	recordUse({ userId, clientId, isPublicApi = false, tokenId, accessToken }: OAuthClientUse) {
 		const now = Date.now();
 		const key = `${userId}:${clientId}:${tokenId}`;
 
@@ -68,6 +70,7 @@ export class OAuthClientUsageService {
 			.recordLastUsed({
 				userId,
 				clientId,
+				isPublicApi,
 				accessToken,
 				usedAt: new Date(now),
 				minIntervalMs: LAST_USED_AT_THROTTLE_MS,

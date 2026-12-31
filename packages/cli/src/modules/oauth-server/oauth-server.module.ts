@@ -39,6 +39,7 @@ export class OAuthServerModule implements ModuleInterface {
 			await import('./oauth.controller.js');
 			await import('./oauth-consent.controller.js');
 			await import('./oauth-clients.controller.js');
+			await import('./connected-apps.controller.js');
 		}
 
 		// Main and webhook processes admit requests at the surfaces, so both count the usage

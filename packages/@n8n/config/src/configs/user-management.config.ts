@@ -86,6 +86,10 @@ export class TemplateConfig {
 	@Env('N8N_UM_EMAIL_TEMPLATES_MCP_CLIENT_REVOKED')
 	'mcp-client-revoked': string = '';
 
+	/** Overrides default HTML template for notifying a user that the API access of a connected app was revoked by an admin (use full path) */
+	@Env('N8N_UM_EMAIL_TEMPLATES_CONNECTED_APP_REVOKED')
+	'connected-app-revoked': string = '';
+
 	/** Overrides default HTML template for confirming an email change (use full path) */
 	@Env('N8N_UM_EMAIL_TEMPLATES_EMAIL_CHANGE_REQUESTED')
 	'email-change-requested': string = '';

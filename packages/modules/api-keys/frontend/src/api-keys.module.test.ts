@@ -10,7 +10,7 @@ describe('ApiKeysModule', () => {
 
 	describe('route', () => {
 		const route = () => {
-			expect(ApiKeysModule.routes).toHaveLength(1);
+			expect(ApiKeysModule.routes).toHaveLength(2);
 			return ApiKeysModule.routes?.[0];
 		};
 
@@ -37,6 +37,14 @@ describe('ApiKeysModule', () => {
 		it('loads the view lazily', () => {
 			expect(route()?.component).toBeTypeOf('function');
 		});
+	});
+
+	it('opens the connected apps page to every signed-in user', () => {
+		const route = ApiKeysModule.routes?.[1];
+
+		expect(route?.path).toBe('connected-apps');
+		expect(route?.name).toBe('ConnectedAppsSettings');
+		expect(route?.meta?.middleware).toEqual(['authenticated']);
 	});
 
 	describe('create or edit modal', () => {
