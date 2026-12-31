@@ -22,7 +22,7 @@ const extractor = new AgentRequirementsExtractor(
 );
 const source = { agentId: 'support_source', projectId: 'source-project' };
 
-function prepare(config: AgentJsonConfig): PreparedAgentExport {
+function prepare(config: AgentJsonConfig | null): PreparedAgentExport {
 	const source = serializedAgentSchema.parse(
 		looseAgentsFixture().files['agents/support/agent.json'],
 	);
@@ -36,7 +36,7 @@ function prepare(config: AgentJsonConfig): PreparedAgentExport {
 				tools: source.tools,
 				tasks: new Map(Object.entries(source.tasks)),
 			},
-			config.integrations ?? [],
+			config?.integrations ?? [],
 		),
 		metadata: { versionId: null, publishedVersionId: null },
 	};
@@ -230,6 +230,18 @@ describe('AgentRequirementsExtractor', () => {
 			});
 		},
 	);
+
+	it('returns no references for a null configuration', () => {
+		expect(extractor.extract(prepare(null))).toEqual({
+			credentials: [],
+			workflows: [],
+			dataTables: [],
+			variables: [],
+			tags: [],
+			nodeTypes: [],
+			agentIds: [],
+		});
+	});
 
 	it('rejects a workflow tool without an ID', () => {
 		const snapshot = prepare({

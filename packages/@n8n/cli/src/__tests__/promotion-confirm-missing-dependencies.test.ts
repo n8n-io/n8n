@@ -261,7 +261,7 @@ describe('--confirm-missing-dependencies', () => {
 	];
 
 	it.each(COMMANDS)(
-		'sends the confirmation of $name',
+		'explains the scope of the confirmation and sends it for $name',
 		async ({ commandClass, argv, result, route }) => {
 			const { url, body } = await send(
 				commandClass,
@@ -270,6 +270,9 @@ describe('--confirm-missing-dependencies', () => {
 			);
 
 			expect(url).toBe(`https://n8n.example.com/api/v1/promotions/${route}`);
+			expect(commandClass.flags.confirmMissingDependencies.description).toContain(
+				'--expected-preview-revision',
+			);
 			expect(body.confirmMissingDependencies).toBe(true);
 		},
 	);

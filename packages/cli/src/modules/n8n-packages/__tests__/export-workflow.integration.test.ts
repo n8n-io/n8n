@@ -796,7 +796,7 @@ describe('workflow package export', () => {
 			expect(emit).not.toHaveBeenCalledWith('n8n-package-exported', expect.anything());
 		});
 
-		it("denies one member access to another member's personal workflow", async () => {
+		it('allows the owner to export a personal workflow and denies another member', async () => {
 			const memberA = await createMember();
 			const memberB = await createMember();
 			const memberAPersonal = await Container.get(
@@ -806,6 +806,9 @@ describe('workflow package export', () => {
 				{ name: 'Member A Workflow', nodes: [], connections: {} },
 				memberAPersonal,
 			);
+
+			const { manifest } = await exportSingleWorkflow(memberA, wf.id);
+			expect(manifest.workflows?.map(({ id }) => id)).toEqual([wf.id]);
 
 			await expect(service.exportPackage({ user: memberB, workflowIds: [wf.id] })).rejects.toThrow(
 				'1 workflow(s) not found or not accessible. Export aborted.',

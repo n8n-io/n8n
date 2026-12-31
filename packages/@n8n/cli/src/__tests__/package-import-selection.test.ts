@@ -135,15 +135,14 @@ describe('package import-selection command', () => {
 		);
 	});
 
-	it('rejects the --publishing-policy flag, which only a full import supports', async () => {
-		await expect(
-			runWithArgv([
-				'--file=/tmp/export.n8np',
-				'--selected-project-id=sp-1',
-				'--publishing-policy=match-source',
-			]),
-		).rejects.toThrow(/Nonexistent flag/i);
-	});
+	it.each(['--publishing-policy=match-source', '--workflow-conflict-policy=fail'])(
+		'rejects the unsupported option %s',
+		async (option) => {
+			await expect(
+				runWithArgv(['--file=/tmp/export.n8np', '--selected-project-id=sp-1', option]),
+			).rejects.toThrow(/Nonexistent flag/i);
+		},
+	);
 
 	it.each([
 		{

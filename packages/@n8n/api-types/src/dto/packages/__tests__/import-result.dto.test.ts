@@ -1,5 +1,29 @@
 import { ImportBlockedErrorDto, importResultSchema } from '../import-result.dto';
 
+it('keeps the created project and the reason a workflow could not publish', () => {
+	const result = {
+		projects: [
+			{ sourceProjectId: 'proj-1', localId: 'proj-1', name: 'My project', status: 'created' },
+		],
+		workflows: [
+			{
+				sourceWorkflowId: 'wf-1',
+				localId: 'wf-1',
+				name: 'My workflow',
+				projectId: 'proj-1',
+				parentFolderId: null,
+				activeVersionId: null,
+				isArchived: false,
+				publishing: { state: 'blocked', blockedReason: 'stub-credential' },
+				status: 'updated',
+			},
+		],
+	};
+	expect(importResultSchema.pick({ projects: true, workflows: true }).parse(result)).toEqual(
+		result,
+	);
+});
+
 describe('Agent import outcomes', () => {
 	it('drops the private content of an Agent and keeps its publishing and channel outcome', () => {
 		const agent = {

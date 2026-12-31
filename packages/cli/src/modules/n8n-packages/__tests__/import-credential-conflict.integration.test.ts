@@ -297,7 +297,7 @@ describe('credentialConflictPolicy', () => {
 		await expectNothingWritten(credential);
 	});
 
-	it('fail imports an identical package', async () => {
+	it('fail imports an identical package without credential:update', async () => {
 		const credential = await saveOwnedCredential(
 			githubCredentialPayload({
 				name: 'GitHub',
@@ -309,6 +309,7 @@ describe('credentialConflictPolicy', () => {
 		const result = await importPackage({
 			user: owner,
 			projectId: project.id,
+			apiKeyScopes: ['workflow:import'],
 			credentialConflictPolicy: 'fail',
 			packageBuffer: await workflowPackage(credential, {
 				name: 'GitHub',

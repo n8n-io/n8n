@@ -259,11 +259,14 @@ describe('package import command', () => {
 		).rejects.toThrow(/Expected --credentialConflictPolicy=merge/);
 	});
 
-	it('rejects the removed --workflow-conflict-policy flag', async () => {
-		await expect(
-			runWithArgv(['--file=/tmp/export.n8np', '--workflow-conflict-policy=fail']),
-		).rejects.toThrow(/Nonexistent flag/i);
-	});
+	it.each(['--workflow-conflict-policy=fail', '--workflow-id-policy=source'])(
+		'rejects the removed option %s',
+		async (option) => {
+			await expect(runWithArgv(['--file=/tmp/export.n8np', option])).rejects.toThrow(
+				/Nonexistent flag/i,
+			);
+		},
+	);
 
 	it('selects and removes global Skills by ID', async () => {
 		const importPackage = await runWithArgv([

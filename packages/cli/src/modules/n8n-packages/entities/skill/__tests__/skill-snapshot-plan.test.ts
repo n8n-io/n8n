@@ -284,6 +284,13 @@ it('checks only chosen current names across the scope and names actually used by
 	expect((await planner.plan(user, request)).issues).toEqual([]);
 });
 
+it.each(['project', 'another'])('rejects the same Skill ID twice in %s', async (projectId) => {
+	request.skills.push({ ...request.skills[0], target: { projectId } });
+	await expect(planner.plan(user, request)).rejects.toThrow(
+		'The package selects the same Skill ID more than once.',
+	);
+});
+
 it('checks names in order and imports only pins for each Skill', async () => {
 	request.conflictPolicy = 'skip';
 	request.skills.push({

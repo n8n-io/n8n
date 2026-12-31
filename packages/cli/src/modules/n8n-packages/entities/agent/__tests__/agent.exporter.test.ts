@@ -159,6 +159,14 @@ describe('AgentExporter', () => {
 		);
 	});
 
+	it('fails when the selected published snapshot is missing', async () => {
+		const { agent, exporter } = setup();
+		agent.activeVersion = null;
+		await expect(exporter.prepare(agent, ExportVersionPolicy.PreferPublished)).rejects.toThrow(
+			'Published version was not loaded for Agent',
+		);
+	});
+
 	it('rejects an instance agent', async () => {
 		const { agent, definitions, exporter } = setup();
 		Object.assign(agent, { scope: 'instance', projectId: null });

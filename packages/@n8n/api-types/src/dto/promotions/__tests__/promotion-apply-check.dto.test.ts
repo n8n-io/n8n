@@ -121,9 +121,10 @@ describe('promotionDependencyWarningSchema', () => {
 		consumers,
 	};
 
-	it('accepts a warning about a variable, which has no id', () => {
+	it('accepts workflow warnings with an ID and variable warnings without one', () => {
 		const { id: _id, ...variable } = { ...warning, kind: 'variable', name: 'region' };
 
+		expect(promotionDependencyWarningSchema.parse(warning)).toEqual(warning);
 		expect(promotionDependencyWarningSchema.parse(variable)).toEqual(variable);
 	});
 

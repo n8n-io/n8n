@@ -214,15 +214,19 @@ describe('promotion-settings', () => {
 		expect(updatePromotionSettings).toHaveBeenCalledWith({ requireApproval: 'alwaysRequired' });
 	});
 
-	it('update refuses to run without a flag', async () => {
-		const command = new PromotionSettingsUpdate([], await Config.load(process.cwd()));
+	it.each([
+		{ argv: [], error: /Pass --require-approval/ },
+		{ argv: ['--who-can-promote=projectAdmins'], error: /Nonexistent flag/i },
+		{ argv: ['--who-can-apply=projectAdmins'], error: /Nonexistent flag/i },
+	])('rejects an invalid settings update with $argv', async ({ argv, error }) => {
+		const command = new PromotionSettingsUpdate(argv, await Config.load(process.cwd()));
 		const internals = command as unknown as Internals;
 		const updatePromotionSettings = vi.fn();
 		vi.spyOn(internals, 'getClient').mockReturnValue({
 			updatePromotionSettings,
 		} as unknown as N8nClient);
 
-		await expect(command.run()).rejects.toThrow('Pass --require-approval');
+		await expect(command.run()).rejects.toThrow(error);
 		expect(updatePromotionSettings).not.toHaveBeenCalled();
 	});
 });

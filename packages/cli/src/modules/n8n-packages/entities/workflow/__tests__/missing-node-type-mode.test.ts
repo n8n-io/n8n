@@ -84,6 +84,7 @@ describe('collectMissingNodeTypes', () => {
 				{ type: 'n8n-nodes-base.unknown', typeVersion: 1 },
 				{ type: 'n8n-nodes-base.unknown', typeVersion: 2 },
 			]),
+			prepared('wf-1', [{ type: 'n8n-nodes-base.unknown', typeVersion: 1 }]),
 		];
 
 		expect(collectMissingNodeTypes(workflows, getSupportedVersions)).toEqual([

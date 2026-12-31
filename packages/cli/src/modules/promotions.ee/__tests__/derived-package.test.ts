@@ -504,16 +504,19 @@ describe('DerivedPackageReader', () => {
 		expect(await reader.read(commitFileSource(filesOf({ 'README.md': 'hi' })))).toBeNull();
 	});
 
-	it('ignores manifest.json and derives from the entity files', async () => {
-		const derived = await reader.read(
-			commitFileSource(
-				filesOf({
-					'manifest.json': 'not json {',
-					'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
-				}),
-			),
-		);
-		expect(derived?.inventory.tags).toHaveLength(1);
+	it('reads changed entity files at the same path and ignores manifest.json', async () => {
+		for (const name of ['Urgent', 'Priority']) {
+			const derived = await reader.read(
+				commitFileSource(
+					filesOf({
+						'manifest.json': 'not json {',
+						'tags/urgent-t1/tag.json': { id: 't1', name },
+					}),
+				),
+			);
+			expect(derived?.inventory.tags).toHaveLength(1);
+			expect(derived?.manifest.tags).toMatchObject([{ id: 't1', name }]);
+		}
 	});
 
 	it('throws a UserError when a node credential has an empty type key', async () => {

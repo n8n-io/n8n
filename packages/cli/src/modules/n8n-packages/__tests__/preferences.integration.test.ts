@@ -744,14 +744,16 @@ it('accepts only one import that claims the same identity in different projects'
 	expect(saved.content).toBe(winningProject?.name);
 });
 
-it('removes an explicit project Preference from a package with an empty projects list', async () => {
+it('removes an explicit project Preference from a package with empty projects and requirements', async () => {
 	const project = await createTeamProject('Destination', owner);
 	const row = await preferences.create(
 		owner,
 		{ scope: 'project', projectId: project.id, content: 'Remove' },
 		'ui',
 	);
-	const { buffer } = await bundle([], undefined, true, { manifest: { projects: [] } });
+	const { buffer } = await bundle([], undefined, true, {
+		manifest: { projects: [], requirements: {} },
+	});
 	const result = await service.importPackage(
 		importPackageRequest({
 			user: owner,

@@ -19,7 +19,7 @@ beforeEach(() => {
 	});
 });
 
-it('loads the branches once a repository is selected', async () => {
+it('loads branches after repository selection and skips retry for an invalid search', async () => {
 	const context = reactive<{ providerId: string; kind: 'branch'; repositoryId?: string }>({
 		providerId: 'gitlab-1',
 		kind: 'branch',
@@ -35,6 +35,10 @@ it('loads the branches once a repository is selected', async () => {
 		await flushPromises();
 		expect(discovery.options.value).toEqual([{ value: 'main', label: 'main' }]);
 		expect(discovery.loading.value).toBe(false);
+
+		discovery.onSearch('a'.repeat(256));
+		await discovery.retry();
+		expect(fetchPromotionBranches).toHaveBeenCalledTimes(1);
 	} finally {
 		scope.stop();
 	}
