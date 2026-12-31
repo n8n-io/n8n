@@ -1,0 +1,32 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentQualitySection.test.ts
+  h_8a472ace01776f 6,52,88-113
+packages/frontend/editor-ui/src/features/agents/components/AgentQualitySection.vue
+  h_8a472ace01776f 168-170,181,183-185,189,310-311,341,345-348
+packages/frontend/editor-ui/src/features/agents/components/quality/AgentQualityModelTable.vue
+  h_8a472ace01776f 50-51,416
+packages/frontend/editor-ui/src/features/agents/components/quality/__tests__/AgentQualityModelTable.test.ts
+  h_8a472ace01776f 52-60
+packages/frontend/editor-ui/src/features/agents/composables/useQualityModels.test.ts
+  h_8a472ace01776f 400-427
+packages/frontend/editor-ui/src/features/agents/composables/useQualityModels.ts
+  h_8a472ace01776f 285-288,290-293
+packages/frontend/editor-ui/src/features/agents/utils/quality-landing.test.ts
+  h_8a472ace01776f 145-173
+packages/frontend/editor-ui/src/features/agents/utils/quality-landing.ts
+  h_8a472ace01776f 57,79,94-96,103,108-113,124,163
+packages/frontend/editor-ui/src/features/agents/utils/quality-models.test.ts
+  h_8a472ace01776f 58,65-89
+packages/frontend/editor-ui/src/features/agents/utils/quality-models.ts
+  h_8a472ace01776f 32-34,37,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8fa7f6e24edcee1a67544e3b3d401dfeab0244df",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
