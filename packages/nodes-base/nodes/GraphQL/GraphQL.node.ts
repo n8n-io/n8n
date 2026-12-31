@@ -10,15 +10,70 @@ import type {
 	IRequestOptions,
 	IHttpRequestMethods,
 } from 'n8n-workflow';
+import get from 'lodash/get';
 import {
 	ExecutionBaseError,
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
+	isSafeObjectProperty,
 	jsonParse,
 } from 'n8n-workflow';
+import { z } from 'zod';
 
 import { getAllowedDomains, getOAuth2AdditionalParameters } from '../HttpRequest/GenericFunctions';
+
+const cursorPaginationSchema = z.object({
+	pageInfoPath: z.string().trim().min(1, 'Page Info Path must not be empty'),
+	cursorVariableName: z
+		.string()
+		.trim()
+		.min(1, 'Cursor Variable Name must not be empty')
+		.refine(isSafeObjectProperty, 'Cursor Variable Name is not a valid variable name')
+		.default('after'),
+	maxPages: z.number().int().min(1, 'Max Pages must be 1 or more').default(100),
+});
+
+type CursorPagination = z.infer<typeof cursorPaginationSchema>;
+
+function getCursorPagination(
+	context: IExecuteFunctions,
+	itemIndex: number,
+	requestMethod: IHttpRequestMethods,
+	requestFormat: string,
+): CursorPagination | undefined {
+	const settings = context.getNodeParameter('pagination.pagination', itemIndex, null);
+	if (settings === null || settings === undefined) return undefined;
+
+	if (requestMethod !== 'POST' || requestFormat !== 'json') {
+		throw new NodeOperationError(
+			context.getNode(),
+			'Pagination works only with the POST method and the JSON request format',
+			{ itemIndex },
+		);
+	}
+
+	const result = cursorPaginationSchema.safeParse(settings);
+	if (!result.success) {
+		throw new NodeOperationError(
+			context.getNode(),
+			`Invalid pagination settings: ${result.error.issues.map((issue) => issue.message).join(', ')}`,
+			{ itemIndex },
+		);
+	}
+	return result.data;
+}
+
+function isPlainObject(value: unknown): value is IDataObject {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function getNextCursor(response: unknown, pageInfoPath: string): string | undefined {
+	const pageInfo: unknown = get(response, pageInfoPath);
+	if (!isPlainObject(pageInfo) || pageInfo.hasNextPage !== true) return undefined;
+	const { endCursor } = pageInfo;
+	return typeof endCursor === 'string' && endCursor !== '' ? endCursor : undefined;
+}
 
 export class GraphQL implements INodeType {
 	description: INodeTypeDescription = {
@@ -302,6 +357,61 @@ export class GraphQL implements INodeType {
 				},
 			},
 			{
+				displayName: 'Pagination',
+				name: 'pagination',
+				placeholder: 'Add Pagination',
+				type: 'fixedCollection',
+				typeOptions: {
+					multipleValues: false,
+				},
+				description:
+					'Get all pages of a cursor-based (Relay) connection. The node returns one item for each page.',
+				default: {},
+				displayOptions: {
+					show: {
+						requestFormat: ['json'],
+						requestMethod: ['POST'],
+					},
+				},
+				options: [
+					{
+						displayName: 'Cursor Pagination',
+						name: 'pagination',
+						values: [
+							{
+								displayName: 'Page Info Path',
+								name: 'pageInfoPath',
+								type: 'string',
+								default: '',
+								required: true,
+								placeholder: 'data.issues.pageInfo',
+								description:
+									'Dot path to the pageInfo object in the response. The object must contain hasNextPage and endCursor.',
+							},
+							{
+								displayName: 'Cursor Variable Name',
+								name: 'cursorVariableName',
+								type: 'string',
+								default: 'after',
+								required: true,
+								description:
+									'Name of the query variable that gets the endCursor of the previous page',
+							},
+							{
+								displayName: 'Max Pages',
+								name: 'maxPages',
+								type: 'number',
+								typeOptions: {
+									minValue: 1,
+								},
+								default: 100,
+								description: 'Maximum number of pages to get',
+							},
+						],
+					},
+				],
+			},
+			{
 				displayName: 'Response Format',
 				name: 'responseFormat',
 				type: 'options',
@@ -495,6 +605,9 @@ export class GraphQL implements INodeType {
 					};
 				}
 
+				const pagination = getCursorPagination(this, itemIndex, requestMethod, requestFormat);
+				let paginatedVariables: IDataObject = {};
+
 				const gqlQuery = this.getNodeParameter('query', itemIndex, '') as string;
 				if (requestMethod === 'GET') {
 					requestOptions.qs = requestOptions.qs ?? {};
@@ -525,6 +638,17 @@ export class GraphQL implements INodeType {
 						);
 					}
 
+					if (pagination) {
+						if (!isPlainObject(parsedVariables)) {
+							throw new NodeOperationError(
+								this.getNode(),
+								'Pagination needs the variables to be a JSON object',
+								{ itemIndex },
+							);
+						}
+						paginatedVariables = parsedVariables;
+					}
+
 					const jsonBody = {
 						...requestOptions.body,
 						query: gqlQuery,
@@ -542,85 +666,93 @@ export class GraphQL implements INodeType {
 					requestOptions.body = gqlQuery;
 				}
 
-				let response;
-				// Now that the options are all set make the actual http request
-				if (oAuth1Api !== undefined) {
-					response = await this.helpers.requestOAuth1.call(this, 'oAuth1Api', requestOptions);
-				} else if (oAuth2Api !== undefined) {
-					response = await this.helpers.requestOAuth2.call(
-						this,
-						'oAuth2Api',
-						{
-							...requestOptions,
-							// needed for the refresh mechanism to work properly
-							resolveWithFullResponse: true,
-						},
-						{
-							tokenType: 'Bearer',
-						},
-					);
-					// since we are using `resolveWithFullResponse: true`, we need to grab the body
-					response = response.body;
-				} else if (nodeCredentialType !== undefined) {
-					const additionalOAuth2Options = getOAuth2AdditionalParameters(nodeCredentialType);
-					response = await this.helpers.requestWithAuthentication.call(
-						this,
-						nodeCredentialType,
-						requestOptions,
-						additionalOAuth2Options && { oauth2: additionalOAuth2Options },
-						itemIndex,
-					);
-				} else {
-					response = await this.helpers.request(requestOptions);
-				}
-				if (responseFormat === 'string') {
-					const dataPropertyName = this.getNodeParameter('dataPropertyName', 0);
-					returnItems.push({
-						json: {
-							[dataPropertyName]: response,
-						},
-					});
-				} else {
-					if (typeof response === 'string') {
+				for (let page = 1; ; page++) {
+					let response;
+					// Now that the options are all set make the actual http request
+					if (oAuth1Api !== undefined) {
+						response = await this.helpers.requestOAuth1.call(this, 'oAuth1Api', requestOptions);
+					} else if (oAuth2Api !== undefined) {
+						response = await this.helpers.requestOAuth2.call(
+							this,
+							'oAuth2Api',
+							{
+								...requestOptions,
+								// needed for the refresh mechanism to work properly
+								resolveWithFullResponse: true,
+							},
+							{
+								tokenType: 'Bearer',
+							},
+						);
+						// since we are using `resolveWithFullResponse: true`, we need to grab the body
+						response = response.body;
+					} else if (nodeCredentialType !== undefined) {
+						const additionalOAuth2Options = getOAuth2AdditionalParameters(nodeCredentialType);
+						response = await this.helpers.requestWithAuthentication.call(
+							this,
+							nodeCredentialType,
+							requestOptions,
+							additionalOAuth2Options && { oauth2: additionalOAuth2Options },
+							itemIndex,
+						);
+					} else {
+						response = await this.helpers.request(requestOptions);
+					}
+					if (responseFormat === 'string') {
+						const dataPropertyName = this.getNodeParameter('dataPropertyName', 0);
+						returnItems.push({
+							json: {
+								[dataPropertyName]: response,
+							},
+						});
+					} else {
+						if (typeof response === 'string') {
+							try {
+								response = JSON.parse(response);
+							} catch (error) {
+								throw new NodeOperationError(
+									this.getNode(),
+									'Response body is not valid JSON. Change "Response Format" to "String"',
+									{ itemIndex },
+								);
+							}
+						}
+
+						const executionData = this.helpers.constructExecutionMetaData(
+							this.helpers.returnJsonArray(response as IDataObject),
+							{ itemData: { item: itemIndex } },
+						);
+						returnItems.push(...executionData);
+					}
+
+					// parse error string messages
+					if (typeof response === 'string' && response.startsWith('{"errors":')) {
 						try {
-							response = JSON.parse(response);
-						} catch (error) {
-							throw new NodeOperationError(
-								this.getNode(),
-								'Response body is not valid JSON. Change "Response Format" to "String"',
-								{ itemIndex },
-							);
+							const errorResponse = JSON.parse(response) as IDataObject;
+							if (Array.isArray(errorResponse.errors)) {
+								response = errorResponse;
+							}
+						} catch (e) {}
+					}
+					// throw from response object.errors[]
+					if (typeof response === 'object' && response.errors) {
+						let message = 'Unexpected error';
+						if (Array.isArray(response.errors)) {
+							message = (response.errors as IDataObject[])
+								.map((error) => error.message ?? error)
+								.join(', ');
+						} else if (typeof response.errors === 'string') {
+							message = response.errors;
 						}
+
+						throw new NodeApiError(this.getNode(), response.errors as JsonObject, { message });
 					}
 
-					const executionData = this.helpers.constructExecutionMetaData(
-						this.helpers.returnJsonArray(response as IDataObject),
-						{ itemData: { item: itemIndex } },
-					);
-					returnItems.push(...executionData);
-				}
-
-				// parse error string messages
-				if (typeof response === 'string' && response.startsWith('{"errors":')) {
-					try {
-						const errorResponse = JSON.parse(response) as IDataObject;
-						if (Array.isArray(errorResponse.errors)) {
-							response = errorResponse;
-						}
-					} catch (e) {}
-				}
-				// throw from response object.errors[]
-				if (typeof response === 'object' && response.errors) {
-					let message = 'Unexpected error';
-					if (Array.isArray(response.errors)) {
-						message = (response.errors as IDataObject[])
-							.map((error) => error.message ?? error)
-							.join(', ');
-					} else if (typeof response.errors === 'string') {
-						message = response.errors;
-					}
-
-					throw new NodeApiError(this.getNode(), response.errors as JsonObject, { message });
+					if (!pagination || page >= pagination.maxPages) break;
+					const cursor = getNextCursor(response, pagination.pageInfoPath);
+					if (cursor === undefined) break;
+					paginatedVariables = { ...paginatedVariables, [pagination.cursorVariableName]: cursor };
+					requestOptions.body = { ...requestOptions.body, variables: paginatedVariables };
 				}
 			} catch (error) {
 				if (!this.continueOnFail()) {

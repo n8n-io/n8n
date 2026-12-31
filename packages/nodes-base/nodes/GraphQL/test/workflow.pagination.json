@@ -1,0 +1,105 @@
+{
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "8f4d7d0e-9a54-4a8b-a1f1-0c5b3c0e6f01",
+			"name": "When clicking ‘Execute workflow’",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"endpoint": "https://api.linear.app/graphql",
+				"query": "query Issues($first: Int, $after: String) { issues(first: $first, after: $after) { nodes { id } pageInfo { hasNextPage endCursor } } }",
+				"variables": "{\n  \"first\": 2\n}",
+				"pagination": {
+					"pagination": {
+						"pageInfoPath": "data.issues.pageInfo",
+						"cursorVariableName": "after",
+						"maxPages": 10
+					}
+				}
+			},
+			"id": "2b0c6f5e-3d7a-4c3e-9e43-6a1f0d2c7b02",
+			"name": "Get All Issues",
+			"type": "n8n-nodes-base.graphql",
+			"typeVersion": 1.1,
+			"position": [220, 0]
+		}
+	],
+	"connections": {
+		"When clicking ‘Execute workflow’": {
+			"main": [
+				[
+					{
+						"node": "Get All Issues",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"pinData": {
+		"Get All Issues": [
+			{
+				"json": {
+					"data": {
+						"issues": {
+							"nodes": [
+								{
+									"id": "issue-1"
+								},
+								{
+									"id": "issue-2"
+								}
+							],
+							"pageInfo": {
+								"hasNextPage": true,
+								"endCursor": "cursor-1"
+							}
+						}
+					}
+				}
+			},
+			{
+				"json": {
+					"data": {
+						"issues": {
+							"nodes": [
+								{
+									"id": "issue-3"
+								},
+								{
+									"id": "issue-4"
+								}
+							],
+							"pageInfo": {
+								"hasNextPage": true,
+								"endCursor": "cursor-2"
+							}
+						}
+					}
+				}
+			},
+			{
+				"json": {
+					"data": {
+						"issues": {
+							"nodes": [
+								{
+									"id": "issue-5"
+								}
+							],
+							"pageInfo": {
+								"hasNextPage": false,
+								"endCursor": "cursor-3"
+							}
+						}
+					}
+				}
+			}
+		]
+	}
+}

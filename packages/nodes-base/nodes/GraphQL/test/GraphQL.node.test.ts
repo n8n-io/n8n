@@ -2,7 +2,12 @@ import { NodeTestHarness } from '@nodes-testing/node-test-harness';
 import { mockDeep } from 'vitest-mock-extended';
 import get from 'lodash/get';
 import { constructExecutionMetaData, returnJsonArray } from 'n8n-core';
-import type { IDataObject, IExecuteFunctions, IRequestOptions } from 'n8n-workflow';
+import type {
+	IDataObject,
+	IExecuteFunctions,
+	IRequestOptions,
+	WorkflowTestData,
+} from 'n8n-workflow';
 import { ExpressionError, NodeApiError, NodeHelpers } from 'n8n-workflow';
 import nock from 'nock';
 
@@ -796,6 +801,306 @@ describe('GraphQL Node', () => {
 			expect(error).toHaveProperty('context.itemIndex', 0);
 			expect({ ...(error as NodeApiError) }).not.toHaveProperty('options');
 			expect(JSON.stringify({ ...(error as NodeApiError) })).not.toContain('credential-value');
+		});
+	});
+
+	describe('cursor pagination', () => {
+		const baseUrl = 'https://api.linear.app';
+		const query =
+			'query Issues($first: Int, $after: String) { issues(first: $first, after: $after) { nodes { id } pageInfo { hasNextPage endCursor } } }';
+		const issuesPage = (ids: string[], pageInfo?: IDataObject) => ({
+			data: { issues: { nodes: ids.map((id) => ({ id })), ...(pageInfo && { pageInfo }) } },
+		});
+		const requestBody = (variables: Record<string, string | number>) => ({
+			query,
+			variables,
+			operationName: null,
+		});
+
+		new NodeTestHarness().setupTests({
+			workflowFiles: ['workflow.pagination.json'],
+			nock: {
+				baseUrl,
+				mocks: [
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({ first: 2 }),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-1', 'issue-2'], {
+							hasNextPage: true,
+							endCursor: 'cursor-1',
+						}),
+					},
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({ first: 2, after: 'cursor-1' }),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-3', 'issue-4'], {
+							hasNextPage: true,
+							endCursor: 'cursor-2',
+						}),
+					},
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({ first: 2, after: 'cursor-2' }),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-5'], { hasNextPage: false, endCursor: 'cursor-3' }),
+					},
+				],
+			},
+		});
+
+		const harness = new NodeTestHarness();
+		const graphqlWorkflow = (parameters: IDataObject): WorkflowTestData['input'] => ({
+			workflowData: {
+				nodes: [
+					{
+						id: 'trigger',
+						name: 'Trigger',
+						type: 'n8n-nodes-base.manualTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+					{
+						id: 'graphql',
+						name: 'GraphQL',
+						type: 'n8n-nodes-base.graphql',
+						typeVersion: 1.1,
+						position: [200, 0],
+						parameters: { endpoint: `${baseUrl}/graphql`, query, ...parameters },
+					},
+				],
+				connections: {
+					Trigger: { main: [[{ node: 'GraphQL', type: 'main', index: 0 }]] },
+				},
+			},
+		});
+
+		harness.setupTest({
+			description: 'sends one request when pagination is off, even if more pages exist',
+			input: graphqlWorkflow({ variables: '{"first": 2}' }),
+			nock: {
+				baseUrl,
+				mocks: [
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({ first: 2 }),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-1'], { hasNextPage: true, endCursor: 'cursor-1' }),
+					},
+				],
+			},
+			output: {
+				nodeData: {
+					GraphQL: [
+						[{ json: issuesPage(['issue-1'], { hasNextPage: true, endCursor: 'cursor-1' }) }],
+					],
+				},
+			},
+		});
+
+		harness.setupTest({
+			description: 'stops at Max Pages and sends the cursor in the default "after" variable',
+			input: graphqlWorkflow({
+				variables: { first: 1 },
+				pagination: { pagination: { pageInfoPath: 'data.issues.pageInfo', maxPages: 2 } },
+			}),
+			nock: {
+				baseUrl,
+				mocks: [
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({ first: 1 }),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-1'], { hasNextPage: true, endCursor: 'cursor-1' }),
+					},
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({ first: 1, after: 'cursor-1' }),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-2'], { hasNextPage: true, endCursor: 'cursor-2' }),
+					},
+				],
+			},
+			output: {
+				nodeData: {
+					GraphQL: [
+						[
+							{ json: issuesPage(['issue-1'], { hasNextPage: true, endCursor: 'cursor-1' }) },
+							{ json: issuesPage(['issue-2'], { hasNextPage: true, endCursor: 'cursor-2' }) },
+						],
+					],
+				},
+			},
+		});
+
+		harness.setupTest({
+			description: 'stops after the first page when the response has no pageInfo',
+			input: graphqlWorkflow({
+				pagination: {
+					pagination: { pageInfoPath: 'data.issues.pageInfo', cursorVariableName: 'cursor' },
+				},
+			}),
+			nock: {
+				baseUrl,
+				mocks: [
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({}),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-1']),
+					},
+				],
+			},
+			output: { nodeData: { GraphQL: [[{ json: issuesPage(['issue-1']) }]] } },
+		});
+
+		harness.setupTest({
+			description: 'stops after the first page when hasNextPage is false',
+			input: graphqlWorkflow({
+				pagination: {
+					pagination: { pageInfoPath: 'data.issues.pageInfo', cursorVariableName: 'cursor' },
+				},
+			}),
+			nock: {
+				baseUrl,
+				mocks: [
+					{
+						method: 'post',
+						path: '/graphql',
+						requestBody: requestBody({}),
+						statusCode: 200,
+						responseBody: issuesPage(['issue-1'], { hasNextPage: false, endCursor: 'cursor-1' }),
+					},
+				],
+			},
+			output: {
+				nodeData: {
+					GraphQL: [
+						[{ json: issuesPage(['issue-1'], { hasNextPage: false, endCursor: 'cursor-1' }) }],
+					],
+				},
+			},
+		});
+
+		describe('errors', () => {
+			const paginationSettings = {
+				pagination: { pageInfoPath: 'data.issues.pageInfo', cursorVariableName: 'after' },
+			};
+			const createMockExecuteFunctions = (parameters: IDataObject) => {
+				const mockExecuteFunctions = mockDeep<IExecuteFunctions>();
+				mockExecuteFunctions.getNodeParameter.mockImplementation(
+					(parameter, _idx, fallbackValue) => get(parameters, parameter) ?? fallbackValue,
+				);
+				mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }]);
+				mockExecuteFunctions.getNode.mockReturnValue({
+					id: 'test-node',
+					name: 'GraphQL',
+					type: 'n8n-nodes-base.graphql',
+					typeVersion: 1.1,
+					position: [0, 0],
+					parameters: {},
+				});
+				mockExecuteFunctions.helpers.returnJsonArray.mockImplementation(returnJsonArray);
+				mockExecuteFunctions.helpers.constructExecutionMetaData.mockImplementation(
+					constructExecutionMetaData,
+				);
+				mockExecuteFunctions.helpers.request
+					.mockResolvedValueOnce(issuesPage(['issue-1'], { hasNextPage: true, endCursor: 'c1' }))
+					.mockResolvedValueOnce({ errors: [{ message: 'Rate limit exceeded' }] });
+				return mockExecuteFunctions;
+			};
+
+			beforeEach(() => {
+				vi.clearAllMocks();
+			});
+
+			it('stops and throws when a later page has GraphQL errors', async () => {
+				const mockExecuteFunctions = createMockExecuteFunctions({
+					query,
+					pagination: paginationSettings,
+				});
+
+				await expect(new GraphQL().execute.call(mockExecuteFunctions)).rejects.toThrow(
+					'Rate limit exceeded',
+				);
+				expect(mockExecuteFunctions.helpers.request).toHaveBeenCalledTimes(2);
+			});
+
+			it('returns the fetched pages and the error when continueOnFail is set', async () => {
+				const mockExecuteFunctions = createMockExecuteFunctions({
+					query,
+					pagination: paginationSettings,
+				});
+				mockExecuteFunctions.continueOnFail.mockReturnValue(true);
+
+				const result = await new GraphQL().execute.call(mockExecuteFunctions);
+
+				expect(result).toEqual([
+					[
+						{
+							json: issuesPage(['issue-1'], { hasNextPage: true, endCursor: 'c1' }),
+							pairedItem: { item: 0 },
+						},
+						{
+							json: { errors: [{ message: 'Rate limit exceeded' }] },
+							pairedItem: { item: 0 },
+						},
+						{ json: { error: 'Rate limit exceeded' }, pairedItem: { item: 0 } },
+					],
+				]);
+				expect(mockExecuteFunctions.helpers.request).toHaveBeenCalledTimes(2);
+			});
+
+			it.each([
+				{
+					case: 'the GET method',
+					parameters: { requestMethod: 'GET' },
+					message: 'Pagination works only with the POST method and the JSON request format',
+				},
+				{
+					case: 'the raw GraphQL request format',
+					parameters: { requestFormat: 'graphql' },
+					message: 'Pagination works only with the POST method and the JSON request format',
+				},
+				{
+					case: 'an empty Page Info Path',
+					parameters: { pagination: { pagination: { pageInfoPath: ' ' } } },
+					message: 'Page Info Path must not be empty',
+				},
+				{
+					case: 'an unsafe Cursor Variable Name',
+					parameters: {
+						pagination: { pagination: { pageInfoPath: 'data', cursorVariableName: '__proto__' } },
+					},
+					message: 'Cursor Variable Name is not a valid variable name',
+				},
+				{
+					case: 'variables that are not an object',
+					parameters: { variables: '[1, 2]' },
+					message: 'Pagination needs the variables to be a JSON object',
+				},
+			])(
+				'rejects pagination with $case before it sends a request',
+				async ({ parameters, message }) => {
+					const mockExecuteFunctions = createMockExecuteFunctions({
+						query,
+						pagination: paginationSettings,
+						...parameters,
+					});
+
+					await expect(new GraphQL().execute.call(mockExecuteFunctions)).rejects.toThrow(message);
+					expect(mockExecuteFunctions.helpers.request).not.toHaveBeenCalled();
+				},
+			);
 		});
 	});
 });
