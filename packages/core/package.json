@@ -51,7 +51,6 @@
     "form-data": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "reflect-metadata": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",

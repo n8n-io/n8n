@@ -18,10 +18,10 @@ export class ExecutionLedgerModule implements ModuleInterface {
 	}
 
 	async prometheusMetrics() {
-		const { PrometheusExecutionLedgerMetricsService } = await import(
-			'./execution-ledger-metrics.service.js'
+		const { ExecutionLedgerMetricsCollector } = await import(
+			'./execution-ledger-metrics.collector.js'
 		);
-		return [PrometheusExecutionLedgerMetricsService];
+		return [ExecutionLedgerMetricsCollector];
 	}
 
 	async systemTasks() {

@@ -281,6 +281,7 @@ describe('TELEMETRY_EVENT', () => {
 		const event = TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED;
 		const request = {
 			agent_id: 'agent-1',
+			thread_id: 'thread-1',
 			user_id: 'user-1',
 			vendor: 'slack',
 			node_type: 'n8n-nodes-base.slackTool',
@@ -297,6 +298,7 @@ describe('TELEMETRY_EVENT', () => {
 				name: 'a fallback without a vendor or node type',
 				payload: {
 					agent_id: 'agent-1',
+					thread_id: 'thread-1',
 					user_id: 'user-1',
 					served_by: 'llm-mock',
 					fallback_reason: 'gym_unsupported_tool',

@@ -52,7 +52,6 @@
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "@n8n/vitest-config": "workspace:*",
     "vitest": "catalog:"

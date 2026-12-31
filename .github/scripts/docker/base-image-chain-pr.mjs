@@ -16,7 +16,8 @@
  * Usage: node base-image-chain-pr.mjs --workflow <file> --sha <commit>
  *   --subject <commit subject> --run-url <url> --body <file> [--any-commit]
  * Writes changed=true|false, title=<PR title>, branch=<PR branch>,
- * auto-merge=true|false and auto-merge-reason (empty) to $GITHUB_OUTPUT, and the PR body to
+ * auto-merge=true|false, auto-merge-reason (empty) and labels=<the backport labels
+ * in PR_LABELS, or empty: see rebuiltFromOther> to $GITHUB_OUTPUT, and the PR body to
  * $GITHUB_STEP_SUMMARY. A chain PR is ready for auto-merge: it pins images that
  * master built from merged PRs.
  */
@@ -154,6 +155,49 @@ export const NODE_CHAIN = {
 /** The master commit in the tag of a pin that n8n published (`-<sha>@` or `-<sha>-dev@`), or null. */
 export const commitOf = (ref) => /-([0-9a-f]{40})(?:-dev)?@/.exec(ref)?.[1] ?? null;
 
+/** The directory in docker/images of the Dockerfile of each image that n8n builds. */
+const IMAGE_DIRS = {
+	'n8nio/base': 'n8n-base',
+	'n8nio/node-patched': 'node-pc',
+	'n8nio/node-pc': 'node-pc',
+};
+
+/**
+ * The pins whose new image comes from another Dockerfile than the old image. A
+ * release branch must not get such an image from an automatic backport, because
+ * its own Dockerfiles can depend on the old one. A pin that has no commit in its
+ * tag cannot be compared, so it counts too. `dirsAt(sha)` returns the tree SHA
+ * of each directory in docker/images at a commit.
+ */
+export async function rebuiltFromOther(changes, dirsAt) {
+	const treeOf = async (ref) => {
+		const commit = commitOf(ref);
+		return commit ? (await dirsAt(commit)).get(IMAGE_DIRS[ref.split(':')[0]]) : undefined;
+	};
+	const other = [];
+	for (const { source, pinned, newest } of changes) {
+		const before = await treeOf(pinned);
+		if (!before || before !== (await treeOf(newest))) other.push(source);
+	}
+	return other;
+}
+
+/** The start of the line of a PR body that tells that the PR gets no backport labels. */
+export const NO_BACKPORT = '**Backport labels: no.**';
+
+/** The lines of the PR body for the pins of rebuiltFromOther. */
+export const renderNoBackport = (otherBuild) =>
+	otherBuild.length === 0
+		? []
+		: [
+				`${NO_BACKPORT} The Dockerfile of ${otherBuild.map((name) => `\`${name}\``).join(', ')} changed after the build of the old pin. A person decides how the release branches get the new images.`,
+				'',
+			];
+
+/** The GITHUB_OUTPUT line with the backport labels of the PR. */
+export const labelsOutput = (otherBuild) =>
+	`labels=${otherBuild.length === 0 ? (process.env.PR_LABELS ?? '') : ''}\n`;
+
 /**
  * The pins to change. `publishedHcl` is the bake file at `sha`: the tags use
  * its versions, because master can change them after the run. `resolve`
@@ -248,7 +292,7 @@ export async function planNodeChain(hcl, sha, { publishedHcl = hcl, resolve, con
 }
 
 /** The Markdown body of the chain PR. */
-export function renderBody(changes, { runUrl, node = false }) {
+export function renderBody(changes, { runUrl, node = false, otherBuild = [] }) {
 	const intro = node
 		? `Master published the images of the Node update ([publish run](${runUrl})). This PR pins them together, so the Alpine and the Debian images move to the new Node at once, as \`docker/AGENTS.md\` describes.`
 		: `Master published new images of the base image chain ([publish run](${runUrl})). This PR pins them, as \`docker/AGENTS.md\` describes.`;
@@ -257,6 +301,7 @@ export function renderBody(changes, { runUrl, node = false }) {
 		'',
 		renderAutoMerge({ ready: true, reasons: [] }),
 		'',
+		...renderNoBackport(otherBuild),
 		'| Pin | From | To |',
 		'| --- | --- | --- |',
 		...changes.map(
@@ -329,6 +374,12 @@ export async function bakeFileAt(sha) {
 	return await response.text();
 }
 
+/** The tree SHA of each directory in docker/images at a commit. */
+export async function imageDirsAt(sha) {
+	const response = await github(`contents/docker/images?ref=${sha}`, 'application/vnd.github+json');
+	return new Map((await response.json()).map((entry) => [entry.name, entry.sha]));
+}
+
 /**
  * The successful publish runs of the bases on master, the newest first. The
  * list can miss the run of `sha` that just ended. That run is not always the
@@ -374,6 +425,7 @@ async function main() {
 		? NODE_CHAIN
 		: { title: CHAIN[values.workflow].title, branch: chainBranchOf(values.workflow) };
 	let changes = [];
+	let otherBuild = [];
 	if (action) {
 		// Each workflow run of the Node PR checks the same tags, so resolve each tag once.
 		const digests = new Map();
@@ -398,7 +450,8 @@ async function main() {
 		}
 		if (changes.length > 0) {
 			writeFileSync(BAKE_FILE, updatePins(hcl, changes));
-			const body = renderBody(changes, { runUrl: values['run-url'], node });
+			otherBuild = await rebuiltFromOther(changes, imageDirsAt);
+			const body = renderBody(changes, { runUrl: values['run-url'], node, otherBuild });
 			writeFileSync(values.body, body);
 			if (process.env.GITHUB_STEP_SUMMARY)
 				appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## The chain PR\n\n${body}`);
@@ -413,7 +466,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\ntitle=${title}\nbranch=${branch}\n${autoMergeOutput({ ready: changes.length > 0, reasons: [] })}`,
+			`changed=${changes.length > 0}\ntitle=${title}\nbranch=${branch}\n${autoMergeOutput({ ready: changes.length > 0, reasons: [] })}${labelsOutput(otherBuild)}`,
 		);
 	}
 }

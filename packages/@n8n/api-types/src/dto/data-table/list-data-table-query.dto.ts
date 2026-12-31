@@ -62,7 +62,7 @@ const filterValidator = makeFilterValidator(filterSchema);
 const publicApiFilterValidator = makeFilterValidator(publicApiFilterSchema);
 
 const sortByValidator = z
-	.enum(VALID_SORT_OPTIONS, { message: `sortBy must be one of: ${VALID_SORT_OPTIONS.join(', ')}` })
+	.enum(VALID_SORT_OPTIONS, { error: `sortBy must be one of: ${VALID_SORT_OPTIONS.join(', ')}` })
 	.optional();
 
 export class ListDataTableQueryDto extends Z.class({

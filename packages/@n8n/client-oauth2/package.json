@@ -36,7 +36,6 @@
     "https-proxy-agent": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

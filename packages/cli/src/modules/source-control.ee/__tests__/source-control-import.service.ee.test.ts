@@ -188,6 +188,7 @@ describe('SourceControlImportService', () => {
 		// Default: nothing is published, so pull deletions never wait on an unpublish.
 		workflowPublishedVersionRepository.getPublishedVersionId.mockResolvedValue(null);
 		credentialsRepository.find.mockResolvedValue([]);
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([]);
 		// Default: deleted projects own no credentials.
 		sharedCredentialsRepository.findOwnedCredentialsByProjects.mockResolvedValue([]);
 		variablesRepository.find.mockResolvedValue([]);
@@ -2479,6 +2480,105 @@ describe('SourceControlImportService', () => {
 				clientSecret: '',
 				port: 443,
 				ssl: true,
+			});
+		});
+
+		describe('fields left at their default value', () => {
+			const candidates: SourceControlledFile[] = [
+				{
+					file: '/mock/credential_stubs/cred1.json',
+					id: 'cred1',
+					name: 'GitHub App',
+					type: 'credential',
+					status: 'created',
+					location: 'local',
+					conflict: false,
+					updatedAt: '',
+				},
+			];
+
+			const stub = {
+				id: 'cred1',
+				name: 'GitHub App',
+				type: 'githubAppApi',
+				data: { server: '', appId: '' },
+				ownedBy: null,
+				isGlobal: false,
+			};
+
+			beforeEach(() => {
+				credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+					{
+						displayName: 'GitHub Server',
+						name: 'server',
+						type: 'string',
+						default: 'https://api.github.com',
+					},
+					{ displayName: 'App ID', name: 'appId', type: 'string', default: '' },
+				]);
+				fsReadFile.mockResolvedValue(JSON.stringify(stub));
+				sharedCredentialsRepository.find.mockResolvedValue([]);
+				credentialsRepository.upsert.mockResolvedValue({
+					identifiers: [],
+					generatedMaps: [],
+					raw: [],
+				});
+			});
+
+			it('should not store a blank value for a new credential', async () => {
+				const setData = vi.spyOn(Credentials.prototype, 'setData');
+				credentialsRepository.find.mockResolvedValue([]);
+
+				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+				expect(setData).toHaveBeenCalledWith({ appId: '' });
+				setData.mockRestore();
+			});
+
+			it('should not add a blank value when pulling over an existing credential', async () => {
+				const getData = vi
+					.spyOn(Credentials.prototype, 'getData')
+					.mockResolvedValue({ appId: '12345' });
+				const setData = vi.spyOn(Credentials.prototype, 'setData');
+				credentialsRepository.find.mockResolvedValue([
+					mock<CredentialsEntity>({
+						id: 'cred1',
+						name: 'GitHub App',
+						type: 'githubAppApi',
+						data: 'encrypted',
+					}),
+				]);
+
+				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+				expect(setData).toHaveBeenCalledWith({ appId: '12345' });
+				getData.mockRestore();
+				setData.mockRestore();
+			});
+
+			it.each([
+				{ condition: 'omits the database', data: {} },
+				{ condition: 'contains a blank database', data: { database: '' } },
+			])('keeps a cleared MySQL database when the stub $condition', async ({ data }) => {
+				credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+					{ displayName: 'Database', name: 'database', type: 'string', default: 'mysql' },
+				]);
+				fsReadFile.mockResolvedValue(
+					JSON.stringify({ ...stub, name: 'Renamed connection', type: 'mySql', data }),
+				);
+				credentialsRepository.find.mockResolvedValue([
+					mock<CredentialsEntity>({ id: 'cred1', type: 'mySql', data: 'encrypted' }),
+				]);
+				const getData = vi
+					.spyOn(Credentials.prototype, 'getData')
+					.mockResolvedValue({ database: '' });
+				const setData = vi.spyOn(Credentials.prototype, 'setData');
+
+				await service.importCredentialsFromWorkFolder(candidates, mockUserId);
+
+				expect(setData).toHaveBeenCalledWith({ database: '' });
+				getData.mockRestore();
+				setData.mockRestore();
 			});
 		});
 

@@ -208,6 +208,16 @@ describe('eval agent model config', () => {
 		expect(mockAgentInstances[0]?.functionId).toHaveBeenCalledWith('eval-mock-Slack-node');
 	});
 
+	it('sends a plain model no reasoning setting', () => {
+		const resolvedModel = { id: 'anthropic/claude-sonnet-4-5' as const, url: '', apiKey: 'key' };
+
+		createEvalAgent('with-default', { instructions: 'Do the task.', resolvedModel });
+		createEvalAgent('plain', { instructions: 'Do the task.', resolvedModel, plain: true });
+
+		expect(mockAgentInstances[0]?.thinking).toHaveBeenCalled();
+		expect(mockAgentInstances[1]?.thinking).not.toHaveBeenCalled();
+	});
+
 	it('skips env-based model resolution for a resolved model', () => {
 		process.env.N8N_AI_ANTHROPIC_KEY = 'env-key';
 		const resolvedModel = { id: 'anthropic/claude-opus-4-8' as const, url: '', apiKey: 'jwt' };

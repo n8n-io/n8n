@@ -31,15 +31,11 @@ test.describe(
 			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
 		});
 
-		test('keeps the run button clear of canvas controls with the assistant closed', async ({
+		test('keeps the run button clear of canvas controls with the assistant closed and open', async ({
 			n8n,
 		}) => {
 			await expectExecuteButtonRightOfControls(n8n);
-		});
 
-		test('keeps the run button to the right of canvas controls when the assistant opens', async ({
-			n8n,
-		}) => {
 			await n8n.aiAssistant.getAskAssistantCanvasActionButton().click();
 			await expect(n8n.aiAssistant.getAskAssistantChat()).toBeVisible();
 			await expect

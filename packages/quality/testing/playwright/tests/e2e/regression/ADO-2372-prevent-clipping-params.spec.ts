@@ -56,19 +56,18 @@ test.describe(
 
 			await expect(n8n.ndv.getInlineExpressionEditorInput().nth(1)).toHaveText('not visible');
 			await expect(n8n.ndv.getInlineExpressionEditorInput().nth(1)).not.toBeInViewport();
-		});
 
-		test('NODE-1272 ensure expressions scrolled to top, not middle', async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('Test-workflow-with-long-parameters.json');
+			await test.step('NODE-1272 ensure expressions scrolled to top, not middle', async () => {
+				await n8n.ndv.close();
+				await n8n.canvas.openNode('With long expression');
 
-			await n8n.canvas.openNode('With long expression');
+				await expect(n8n.ndv.getInlineExpressionEditorInput().nth(0)).toBeVisible();
 
-			await expect(n8n.ndv.getInlineExpressionEditorInput().nth(0)).toBeVisible();
-
-			await expect(n8n.ndv.getInlineExpressionEditorLine(0)).toHaveText('1 visible!');
-			await expect(n8n.ndv.getInlineExpressionEditorLine(0)).toBeVisible();
-			await expect(n8n.ndv.getInlineExpressionEditorLine(6)).toHaveText('7 not visible!');
-			await expect(n8n.ndv.getInlineExpressionEditorLine(6)).not.toBeInViewport();
+				await expect(n8n.ndv.getInlineExpressionEditorLine(0)).toHaveText('1 visible!');
+				await expect(n8n.ndv.getInlineExpressionEditorLine(0)).toBeVisible();
+				await expect(n8n.ndv.getInlineExpressionEditorLine(6)).toHaveText('7 not visible!');
+				await expect(n8n.ndv.getInlineExpressionEditorLine(6)).not.toBeInViewport();
+			});
 		});
 	},
 );

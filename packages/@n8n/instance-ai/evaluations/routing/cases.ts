@@ -84,7 +84,7 @@ const routingTagsSchema = z
 		};
 	})
 	.refine(({ accepts }) => accepts.length > 0, {
-		message: 'a bucket:clarify case needs an accepts:<token> tag',
+		error: 'a bucket:clarify case needs an accepts:<token> tag',
 		path: ['accepts'],
 	});
 

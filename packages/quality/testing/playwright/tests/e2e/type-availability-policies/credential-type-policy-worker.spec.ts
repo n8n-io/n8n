@@ -3,21 +3,14 @@ import {
 	POSTGRES_CREDENTIAL,
 	postgresCredential,
 	prepareTypePolicyInstance,
+	typePolicyTestConfig,
 	webhookRunOutcome,
 	webhookToPostgresWorkflow,
 } from './policy-helpers';
 import { expect, test } from '../../../fixtures/base';
 import { policyRule as rule } from '../../../services/type-policy-api-helper';
 
-// Every process reads its own module list, so the workers need the module too.
-test.use({
-	capability: {
-		env: {
-			TEST_ISOLATION: 'credential-type-policies-queue',
-			N8N_ENABLED_MODULES: 'type-availability-policies',
-		},
-	},
-});
+test.use(typePolicyTestConfig);
 
 test.describe(
 	'Credential type policies on a worker @mode:queue @licensed',

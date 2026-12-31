@@ -60,7 +60,6 @@
     "@n8n/vitest-config": "workspace:*",
     "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

@@ -12,7 +12,11 @@ const alnum = (minLength: number, maxLength: number) =>
 // the property then fails on it instead of skipping it.
 const expandAlternative = (alternative: string): string[] => {
 	if (alternative.includes('[_-]?')) {
-		return ['', '_', '-'].map((joiner) => alternative.replace('[_-]?', joiner));
+		// Recurse so every optional joiner is expanded, not just the first (e.g.
+		// aws[_-]?secret[_-]?access[_-]?key), including a trailing s? afterwards.
+		return ['', '_', '-'].flatMap((joiner) =>
+			expandAlternative(alternative.replace('[_-]?', joiner)),
+		);
 	}
 	if (alternative.endsWith('s?')) {
 		return [alternative.slice(0, -2), alternative.slice(0, -1)];

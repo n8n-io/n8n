@@ -10,8 +10,8 @@ export const serializedSkillSnapshotSchema = z
 		versionId: snapshotVersionIdSchema,
 		skill: agentSkillSchema.omit({ allowedTools: true }).extend({
 			name: agentSkillSchema.shape.name.refine(
-				(name) => name.trim().length > 0 && name === name.trim(),
-				'Snapshot names must not have leading or trailing whitespace',
+				(name) => name.trim().length > 0,
+				'Skill name is required.',
 			),
 		}),
 		frontmatter: z.record(z.string(), z.unknown()).nullable(),

@@ -1,4 +1,4 @@
-import type { BrowserContext, Request, Route } from '@playwright/test';
+import type { BrowserContext, Page, Request, Route } from '@playwright/test';
 import cloneDeep from 'lodash/cloneDeep';
 import merge from 'lodash/merge';
 import type { IWorkflowSettings } from 'n8n-workflow';
@@ -8,167 +8,106 @@ export interface InterceptorOptions {
 	workflowSettings?: Partial<IWorkflowSettings>;
 }
 
-const contextSettings = new Map<BrowserContext, Partial<Record<string, unknown>>>();
-const contextModuleSettings = new Map<BrowserContext, Partial<Record<string, unknown>>>();
+/** Overrides that a test merges into what the backend answers, by endpoint. */
+const settingsOverrides = new WeakMap<BrowserContext, Map<string, Record<string, unknown>>>();
 
-export function setContextSettings(
+/**
+ * Merges `overrides` into the JSON of `endpoint`. The route exists only when a test asks
+ * for it: one route sends every request of the context through Node and turns off the
+ * browser cache.
+ */
+async function overrideSettings(
 	context: BrowserContext,
-	settings: Partial<Record<string, unknown>>,
+	endpoint: string,
+	overrides: Record<string, unknown>,
 ) {
-	contextSettings.set(context, settings);
+	const byEndpoint = settingsOverrides.get(context) ?? new Map<string, Record<string, unknown>>();
+	settingsOverrides.set(context, byEndpoint);
+	const isRouted = byEndpoint.has(endpoint);
+	byEndpoint.set(endpoint, overrides);
+	if (isRouted) return;
+
+	await context.route(`**${endpoint}`, async (route: Route) => {
+		try {
+			const response = await route.fetch();
+			const { data } = await response.json();
+			await route.fulfill({
+				response,
+				json: { data: merge(cloneDeep(data), byEndpoint.get(endpoint)) },
+			});
+		} catch (error) {
+			console.error(`Error in ${endpoint} intercept:`, error);
+			await route.continue();
+		}
+	});
 }
 
-export function getContextSettings(context: BrowserContext) {
-	return contextSettings.get(context);
-}
-
-export function setContextModuleSettings(
+/** Overrides the public settings, for example to turn a frontend feature on. */
+export async function setContextSettings(
 	context: BrowserContext,
-	moduleSettings: Partial<Record<string, unknown>>,
+	settings: Record<string, unknown>,
 ) {
-	contextModuleSettings.set(context, moduleSettings);
+	await overrideSettings(context, '/rest/settings', settings);
 }
 
-export function getContextModuleSettings(context: BrowserContext) {
-	return contextModuleSettings.get(context);
+/** Overrides the client settings of a backend module, for example to turn `instance-ai` off. */
+export async function setContextModuleSettings(
+	context: BrowserContext,
+	moduleSettings: Record<string, unknown>,
+) {
+	await overrideSettings(context, '/rest/module-settings', moduleSettings);
+}
+
+/** Endpoints that would call an external service. Every test gets these answers. */
+const FIXED_RESPONSES = [
+	{
+		path: '/rest/credentials/test',
+		data: { status: 'success', message: 'Tested successfully' },
+	},
+	{
+		path: '/rest/license/renew',
+		data: {
+			usage: { activeWorkflowTriggers: { limit: -1, value: 0, warningThreshold: 0.8 } },
+			license: { planId: '', planName: 'Community' },
+		},
+	},
+];
+
+/**
+ * Answers `FIXED_RESPONSES` through CDP and not through `context.route()`, which has no
+ * URL filter in the browser and so intercepts every request of the page.
+ */
+async function answerFixedResponses(context: BrowserContext, page: Page) {
+	const session = await context.newCDPSession(page);
+	session.on('Fetch.requestPaused', ({ requestId, request }) => {
+		const { pathname } = new URL(request.url);
+		const fixed = FIXED_RESPONSES.find(({ path }) => pathname.endsWith(path));
+		const answered =
+			fixed && request.method === 'POST'
+				? session.send('Fetch.fulfillRequest', {
+						requestId,
+						responseCode: 200,
+						responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+						body: Buffer.from(JSON.stringify({ data: fixed.data })).toString('base64'),
+					})
+				: session.send('Fetch.continueRequest', { requestId });
+		// The page can close while the request is paused.
+		answered.catch(() => {});
+	});
+	await session.send('Fetch.enable', {
+		patterns: FIXED_RESPONSES.map(({ path }) => ({ urlPattern: `*${path}` })),
+	});
 }
 
 export async function setupDefaultInterceptors(
 	target: BrowserContext,
 	options: InterceptorOptions = {},
 ) {
-	// Global /rest/settings intercept - always active like Cypress
-	// TODO: Remove this as a global and move it per test
-	await target.route('**/rest/settings', async (route: Route) => {
-		try {
-			const originalResponse = await route.fetch();
-			const originalJson = await originalResponse.json();
-
-			// Get settings stored for this specific context
-			const testSettings = getContextSettings(target);
-
-			// Deep merge test settings with backend settings (like Cypress)
-			const modifiedData = {
-				data:
-					testSettings && Object.keys(testSettings).length > 0
-						? merge(cloneDeep(originalJson.data), testSettings)
-						: originalJson.data,
-			};
-
-			await route.fulfill({
-				status: originalResponse.status(),
-				headers: originalResponse.headers(),
-				contentType: 'application/json',
-				body: JSON.stringify(modifiedData),
-			});
-		} catch (error) {
-			console.error('Error in /rest/settings intercept:', error);
-			await route.continue();
-		}
+	target.on('page', (page) => {
+		// A page can close before the session attaches.
+		answerFixedResponses(target, page).catch(() => {});
 	});
-
-	// Global /rest/module-settings intercept - lets a test pin a backend module's
-	// client settings (e.g. turn `instance-ai` off) without changing the instance.
-	await target.route('**/rest/module-settings', async (route: Route) => {
-		try {
-			const originalResponse = await route.fetch();
-			const originalJson = await originalResponse.json();
-
-			const testModuleSettings = getContextModuleSettings(target);
-
-			const modifiedData = {
-				data:
-					testModuleSettings && Object.keys(testModuleSettings).length > 0
-						? merge(cloneDeep(originalJson.data), testModuleSettings)
-						: originalJson.data,
-			};
-
-			await route.fulfill({
-				status: originalResponse.status(),
-				headers: originalResponse.headers(),
-				contentType: 'application/json',
-				body: JSON.stringify(modifiedData),
-			});
-		} catch (error) {
-			console.error('Error in /rest/module-settings intercept:', error);
-			await route.continue();
-		}
-	});
-
-	// POST /rest/credentials/test
-	await target.route('**/rest/credentials/test', async (route: Route) => {
-		if (route.request().method() === 'POST') {
-			await route.fulfill({
-				contentType: 'application/json',
-				body: JSON.stringify({ data: { status: 'success', message: 'Tested successfully' } }),
-			});
-		} else {
-			await route.continue();
-		}
-	});
-
-	// POST /rest/license/renew
-	await target.route('**/rest/license/renew', async (route: Route) => {
-		if (route.request().method() === 'POST') {
-			await route.fulfill({
-				contentType: 'application/json',
-				body: JSON.stringify({
-					data: {
-						usage: { activeWorkflowTriggers: { limit: -1, value: 0, warningThreshold: 0.8 } },
-						license: { planId: '', planName: 'Community' },
-					},
-				}),
-			});
-		} else {
-			await route.continue();
-		}
-	});
-
-	// Pathname /api/health
-	await target.route(
-		(url) => url.pathname.endsWith('/api/health'),
-		async (route: Route) => {
-			await route.fulfill({
-				contentType: 'application/json',
-				body: JSON.stringify({ status: 'OK' }),
-			});
-		},
-	);
-
-	// Pathname /api/versions/*
-	await target.route(
-		(url) => url.pathname.startsWith('/api/versions/'),
-		async (route: Route) => {
-			await route.fulfill({
-				contentType: 'application/json',
-				body: JSON.stringify([
-					{
-						name: '1.45.1',
-						createdAt: '2023-08-18T11:53:12.857Z',
-						hasSecurityIssue: null,
-						hasSecurityFix: null,
-						securityIssueFixVersion: null,
-						hasBreakingChange: null,
-						documentationUrl: 'https://docs.n8n.io/release-notes/#n8n131',
-						nodes: [],
-						description: 'Includes <strong>bug fixes</strong>',
-					},
-					{
-						name: '1.0.5',
-						createdAt: '2023-07-24T10:54:56.097Z',
-						hasSecurityIssue: false,
-						hasSecurityFix: null,
-						securityIssueFixVersion: null,
-						hasBreakingChange: true,
-						documentationUrl: 'https://docs.n8n.io/release-notes/#n8n104',
-						nodes: [],
-						description:
-							'Includes <strong>core functionality</strong> and <strong>bug fixes</strong>',
-					},
-				]),
-			});
-		},
-	);
+	await Promise.all(target.pages().map(async (page) => await answerFixedResponses(target, page)));
 
 	if (options.workflowSettings) {
 		await routeWorkflowSettings(target, options.workflowSettings);

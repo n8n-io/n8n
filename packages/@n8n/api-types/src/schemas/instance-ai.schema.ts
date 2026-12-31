@@ -1798,7 +1798,7 @@ export const instanceAiFileAttachmentSchema = z.object({
 	// body validation runs before the controller, so it answers first and the
 	// controller's richer per-file message never renders on this path.
 	data: z.string().max(MAX_ATTACHMENT_BASE64_BYTES, {
-		message: `Attachment is too large (limit ${formatAttachmentSizeLimit()}). Attach a smaller file, or resize the image before sending.`,
+		error: `Attachment is too large (limit ${formatAttachmentSizeLimit()}). Attach a smaller file, or resize the image before sending.`,
 	}),
 	mimeType: z.string().max(100),
 	fileName: z.string().max(300),
@@ -2423,7 +2423,7 @@ export type InstanceAiThreadOrigin = (typeof INSTANCE_AI_THREAD_ORIGINS)[number]
 const instanceAiSourceContextSchema = z
 	.record(z.string(), z.unknown())
 	.refine((value) => JSON.stringify(value).length <= 2048, {
-		message: 'sourceContext exceeds the maximum allowed size',
+		error: 'sourceContext exceeds the maximum allowed size',
 	});
 
 export class InstanceAiEnsureThreadRequest extends Z.class({
@@ -3202,7 +3202,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	permissions: instanceAiPermissionsSchema
 		.partial()
 		.refine((permissions) => permissions.createPreference !== 'require_approval', {
-			message: 'createPreference supports always_allow and blocked only',
+			error: 'createPreference supports always_allow and blocked only',
 			path: ['createPreference'],
 		})
 		.optional(),
@@ -4053,11 +4053,11 @@ export const instanceAiEvalSeedFolderSchema = z.object({
 		.string()
 		// Refused rather than trimmed. `folderNameSchema` trims silently, and a
 		// trimmed name no longer matches what the case says in prose.
-		.refine((name) => name.trim() === name, { message: 'Seed folder name must be trimmed' })
+		.refine((name) => name.trim() === name, { error: 'Seed folder name must be trimmed' })
 		// `folderNameSchema` refuses it too, but name the reason: the list tool's
 		// `folderPath` splits on it, so a name with a slash could never be addressed.
 		.refine((name) => !name.includes('/'), {
-			message: 'Seed folder name cannot contain "/", the folderPath separator',
+			error: 'Seed folder name cannot contain "/", the folderPath separator',
 		})
 		.pipe(folderNameSchema),
 	/** The seed folder this one sits in. Omit for a root folder. */
@@ -4215,7 +4215,7 @@ export const instanceAiEvalSeedKnowledgeFileSchema = z
 			.string()
 			.max(255)
 			.refine((name) => isPlainFileName(name) && SEED_KNOWLEDGE_FILE_EXTENSION.test(name), {
-				message: 'must be a plain file name ending in .md, .txt or .csv',
+				error: 'must be a plain file name ending in .md, .txt or .csv',
 			}),
 		content: z
 			.string()
@@ -4223,7 +4223,7 @@ export const instanceAiEvalSeedKnowledgeFileSchema = z
 			.refine(
 				(content) => utf8ByteLength(content) <= INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 				{
-					message: `is larger than ${INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES / 1024} KB`,
+					error: `is larger than ${INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES / 1024} KB`,
 				},
 			),
 	})

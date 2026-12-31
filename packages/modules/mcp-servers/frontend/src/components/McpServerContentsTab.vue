@@ -360,19 +360,33 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 	];
 }
 
+function getAttachedSkills() {
+	return skillTools.value.flatMap(({ targetId, toolName }) =>
+		targetId ? [{ id: targetId, name: toolName }] : [],
+	);
+}
+
+async function removeSkill(skillId: string) {
+	const attached = skillTools.value.find(({ targetId }) => targetId === skillId);
+	if (attached) await onRemove(attached);
+}
+
 /**
  * Opens a skill in the skill editor of the shell, the same one as in the Skills hub. A broken
  * skill, or a skill the editor cannot load, opens in the dialog of the server, which can remove it.
  */
 async function openSkill(skill: McpServerToolResponse) {
 	const viewer = capabilityRegistry.tryUse(capabilities.skillViewer);
-	if (viewer && skill.targetId && !skill.brokenReason) {
+	const skillId = skill.targetId;
+	if (viewer && skillId && !skill.brokenReason) {
 		const opened = await viewer.open({
-			skillId: skill.targetId,
+			skillId,
 			signal: leftTab.signal,
 			...(canUpdate.value
 				? {
-						onRemove: async () => await onRemove(skill),
+						onRemove: async () => await removeSkill(skillId),
+						onAttach: addSkill,
+						getAttachedSkills,
 						removeLabel: i18n.baseText('mcpServers.skills.remove'),
 					}
 				: {}),
@@ -400,11 +414,9 @@ async function openSkillPicker() {
 				scope,
 			}));
 		},
-		getAttachedSkills: () =>
-			skillTools.value.flatMap(({ targetId, toolName }) =>
-				targetId ? [{ id: targetId, name: toolName }] : [],
-			),
+		getAttachedSkills,
 		onAttach: addSkill,
+		onRemove: removeSkill,
 	});
 }
 

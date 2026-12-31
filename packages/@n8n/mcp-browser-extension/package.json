@@ -30,7 +30,6 @@
     "@vitejs/plugin-vue": "catalog:frontend",
     "@vue/test-utils": "catalog:frontend",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",

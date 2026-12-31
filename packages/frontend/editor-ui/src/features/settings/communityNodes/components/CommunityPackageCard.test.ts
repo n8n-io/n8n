@@ -1,4 +1,5 @@
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { STORES } from '@n8n/stores';
@@ -44,9 +45,10 @@ const renderComponent = createComponentRenderer(CommunityPackageCard, {
 		stubs: {
 			ActionDropdown: {
 				props: ['items'],
+				emits: ['select'],
 				template:
 					'<div data-test-id="action-dropdown-stub">' +
-					'<span v-for="action in items" :key="action.id" :data-action-value="action.id">{{ action.label }}</span>' +
+					'<span v-for="action in items" :key="action.id" :data-action-value="action.id" @click="$emit(\'select\', action.id)">{{ action.label }}</span>' +
 					'</div>',
 			},
 		},
@@ -113,6 +115,28 @@ describe('CommunityPackageCard', () => {
 		await flushPromises();
 
 		expect(nodeTypesStore.getCommunityNodeAttributes).not.toHaveBeenCalled();
+	});
+
+	it('shows the installed version and opens the dialogs for update and uninstall', async () => {
+		setupPinia({ communityNodesEnabled: true, unverifiedCommunityNodesEnabled: true });
+		const uiStore = useUIStore();
+		const { getByText, getByRole } = renderComponent({
+			props: { communityPackage: { ...communityPackage, updateAvailable: '1.1.2' } },
+		});
+
+		expect(getByText('v1.0.0')).toBeInTheDocument();
+
+		await userEvent.click(getByRole('button', { name: 'Update' }));
+		expect(uiStore.openCommunityPackageUpdateConfirmModal).toHaveBeenCalledWith(
+			'n8n-nodes-test',
+			'instance settings',
+		);
+		expect(uiStore.openCommunityPackageUninstallConfirmModal).not.toHaveBeenCalled();
+
+		await userEvent.click(getByText('Uninstall package'));
+		expect(uiStore.openCommunityPackageUninstallConfirmModal).toHaveBeenCalledWith(
+			'n8n-nodes-test',
+		);
 	});
 
 	describe('uninstall action visibility', () => {

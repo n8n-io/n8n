@@ -44,7 +44,7 @@ export class DiscoverQueryPublicDto extends Z.class(
 	{
 		include: z
 			.enum(DISCOVER_INCLUDE_VALUES, {
-				message: `must be equal to one of the allowed values: ${DISCOVER_INCLUDE_VALUES.join(', ')}`,
+				error: `must be equal to one of the allowed values: ${DISCOVER_INCLUDE_VALUES.join(', ')}`,
 			})
 			.optional()
 			.meta(discoverQueryFieldDocs.include),

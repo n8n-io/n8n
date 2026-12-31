@@ -22,7 +22,7 @@ const catalogModelIdSchema = z
 	.regex(/^[a-z0-9-]+\/[A-Za-z0-9._:/-]+$/)
 	.max(200)
 	.refine((id) => isAiModelPriceProvider(id.slice(0, id.indexOf('/'))), {
-		message: 'Unsupported provider',
+		error: 'Unsupported provider',
 	});
 
 export class AiGatewayModelPricesQueryDto extends Z.class({
