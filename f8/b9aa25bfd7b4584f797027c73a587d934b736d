@@ -1,0 +1,20 @@
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatGuardrailStopCallout.test.ts
+  h_8a472ace01776f 1-41
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatMessageList.test.ts
+  h_8a472ace01776f 6-7,1706-1709,1713,1717-1719,1722,1724,1727,1742-1744
+packages/frontend/editor-ui/src/features/agents/components/AgentChatGuardrailStopCallout.vue
+  h_8a472ace01776f 6,9,14,39-51
+packages/frontend/editor-ui/src/features/agents/utils/guardrail-stop.ts
+  h_8a472ace01776f 104-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8b9aa25bfd7b4584f797027c73a587d934b736d",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
