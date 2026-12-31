@@ -11,7 +11,7 @@ import {
 	type SerializedSkillFiles,
 } from '../spec/serialized/skill-snapshot.schema';
 
-export async function readSnapshotFile<T>(
+async function readSnapshotFile<T>(
 	source: Pick<PackageReader, 'readFile'>,
 	path: string,
 	schema: z.ZodType<T>,

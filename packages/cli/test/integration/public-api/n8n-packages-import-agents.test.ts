@@ -63,7 +63,6 @@ import {
 import { streamToBuffer } from '@/modules/n8n-packages/__tests__/utils/tar-support';
 import { TarPackageWriter } from '@/modules/n8n-packages/io/tar/tar-package-writer';
 import { TarPackageReader } from '@/modules/n8n-packages/io/tar/tar-package-reader';
-import { parseSkillSnapshotPackage } from '@/modules/n8n-packages/engine/skill-snapshot-package-parser';
 import { N8nPackageParser } from '@/modules/n8n-packages/engine/n8n-package-parser';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { serializedAgentSchema } from '@/modules/n8n-packages/spec/serialized/agent.schema';
@@ -1172,10 +1171,11 @@ it.each([
 			await createSkillVersion(id, { ...content, instructions: 'Newer instructions.' });
 			const before = await readSkillTables();
 			const buffer = await download({ agentIds: [agent.id], versionPolicy });
-			const parsed = await parseSkillSnapshotPackage(
-				new TarPackageReader(buffer, new PackageImportConfig()),
-			);
-			expect(parsed.manifest.packageFormatVersion).toBe('1');
+			const reader = new TarPackageReader(buffer, new PackageImportConfig());
+			const parser = Container.get(N8nPackageParser);
+			const manifest = await parser.getManifest(reader);
+			const parsed = await parser.getAgentsAndSkills(reader, manifest);
+			expect(manifest.packageFormatVersion).toBe('1');
 			expect(parsed.skills).toEqual([
 				{
 					id,

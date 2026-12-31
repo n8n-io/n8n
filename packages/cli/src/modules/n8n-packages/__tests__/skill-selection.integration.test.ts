@@ -58,7 +58,6 @@ import type {
 	SerializedVersionedSkill,
 	SerializedSkillSnapshot,
 } from '../spec/serialized/skill-snapshot.schema';
-import { parseSkillSnapshotPackage } from '../engine/skill-snapshot-package-parser';
 
 mockInstance(TelemetryProxy);
 mockInstance(AgentUpdateBroadcaster);
@@ -211,6 +210,13 @@ function packaged(id = 'skill_one', scope: 'project' | 'instance' = 'project'): 
 	};
 }
 
+async function readExport(buffer: Buffer) {
+	const reader = new TarPackageReader(buffer, new PackageImportConfig());
+	const parser = Container.get(N8nPackageParser);
+	const manifest = await parser.getManifest(reader);
+	return { manifest, ...(await parser.getAgentsAndSkills(reader, manifest)) };
+}
+
 async function importSkills(
 	packageBuffer: Buffer,
 	overrides: Partial<Parameters<typeof importPackageRequest>[0]> = {},
@@ -310,9 +316,7 @@ it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 			...(mode === 'selected' ? { skillIds: [id] } : {}),
 		});
 		const buffer = await streamToBuffer(exported.stream);
-		const parsed = await parseSkillSnapshotPackage(
-			new TarPackageReader(buffer, new PackageImportConfig()),
-		);
+		const parsed = await readExport(buffer);
 		expect(parsed.skills).toHaveLength(1);
 		const skill = parsed.skills[0];
 		expect(skill.currentVersionId).toBe(
@@ -368,9 +372,7 @@ it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 			...(mode === 'selected' ? { skillIds: [id] } : {}),
 		});
 		const transferredBuffer = await streamToBuffer(transferred.stream);
-		const next = await parseSkillSnapshotPackage(
-			new TarPackageReader(transferredBuffer, new PackageImportConfig()),
-		);
+		const next = await readExport(transferredBuffer);
 		expect(next.skills).toEqual(parsed.skills);
 		expect(next.agents.map(({ config }) => config!.skills)).toEqual(
 			parsed.agents.map(({ config }) => config!.skills),
@@ -393,18 +395,10 @@ it('exports a pinned Agent draft as a follower of the latest version without pre
 
 	const exported = await service.exportPackage({ user: owner, agentIds: [agent.id] });
 
-	const reader = new TarPackageReader(
-		await streamToBuffer(exported.stream),
-		new PackageImportConfig(),
-	);
-	const parser = Container.get(N8nPackageParser);
-	const manifest = await parser.getManifest(reader);
+	const { manifest, agents, skills } = await readExport(await streamToBuffer(exported.stream));
 	expect(manifest.packageFormatVersion).toBe('1');
-	expect(await parser.getSkills(reader, manifest)).toMatchObject([
-		{ id, snapshots: [{ skill: { instructions: 'Version 2.' } }] },
-	]);
-	const [exportedAgent] = await parser.getAgents(reader);
-	expect(exportedAgent.config?.skills).toEqual([{ type: 'skill', id }]);
+	expect(skills).toMatchObject([{ id, snapshots: [{ skill: { instructions: 'Version 2.' } }] }]);
+	expect(agents[0].config?.skills).toEqual([{ type: 'skill', id }]);
 });
 
 it.each([true, false])(
@@ -486,8 +480,7 @@ it.each([
 			...(agent ? { agentIds: [agent.id] } : {}),
 		});
 		const buffer = await streamToBuffer(exported.stream);
-		const reader = new TarPackageReader(buffer, new PackageImportConfig());
-		const parsed = await parseSkillSnapshotPackage(reader);
+		const parsed = await readExport(buffer);
 		expect(parsed.skills[0].snapshots).toEqual([
 			{ versionId: expect.any(String), skill: saved, frontmatter: content.frontmatter },
 		]);
