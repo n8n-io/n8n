@@ -25,6 +25,37 @@ describe('N8nV2 skill operations', () => {
 
 	harness.setupTest(
 		testData(
+			'should send a null project ID on create when the Project ID option is empty',
+			{
+				resource: 'skill',
+				operation: 'createSkill',
+				name: skill.name,
+				description: skill.description,
+				instructions: skill.instructions,
+				scope: 'instance',
+				options: { projectId: '' },
+			},
+			[
+				{
+					method: 'post',
+					path: '/skills',
+					requestBody: {
+						name: skill.name,
+						description: skill.description,
+						instructions: skill.instructions,
+						scope: 'instance',
+						projectId: null,
+					},
+					statusCode: 201,
+					responseBody: { id: 'skill1', scope: 'instance', projectId: null },
+				},
+			],
+			[{ id: 'skill1', scope: 'instance', projectId: null }],
+		),
+	);
+
+	harness.setupTest(
+		testData(
 			'should send a null project ID when Project ID is empty',
 			{ ...parameters, scope: 'instance' },
 			[

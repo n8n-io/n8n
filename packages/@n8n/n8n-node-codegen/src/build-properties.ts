@@ -119,7 +119,10 @@ function fieldOf({ schema, location, required }: ApiParameter): Field {
 			return {
 				type: 'string',
 				default: typeof schema.default === 'string' ? schema.default : '',
-				value: required && schema.nullable === true ? '={{ $value || null }}' : undefined,
+				value:
+					schema.nullable === true && (required || Number(schema.minLength) >= 1)
+						? '={{ $value || null }}'
+						: undefined,
 			};
 		case 'integer':
 		case 'number':

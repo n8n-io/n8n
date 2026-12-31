@@ -261,7 +261,8 @@ export const properties: INodeProperties[] = [
 				routing: {
 					send: {
 						type: "body",
-						property: "projectId"
+						property: "projectId",
+						value: "={{ $value || null }}"
 					}
 				}
 			},
