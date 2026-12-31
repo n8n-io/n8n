@@ -1310,6 +1310,7 @@ export {
 export {
 	AGENT_SAFE_TESTING_FLAG,
 	AGENT_SAFE_TESTING_TEST_VARIANT,
+	isAgentSafeTestingEnabled,
 	AGENT_TEST_CHAT_SIMULATOR_FLAG,
 	testChatSimulatorSchema,
 	type TestChatSimulator,

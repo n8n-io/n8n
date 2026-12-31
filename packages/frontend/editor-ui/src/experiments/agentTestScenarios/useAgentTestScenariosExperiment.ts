@@ -14,7 +14,7 @@ export function useAgentTestScenariosExperiment() {
 		),
 	);
 
-	// Test scenarios yield to safe testing when the user is in its `test` variant.
+	// Test scenarios yield to safe testing when it is on for the user.
 	const isSafeTestingActive = useAgentSafeTestingFlag();
 
 	const shouldShow = computed(() => isEnabled.value && !isSafeTestingActive.value);
