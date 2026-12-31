@@ -120,6 +120,45 @@ const communityPackageField: Partial<INodeProperties> = {
 
 const customFieldsExclude = 'Custom fields are behind a feature flag; node support comes later';
 
+const roleField = (typeOptions: INodeProperties['typeOptions']): Partial<INodeProperties> => ({
+	displayName: 'Role Name or ID',
+	type: 'options',
+	typeOptions,
+	default: '',
+	description:
+		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+});
+
+const customRoleField = roleField({ loadOptionsMethod: 'getCustomRoles' });
+
+const roleScopesField = (typeParameter: string): Partial<INodeProperties> => ({
+	displayName: 'Scope Names or IDs',
+	type: 'multiOptions',
+	typeOptions: {
+		loadOptionsMethod: 'getRoleScopes',
+		loadOptionsDependsOn: [typeParameter],
+	},
+	default: [],
+	description:
+		'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+});
+
+const teamProjectsField: Partial<INodeProperties> = {
+	displayName: 'Project Names or IDs',
+	type: 'multiOptions',
+	typeOptions: { loadOptionsMethod: 'getTeamProjects' },
+	default: [],
+	description:
+		'Choose from the list, or specify IDs using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+};
+
+// In a text field, the editor changes a text with double braces to an n8n expression. Then the node
+// would evaluate $claims, but only the instance can evaluate it, at sign-in.
+const claimExpressionField: Partial<INodeProperties> = {
+	typeOptions: { editor: 'jsEditor', rows: 2 },
+	hint: "Keep the double braces, for example {{ $claims.groups.includes('admins') }}",
+};
+
 interface Overrides {
 	'*'?: { fields: Fields };
 	[operationId: string]:
@@ -349,17 +388,64 @@ export const overrides = {
 	updatePromotionProvider: { exclude: 'Beta API' },
 	updatePromotionSettings: { exclude: 'Beta API' },
 
-	createRole: { exclude: 'Not reviewed yet' },
-	deleteRole: { exclude: 'Not reviewed yet' },
-	getAllRoles: { exclude: 'Not reviewed yet' },
-	getRole: { exclude: 'Not reviewed yet' },
-	updateRole: { exclude: 'Not reviewed yet' },
+	createRole: { fields: { scopes: { ...roleScopesField('roleType'), required: false } } },
+	deleteRole: {
+		fields: {
+			roleSlug: customRoleField,
+			reassignRoleSlug: {
+				...globalRoleField,
+				displayName: 'Reassign Users to Role Name or ID',
+				hint: 'Only for a global role. The API key also needs the user:changeRole scope.',
+			},
+		},
+	},
+	getAllRoles: {
+		default: true,
+		fields: { withUsageCount: { default: true } },
+	},
+	getRole: {
+		fields: {
+			roleSlug: roleField({ loadOptionsMethod: 'getAllRoles' }),
+			withUsageCount: { default: true },
+		},
+	},
+	updateRole: {
+		fields: {
+			roleSlug: customRoleField,
+			description: { required: false, hint: 'Leave empty to remove the current description' },
+			scopes: {
+				...roleScopesField('roleSlug'),
+				hint: 'Replaces all scopes of the role',
+			},
+		},
+	},
 
-	createRoleMappingRule: { exclude: 'Not reviewed yet' },
-	deleteRoleMappingRule: { exclude: 'Not reviewed yet' },
-	getRoleMappingRules: { exclude: 'Not reviewed yet' },
-	moveRoleMappingRule: { exclude: 'Not reviewed yet' },
-	updateRoleMappingRule: { exclude: 'Not reviewed yet' },
+	createRoleMappingRule: {
+		topLevel: ['projectIds'],
+		fields: {
+			expression: claimExpressionField,
+			role: roleField({
+				loadOptionsMethod: 'getRoleMappingRuleRoles',
+				loadOptionsDependsOn: ['type'],
+			}),
+			projectIds: {
+				...teamProjectsField,
+				required: true,
+				displayOptions: { show: { type: ['project'] } },
+			},
+		},
+	},
+	getRoleMappingRules: { default: true, fields: { type: { default: 'instance' } } },
+	updateRoleMappingRule: {
+		fields: {
+			expression: claimExpressionField,
+			role: roleField({ loadOptionsMethod: 'getRoleMappingRuleRoles' }),
+			projectIds: {
+				...teamProjectsField,
+				hint: 'Only for a project rule. Replaces all projects of the rule.',
+			},
+		},
+	},
 
 	getSecurityPolicy: { default: true },
 	updateSecurityPolicy: {
