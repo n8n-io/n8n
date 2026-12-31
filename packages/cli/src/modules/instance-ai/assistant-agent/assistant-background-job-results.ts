@@ -1,5 +1,5 @@
 import { wrapUntrustedData } from '@n8n/agents';
-import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from '@n8n/instance-ai';
+import { CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH } from '@n8n/instance-ai';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
 import type {
@@ -173,10 +173,10 @@ export function loginResultLines(logins: SystemAgentCloudBrowserLoginResult[]): 
 
 function reportLines(report: string | null, role: string): string[] {
 	const text = sanitisePromptText(scrubSecretsInText(report ?? ''), Number.POSITIVE_INFINITY);
-	const lines = [wrapUntrustedData(text.slice(0, CLOUD_BROWSER_SUMMARY_MAX_LENGTH), role)];
-	if (text.length > CLOUD_BROWSER_SUMMARY_MAX_LENGTH) {
+	const lines = [wrapUntrustedData(text.slice(0, CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH), role)];
+	if (text.length > CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH) {
 		lines.push(
-			`The report was cut after ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} of its ${text.length} characters. Tell the user that the end is missing.`,
+			`The report was cut after ${CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH} of its ${text.length} characters. Tell the user that the end is missing.`,
 		);
 	}
 	return lines;
