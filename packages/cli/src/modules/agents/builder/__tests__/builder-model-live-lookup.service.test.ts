@@ -8,6 +8,7 @@ import { mock } from 'vitest-mock-extended';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsHelper } from '@/credentials-helper';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import type { AzureFoundryDeploymentsService } from '../../azure-foundry-deployments.service';
 import { BuilderModelLiveLookupService } from '../builder-model-live-lookup.service';
@@ -45,6 +46,8 @@ function makeService() {
 	outboundHttp.transport.mockReturnValue(transport);
 	const aiGatewayService = mock<AiGatewayService>();
 	const azureFoundryDeploymentsService = mock<AzureFoundryDeploymentsService>();
+	const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+	sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 
 	const service = new BuilderModelLiveLookupService(
 		credentialsService,
@@ -52,6 +55,7 @@ function makeService() {
 		outboundHttp,
 		aiGatewayService,
 		azureFoundryDeploymentsService,
+		sharedPersonalCredentialsFlagGate,
 	);
 	return {
 		service,
@@ -60,6 +64,7 @@ function makeService() {
 		fetch,
 		aiGatewayService,
 		azureFoundryDeploymentsService,
+		sharedPersonalCredentialsFlagGate,
 	};
 }
 

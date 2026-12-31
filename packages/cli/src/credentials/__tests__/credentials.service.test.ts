@@ -77,6 +77,7 @@ import * as checkAccess from '@/permissions.ee/check-access';
 import type { CredentialsTester } from '@/services/credentials-tester.service';
 import type { OwnershipService } from '@/services/ownership.service';
 import type { ProjectService } from '@/services/project.service.ee';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { mockExistingCredential } from './credentials.test-data';
 
@@ -146,6 +147,7 @@ describe('CredentialsService', () => {
 	const policyEnforcementService = mock<PolicyEnforcementService>();
 	const cleared = mock<PolicyCleared<'credentialSave'>>();
 	const credentialRestrictions = mock<CredentialRestrictionsProviderProxy>();
+	const sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
 
 	const service = new CredentialsService(
 		credentialsRepository,
@@ -175,6 +177,7 @@ describe('CredentialsService', () => {
 		policyEnforcementService,
 		mock(), // credentialsPermissionChecker
 		credentialRestrictions,
+		sharedPersonalCredentialsFlagGate,
 	);
 
 	beforeEach(() => {
@@ -4260,6 +4263,7 @@ describe('CredentialsService', () => {
 			beforeEach(() => {
 				projectService.getPersonalProject.mockResolvedValue(personalProject);
 				credentialsRepository.findAllCredentialsForWorkflow.mockResolvedValue([]);
+				sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 			});
 
 			it('includes the credential via the personal route when the user works in the project', async () => {
@@ -4371,6 +4375,18 @@ describe('CredentialsService', () => {
 					service.findPersonalRouteCredentials('user-1', personalProject.id, ['cred-personal']),
 				).resolves.toEqual([]);
 
+				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
+				expect(credentialsRepository.getManyByIds).not.toHaveBeenCalled();
+			});
+
+			it('returns empty in findPersonalRouteCredentials while the shared personal credentials flag is off', async () => {
+				sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(false);
+
+				await expect(
+					service.findPersonalRouteCredentials('user-1', 'team-project', ['cred-personal']),
+				).resolves.toEqual([]);
+
+				expect(userRepository.findOne).not.toHaveBeenCalled();
 				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
 				expect(credentialsRepository.getManyByIds).not.toHaveBeenCalled();
 			});

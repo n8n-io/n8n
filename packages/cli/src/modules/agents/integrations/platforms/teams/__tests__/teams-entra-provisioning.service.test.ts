@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsFinderService, UrlService } from '@n8n/backend-services';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { BadRequestError } from '@n8n/errors';
 
 import { TeamsEntraProvisioningService } from '../teams-entra-provisioning.service';
@@ -43,6 +44,7 @@ describe('TeamsEntraProvisioningService', () => {
 	let credentialsService: ReturnType<typeof mock<CredentialsService>>;
 	let credentialsFinderService: ReturnType<typeof mock<CredentialsFinderService>>;
 	let urlService: ReturnType<typeof mock<UrlService>>;
+	let sharedPersonalCredentialsFlagGate: ReturnType<typeof mock<SharedPersonalCredentialsFlagGate>>;
 	let service: TeamsEntraProvisioningService;
 
 	/** Routes each Graph call by method and path, so tests state only what differs. */
@@ -84,12 +86,15 @@ describe('TeamsEntraProvisioningService', () => {
 		credentialsFinderService = mock<CredentialsFinderService>();
 		urlService = mock<UrlService>();
 		urlService.getInstanceBaseUrl.mockReturnValue('https://n8n.example.com');
+		sharedPersonalCredentialsFlagGate = mock<SharedPersonalCredentialsFlagGate>();
+		sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 		service = new TeamsEntraProvisioningService(
 			graph,
 			tokens,
 			credentialsService,
 			credentialsFinderService,
 			urlService,
+			sharedPersonalCredentialsFlagGate,
 		);
 
 		tokens.acquire.mockResolvedValue('graph-token');

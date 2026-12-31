@@ -19,6 +19,7 @@ import { createAgent as createTestAgent } from '@test-integration/db/agents';
 
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import type { TagService } from '@/services/tag.service';
 import { AgentConfigPreparationService } from '@/modules/agents/agent-config-preparation.service';
 import { AgentConfigService } from '@/modules/agents/agent-config.service';
@@ -56,6 +57,12 @@ const writingSkill = {
 	description: 'Write notes',
 	instructions: 'Use short sentences',
 };
+
+function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+	const gate = mock<SharedPersonalCredentialsFlagGate>();
+	gate.isEnabled.mockResolvedValue(true);
+	return gate;
+}
 
 describe('AgentRepository', () => {
 	let agentRepo: AgentRepository;
@@ -219,6 +226,7 @@ describe('AgentRepository', () => {
 					mock<CredentialsFinderService>({
 						findCredentialForUser: async (id: string) => ({ id }) as never,
 					}),
+					enabledSharedPersonalCredentialsFlagGate(),
 				),
 				completion,
 				mock<AgentSetupCompletionService>(),
@@ -325,6 +333,7 @@ describe('AgentRepository', () => {
 					mock<CredentialsFinderService>({
 						findCredentialForUser: async (id: string) => ({ id }) as never,
 					}),
+					enabledSharedPersonalCredentialsFlagGate(),
 				),
 				setup,
 				transactionRunner,

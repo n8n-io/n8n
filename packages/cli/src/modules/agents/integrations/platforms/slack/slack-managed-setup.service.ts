@@ -21,6 +21,7 @@ import { CredentialsFinderService, CacheService } from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 
 import { SlackMethodsService } from './slack-methods.service';
@@ -159,6 +160,7 @@ export class SlackManagedSetupService {
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly agentRepository: AgentRepository,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	isSetupAvailable(): boolean {
@@ -186,7 +188,14 @@ export class SlackManagedSetupService {
 		const integrations = agent?.integrations ?? [];
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			options.user,
-			{ projectId: options.projectId, excludeResolvable: true },
+			{
+				projectId: options.projectId,
+				excludeResolvable: true,
+				// The personal route stays closed while the feature flag is off.
+				...((await this.sharedPersonalCredentialsFlagGate.isEnabled())
+					? {}
+					: { excludePersonalRoute: true }),
+			},
 		);
 		const managerCredentials: SlackManagerCredentialSummary[] = [];
 
@@ -546,7 +555,14 @@ export class SlackManagedSetupService {
 	): Promise<ManagerCredentialContext> {
 		const usableCredentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			user,
-			{ projectId, excludeResolvable: true },
+			{
+				projectId,
+				excludeResolvable: true,
+				// The personal route stays closed while the feature flag is off.
+				...((await this.sharedPersonalCredentialsFlagGate.isEnabled())
+					? {}
+					: { excludePersonalRoute: true }),
+			},
 		);
 		if (
 			!usableCredentials.some(

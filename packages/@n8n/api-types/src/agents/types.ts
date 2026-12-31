@@ -924,6 +924,12 @@ export const AGENTS_GOAL_BASED_RUNS_FLAG = '161_agents_goal_based_runs';
  * Instance-level PostHog flag for agent approvals (human review).
  */
 export const AGENTS_APPROVALS_FLAG = '164_agents_approvals';
+/**
+ * Instance-level PostHog flag for shared personal credential support in
+ * project agents. Off: agents cannot select or run personal-route credentials.
+ * Temporary flag till ACL is implemented and enabled.
+ */
+export const AGENTS_SHARED_PERSONAL_CREDENTIALS_FLAG = '179_agents_shared_personal_credentials';
 /** Fixed tool names for the implicit in-app chat integration (no credential suffixes). */
 export const N8N_CHAT_ACTION_TOOL_NAME = 'chat_action' as const;
 export const N8N_CHAT_CONTEXT_TOOL_NAME = 'chat_context' as const;

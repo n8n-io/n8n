@@ -6,6 +6,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 
@@ -17,10 +18,12 @@ vi.mock('@/workflow-execute-additional-data', () => ({
 }));
 
 const credentialsHelper = mockInstance(CredentialsHelper);
+const sharedPersonalCredentialsFlagGate = mockInstance(SharedPersonalCredentialsFlagGate);
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	getBaseMock.mockResolvedValue(additionalData);
+	sharedPersonalCredentialsFlagGate.isEnabled.mockResolvedValue(true);
 });
 
 function credential(overrides: Partial<CredentialsEntity>): CredentialsEntity {

@@ -4,6 +4,7 @@ import { Service } from '@n8n/di';
 import { CredentialsHelper } from '@/credentials-helper';
 import { CredentialsService } from '@/credentials/credentials.service';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 
@@ -25,6 +26,7 @@ export class AgentCredentialLookupService {
 	constructor(
 		private readonly credentialsService: CredentialsService,
 		private readonly credentialsHelper: CredentialsHelper,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	/**
@@ -38,6 +40,10 @@ export class AgentCredentialLookupService {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
 			excludeResolvable: true,
+			// The personal route stays closed while the feature flag is off.
+			...((await this.sharedPersonalCredentialsFlagGate.isEnabled())
+				? {}
+				: { excludePersonalRoute: true }),
 		});
 		const credential = usable.find((item) => item.id === credentialId);
 		if (!credential || credential.type !== expectedType) return null;

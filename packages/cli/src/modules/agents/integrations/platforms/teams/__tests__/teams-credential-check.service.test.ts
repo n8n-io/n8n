@@ -5,6 +5,7 @@ import type { OutboundHttp } from '@n8n/backend-network';
 
 import type { CredentialsHelper } from '@/credentials-helper';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import { AgentCredentialLookupService } from '../../../agent-credential-lookup.service';
 import { TeamsCredentialCheckService } from '../teams-credential-check.service';
@@ -20,6 +21,12 @@ const CLIENT_ID = '11111111-2222-3333-4444-555555555555';
 const TENANT_ID = '99999999-8888-7777-6666-555555555555';
 
 const user = mock<User>({ id: 'user-1' });
+
+function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+	const gate = mock<SharedPersonalCredentialsFlagGate>();
+	gate.isEnabled.mockResolvedValue(true);
+	return gate;
+}
 
 const workingCredential = {
 	tenantId: TENANT_ID,
@@ -57,7 +64,11 @@ describe('TeamsCredentialCheckService', () => {
 		const outboundHttp = mock<OutboundHttp>();
 		outboundHttp.requests.mockReturnValue(mock({ request }) as never);
 		service = new TeamsCredentialCheckService(
-			new AgentCredentialLookupService(credentialsService, credentialsHelper),
+			new AgentCredentialLookupService(
+				credentialsService,
+				credentialsHelper,
+				enabledSharedPersonalCredentialsFlagGate(),
+			),
 			outboundHttp,
 			mock<Logger>(),
 		);

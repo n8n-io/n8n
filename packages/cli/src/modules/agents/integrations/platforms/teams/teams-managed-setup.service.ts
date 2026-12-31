@@ -15,6 +15,7 @@ import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { ExternalHooks } from '@/external-hooks';
 import { OauthService, OauthVersion } from '@/oauth/oauth.service';
 import { NamingService } from '@/services/naming.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { BadRequestError } from '@n8n/errors';
 
 import { stringProperty } from '../../integration-helpers';
@@ -94,6 +95,7 @@ export class TeamsManagedSetupService {
 		private readonly oauthService: OauthService,
 		private readonly namingService: NamingService,
 		private readonly externalHooks: ExternalHooks,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	/**
@@ -169,7 +171,14 @@ export class TeamsManagedSetupService {
 
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(
 			options.user,
-			{ projectId: options.projectId, excludeResolvable: true },
+			{
+				projectId: options.projectId,
+				excludeResolvable: true,
+				// The personal route stays closed while the feature flag is off.
+				...((await this.sharedPersonalCredentialsFlagGate.isEnabled())
+					? {}
+					: { excludePersonalRoute: true }),
+			},
 		);
 
 		const managerCredentials: TeamsManagerCredentialSummary[] = [];

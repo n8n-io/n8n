@@ -47,6 +47,7 @@ import { listQueryMiddleware } from '@/middlewares';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { CredentialRequest } from '@/requests';
 import { NamingService } from '@/services/naming.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { UserManagementMailer } from '@/user-management/email';
 import * as utils from '@/utils';
 
@@ -69,6 +70,7 @@ export class CredentialsController {
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly connectionStatusProxy: CredentialConnectionStatusProxy,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	// oxlint-disable-next-line typescript/no-deprecated
@@ -135,6 +137,10 @@ export class CredentialsController {
 		const options = {
 			...scope,
 			excludeResolvable: forAgent === 'true',
+			// Agents use personal-route credentials only while the feature flag allows it.
+			...(forAgent === 'true' && !(await this.sharedPersonalCredentialsFlagGate.isEnabled())
+				? { excludePersonalRoute: true }
+				: {}),
 		};
 		return forAssistant === 'true'
 			? await this.credentialsService.getCredentialsAUserCanUseThemselves(req.user, options)

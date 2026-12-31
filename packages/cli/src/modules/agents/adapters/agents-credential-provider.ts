@@ -14,6 +14,7 @@ import type { ICredentialDataDecryptedObject, McpAiGatewayCredentialType } from 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import type {
 	AiGatewayModelCredentialResolver,
@@ -276,9 +277,14 @@ export class AgentsCredentialProvider
 		if (!this.user) return [];
 		// Project, global, and personal-route credentials this user can use here.
 		// A credential the project carries but this user cannot read is excluded.
+		// The personal route stays closed while the feature flag is off.
+		const sharedPersonalCredentialsEnabled = await Container.get(
+			SharedPersonalCredentialsFlagGate,
+		).isEnabled();
 		return await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(this.user, {
 			projectId: this.projectId,
 			excludeResolvable: true,
+			...(sharedPersonalCredentialsEnabled ? {} : { excludePersonalRoute: true }),
 		});
 	}
 

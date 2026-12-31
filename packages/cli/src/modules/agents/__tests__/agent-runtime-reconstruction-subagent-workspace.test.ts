@@ -12,6 +12,7 @@ import type { EphemeralNodeExecutor } from '@/node-execution';
 import type { OauthService } from '@/oauth/oauth.service';
 import type { AiService } from '@/services/ai.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/test-utils/knowledge-availability.service';
 import type { WorkflowRepository } from '@n8n/db';
@@ -92,9 +93,16 @@ function makeService(sandboxFilesEnabled = true) {
 		}),
 		mock<WorkflowsInSkillsFlagGate>(),
 		mock<KnowledgeStorageUsageService>(),
+		enabledSharedPersonalCredentialsFlagGate(),
 	);
 
 	return { service, workspaceService };
+}
+
+function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+	const gate = mock<SharedPersonalCredentialsFlagGate>();
+	gate.isEnabled.mockResolvedValue(true);
+	return gate;
 }
 
 async function reconstructSubAgent(

@@ -3,6 +3,7 @@ import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import type { BuiltTool, InterruptibleToolContext, Tool } from '@n8n/agents';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { FolderService } from '@/services/folder.service';
+import type { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import type { AgentPublishHistoryRepository } from '../repositories/agent-publish-history.repository';
 import { SlackIntegration } from '../integrations/platforms/slack/slack-integration';
 import { N8nChatIntegration } from '../integrations/platforms/n8n-chat/n8n-chat-integration';
@@ -181,7 +182,14 @@ function makeRuntimeReconstructionService(
 		mock<AgentSandboxFilesService>(),
 		mock<WorkflowsInSkillsFlagGate>(),
 		mock<KnowledgeStorageUsageService>(),
+		enabledSharedPersonalCredentialsFlagGate(),
 	);
+}
+
+function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+	const gate = mock<SharedPersonalCredentialsFlagGate>();
+	gate.isEnabled.mockResolvedValue(true);
+	return gate;
 }
 
 function makeTaskSnapshot(overrides: Partial<AgentTaskSnapshot> = {}): AgentTaskSnapshot {
@@ -329,6 +337,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 				mock<CredentialsFinderService>({
 					findCredentialForUser: async (id: string) => ({ id }) as never,
 				}),
+				enabledSharedPersonalCredentialsFlagGate(),
 			),
 			mock<AgentSetupCompletionService>(),
 			transactionRunner,

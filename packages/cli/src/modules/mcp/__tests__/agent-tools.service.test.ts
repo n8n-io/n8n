@@ -81,6 +81,7 @@ import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtim
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import type { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
 import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import type { RegisterToolFn } from '@/modules/mcp/mcp.types';
 import { OauthService } from '@/oauth/oauth.service';
@@ -183,6 +184,14 @@ describe('McpAgentToolsService', () => {
 	const slackManualSetup = mockInstance(SlackManualSetupService);
 	const credentialsFinderService = mockInstance(CredentialsFinderService);
 	const gatewayActionsFlagGate = mockInstance(GatewayActionsFlagGate);
+	const sharedPersonalCredentialsFlagGateMock = mockInstance(SharedPersonalCredentialsFlagGate);
+
+	function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+		const gate = mock<SharedPersonalCredentialsFlagGate>();
+		gate.isEnabled.mockResolvedValue(true);
+		return gate;
+	}
+
 	const slackManifest = {
 		settings: {
 			event_subscriptions: {
@@ -228,6 +237,7 @@ describe('McpAgentToolsService', () => {
 		vi.clearAllMocks();
 		userHasScopesMock.mockResolvedValue(true);
 		gatewayActionsFlagGate.isEnabled.mockResolvedValue(false);
+		sharedPersonalCredentialsFlagGateMock.isEnabled.mockResolvedValue(true);
 		agentsService.findByIdForUser.mockResolvedValue(agentEntity());
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([] as never);
 		urlService.getInstanceBaseUrl.mockReturnValue('https://n8n.test');
@@ -313,6 +323,7 @@ describe('McpAgentToolsService', () => {
 				mock<CredentialsFinderService>({
 					findCredentialForUser: async (id: string) => ({ id }) as never,
 				}),
+				enabledSharedPersonalCredentialsFlagGate(),
 			),
 			mock<AgentSetupCompletionService>(),
 			transactionRunner,

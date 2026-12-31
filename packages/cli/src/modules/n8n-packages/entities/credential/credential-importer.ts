@@ -12,6 +12,7 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialTypes } from '@/credential-types';
 import { getExternalSecretExpressionPaths } from '@/credentials/external-secrets.utils';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 
 import {
 	credentialDiffers,
@@ -53,6 +54,7 @@ export class CredentialImporter {
 		private readonly eventService: EventService,
 		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly credentialTypes: CredentialTypes,
+		private readonly sharedPersonalCredentialsFlagGate: SharedPersonalCredentialsFlagGate,
 	) {}
 
 	/**
@@ -76,6 +78,8 @@ export class CredentialImporter {
 						user: context.user,
 						credentialBindings: request.credentialBindings,
 						excludePersonalRoute: request.personalRoute === 'exclude',
+						excludePersonalRouteForAgents:
+							!(await this.sharedPersonalCredentialsFlagGate.isEnabled()),
 					}),
 			),
 		);

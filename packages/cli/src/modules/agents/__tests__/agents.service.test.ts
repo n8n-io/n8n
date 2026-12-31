@@ -65,6 +65,7 @@ import type { AgentTaskRepository } from '../repositories/agent-task.repository'
 import type { AgentRepository } from '../repositories/agent.repository';
 import type { SubAgentCleanupService } from '../sub-agents/sub-agent-cleanup.service';
 import type { CredentialsService } from '@/credentials/credentials.service';
+import { SharedPersonalCredentialsFlagGate } from '@/services/shared-personal-credentials-flag-gate';
 import type { TagService } from '@/services/tag.service';
 import type { AgentPolicyService } from '../agent-policy.service';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
@@ -83,6 +84,12 @@ const projectId = 'project-1';
 function mockCreateReturning(agentRepository: MockProxy<AgentRepository>, entity: Agent) {
 	agentRepository.create.mockImplementation(((fields: Partial<Agent>) =>
 		Object.assign(entity, fields)) as never);
+}
+
+function enabledSharedPersonalCredentialsFlagGate(): SharedPersonalCredentialsFlagGate {
+	const gate = mock<SharedPersonalCredentialsFlagGate>();
+	gate.isEnabled.mockResolvedValue(true);
+	return gate;
 }
 
 function makeAgent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
@@ -156,7 +163,11 @@ function makeService() {
 		skillRefs,
 		agentPolicyService,
 		credentialsFinderService,
+		enabledSharedPersonalCredentialsFlagGate(),
 	);
+	// `createAgentCredentialProvider` builds the provider with `new`; it reads
+	// the gate from the container.
+	Container.set(SharedPersonalCredentialsFlagGate, enabledSharedPersonalCredentialsFlagGate());
 
 	agentsSettingsService.getEnabled.mockResolvedValue(true);
 	agentRepository.findByIdsAndProjectId.mockResolvedValue([]);
