@@ -282,12 +282,15 @@ export function useQualityModels(options: {
 		}),
 	);
 
-	/** The model of now, from the baseline of the newest comparison that has a result. */
+	/**
+	 * The model of now, from the baseline of the newest comparison that has a result. A baseline with
+	 * a known success rate wins over a newer one without.
+	 */
 	const nowNumbers = computed<ModelNumbers | null>(() => {
-		for (const row of [...tried.value].reverse()) {
-			if (row.hasResult && row.baselineNumbers) return row.baselineNumbers;
-		}
-		return null;
+		const baselines = [...tried.value]
+			.reverse()
+			.flatMap((row) => (row.hasResult && row.baselineNumbers ? [row.baselineNumbers] : []));
+		return baselines.find(({ total }) => total > 0) ?? baselines[0] ?? null;
 	});
 
 	/** The models that the picker offers: those with a credential that have no row and are not now. */

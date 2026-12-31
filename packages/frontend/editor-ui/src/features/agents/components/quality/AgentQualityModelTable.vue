@@ -47,6 +47,8 @@ export interface ModelTableRow {
 	summary?: string;
 	/** The model opens the model's page. */
 	openable?: boolean;
+	/** `false` hides Apply to draft. */
+	canApply?: boolean;
 	removable?: boolean;
 	/** The model replays its examples: a short note under the label. */
 	running?: string;
@@ -411,6 +413,7 @@ function formatDelta(delta: LandingDelta | null): string {
 												>{{ i18n.baseText('agentQuality.models.keepCurrent') }}</N8nButton
 											>
 											<N8nButton
+												v-if="row.canApply !== false"
 												variant="solid"
 												size="small"
 												:aria-label="

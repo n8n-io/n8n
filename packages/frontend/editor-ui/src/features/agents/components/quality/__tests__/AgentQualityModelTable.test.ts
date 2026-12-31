@@ -49,6 +49,15 @@ describe('AgentQualityModelTable decisions', () => {
 		expect(queryByTestId('agent-quality-keep-current')).not.toBeInTheDocument();
 	});
 
+	it('hides Apply on a row that cannot be applied, and keeps View details', () => {
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: { rows: [row({ canApply: false })] },
+		});
+
+		expect(queryByTestId('agent-quality-use')).not.toBeInTheDocument();
+		expect(getByTestId('agent-quality-model-details')).toBeInTheDocument();
+	});
+
 	it('shows Undo instead of Apply and Keep on a dismissed row', async () => {
 		const user = userEvent.setup();
 		const { getByTestId, queryByTestId, emitted } = renderComponent({

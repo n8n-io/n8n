@@ -55,14 +55,38 @@ describe('parseModelKey', () => {
 });
 
 describe('numbersOf', () => {
-	const base = { achieved: 3, graded: 4, meanCostUsd: 0.12, meanLatencyMs: 5000 };
+	const base = { runs: 4, achieved: 3, graded: 4, meanCostUsd: 0.12, meanLatencyMs: 5000 };
 
 	it('maps the achieved and finished runs and the means', () => {
 		expect(numbersOf(base)).toEqual({ reached: 3, total: 4, costUsd: 0.12, durationMs: 5000 });
 	});
 
 	it('gives null when no run finished', () => {
-		expect(numbersOf({ ...base, graded: 0 })).toBeNull();
+		const aggregate = { ...base, runs: 0, achieved: 0, graded: 0 };
+		expect(numbersOf({ ...aggregate, meanCostUsd: null, meanLatencyMs: null })).toBeNull();
+	});
+
+	it('keeps a row without numbers to show when all runs failed in setup', () => {
+		const aggregate = { ...base, achieved: 0, graded: 0 };
+		expect(numbersOf({ ...aggregate, meanCostUsd: null, meanLatencyMs: null })).toEqual({
+			reached: 0,
+			total: 0,
+			costUsd: null,
+			durationMs: null,
+		});
+	});
+
+	it('keeps the cost and the time when all runs are inconclusive', () => {
+		expect(numbersOf({ ...base, achieved: 0, graded: 0 })).toEqual({
+			reached: 0,
+			total: 0,
+			costUsd: 0.12,
+			durationMs: 5000,
+		});
+	});
+
+	it('counts only the graded runs of a mix', () => {
+		expect(numbersOf({ ...base, achieved: 1, graded: 2 })).toMatchObject({ reached: 1, total: 2 });
 	});
 
 	it.each([

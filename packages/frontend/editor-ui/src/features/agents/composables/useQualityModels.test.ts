@@ -397,6 +397,34 @@ describe('useQualityModels', () => {
 		scope.stop();
 	});
 
+	it('keeps the result of a model with no graded run, and the older rate of now', async () => {
+		const otherKey = 'google/gemini@cred-3';
+		const ungraded = (modelKey: string, isBaseline: boolean) => ({
+			...aggregate(modelKey, isBaseline, 0, 0.1),
+			graded: 0,
+		});
+		state.summaries = [
+			summary('cmp-2', { createdAt: '2027-01-02T00:00:00.000Z', modelKeys: [otherKey] }),
+			summary('cmp-1'),
+		];
+		state.reports = {
+			'cmp-1': report('cmp-1'),
+			'cmp-2': report('cmp-2', {
+				models: [ungraded(NOW_KEY, true), ungraded(otherKey, false)] as never,
+			}),
+		};
+
+		const { tried, nowNumbers, scope } = setup();
+		await flushPromises();
+
+		expect(tried.value.find(({ modelKey }) => modelKey === otherKey)).toMatchObject({
+			hasResult: true,
+			numbers: { reached: 0, total: 0, costUsd: 0.1, durationMs: 4000 },
+		});
+		expect(nowNumbers.value).toMatchObject({ reached: 3, total: 4 });
+		scope.stop();
+	});
+
 	it('keeps a row that has a result when the cost of its model is unknown', async () => {
 		state.summaries = [summary('cmp-1')];
 		state.reports = {
