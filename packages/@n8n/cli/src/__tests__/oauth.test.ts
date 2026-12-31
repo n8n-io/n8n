@@ -39,6 +39,11 @@ vi.mock('node:readline', () => ({
 	}),
 }));
 
+vi.mock('node:os', async (importOriginal) => ({
+	...(await importOriginal<typeof import('node:os')>()),
+	hostname: () => 'work-laptop.local',
+}));
+
 vi.mock('../oauth/open-browser', () => ({
 	openBrowser: (url: string) => {
 		terminal.openedUrls.push(url);
@@ -68,6 +73,7 @@ class FakeInstance {
 	supportsOAuth = true;
 	revokeWorks = true;
 	codeChallenge = '';
+	registration: unknown;
 	private issued = 0;
 
 	to(suffix: string) {
@@ -112,6 +118,7 @@ class FakeInstance {
 
 		if (pathname === '/mcp-oauth/register') {
 			this.clients.add('new-client');
+			this.registration = await new Response(init.body).json();
 			return json(201, { client_id: 'new-client' });
 		}
 
@@ -247,6 +254,12 @@ describe('browser sign-in', () => {
 			const [tagRequest] = instance.to('/tags');
 			expect(tagRequest.headers.get('Authorization')).toBe('Bearer access-1');
 			expect(tagRequest.headers.has('X-N8N-API-KEY')).toBe(false);
+		});
+
+		it('registers with the computer name, so a user can tell two computers apart', async () => {
+			await login();
+
+			expect(instance.registration).toMatchObject({ client_name: 'n8n CLI (work-laptop)' });
 		});
 
 		it('keeps the config private when an older file had a wider mode', async () => {

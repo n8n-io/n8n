@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { hostname } from 'node:os';
 
 import { isSameUrl } from '../api-url';
 import { ApiError } from '../api-error';
@@ -162,11 +163,18 @@ export async function discover(instanceUrl: string, apiUrl: string): Promise<Aut
 	};
 }
 
+/** Each computer registers its own client, so the name helps a user find the one to revoke. */
+function clientName(): string {
+	// The rest of the host name is the network domain, for example `.local`.
+	const computer = hostname().split('.')[0].slice(0, 63);
+	return computer ? `n8n CLI (${computer})` : 'n8n CLI';
+}
+
 export async function registerClient(server: AuthorizationServer): Promise<string> {
 	const client = await post(
 		server.registrationEndpoint,
 		JSON.stringify({
-			client_name: 'n8n CLI',
+			client_name: clientName(),
 			redirect_uris: [REGISTERED_REDIRECT_URI],
 			grant_types: ['authorization_code', 'refresh_token'],
 			response_types: ['code'],

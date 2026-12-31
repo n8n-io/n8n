@@ -20,6 +20,8 @@ n8n-cli login
 
 The CLI asks for the URL of your instance and opens the browser. Approve access in
 n8n and select what the CLI can do. The CLI renews the session automatically.
+The CLI sends the name of your computer to the instance, for example
+`n8n CLI (work-laptop)`, so that you can tell your computers apart.
 
 Use `n8n-cli login --no-browser` when the browser is on another machine, for example
 in an SSH session. The CLI prints a URL. After you approve access, the browser goes to
