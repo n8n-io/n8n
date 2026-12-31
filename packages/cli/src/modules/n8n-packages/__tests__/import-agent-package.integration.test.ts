@@ -188,6 +188,7 @@ describe('Agent package import boundary', () => {
 			{ user: owner, projectIds: [project.id] },
 			new CapturingWriter(),
 		);
+		expect(result.manifest.packageFormatVersion).toBe('1');
 		expect(result.manifest.workflows?.map(({ id }) => id)).toEqual([workflow.id]);
 		expect(result.manifest.agents).toBeUndefined();
 	});
@@ -196,9 +197,11 @@ describe('Agent package import boundary', () => {
 		const fixture = projectAgentsFixture();
 		fixture.manifest.agents = [];
 		fixture.manifest.skills = [];
+		fixture.manifest.selectedSkillIds = [];
 		delete fixture.manifest.requirements;
 		for (const filePath of Object.keys(fixture.files)) {
-			if (filePath.includes('/agents/')) delete fixture.files[filePath];
+			if (filePath.includes('/agents/') || filePath.includes('/skills/'))
+				delete fixture.files[filePath];
 		}
 		expect(Container.get(ModuleRegistry).isActive('agents')).toBe(false);
 

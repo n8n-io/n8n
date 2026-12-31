@@ -1,10 +1,14 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectionKeys';
 import { AGENT_ATTACHMENT_URL_KEY } from '../components/agentChatInjectionKeys';
+import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
+import type { INodeTypeDescription } from 'n8n-workflow';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { computed, h } from 'vue';
 import AgentChatMessageList from '../components/AgentChatMessageList.vue';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { mockedStore } from '@/__tests__/utils';
 import type {
 	AgentsChatHostEvent,
 	ChatMessage,
@@ -595,6 +599,32 @@ describe('AgentChatMessageList', () => {
 		expect(bubble.text().replace(/\s+/g, ' ')).toContain('Do x with Foo and y with Bar');
 		expect(bubble.text()).not.toContain('n8n-resource://');
 
+		wrapper.unmount();
+	});
+
+	it('shows the provider logo of a Gateway credits action in a user message', () => {
+		const pinia = createTestingPinia();
+		mockedStore(useNodeTypesStore).getNodeType = (name: string) =>
+			name === '@n8n/mcp-registry.n8nConnectReadWebPage'
+				? ({ name, iconUrl: 'https://example.com/logo.svg' } as INodeTypeDescription)
+				: null;
+		const wrapper = mount(AgentChatMessageList, {
+			global: { plugins: [pinia] },
+			props: {
+				messages: [
+					{
+						id: 'u-1',
+						role: 'user',
+						content:
+							'Use [@Read web page](n8n-resource://gateway-action/n8n-connect-read-web-page) here',
+					},
+				],
+				messagingState: 'idle',
+			},
+		});
+
+		const token = wrapper.get('[data-testid="agent-chat-message-token"]');
+		expect(token.attributes('icon-url')).toBe('https://example.com/logo.svg');
 		wrapper.unmount();
 	});
 

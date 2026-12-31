@@ -127,6 +127,29 @@ describe('credentials.store', () => {
 		});
 	});
 
+	describe('getCredentialsByType', () => {
+		it('groups the credentials of known types and ignores the other types', async () => {
+			vi.mocked(credentialsApi.getAllCredentials).mockResolvedValue([
+				{ id: '1', name: 'B', type: 'slackApi' },
+				{ id: '2', name: 'A', type: 'slackApi' },
+				{ id: '3', name: 'C', type: 'removedApi' },
+				{ id: '4', name: 'D', type: 'constructor' },
+			] as ICredentialsResponse[]);
+			const store = useCredentialsStore();
+			store.setCredentialTypes([
+				{ name: 'slackApi', displayName: 'Slack', properties: [] },
+				{ name: 'notionApi', displayName: 'Notion', properties: [] },
+			]);
+
+			await store.fetchAllCredentials();
+
+			expect(store.getCredentialsByType('slackApi').map(({ name }) => name)).toEqual(['A', 'B']);
+			for (const type of ['notionApi', 'removedApi', 'constructor']) {
+				expect(store.getCredentialsByType(type)).toEqual([]);
+			}
+		});
+	});
+
 	describe('fetchAllCredentials', () => {
 		it('should pass includeGlobal parameter to API when provided', async () => {
 			const store = useCredentialsStore();

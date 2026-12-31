@@ -1,5 +1,6 @@
 import type { JSONSchema7 } from 'json-schema';
 import type { Mock } from 'vitest';
+import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
 
 import { fromLcTool, getParametersJsonSchema } from '../../converters/tool';
@@ -153,5 +154,19 @@ describe('getParametersJsonSchema', () => {
 				}),
 			}),
 		);
+	});
+
+	it('converts a zod 4 schema to JSON Schema', () => {
+		const tool = {
+			type: 'function' as const,
+			name: 'test',
+			inputSchema: z4.object({ name: z4.string() }) as unknown as JSONSchema7,
+		};
+
+		expect(getParametersJsonSchema(tool)).toMatchObject({
+			type: 'object',
+			properties: { name: { type: 'string' } },
+			required: ['name'],
+		});
 	});
 });

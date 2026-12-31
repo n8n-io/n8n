@@ -9,15 +9,7 @@ export default function () {
 	const isReplacementGroup = (target: object, key: string): target is Record<string, unknown> =>
 		key in target;
 
-	function template(
-		value: string | ((...args: unknown[]) => string),
-		...args: Array<string | object>
-	) {
-		if (typeof value === 'function') {
-			return value(args);
-		}
-
-		const str = value;
+	function template(str: string, ...args: Array<string | object>) {
 		let replacements: object = args;
 		if (args.length === 1 && typeof args[0] === 'object') {
 			replacements = args[0];

@@ -110,6 +110,14 @@ export interface StepJournalEntryDetail {
 }
 
 /**
+ * `GET /:id/steps/:stepId/journal` response: the journal entries of one step
+ * that match the query, in the order of the writes.
+ */
+export interface StepJournalResponse {
+	entries: StepJournalEntryDetail[];
+}
+
+/**
  * `GET /:id/progress` response: where the execution and its steps stand,
  * without the graph, the workflow, or what the steps produced.
  */
@@ -131,6 +139,11 @@ export interface StepProgressDetail {
 	nodeId: string;
 	iteration: number;
 	status: StepStatus;
+	/**
+	 * True when the step is `waiting` only for the actions of its round, such as
+	 * the tool calls of an agent. The step still runs.
+	 */
+	awaitsActions: boolean;
 	createdAt: string;
 	updatedAt: string;
 }
@@ -169,6 +182,8 @@ export interface StepDetail {
 	/** The context of the action, as the declaring step wrote it. `null` for a graph step. */
 	actionContext?: JsonValue | null;
 	status: StepStatus;
+	/** See `StepProgressDetail.awaitsActions`. */
+	awaitsActions: boolean;
 	outputs: StepSlots | null;
 	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
 	outputSources: StepOutputSources | null;

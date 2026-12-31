@@ -75,6 +75,7 @@ type EndpointGroup =
 type ModuleName =
 	| 'agents'
 	| 'inbox'
+	| 'otel'
 	| 'insights'
 	| 'external-secrets'
 	| 'community-packages'

@@ -1,7 +1,8 @@
 import type { CredentialTypes } from '@/credential-types';
+import type { ModuleRegistry } from '@n8n/backend-common';
 import { BadRequestError, UserError } from '@n8n/errors';
 import type { InstanceSettings } from 'n8n-core';
-import type { INode } from 'n8n-workflow';
+import type { INode, INodeCredentialsDetails } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { CredentialRequirementsExtractor } from '@/modules/n8n-packages/entities/credential/credential-requirements.extractor';
@@ -80,7 +81,9 @@ function inventoryWorkflow(
 	};
 }
 
-function credentialNode(id: string, type = 'githubApi'): INode {
+/** Without `credentialName`, the reference has no name, as on a branch written before names. */
+function credentialNode(id: string, type = 'githubApi', credentialName?: string): INode {
+	const details = credentialName === undefined ? { id } : { id, name: credentialName };
 	return {
 		id: `http-${id}`,
 		name: 'HTTP',
@@ -88,7 +91,7 @@ function credentialNode(id: string, type = 'githubApi'): INode {
 		typeVersion: 1,
 		position: [0, 0],
 		parameters: {},
-		credentials: { [type]: { id, name: 'stripped' } },
+		credentials: { [type]: details as INodeCredentialsDetails },
 	};
 }
 
@@ -150,7 +153,7 @@ function serializedWorkflow(
 
 const metadata = { versionId: 'v1', publishedVersionId: null };
 
-function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
+function makeReader(instanceId = 'inst-test', dataTablesActive = true): DerivedPackageReader {
 	const credentialTypes = mock<CredentialTypes>();
 	credentialTypes.recognizes.mockReturnValue(false);
 	return new DerivedPackageReader(
@@ -160,6 +163,7 @@ function makeReader(instanceId = 'inst-test'): DerivedPackageReader {
 		new DataTableRequirementsExtractor(),
 		new VariableRequirementsExtractor(),
 		new TagRequirementsExtractor(),
+		mock<ModuleRegistry>({ isActive: () => dataTablesActive }),
 	);
 }
 
@@ -392,6 +396,72 @@ describe('derivePackage', () => {
 		expect(manifest.requirements?.tags).toEqual([
 			{ id: 't-missing', name: 't-missing', usedBy: [{ kind: 'workflow', id: 'Y' }] },
 		]);
+	});
+
+	it('names a credential without a file by the name in the workflow file', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'A',
+						name: 'A',
+						path: 'projects/p1/workflows/a/workflow.json',
+						content: workflowContent({ nodes: [credentialNode('c-other', 'githubApi')] }),
+					}),
+					inventoryWorkflow({
+						id: 'B',
+						name: 'B',
+						path: 'projects/p1/workflows/b/workflow.json',
+						content: workflowContent({
+							nodes: [credentialNode('c-other', 'githubApi', 'GitHub key')],
+						}),
+					}),
+				],
+			}),
+			header,
+			extractors,
+		);
+
+		// Workflow A has no name for the credential, so the name of workflow B is used.
+		expect(manifest.requirements?.credentials).toEqual([
+			{
+				id: 'c-other',
+				name: 'GitHub key',
+				type: 'githubApi',
+				usedBy: [
+					{ kind: 'workflow', id: 'A' },
+					{ kind: 'workflow', id: 'B' },
+				],
+			},
+		]);
+	});
+
+	it('prefers the name in the credential file to the name in the workflow file', () => {
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'A',
+						name: 'A',
+						path: 'projects/p1/workflows/a/workflow.json',
+						content: workflowContent({
+							nodes: [credentialNode('c1', 'githubApi', 'Old name')],
+						}),
+					}),
+				],
+				credentials: [
+					{
+						path: 'projects/p1/credentials/gh-c1/credential.json',
+						projectId: 'p1',
+						credential: { id: 'c1', name: 'New name', type: 'githubApi' },
+					},
+				],
+			}),
+			header,
+			extractors,
+		);
+
+		expect(manifest.requirements?.credentials?.[0]).toMatchObject({ id: 'c1', name: 'New name' });
 	});
 
 	it('omits the name of a referenced workflow that has no file, even when a node keeps one', () => {
@@ -640,7 +710,7 @@ describe('DerivedPackageReader', () => {
 			commitFileSource(
 				filesOf({
 					'manifest.json': {
-						packageFormatVersion: '1',
+						packageFormatVersion: '3',
 						sourceN8nVersion: 'old',
 						sourceId: 'old-instance',
 						projects: [{ id: 'stale', name: 'Stale', target: 'projects/stale' }],
@@ -661,6 +731,7 @@ describe('DerivedPackageReader', () => {
 			{ id: 'w1', name: 'Root', target: 'projects/alpha-p1/workflows/root-w1', isArchived: false },
 		]);
 		expect(result?.manifest.sourceId).toBe('inst-test');
+		expect(result?.manifest.packageFormatVersion).toBe('1');
 		expect(result?.manifest).not.toEqual(
 			expect.objectContaining({
 				projects: [{ id: 'stale', name: 'Stale', target: 'projects/stale' }],
@@ -674,7 +745,7 @@ describe('DerivedPackageReader', () => {
 				filesOf({
 					// A leftover manifest row is ignored; the id is the name.
 					'manifest.json': {
-						packageFormatVersion: '1',
+						packageFormatVersion: '3',
 						requirements: {
 							credentials: [{ id: 'c-missing', name: 'GitHub key', type: 'githubApi', usedBy: [] }],
 						},
@@ -691,6 +762,25 @@ describe('DerivedPackageReader', () => {
 		expect(result?.manifest.requirements?.credentials?.[0]).toMatchObject({
 			id: 'c-missing',
 			name: 'c-missing',
+		});
+	});
+
+	it('names a credential without a file by the name in workflow.json', async () => {
+		const result = await reader.read(
+			commitFileSource(
+				filesOf({
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/workflows/root-w1/workflow.json': serializedWorkflow('w1', 'Root', {
+						nodes: [credentialNode('c-other', 'githubApi', 'GitHub key')],
+					}),
+					'projects/alpha-p1/workflows/root-w1/workflow-metadata.json': metadata,
+				}),
+			),
+		);
+
+		expect(result?.manifest.requirements?.credentials?.[0]).toMatchObject({
+			id: 'c-other',
+			name: 'GitHub key',
 		});
 	});
 
@@ -748,7 +838,7 @@ describe('DerivedPackageReader', () => {
 			const branchFiles = files();
 			branchFiles.set(
 				'manifest.json',
-				Buffer.from(JSON.stringify({ packageFormatVersion: '1', projects: [] })),
+				Buffer.from(JSON.stringify({ packageFormatVersion: '3', projects: [] })),
 			);
 
 			const a = await reader.readCommit({ commitSha: 'sha-3', files: branchFiles });
@@ -759,6 +849,50 @@ describe('DerivedPackageReader', () => {
 			expect(await a.reader.readManifest()).toBe(a.manifest);
 			expect(a.manifest.projects).toEqual([
 				{ id: 'p1', name: 'Alpha', target: 'projects/alpha-p1' },
+			]);
+		});
+
+		it('leaves a data table without a file out of what the importer reads', async () => {
+			const { manifest, reader: importReader } = await reader.readCommit({
+				commitSha: 'sha-missing-table',
+				files: filesOf({
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/data-tables/orders-dt1/data-table.json': {
+						id: 'dt1',
+						name: 'Orders',
+						columns: [],
+					},
+					'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+						nodes: [dataTableNode('dt1'), dataTableNode('dt-deleted')],
+					}),
+					'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+				}),
+			});
+			const usedBy = [{ kind: 'workflow', id: 'w1' }];
+
+			expect((await importReader.readManifest()).requirements?.dataTables).toEqual([
+				{ id: 'dt1', name: 'Orders', usedBy },
+			]);
+			expect(manifest.requirements?.dataTables).toEqual([
+				{ id: 'dt-deleted', name: 'dt-deleted', usedBy },
+				{ id: 'dt1', name: 'Orders', usedBy },
+			]);
+		});
+
+		it('keeps a data table without a file when data tables are off, so the import stops', async () => {
+			const { reader: importReader } = await makeReader('inst-test', false).readCommit({
+				commitSha: 'sha-tables-off',
+				files: filesOf({
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+						nodes: [dataTableNode('dt-deleted')],
+					}),
+					'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+				}),
+			});
+
+			expect((await importReader.readManifest()).requirements?.dataTables).toEqual([
+				{ id: 'dt-deleted', name: 'dt-deleted', usedBy: [{ kind: 'workflow', id: 'w1' }] },
 			]);
 		});
 

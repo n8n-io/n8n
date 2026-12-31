@@ -212,11 +212,19 @@ Agent should receive. Omit `sessionId` to start a new test conversation. To
 continue one, pass the exact `sessionId` from an earlier
 `agent_builder_call_agent` result. Never make one up.
 
+Before a live test, the tool asks for confirmation if the Agent can send messages or change data.
+The card lists the tools that can do this. Approval starts the test with the original message and
+applies only to those tools in that conversation. The tool asks again if the Agent gains a new
+write tool or a write tool changes.
+If the result has `status: "denied"`, tell the user the test did not run. Do not retry unless they ask.
+Simulated tests and tests with only read tools or no tools do not need this confirmation.
+
 Do not call `agent_builder_call_agent` by default after a build. Run it through `call_tool` when
 the user asks to test the Agent or reports a problem with it: use it to reproduce the problem, and
 again to confirm your fix. When its result has `simulated: true`, external writes were simulated or
-blocked, so no real emails, messages, or writes were sent. When test runs are not available, it
-returns an error and nothing runs: tell the user to try the Agent in Preview chat instead.
+blocked, so no real emails, messages, or writes were sent. If the Agent ran without it,
+the test used the real configured tools and can have external side effects: say so, and do not call
+it twice for the same check. An error before the Agent ran is not a live test.
 Describe simulated actions honestly as
 what the Agent would have done in the test run (for example, "in the test run it would have sent an
 email"), never as completed real actions.

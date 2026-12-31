@@ -19,6 +19,7 @@ import {
 	normalizeAgentSkillForSave,
 } from '@/features/agents/utils/agentSkill';
 import { createSkill } from '@/features/settings/context/skills.api';
+import { useSaveSkillContent } from '@/features/shared/skills/useSaveSkillContent';
 
 /**
  * Opens the "Add skill" modal of the agent builder for a target that is not an agent. A skill
@@ -28,6 +29,7 @@ export function openSkillPicker(options: SkillPickerOptions) {
 	const i18n = useI18n();
 	const toast = useToast();
 	const rootStore = useRootStore();
+	const { saveSkillContent } = useSaveSkillContent();
 
 	// "Available to" in the modal: the project of the target, or the whole instance.
 	const scopeOf = (availableTo?: string): { scope: SkillScope; projectId?: string } =>
@@ -52,19 +54,38 @@ export function openSkillPicker(options: SkillPickerOptions) {
 				name: i18n.baseText('agents.builder.skills.defaultName'),
 			}),
 		onAttach: async (skill) => await options.onAttach(skill.id),
-		// The modal stays open when the create fails, so the user keeps what they typed.
-		onConfirm: async ({ skill, availableTo, method, telemetry }) => {
+		onRemove: options.onRemove,
+		// The modal stays open when the save fails, so the user keeps what they typed.
+		onConfirm: async ({
+			skill,
+			availableTo,
+			method,
+			telemetry,
+			id: existingSkillId,
+			baseSkillHash,
+		}) => {
+			const normalizedSkill = normalizeAgentSkillForSave(skill);
+			if (existingSkillId) {
+				if (!baseSkillHash) return { saved: false };
+				const result = await saveSkillContent(
+					{ id: existingSkillId, skillHash: baseSkillHash },
+					normalizedSkill,
+				);
+				return result.saved
+					? { saved: true, skillId: existingSkillId, skillHash: result.response.skillHash }
+					: result;
+			}
 			let skillId: string;
 			try {
 				const created = await createSkill(rootStore.restApiContext, {
 					...scopeOf(availableTo),
-					skill: normalizeAgentSkillForSave(skill),
+					skill: normalizedSkill,
 					...(method ? { method } : {}),
 					...(telemetry ? { telemetry } : {}),
 				});
 				skillId = created.id;
 			} catch (error) {
-				return createFailed(error);
+				return confirmFailed(error);
 			}
 			// The skill exists now. A failed add shows its own error, and the user can add the
 			// skill from the picker later.
@@ -73,7 +94,7 @@ export function openSkillPicker(options: SkillPickerOptions) {
 		},
 	};
 
-	function createFailed(error: unknown): AgentSkillConfirmResult {
+	function confirmFailed(error: unknown): AgentSkillConfirmResult {
 		if (isSkillNameTakenError(error)) {
 			return {
 				saved: false,

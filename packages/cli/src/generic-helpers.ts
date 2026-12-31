@@ -33,5 +33,3 @@ export async function validateEntity(
 		throw new BadRequestError(errorMessages);
 	}
 }
-
-export const DEFAULT_EXECUTIONS_GET_ALL_LIMIT = 20;

@@ -3,7 +3,7 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 export const installCommunityPackageFieldDocs = {
 	name: {
 		description:
-			'npm package name. Unscoped names start with n8n-nodes-. Scoped names use the @[author]/n8n-nodes- form.',
+			'Name of the npm package. Unscoped names start with n8n-nodes-. Scoped names use the @[author]/n8n-nodes- form.',
 	},
 	version: {
 		description:

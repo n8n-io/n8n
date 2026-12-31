@@ -45,7 +45,11 @@ import {
 import { PromotionEnvironmentResolver } from './promotion-environment.resolver';
 import { ApplyPreviewService } from './apply-preview.service';
 import { PromotePreviewService } from './promote-preview.service';
-import { exportInstancePackage, type InstancePackage } from './instance-package';
+import {
+	applyComparisonShas,
+	exportInstancePackage,
+	type InstancePackage,
+} from './instance-package';
 import { PromotionCredentialSelectionService } from './promotion-credential-selection.service';
 import {
 	LocalPackageEntities,
@@ -53,6 +57,7 @@ import {
 	type LocalTag,
 } from './local-package-entities.service';
 import { PromotionsService } from './promotions.service';
+import { applyComparisonSha } from './workflow-blob-without-credential-names';
 
 const PROMOTION_SCOPES = {
 	promote: 'promotions:promote',
@@ -189,19 +194,22 @@ export class PromotionChangeService {
 		const instanceIndex = indexSide(
 			{
 				manifest: instance.manifest,
-				blobByPath: blobsByPath(instance.files),
+				// The same SHAs as the preview, so the detail of an unchanged resource has its revision.
+				blobByPath:
+					direction === 'apply' ? applyComparisonShas(instance) : blobsByPath(instance.files),
 				ownedCredentials,
 				visibleCredentialIds,
 			},
 			projectId,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex);
+		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
 		// A resource can disappear after the summary, for example when a local workflow is deleted.
 		const missingKeys = keys.filter(
 			(key) => hiddenKeys.has(key) || (!branchIndex.has(key) && !instanceIndex.has(key)),
 		);
 
 		const details = await this.assembleDetails({
+			user,
 			keys: keys.filter((key) => !hiddenKeys.has(key)),
 			direction,
 			branchIndex,
@@ -253,7 +261,7 @@ export class PromotionChangeService {
 			projectIds,
 		);
 		const instanceIndex = indexProjects(
-			{ manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
+			{ manifest: instance.manifest, blobByPath: applyComparisonShas(instance) },
 			projectIds,
 		);
 		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
@@ -263,6 +271,7 @@ export class PromotionChangeService {
 		const tablePrefix = resourceKey('dataTable', '');
 		const [details, localTables] = await Promise.all([
 			this.assembleDetails({
+				user,
 				keys: keys.filter((key) => !hiddenKeys.has(key)),
 				direction: 'apply',
 				branchIndex,
@@ -274,6 +283,7 @@ export class PromotionChangeService {
 				tableProjectId: null,
 			}),
 			this.localEntities.dataTables(
+				user,
 				unindexed.flatMap((key) =>
 					key.startsWith(tablePrefix) ? [key.slice(tablePrefix.length)] : [],
 				),
@@ -302,6 +312,7 @@ export class PromotionChangeService {
 
 	/** Reads both sides of each requested resource that an index holds. */
 	private async assembleDetails({
+		user,
 		keys,
 		direction,
 		branchIndex,
@@ -312,6 +323,7 @@ export class PromotionChangeService {
 		canSeeVariableValues,
 		tableProjectId,
 	}: {
+		user: User;
 		keys: readonly string[];
 		direction: PromotionDirection;
 		branchIndex: SideIndex;
@@ -323,13 +335,15 @@ export class PromotionChangeService {
 		/** The project whose local data tables a project Apply reuses. `null` for the whole instance. */
 		tableProjectId: string | null;
 	}): Promise<PromotionResourceDetail[]> {
-		const branchContents = await readBranch(
-			keys.flatMap((key) => branchIndex.get(key)?.path ?? []),
-		);
+		const [branchContents, updatableIds] = await Promise.all([
+			readBranch(keys.flatMap((key) => branchIndex.get(key)?.path ?? [])),
+			this.credentialSelection.findUpdatableIds(user, keys, branchIndex, instanceIndex),
+		]);
 		// Apply reuses a data table that exists on this instance, even when no local workflow uses it.
 		const localTables =
 			direction === 'apply'
 				? await this.localEntities.dataTables(
+						user,
 						keys.flatMap((key) => {
 							const resource = branchIndex.get(key);
 							return resource?.type === 'dataTable' && !instanceIndex.has(key) ? [resource.id] : [];
@@ -359,6 +373,9 @@ export class PromotionChangeService {
 			const branchSide = branchDetailSide(
 				branchContent,
 				fromBranch?.type === 'credential' ? branchCredentials.get(fromBranch.id) : undefined,
+				direction === 'apply' && fromBranch
+					? (content) => applyComparisonSha(fromBranch.path, content)
+					: gitBlobSha,
 			);
 			const instanceSide: DetailSide = fromInstance
 				? {
@@ -377,6 +394,7 @@ export class PromotionChangeService {
 					before,
 					after,
 					hideVariableValues: resource.type === 'variable' && !canSeeVariableValues,
+					includeCredentialValues: updatableIds.has(resource.id),
 				}),
 			];
 		});
@@ -401,11 +419,11 @@ export async function unreadableCredentialKeys(
 	user: User,
 	keys: readonly string[],
 	primaryIndex: SideIndex,
-	fallbackIndex?: SideIndex,
+	fallbackIndex: SideIndex,
 ): Promise<Set<string>> {
 	const hidden = new Set<string>();
 	for (const key of keys) {
-		const resource = primaryIndex.get(key) ?? fallbackIndex?.get(key);
+		const resource = primaryIndex.get(key) ?? fallbackIndex.get(key);
 		if (resource?.type !== 'credential') continue;
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
 			credentialId: resource.id,
@@ -433,16 +451,18 @@ export function derivedCredentials(
 
 /**
  * One side of a resource on the branch. A credential shows its copy in the derived package,
- * without the values that Apply does not write. The revision stays the blob SHA of the file.
+ * without the values that Apply does not write. The revision stays the SHA of the file, which
+ * `sha` computes as the preview of the same direction does.
  */
 export function branchDetailSide(
 	content: string | undefined,
 	derivedCredential: SerializedCredential | undefined,
+	sha: (content: string) => string = gitBlobSha,
 ): DetailSide {
 	if (content === undefined) return { content: null, blobSha: null };
 	return {
 		content: derivedCredential ? JSON.stringify(derivedCredential) : content,
-		blobSha: gitBlobSha(content),
+		blobSha: sha(content),
 	};
 }
 
@@ -465,18 +485,24 @@ function parseContent<Schema extends z.ZodType>(
 	return parsed.success ? parsed.data : null;
 }
 
+const credentialMetadataSchema = serializedCredentialSchema
+	.pick({ id: true, name: true, type: true, description: true })
+	.strip();
+
 export function toDetail({
 	key,
 	type,
 	before,
 	after,
 	hideVariableValues,
+	includeCredentialValues = false,
 }: {
 	key: string;
 	type: PromotionResourceType;
 	before: DetailSide;
 	after: DetailSide;
 	hideVariableValues: boolean;
+	includeCredentialValues?: boolean;
 }): PromotionResourceDetail {
 	const parseSides = <Schema extends z.ZodType>(schema: Schema) => ({
 		key,
@@ -492,7 +518,12 @@ export function toDetail({
 		case 'workflow':
 			return { type, ...parseSides(serializedWorkflowSchema) };
 		case 'credential':
-			return { type, ...parseSides(serializedCredentialSchema) };
+			return {
+				type,
+				...parseSides(
+					includeCredentialValues ? serializedCredentialSchema : credentialMetadataSchema,
+				),
+			};
 		case 'tag':
 			return { type, ...parseSides(serializedTagSchema) };
 		case 'variable': {
@@ -506,6 +537,10 @@ export function toDetail({
 		case 'dataTable': {
 			const detail = { type, ...parseSides(serializedDataTableSchema) };
 			const { before: current, after: incoming } = detail;
+			// Only a table that the user cannot read has a hash without content.
+			if ([before, after].some(({ content, blobSha }) => content === null && blobSha !== null)) {
+				return { ...detail, columnsHidden: true };
+			}
 			if (!current || !incoming) return detail;
 			return { ...detail, dataTableChanges: diffDataTableSchema(incoming, current) };
 		}

@@ -14,6 +14,9 @@ description: >-
 
 # Create an Agent Builder eval
 
+> Read [eval-foundations](../eval-foundations/SKILL.md) first. It defines the words
+> and the case rules that all n8n evals share.
+
 Use the shared Instance AI eval harness. Agent cases use an Agent-specific
 authoring directory, dataset, and LangTracer suite.
 

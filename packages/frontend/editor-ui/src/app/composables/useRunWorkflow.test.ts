@@ -203,7 +203,7 @@ vi.mock('@/app/composables/useExternalHooks', () => ({
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: vi.fn().mockReturnValue({
-		clearAllStickyNotifications: vi.fn(),
+		clearStickyNotificationsOnRun: vi.fn(),
 		showMessage: vi.fn(),
 		showError: vi.fn(),
 	}),

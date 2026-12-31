@@ -326,6 +326,7 @@ export class InstanceAiEvalController {
 			await seed.rollback();
 			throw error;
 		}
+
 		return {
 			ok: true,
 			threadId: payload.threadId,
@@ -335,6 +336,7 @@ export class InstanceAiEvalController {
 			agentIds: seed.agentIds,
 			folderIds: seed.folderIds,
 			knowledgeFileCount: seed.knowledgeFileCount,
+			knowledgeCollectionIds: seed.knowledgeCollectionIds,
 		};
 	}
 

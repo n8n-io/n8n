@@ -19,6 +19,7 @@ import type { AgentExecutionOrchestratorService } from '../agent-execution-orche
 import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentTestRunService } from '../agent-test-run.service';
 import type { AgentValidationService } from '../agent-validation.service';
+import type { AgentExecution } from '../entities/agent-execution.entity';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import type { SimulationSession } from '../simulation/simulation-session';
 import type { SimulationSessionService } from '../simulation/simulation-session.service';
@@ -80,6 +81,7 @@ function makeService() {
 	const n8nCheckpointStorage = mock<N8NCheckpointStorage>();
 	const simulationSessions = mock<SimulationSessionService>();
 	simulationSessions.openForDraftRun.mockResolvedValue(undefined);
+	simulationSessions.needsTestChatLock.mockResolvedValue(true);
 	agentExecutionService.findThreadById.mockResolvedValue(null);
 	agentExecutionService.canUseDraftThread.mockResolvedValue(true);
 	agentValidationService.validateAgentIsRunnable.mockResolvedValue({ missing: [] });
@@ -687,6 +689,7 @@ describe('AgentTestRunService', () => {
 			orchestrator: ReturnType<typeof makeService>['agentExecutionOrchestratorService'],
 			chunks: StreamChunk[],
 			onChunk = vi.fn(),
+			source?: string,
 		) {
 			orchestrator.executeForChat.mockImplementation(async function* (config) {
 				const session = await config.simulation?.(config.memory.threadId);
@@ -694,7 +697,11 @@ describe('AgentTestRunService', () => {
 				yield* chunks;
 				config.onExecutionRecorded?.('execution-1');
 			});
-			return await service.executePreparedDraftRun({ ...preparedDraftRunInput, onChunk });
+			return await service.executePreparedDraftRun({
+				...preparedDraftRunInput,
+				onChunk,
+				...(source !== undefined ? { source } : {}),
+			});
 		}
 
 		/** Counts the admitted turns as the real session does. */
@@ -798,6 +805,131 @@ describe('AgentTestRunService', () => {
 			expect(session.saveWorld).toHaveBeenCalledTimes(1);
 		});
 
+		it('holds the lock of the test chat from before the session opens until the world is saved', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const order: string[] = [];
+			const session = mock<SimulationSession>({ worldId: 'world-1' });
+			session.saveWorld.mockImplementation(async () => {
+				order.push('save');
+			});
+			simulationSessions.holdTestChat.mockImplementation(async () => {
+				order.push('hold');
+				return {
+					signal: new AbortController().signal,
+					release: async () => {
+						order.push('release');
+					},
+				};
+			});
+			simulationSessions.openForDraftRun.mockImplementation(async () => {
+				order.push('open');
+				return session;
+			});
+
+			await runWithStream(service, agentExecutionOrchestratorService, [toolResult('tc-1')]);
+
+			expect(order).toEqual(['hold', 'open', 'save', 'release']);
+			expect(simulationSessions.holdTestChat).toHaveBeenCalledWith(
+				expect.objectContaining({ testChatId: preparedDraftRunInput.sessionId }),
+			);
+		});
+
+		it('runs a turn of a live chat without the lock of a test chat', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			simulationSessions.needsTestChatLock.mockResolvedValue(false);
+
+			const result = await runWithStream(service, agentExecutionOrchestratorService, [
+				{ type: 'text-delta', id: 'text-1', delta: 'Hello' },
+			]);
+
+			expect(result).toMatchObject({ status: 'completed', response: 'Hello' });
+			expect(simulationSessions.holdTestChat).not.toHaveBeenCalled();
+		});
+
+		it('locks and opens the chat again when it became a test chat after the lock check', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const release = vi.fn(async () => {});
+			const unlocked = mock<SimulationSession>({ worldId: 'world-1' });
+			const locked = mock<SimulationSession>({ worldId: 'world-2' });
+			simulationSessions.needsTestChatLock.mockResolvedValue(false);
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: new AbortController().signal,
+				release,
+			});
+			simulationSessions.openForDraftRun.mockImplementation(async () =>
+				simulationSessions.holdTestChat.mock.calls.length > 0 ? locked : unlocked,
+			);
+
+			const result = await runWithStream(service, agentExecutionOrchestratorService, []);
+
+			expect(result.simulation?.worldId).toBe('world-2');
+			expect(release).toHaveBeenCalledTimes(1);
+		});
+
+		it('gives back the lock of the test chat when the turn fails', async () => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const release = vi.fn(async () => {});
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: new AbortController().signal,
+				release,
+			});
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				mock<SimulationSession>({ worldId: 'world-1' }),
+			);
+			agentExecutionOrchestratorService.executeForChat.mockImplementation(async function* (config) {
+				await config.simulation?.(config.memory.threadId);
+				yield* [];
+				throw new Error('The model failed');
+			});
+
+			await expect(service.executePreparedDraftRun(preparedDraftRunInput)).rejects.toThrow(
+				'The model failed',
+			);
+
+			expect(release).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			['before its agent starts', 0, 1],
+			['after its agent started', 1, 0],
+		])('keeps the chat a test chat when the turn ends %s', async (_, admitted, kept) => {
+			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
+			const session = mock<SimulationSession>({ worldId: 'world-1' });
+			session.admittedTurns.mockReturnValueOnce(0).mockReturnValue(admitted);
+			simulationSessions.openForDraftRun.mockResolvedValue(session);
+			const release = vi.fn();
+			simulationSessions.holdTestChat.mockResolvedValue({
+				signal: new AbortController().signal,
+				release,
+			});
+			// A stop, and also a runtime that does not load.
+			agentExecutionOrchestratorService.executeForChat.mockImplementation(async function* (config) {
+				await config.simulation?.('session-1');
+				yield* [];
+				throw new Error('ended early');
+			});
+
+			await expect(
+				service.executePreparedDraftRun({
+					...preparedDraftRunInput,
+					source: 'chat',
+					onChunk: vi.fn(),
+				}),
+			).rejects.toThrow('ended early');
+
+			expect(simulationSessions.keepUnstartedTestChat).toHaveBeenCalledTimes(kept);
+			if (kept) {
+				expect(simulationSessions.keepUnstartedTestChat).toHaveBeenCalledWith(
+					expect.objectContaining({ testChatId: 'session-1' }),
+					'chat',
+				);
+				// The next turn waits for the lock and then sees the marker.
+				expect(simulationSessions.keepUnstartedTestChat.mock.invocationCallOrder[0]).toBeLessThan(
+					release.mock.invocationCallOrder[0],
+				);
+			}
+		});
+
 		it('stores the same decision that it streams, with its evidence', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions } = makeService();
 			const session = mock<SimulationSession>({ worldId: 'world-1' });
@@ -843,7 +975,11 @@ describe('AgentTestRunService', () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry } =
 				makeService();
 			const session = countAdmittedTurns(
-				mock<SimulationSession>({ worldId: 'world-1', backend: 'llm-mock' }),
+				mock<SimulationSession>({
+					testChatId: 'session-1',
+					worldId: 'world-1',
+					backend: 'llm-mock',
+				}),
 			);
 			const decisions: Record<string, ToolCallSimulation> = {
 				'tc-1': { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
@@ -856,11 +992,13 @@ describe('AgentTestRunService', () => {
 			);
 			simulationSessions.openForDraftRun.mockResolvedValue(session);
 
-			await runWithStream(service, agentExecutionOrchestratorService, [
-				toolResult('tc-1'),
-				toolResult('tc-2'),
-				toolResult('tc-3'),
-			]);
+			await runWithStream(
+				service,
+				agentExecutionOrchestratorService,
+				[toolResult('tc-1'), toolResult('tc-2'), toolResult('tc-3')],
+				vi.fn(),
+				'chat',
+			);
 
 			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(
@@ -869,6 +1007,8 @@ describe('AgentTestRunService', () => {
 					agent_id: agentId,
 					project_id: projectId,
 					user_id: 'user-1',
+					thread_id: 'session-1',
+					source: 'chat',
 					backend: 'llm-mock',
 					status: 'completed',
 					tool_call_count: 3,
@@ -1029,12 +1169,54 @@ describe('AgentTestRunService', () => {
 			});
 		});
 
-		it('tracks a resumed turn after a tool approval', async () => {
+		it('tracks a turn without a source as unknown', async () => {
 			const { service, agentExecutionOrchestratorService, simulationSessions, telemetry } =
 				makeService();
 			simulationSessions.openForDraftRun.mockResolvedValue(
-				countAdmittedTurns(mock<SimulationSession>({ backend: 'llm-mock' })),
+				countAdmittedTurns(mock<SimulationSession>({ testChatId: 'session-1' })),
 			);
+
+			await runWithStream(service, agentExecutionOrchestratorService, [toolResult('tc-1')]);
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
+				expect.objectContaining({ thread_id: 'session-1', source: 'unknown' }),
+			);
+		});
+
+		it.each([
+			{
+				name: 'the source of the caller',
+				source: 'instance-ai',
+				suspended: async () => mock<AgentExecution>({ source: 'chat' }),
+				tracked: 'instance-ai',
+			},
+			{
+				name: 'the source of the suspended run, as Preview gives none',
+				source: undefined,
+				suspended: async () => mock<AgentExecution>({ source: 'chat' }),
+				tracked: 'chat',
+			},
+			{
+				name: 'unknown when the suspended run cannot be read',
+				source: undefined,
+				suspended: async () => await Promise.reject(new Error('database down')),
+				tracked: 'unknown',
+			},
+		])('tracks a resumed turn after a tool approval with $name', async (resumed) => {
+			const {
+				service,
+				agentExecutionOrchestratorService,
+				agentExecutionService,
+				simulationSessions,
+				telemetry,
+			} = makeService();
+			simulationSessions.openForDraftRun.mockResolvedValue(
+				countAdmittedTurns(
+					mock<SimulationSession>({ testChatId: 'session-1', backend: 'llm-mock' }),
+				),
+			);
+			agentExecutionService.findLatestSuspendedRun.mockImplementation(resumed.suspended);
 			agentExecutionOrchestratorService.resumeForChat.mockImplementation(async function* (config) {
 				const session = await config.simulation?.('session-1');
 				await session?.markTestChat();
@@ -1042,18 +1224,25 @@ describe('AgentTestRunService', () => {
 				config.onExecutionRecorded?.('execution-2');
 			});
 
-			await service.resumePreparedDraftRun({
-				agentId,
-				projectId,
-				runId: 'run-1',
-				toolCallId: 'tc-2',
-				resumeData: { approved: true },
-				user,
-			});
+			await expect(
+				service.resumePreparedDraftRun({
+					agentId,
+					projectId,
+					runId: 'run-1',
+					toolCallId: 'tc-2',
+					resumeData: { approved: true },
+					user,
+					...(resumed.source ? { source: resumed.source } : {}),
+				}),
+			).resolves.toMatchObject({ status: 'completed' });
 
 			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
 				TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_TURN_FINISHED,
-				expect.objectContaining({ status: 'completed' }),
+				expect.objectContaining({
+					status: 'completed',
+					thread_id: 'session-1',
+					source: resumed.tracked,
+				}),
 			);
 		});
 

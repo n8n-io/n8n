@@ -44,6 +44,7 @@ export * from './node-operations';
 export * from './node-annotations';
 export * from './node-validation';
 export * from './node-grouping-validation';
+export * from './special-node-parameters';
 export * from './empty-group-anchor';
 export * from './mcp-helpers';
 export * from './tool-helpers';

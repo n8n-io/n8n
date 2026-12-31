@@ -18,7 +18,7 @@ async function executeCreate(
 ): Promise<INodeExecutionData[]> {
 	// Service path of this item: expressions may differ per item
 	const servicePath = resolveServicePath(context, undefined, itemIndex);
-	const entitySet = await getEntitySet(context, itemIndex);
+	const entitySet = await getEntitySet(context, itemIndex, true);
 	const dataString = context.getNodeParameter('data', itemIndex) as string;
 	let data = validateAndParseJson(dataString, 'Data', context.getNode());
 

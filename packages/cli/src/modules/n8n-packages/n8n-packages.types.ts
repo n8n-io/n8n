@@ -282,11 +282,6 @@ export interface ExportPackageRequest {
 	skillIds?: string[];
 	/** Include every Skill owned by the selected projects. */
 	includeSkills?: boolean;
-	/**
-	 * Writes the n8n Assistant and MCP client availability of each exported Skill. The Skills then
-	 * use the versioned shape, so the package is format 3.
-	 */
-	includeSkillAvailability?: boolean;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	agentIds?: string[];
@@ -313,6 +308,12 @@ export interface ExportPackageRequest {
 	 * its requirement row and gets no file. Default: every readable credential gets a file.
 	 */
 	omitCredentialsOutsideExportedProjects?: boolean;
+	/**
+	 * Promotions only. A required data table that does not exist, or that the user cannot read, keeps
+	 * its requirement row and gets no file. The import rejects such a row, so a package that a user
+	 * can import must not have one. Default: the export aborts.
+	 */
+	keepMissingDataTableReferences?: boolean;
 	/** Internal opt-out for callers that cannot import Agents or Agent folders yet. */
 	includeAgents?: boolean;
 	includeVariableValues?: boolean;
@@ -323,11 +324,14 @@ export interface ExportPackageRequest {
 	dependencyPolicy?: ExportDependencyPolicy;
 	versionPolicy?: ExportVersionPolicy;
 	credentialExportPolicy?: CredentialExportPolicy;
+	/** Internal Promote and Apply comparisons can transfer readable credential data. */
+	allowCredentialValueTransfer?: boolean;
 }
 
 export type PackageImportSource = 'package-import' | 'git-pull';
 
 export type ImportRequest = {
+	skillParentPolicy?: 'project' | 'global';
 	preferenceConflictPolicy?: PreferenceConflictPolicy;
 	deletedPreferenceIds?: string[];
 	user: User;
@@ -353,10 +357,11 @@ export type ImportRequest = {
 	ImportTagProperties;
 
 /**
- * Only promotions can leave a credential unresolved or leave projects out. A public import
+ * Only promotions can use these options. A public import
  * request with one of these options does not compile.
  */
 type PromotionOnlyOptions = {
+	allowCredentialValueTransfer?: never;
 	allowUnresolvedCredentialIds?: never;
 	excludedProjectIds?: never;
 };
@@ -461,6 +466,8 @@ export type ResolvedImportFolderProperties = ImportFolderProperties &
  * defaults.
  */
 export type PromotionLayoutProperties = {
+	/** Apply can transfer values from Git to readable credentials in the destination projects. */
+	allowCredentialValueTransfer?: boolean;
 	/** Omitted means `fail`. */
 	layoutConflictPolicy?: LayoutConflictPolicy;
 	/** Omitted means `allow`. */

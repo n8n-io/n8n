@@ -152,6 +152,7 @@ const serverPublished = computed(() => server.value?.publishState.status === 'pu
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canCreateAgent = computed(() => permissions.value.canCreateAgent);
+const canAddWorkflows = computed(() => canUpdate.value && permissions.value.canAddWorkflows);
 const canAddAgents = computed(
 	() => permissions.value.canAddAgents && settingsStore.isAgentsEnabled,
 );
@@ -359,19 +360,33 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 	];
 }
 
+function getAttachedSkills() {
+	return skillTools.value.flatMap(({ targetId, toolName }) =>
+		targetId ? [{ id: targetId, name: toolName }] : [],
+	);
+}
+
+async function removeSkill(skillId: string) {
+	const attached = skillTools.value.find(({ targetId }) => targetId === skillId);
+	if (attached) await onRemove(attached);
+}
+
 /**
  * Opens a skill in the skill editor of the shell, the same one as in the Skills hub. A broken
  * skill, or a skill the editor cannot load, opens in the dialog of the server, which can remove it.
  */
 async function openSkill(skill: McpServerToolResponse) {
 	const viewer = capabilityRegistry.tryUse(capabilities.skillViewer);
-	if (viewer && skill.targetId && !skill.brokenReason) {
+	const skillId = skill.targetId;
+	if (viewer && skillId && !skill.brokenReason) {
 		const opened = await viewer.open({
-			skillId: skill.targetId,
+			skillId,
 			signal: leftTab.signal,
 			...(canUpdate.value
 				? {
-						onRemove: async () => await onRemove(skill),
+						onRemove: async () => await removeSkill(skillId),
+						onAttach: addSkill,
+						getAttachedSkills,
 						removeLabel: i18n.baseText('mcpServers.skills.remove'),
 					}
 				: {}),
@@ -399,11 +414,9 @@ async function openSkillPicker() {
 				scope,
 			}));
 		},
-		getAttachedSkills: () =>
-			skillTools.value.flatMap(({ targetId, toolName }) =>
-				targetId ? [{ id: targetId, name: toolName }] : [],
-			),
+		getAttachedSkills,
 		onAttach: addSkill,
+		onRemove: removeSkill,
 	});
 }
 
@@ -918,7 +931,7 @@ onBeforeUnmount(() => {
 					:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
 					add-button-test-id="mcp-server-add-workflow"
 					add-button-attr="mcp-server-add-workflow"
-					:hide-add="!canUpdate"
+					:hide-add="!canAddWorkflows"
 					:empty-text="i18n.baseText('mcpServers.tools.empty.workflows')"
 					empty-test-id="mcp-server-empty-workflows"
 					data-test-id="mcp-server-row-workflows"
@@ -986,7 +999,12 @@ onBeforeUnmount(() => {
 				:detail-loading="selectedToolDetailLoading"
 				:detail-error="selectedToolDetailError"
 				:can-update="canUpdate"
-				:can-generate="canGenerate && (selectedTool?.kind !== 'agent' || canAddAgents)"
+				:can-update-inputs="canAddWorkflows"
+				:can-generate="
+					canGenerate &&
+					(selectedTool?.kind !== 'agent' || canAddAgents) &&
+					(selectedTool?.kind !== 'workflow' || canAddWorkflows)
+				"
 				:saving="selectedTool ? savingToolId === selectedTool.id : false"
 				:removing="selectedTool ? removingToolId === selectedTool.id : false"
 				:generating="[...generatingFields]"

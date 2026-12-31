@@ -202,6 +202,7 @@ export {
 	roleMappingRuleIdParamSchema,
 	roleSlugParamSchema,
 	tagIdParamSchema,
+	customFieldIdParamSchema,
 	testRunIdParamSchema,
 	userIdParamSchema,
 	userIdentifierParamSchema,
@@ -275,6 +276,7 @@ export {
 	POLICY_VIOLATION_KIND,
 	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
+	DEPRECATED_NODE_VERSION_CHECK_ID,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
 
@@ -649,6 +651,8 @@ export {
 	instanceAiEvalAgentApprovalPolicySchema,
 	instanceAiEvalSeedAgentSchema,
 	instanceAiEvalSeedKnowledgeFileSchema,
+	instanceAiEvalSeedKnowledgeCollectionSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_BYTES,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_FILE_MAX_COUNT,
 	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_TOTAL_MAX_BYTES,
@@ -684,6 +688,8 @@ export {
 	type InstanceAiEvalAgentTurnTiming,
 	type InstanceAiEvalAgentUsage,
 } from './schemas/instance-ai-eval-agent-usage.schema';
+
+export { findSeedKnowledgeCollectionIssues } from './schemas/instance-ai-eval-seed-knowledge-collection-issues';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -892,6 +898,7 @@ export type {
 	InstanceAiEvalSeedDataTable,
 	InstanceAiEvalSeedAgent,
 	InstanceAiEvalSeedKnowledgeFile,
+	InstanceAiEvalSeedKnowledgeCollection,
 	InstanceAiEvalSeedFolder,
 } from './schemas/instance-ai.schema';
 
@@ -971,6 +978,7 @@ export type {
 	McpRegistryDiscoveryResponse,
 	McpRegistryServerStatus,
 	McpRegistryServerIconResponse,
+	McpRegistryServerProviderResponse,
 	McpRegistryServerToolResponse,
 	McpRegistryServerResponse,
 } from './schemas/mcp-registry.schema';
@@ -1320,6 +1328,7 @@ export {
 export {
 	AGENT_SAFE_TESTING_FLAG,
 	AGENT_SAFE_TESTING_TEST_VARIANT,
+	isAgentSafeTestingEnabled,
 	AGENT_TEST_CHAT_SIMULATOR_FLAG,
 	testChatSimulatorSchema,
 	type TestChatSimulator,
@@ -1349,6 +1358,7 @@ export type {
 	ToolTestKind,
 	ToolTestCapability,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
 	AgentTestRunToolsResponse,
 	AgentTestRunCommitRequest,
 	AgentTestRunCommitActionStatus,

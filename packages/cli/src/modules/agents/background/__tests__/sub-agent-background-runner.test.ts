@@ -279,7 +279,11 @@ describe('resumePaused', () => {
 
 		resumedJob.pauseRequestId = null;
 		jobService.registerAbortController.mockClear();
-		jobService.resume.mockImplementationOnce(async () => {
+		let expectedDuringResume: unknown;
+		let timeoutAtDuringResume: Date | undefined;
+		jobService.resume.mockImplementationOnce(async (_jobId, timeoutAt) => {
+			timeoutAtDuringResume = timeoutAt;
+			expectedDuringResume = { ...jobService.registerAbortController.mock.lastCall?.[2] };
 			jobService.registerAbortController.mock.lastCall?.[1].abort();
 			return true;
 		});
@@ -289,6 +293,10 @@ describe('resumePaused', () => {
 			context,
 		);
 		await flushDetachedRun();
+		expect(expectedDuringResume).toEqual({
+			status: 'running',
+			timeoutAt: timeoutAtDuringResume,
+		});
 		expect(runner.resumeForeground.mock.lastCall?.[1].abortSignal?.aborted).toBe(true);
 		expect(runner.resumeForeground.mock.lastCall?.[1].planTask).toEqual({
 			planId: 'plan-1',

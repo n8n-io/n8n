@@ -1,4 +1,5 @@
 import type { CustomMcpWorkflowTriggerKind, McpServerToolField } from '@n8n/api-types';
+import type { McpWorkflowRun } from '@n8n/backend-services/observability';
 import type { OperationContext, User } from '@n8n/db';
 
 import type { WorkflowToolInputSchema } from '../utils/workflow-tool-input-schema';
@@ -81,6 +82,8 @@ export interface WorkflowToolRunOptions {
 	 * version in the mode `integrated`.
 	 */
 	draft?: { userId: string };
+	/** Also return the node runs and the trace of the workflow, for the internal trace of the call. */
+	collectTrace?: boolean;
 }
 
 /** A run that started. */
@@ -93,6 +96,10 @@ export type WorkflowToolStartedRun = {
 	finished: Promise<void>;
 	/** The trigger that the run started with. */
 	trigger?: CustomMcpWorkflowTriggerKind;
+	/** Only with `collectTrace`, and only for a run that ended during the wait. */
+	nodeRuns?: McpWorkflowRun['nodeRuns'];
+	/** Only with `collectTrace`, and only when the customer traces workflows. */
+	spanContext?: McpWorkflowRun['spanContext'];
 } & (
 	| { status: 'success'; output: unknown[] }
 	| {
@@ -121,6 +128,9 @@ export interface WorkflowToolInspection {
 }
 
 export abstract class WorkflowToolPort {
+	/** Whether `user` has the scopes to list, read, and execute workflows in `projectId`. */
+	abstract canAddWorkflows(user: User, projectId: string): Promise<boolean>;
+
 	/**
 	 * Every workflow that the project owns, for the workflow picker, or only the given workflows.
 	 * A workflow that another project shares is not in the list. It does not run `check`.

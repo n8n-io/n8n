@@ -1,11 +1,13 @@
 operationId: connectPromotionCheckout
 tags:
   - Promotions
-summary: 'Beta: Connect an environment'
+summary: 'Beta: Connect a promotion environment'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Prepares the environment on the instance that handles the request. For a Git provider, this clones the configured branch into local storage. Safe to call repeatedly. This call is optional: other operations prepare the environment when they need it. Another operation on the same environment returns 423.
+  Clones the configured branch on this instance. This step is optional and safe to repeat. Other operations connect automatically.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments

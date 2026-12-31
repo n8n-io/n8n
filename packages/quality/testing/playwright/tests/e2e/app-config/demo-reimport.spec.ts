@@ -18,47 +18,36 @@ test.describe(
 				await setupRequirements(previewRequirements);
 			});
 
-			test('should preserve connections when same workflow is reimported', async ({ n8n }) => {
-				await n8n.demo.goto();
-				await n8n.demo.importWorkflow(simpleWorkflow);
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
-				await expect(n8n.canvas.nodeConnections()).toHaveCount(2);
-
-				// Reimport the same workflow
-				await n8n.demo.importWorkflow(simpleWorkflow);
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
-				await expect(n8n.canvas.nodeConnections()).toHaveCount(2);
-			});
-
-			test('should show correct connections when switching to a different workflow', async ({
-				n8n,
-			}) => {
+			test('should show the imported workflow after each import', async ({ n8n }) => {
 				await n8n.demo.goto();
 
-				// Import 3-node workflow (2 connections)
-				await n8n.demo.importWorkflow(simpleWorkflow);
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
-				await expect(n8n.canvas.nodeConnections()).toHaveCount(2);
+				await test.step('can import template', async () => {
+					await n8n.demo.importWorkflow(simpleWorkflow);
+					await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
+					await expect(n8n.canvas.nodeConnections()).toHaveCount(2);
+					await expect(n8n.notifications.getNotificationByTitleOrContent(/./)).toHaveCount(0);
+				});
 
-				// Switch to 4-node workflow (3 connections)
-				await n8n.demo.importWorkflow(chainWorkflow);
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(4);
-				await expect(n8n.canvas.nodeConnections()).toHaveCount(3);
-			});
+				await test.step('should show correct connections when switching to a different workflow', async () => {
+					await n8n.demo.importWorkflow(chainWorkflow);
+					await expect(n8n.canvas.getCanvasNodes()).toHaveCount(4);
+					await expect(n8n.canvas.nodeConnections()).toHaveCount(3);
+				});
 
-			test('should show all nodes in viewport after reimport (fitView)', async ({ n8n }) => {
-				await n8n.demo.goto();
-				await n8n.demo.importWorkflow(simpleWorkflow);
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
+				await test.step('should show all nodes in viewport after reimport (fitView)', async () => {
+					for (const name of ['Manual', 'Set', 'Wait', 'Set1']) {
+						await expect(n8n.canvas.nodeByName(name)).toBeInViewport({ ratio: 1 });
+					}
+				});
 
-				// Reimport larger workflow
-				await n8n.demo.importWorkflow(chainWorkflow);
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(4);
-
-				// All nodes should be visible (fitView should have run)
-				for (const name of ['Manual', 'Set', 'Wait', 'Set1']) {
-					await expect(n8n.canvas.nodeByName(name)).toBeVisible();
-				}
+				await test.step('should preserve connections when same workflow is reimported', async () => {
+					const firstNode = await n8n.canvas.nodeByName('Manual').elementHandle();
+					await n8n.demo.importWorkflow(chainWorkflow);
+					// The reimport replaces the nodes, so the old element must leave before the count
+					await firstNode.waitForElementState('hidden');
+					await expect(n8n.canvas.getCanvasNodes()).toHaveCount(4);
+					await expect(n8n.canvas.nodeConnections()).toHaveCount(3);
+				});
 			});
 		});
 	},

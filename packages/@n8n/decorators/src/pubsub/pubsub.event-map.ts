@@ -156,6 +156,10 @@ export type PubSubCommandMap = {
 		asBinary: boolean;
 	};
 
+	'close-push-connections': {
+		userId: string;
+	};
+
 	'relay-agent-execution-update': {
 		data: PushPayload<'agentExecutionUpdated'>;
 		userIds: string[];
@@ -219,6 +223,14 @@ export type PubSubCommandMap = {
 
 	/** Ask main instances to deliver background job results to the parent thread. */
 	'wake-agent-background-job': {
+		threadId: string;
+	};
+
+	/**
+	 * Tell processes that consume the agent message queue that a thread has new
+	 * work. The periodic scan stays the fallback when this message is lost.
+	 */
+	'agent-queue-available': {
 		threadId: string;
 	};
 
@@ -427,21 +439,6 @@ export type PubSubCommandMap = {
 		integration: AgentIntegrationConfig;
 		threadId: string;
 		action: 'subscribe' | 'unsubscribe';
-	};
-
-	/**
-	 * Drop the cached agent runtime in `AgentsService.runtimes` across mains.
-	 * Published by the main that handled an agent mutation (publish, unpublish,
-	 * config update, tool/skill change, delete) after the change is persisted.
-	 * Every main drops its cache entry so the next request rebuilds the runtime
-	 * from the current DB state, picking up the new model/credential/tools/skills.
-	 *
-	 * Without this, peer mains keep serving webhook traffic from a stale
-	 * compiled runtime — including stale embedded credentials — until the
-	 * 30-minute TTL evicts the entry.
-	 */
-	'agent-config-changed': {
-		agentId: string;
 	};
 
 	/**

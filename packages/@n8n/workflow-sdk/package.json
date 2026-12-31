@@ -1,6 +1,6 @@
 {
   "name": "@n8n/workflow-sdk",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "TypeScript SDK for programmatically creating n8n workflows",
   "exports": {
     ".": {
@@ -42,14 +42,14 @@
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint --quiet",
     "lint:fix": "oxlint --fix",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "extract-workflows": "npx tsx scripts/extract-workflows.ts",
     "test": "vitest run",
     "test:unit": "vitest run",
@@ -103,8 +103,7 @@
     "@vitest/coverage-v8": "catalog:",
     "adm-zip": "^0.6.0",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
-    "typescript": "catalog:typescript",
+    "tsrs": "catalog:",
     "vitest": "catalog:"
   },
   "dependencies": {

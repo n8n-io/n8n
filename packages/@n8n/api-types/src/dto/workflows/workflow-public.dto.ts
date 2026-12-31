@@ -17,6 +17,7 @@ import {
 } from './workflow-public.openapi';
 import { nullableObjectGuardSchema, objectGuardSchema } from '../../schemas/object-guard.schema';
 import { Z } from '../../zod-class';
+import { customFieldValuesPublicSchema } from '../custom-fields/custom-field-public.dto';
 import { projectPublicSchema } from '../project/project-public.dto';
 import { tagPublicSchema } from '../tag/tag-public.dto';
 
@@ -28,7 +29,7 @@ import { tagPublicSchema } from '../tag/tag-public.dto';
 // `.meta()` only describes the field in the published spec. It does not change what the check
 // above accepts, so the docs can be exact while validation stays permissive.
 const nodesPublicSchema = z
-	.custom<INode[]>((value) => Array.isArray(value), { message: 'Nodes must be an array' })
+	.custom<INode[]>((value) => Array.isArray(value), { error: 'Nodes must be an array' })
 	.meta(nodesOpenApi);
 
 const connectionsPublicSchema = objectGuardSchema<IConnections>(
@@ -37,7 +38,7 @@ const connectionsPublicSchema = objectGuardSchema<IConnections>(
 
 const nodeGroupsPublicSchema = z
 	.custom<IWorkflowGroup[]>((value) => Array.isArray(value), {
-		message: 'Node groups must be an array',
+		error: 'Node groups must be an array',
 	})
 	.meta(nodeGroupsOpenApi);
 
@@ -107,6 +108,7 @@ export const workflowPublicSchema = z.object({
 	tags: z.array(tagPublicSchema).optional(),
 	shared: z.array(sharedWorkflowPublicSchema),
 	activeVersion: activeWorkflowVersionPublicSchema.nullable(),
+	customFields: customFieldValuesPublicSchema.optional(),
 });
 
 export class WorkflowPublicDto extends Z.class(workflowPublicSchema.shape) {}

@@ -124,6 +124,15 @@ declare module 'n8n-workflow' {
 		configureAdditionalData?: (
 			additionalData: IWorkflowExecuteAdditionalData,
 		) => Promise<void> | void;
+
+		/**
+		 * Run the workflow in the calling process, also in queue mode. A caller
+		 * that already holds a worker slot sets this, so that the run does not
+		 * wait in the queue for a slot that the caller itself may be holding.
+		 *
+		 * @internal
+		 */
+		runInCurrentProcess?: boolean;
 	}
 }
 
@@ -149,6 +158,7 @@ export type {
 export type * from './interfaces';
 export * from './node-execution-context';
 export * from './node-execution-context/utils/execution-metadata';
+export { GatewayCreditsBackupRefusedError } from './node-execution-context/utils/request-helpers/gateway-credits-backup';
 export { toHttpRequestOptions } from './node-execution-context/utils/request-helpers/request-target';
 export { setDefaultNodeRequestGuard } from './node-execution-context/utils/request-helpers/request-guard';
 export { NoOpPollJobManager } from './noop-poll-job-manager';

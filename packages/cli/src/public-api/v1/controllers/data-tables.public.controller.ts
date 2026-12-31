@@ -46,6 +46,7 @@ import type { Response } from 'express';
 
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { DataTableRow, DataTableRowReturn, DataTableRowReturnWithState } from 'n8n-workflow';
+import { getGlobalState } from 'n8n-workflow';
 
 import {
 	DataTableAggregateService,
@@ -515,6 +516,7 @@ export class DataTablesPublicController {
 				projectId,
 				body.data,
 				body.returnType,
+				{ defaultZone: getGlobalState().defaultTimezone },
 			);
 
 			return Array.isArray(result)

@@ -224,6 +224,7 @@ describe('GlobalConfig', () => {
 			include: [],
 			exclude: ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'],
 			overrideSoftExclude: [],
+			deprecatedNodeVersions: [],
 			pythonEnabled: true,
 			mergeSqlSandboxMemoryLimitMb: 64,
 			blockDeprecated: true,
@@ -600,6 +601,7 @@ describe('GlobalConfig', () => {
 			runtimeBackoffSeconds: 5,
 			handoverSeconds: 30,
 			disarmGraceSeconds: 10,
+			shutdownGraceSeconds: 10,
 			syncLockSeconds: 30,
 			fullPassSeconds: 300,
 		},
@@ -836,6 +838,7 @@ describe('GlobalConfig', () => {
 			backgroundTasksEnabled: false,
 			serviceAccountsEnabled: false,
 			sandboxEnabled: false,
+			sandboxFilesEnabled: false,
 			sandboxImage: 'daytonaio/sandbox:0.11.0',
 			sandboxSnapshot: 'daytonaio/sandbox:0.8.0',
 			sandboxTimeout: 300000,
@@ -849,6 +852,10 @@ describe('GlobalConfig', () => {
 			channelReconcileIntervalSeconds: 60,
 			webhookChannelRateLimit: 300,
 			whatsAppAllowTemporaryToken: false,
+			runOnWorkers: false,
+			workerConcurrency: 30,
+			mainMaxTurns: 20,
+			turnTimeoutSeconds: 0,
 		},
 	} satisfies GlobalConfigShape;
 
@@ -1369,6 +1376,7 @@ describe('GlobalConfig', () => {
 			['N8N_LEASES_RUNTIME_BACKOFF_SECONDS', 'runtimeBackoffSeconds', 5, 2_147_483],
 			['N8N_LEASES_HANDOVER_SECONDS', 'handoverSeconds', 30, 2_147_483],
 			['N8N_LEASES_DISARM_GRACE_SECONDS', 'disarmGraceSeconds', 10, 2_147_483],
+			['N8N_LEASES_SHUTDOWN_GRACE_SECONDS', 'shutdownGraceSeconds', 10, 2_147_483],
 			['N8N_LEASES_SYNC_LOCK_SECONDS', 'syncLockSeconds', 30, 2_147_483],
 			['N8N_LEASES_FULL_PASS_SECONDS', 'fullPassSeconds', 300, 2_147_483],
 		] as const;
@@ -1521,6 +1529,44 @@ describe('GlobalConfig', () => {
 			expect(parse(value)).toEqual([]);
 			expect(consoleWarnMock).toHaveBeenCalledWith(
 				expect.stringContaining('N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES'),
+			);
+		});
+	});
+
+	describe('deprecated node versions', () => {
+		const parse = (value: string) => {
+			process.env = { N8N_DEPRECATED_NODE_VERSIONS: value };
+			return Container.get(GlobalConfig).nodes.deprecatedNodeVersions;
+		};
+
+		it('should parse a JSON array of strings', () => {
+			expect(parse('["n8n-nodes-base.httpRequest@1", "n8n-nodes-base.set@2"]')).toEqual([
+				'n8n-nodes-base.httpRequest@1',
+				'n8n-nodes-base.set@2',
+			]);
+		});
+
+		it('should return an empty list for an empty value, with no warning', () => {
+			expect(parse('')).toEqual([]);
+			expect(consoleWarnMock).not.toHaveBeenCalled();
+		});
+
+		it('should keep the list when an element is not a string', () => {
+			expect(parse('["n8n-nodes-base.httpRequest@1", 4.1, {"a": 1}]')).toEqual([
+				'n8n-nodes-base.httpRequest@1',
+				'4.1',
+				'{"a":1}',
+			]);
+			expect(consoleWarnMock).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['a value that is not JSON', '[n8n-nodes-base.httpRequest@1]'],
+			['a JSON object', '{"n8n-nodes-base.httpRequest": 1}'],
+		])('should warn and fall back to an empty list for %s', (_, value) => {
+			expect(parse(value)).toEqual([]);
+			expect(consoleWarnMock).toHaveBeenCalledWith(
+				expect.stringContaining('N8N_DEPRECATED_NODE_VERSIONS'),
 			);
 		});
 	});

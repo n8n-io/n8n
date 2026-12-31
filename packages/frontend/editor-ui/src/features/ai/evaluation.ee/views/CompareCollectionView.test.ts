@@ -225,6 +225,38 @@ describe('CompareCollectionView', () => {
 		expect(container.querySelector('[data-test-id="compare-empty"]')).toBeNull();
 	});
 
+	it.each([
+		[['run-a', 'run-a', 'run-b'], true],
+		[['run-a', 'run-b'], false],
+	])('with the cases of %j, shows the dataset mismatch banner: %s', async (runIds, shown) => {
+		store.fetchCollectionDetail = vi.fn(async () => {
+			store.$patch({ collectionDetailById: { 'col-1': DETAIL } });
+			return DETAIL;
+		}) as unknown as typeof store.fetchCollectionDetail;
+		evaluationStore.$patch((state) => {
+			state.testCaseExecutionsById = Object.fromEntries(
+				runIds.map((testRunId, index) => [
+					`case-${index}`,
+					{
+						id: `case-${index}`,
+						testRunId,
+						executionId: null,
+						status: 'success',
+						createdAt: '',
+						updatedAt: '',
+						runAt: null,
+						runIndex: index,
+					},
+				]),
+			);
+		});
+
+		const { findByTestId, queryByTestId } = renderComponent();
+
+		await findByTestId('compare-cases-table');
+		await waitFor(() => expect(queryByTestId('compare-dataset-mismatch') !== null).toBe(shown));
+	});
+
 	it('stops the collection poll on unmount', async () => {
 		store.fetchCollectionDetail = vi.fn(async () => {
 			store.$patch({ collectionDetailById: { 'col-1': DETAIL } });

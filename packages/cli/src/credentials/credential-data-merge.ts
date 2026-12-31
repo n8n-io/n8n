@@ -1,6 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 import { containsExpression } from '@n8n/utils/string/contains-expression';
-import type { ICredentialDataDecryptedObject, IDataObject } from 'n8n-workflow';
+import type { ICredentialDataDecryptedObject, IDataObject, INodeProperties } from 'n8n-workflow';
 
 /**
  * How to merge an incoming array into the existing value.
@@ -109,4 +109,30 @@ export function mergeCredentialData({
 }): ICredentialDataDecryptedObject {
 	// Every leaf comes from `existing`, `incoming` or is `''`, so the shape stays credential data.
 	return mergeObjects(incoming, existing, arrays) as ICredentialDataDecryptedObject;
+}
+
+/**
+ * Names of the credential fields whose default value is a non-empty string.
+ */
+export function getFieldsWithStringDefault(properties: INodeProperties[]): Set<string> {
+	return new Set(
+		properties
+			.filter((property) => typeof property.default === 'string' && property.default !== '')
+			.map((property) => property.name),
+	);
+}
+
+/**
+ * Export replaces stored plain strings with empty strings. Omit these placeholders
+ * before the merge so local values stay intact and missing fields use their defaults.
+ */
+export function omitBlankFieldsWithDefault(
+	data: ICredentialDataDecryptedObject,
+	fieldsWithDefault: ReadonlySet<string>,
+): ICredentialDataDecryptedObject {
+	if (fieldsWithDefault.size === 0) return data;
+
+	return Object.fromEntries(
+		Object.entries(data).filter(([key, value]) => !(value === '' && fieldsWithDefault.has(key))),
+	);
 }

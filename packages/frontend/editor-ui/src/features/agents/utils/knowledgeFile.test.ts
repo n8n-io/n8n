@@ -1,6 +1,8 @@
-import { useI18n } from '@n8n/i18n';
-
-import { formatKnowledgeFileSize, getKnowledgeFileKind } from './knowledgeFile';
+import {
+	formatKnowledgeFileSize,
+	getKnowledgeFileKind,
+	getKnowledgeFileTypeLabel,
+} from './knowledgeFile';
 
 describe('getKnowledgeFileKind', () => {
 	it.each([
@@ -27,6 +29,16 @@ describe('formatKnowledgeFileSize', () => {
 		[1_048_576, '1.0 MB'],
 		[2_621_440, '2.5 MB'],
 	])('shows %i bytes as %s', (bytes, text) => {
-		expect(formatKnowledgeFileSize(bytes, useI18n())).toBe(text);
+		expect(formatKnowledgeFileSize(bytes)).toBe(text);
+	});
+});
+
+describe('getKnowledgeFileTypeLabel', () => {
+	it.each([
+		['README.md', 'text/markdown', 'Markdown'],
+		['Guide.pdf', 'application/pdf', 'PDF'],
+		['archive.zip', 'application/zip', 'File'],
+	])('labels %s as %s', (fileName, mimeType, label) => {
+		expect(getKnowledgeFileTypeLabel({ fileName, mimeType })).toBe(label);
 	});
 });

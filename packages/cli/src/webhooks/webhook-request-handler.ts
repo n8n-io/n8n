@@ -6,7 +6,7 @@ import { type IHttpRequestMethods } from 'n8n-workflow';
 import { Readable } from 'stream';
 
 import { WebhookNotFoundError } from '@/errors/response-errors/webhook-not-found.error';
-import { PrometheusWebhookAndFormMetricsService } from '@/metrics/prometheus/webhook-and-form-metrics.service';
+import { WebhookAndFormMetricsCollector } from '@/metrics/prometheus/webhook-and-form-metrics.collector';
 import * as ResponseHelper from '@/response-helper';
 import type { ExpectedWebhookNodeType } from '@/webhooks/node-type-matcher';
 import type {
@@ -257,7 +257,7 @@ class WebhookRequestHandler {
 }
 
 function trackWebhookMetrics(
-	metricsService: PrometheusWebhookAndFormMetricsService,
+	metricsCollector: WebhookAndFormMetricsCollector,
 	req: express.Request,
 	res: express.Response,
 	expectedNodeType: 'form' | 'webhook',
@@ -272,7 +272,7 @@ function trackWebhookMetrics(
 			if (expectedNodeType === 'form') {
 				// Only POST requests are form submissions; GET renders the form page.
 				if (req.method === 'POST') {
-					metricsService.observeFormSubmission({
+					metricsCollector.observeFormSubmission({
 						statusCode: res.statusCode,
 						formPath: path,
 						workflowId,
@@ -281,7 +281,7 @@ function trackWebhookMetrics(
 				}
 			} else {
 				// webhook node type
-				metricsService.observeWebhookRequest({
+				metricsCollector.observeWebhookRequest({
 					method: req.method,
 					statusCode: res.statusCode,
 					webhookPath: path,
@@ -312,7 +312,7 @@ export function createWebhookHandlerFor(
 	sandboxSetting: WebhookSandboxSetting = expectedNodeType === 'form' ? 'form' : 'webhook',
 ): express.RequestHandler {
 	const handler = new WebhookRequestHandler(webhookManager, expectedNodeType, sandboxSetting);
-	const metricsService = Container.get(PrometheusWebhookAndFormMetricsService);
+	const metricsCollector = Container.get(WebhookAndFormMetricsCollector);
 
 	return async (req, res) => {
 		const webhookRequest = req as WebhookRequest | WebhookOptionsRequest;
@@ -323,7 +323,7 @@ export function createWebhookHandlerFor(
 		}
 
 		if (expectedNodeType === 'form' || expectedNodeType === 'webhook') {
-			trackWebhookMetrics(metricsService, req, res, expectedNodeType, params.path);
+			trackWebhookMetrics(metricsCollector, req, res, expectedNodeType, params.path);
 		}
 
 		await handler.handleRequest(webhookRequest, res);

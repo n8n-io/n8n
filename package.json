@@ -1,6 +1,6 @@
 {
   "name": "n8n-monorepo",
-  "version": "3.7.0",
+  "version": "3.8.0",
   "private": true,
   "engines": {
     "node": ">=26.0.0",
@@ -14,6 +14,7 @@
     "build:checked": "turbo run build build:lint-config build:test-tooling typecheck --concurrency=6",
     "build:unchecked": "turbo run build:unchecked build:lint-config build:test-tooling",
     "build:n8n": "node scripts/build-n8n.mjs",
+    "build:linux-bindings": "pnpm install --frozen-lockfile --ignore-scripts --filter \"n8n-nodes-base>@napi-rs/canvas\" --filter \"n8n-nodes-base>@napi-rs/image\" --os=linux --cpu=x64,arm64 --libc=glibc,musl --config.modules-dir=node_modules/.linux-bindings --config.virtual-store-dir=node_modules/.linux-bindings/.pnpm --config.shamefully-hoist=true",
     "build:deploy": "node scripts/build-n8n.mjs",
     "build:docker": "node scripts/build-n8n.mjs && node scripts/dockerize-n8n.mjs",
     "build:docker:coverage": "BUILD_WITH_COVERAGE=true node scripts/build-n8n.mjs && node scripts/dockerize-n8n.mjs",
@@ -124,7 +125,7 @@
     "rimraf": "^5.0.1",
     "stylelint": "catalog:",
     "tsc-alias": "^1.8.10",
-    "tsc-watch": "^6.2.0",
+    "tsc-watch": "^7.2.1",
     "turbo": "2.11.4",
     "typescript": "6.0.2",
     "yaml": "catalog:",

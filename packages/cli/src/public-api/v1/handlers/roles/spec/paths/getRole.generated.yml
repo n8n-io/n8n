@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The slug of the role.
+    description: The slug of the role
     name: roleSlug
     in: path
   - schema:
@@ -20,7 +20,9 @@ parameters:
         - 'true'
         - 'false'
       default: 'false'
+      description: Whether to include how many users and projects use each role
     required: false
+    description: Whether to include how many users and projects use each role
     name: withUsageCount
     in: query
 responses:

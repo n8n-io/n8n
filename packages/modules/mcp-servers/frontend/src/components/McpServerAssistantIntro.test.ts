@@ -6,8 +6,12 @@ import { createComponentRenderer } from '@n8n/frontend-test-utils';
 import McpServerAssistantIntro from './McpServerAssistantIntro.vue';
 
 const listToolCandidates = vi.hoisted(() => vi.fn());
+const permissions = vi.hoisted(() => ({ canAddWorkflows: true }));
 vi.mock('../mcp-servers.api', () => ({
 	listToolCandidates,
+}));
+vi.mock('../mcp-servers.permissions', () => ({
+	getMcpServerPermissions: () => permissions,
 }));
 
 const renderEmptyState = createComponentRenderer(McpServerAssistantIntro, {
@@ -34,6 +38,7 @@ const missingTriggerCandidate: McpServerToolCandidate = {
 describe('McpServerAssistantIntro', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		permissions.canAddWorkflows = true;
 	});
 
 	it('shows the positive intro and suggests adding the missing trigger when a workflow needs it', async () => {
@@ -83,5 +88,14 @@ describe('McpServerAssistantIntro', () => {
 
 		const suggestion = await screen.findByTestId('mcp-assistant-suggestion');
 		expect(suggestion).toHaveTextContent('Add the workflows that fit this server.');
+	});
+
+	it('skips loading candidates and hides the workflow suggestion without workflow permissions', () => {
+		permissions.canAddWorkflows = false;
+		renderEmptyState();
+
+		expect(screen.getByTestId('mcp-assistant-intro')).toBeInTheDocument();
+		expect(listToolCandidates).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('mcp-assistant-suggestion')).not.toBeInTheDocument();
 	});
 });

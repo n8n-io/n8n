@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import N8nActionDropdown from './ActionDropdown.vue';
 import type { ActionDropdownItem } from '../../types';
@@ -10,6 +11,7 @@ type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
 
 const meta = {
 	title: 'Core/ActionDropdown',
+	tags: ['visual'],
 	component: N8nActionDropdown,
 	argTypes: {
 		placement: {
@@ -55,6 +57,14 @@ const basicItems: Array<ActionDropdownItem<string>> = [
 ];
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nActionDropdown },
 		setup() {
@@ -158,3 +168,22 @@ export const WithTrailingIcon: Story = {
 		placement: 'bottom-end',
 	},
 };
+
+/*
+ * Open states for the visual tests. Each story clicks the trigger of an
+ * existing story and waits until the menu shows. The menu teleports to
+ * `body`, so the screenshot is of the full viewport.
+ */
+const openStory = (story: Story): Story => ({
+	...story,
+	parameters: { ...story.parameters, visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getAllByRole('button')[0]);
+		await waitFor(async () => await expect(within(document.body).getByRole('menu')).toBeVisible());
+	},
+});
+
+export const DefaultOpen = openStory(Default);
+export const WithIconsAndStatesOpen = openStory(WithIconsAndStates);
+export const WithShortcutsOpen = openStory(WithShortcuts);
+export const WithTrailingIconOpen = openStory(WithTrailingIcon);

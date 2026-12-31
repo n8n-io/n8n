@@ -1150,6 +1150,16 @@ export interface RequestHelperFunctions {
 	 * serves many spans.
 	 */
 	getTraceHeaders(): Record<string, string>;
+	/**
+	 * Wraps the `fetch` of an AI SDK client that the node builds from a credential. When the
+	 * credential slot has the Gateway credits backup turned on, a request that fails with
+	 * status 401, 402, 403 or 429 goes again to the Gateway with Gateway credits. Otherwise
+	 * returns `fetch` unchanged.
+	 */
+	withGatewayCreditsBackup<T extends (input: any, init?: any) => Promise<Response>>(
+		credentialsType: string,
+		fetch: T,
+	): T;
 }
 
 export type SSHCredentials = {
@@ -1910,6 +1920,13 @@ export interface INodeCredentialsDetails {
 	 * Not intended to be set or modified manually.
 	 */
 	__aiGatewayManaged?: boolean;
+	/**
+	 * When a request with the credential fails with status 401, 402, 403 or 429, the request
+	 * goes again to the Gateway with Gateway credits. To get the Gateway credits, the request
+	 * helpers also set `__aiGatewayManaged` on a copy of the slot, which keeps the id of the
+	 * own credential.
+	 */
+	__aiGatewayFallback?: boolean;
 }
 
 export interface INodeCredentials {
@@ -2674,6 +2691,8 @@ export interface ExecuteAgentWorkflowContext {
 	nodes: Array<{ name: string; type: string }>;
 	/** The calling execution's run data (read-only by convention). */
 	runExecutionData: IRunExecutionData;
+	/** Aborts when the calling workflow execution stops. */
+	abortSignal?: AbortSignal;
 }
 
 export interface ExecuteAgentInvocationContext {
@@ -3806,6 +3825,19 @@ type SubNodeExecutionDataAction = {
 	response?: object;
 };
 
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+/** Why the Gateway credits backup did not help after the user's own credential failed. */
+export type GatewayCreditsBackupFailureReason =
+	| 'unsupportedType'
+	| 'customUrl'
+	| 'customHeader'
+	| 'region'
+	| 'noCredits'
+	| 'planLimit'
+	| 'unsupportedRequest'
+	| 'requestFailed';
+// EOF Experiment cleanup
+
 export interface ITaskMetadata {
 	/**
 	 * Waiting nodes normally resume by forwarding the child output without running again.
@@ -3817,6 +3849,17 @@ export interface ITaskMetadata {
 	parentExecution?: RelatedExecution;
 	subExecution?: RelatedExecution;
 	subExecutionsCount?: number;
+	/**
+	 * Nodes whose own credential failed in this run, so the run used Gateway credits
+	 * as a backup. `failures` has the nodes for which the backup did not help, and why.
+	 * A root node also has the entries of its sub-nodes, for the toast after the run.
+	 * `ownFailure` is the reason of only this run of this node, for its output pane.
+	 */
+	gatewayCreditsFallback?: {
+		nodes: string[];
+		failures?: Array<{ node: string; reason: GatewayCreditsBackupFailureReason }>;
+		ownFailure?: GatewayCreditsBackupFailureReason;
+	};
 	/** Sub-executions whose wait parked this execution; read by the sweep that resumes the parent. */
 	waitingChildExecutionIds?: string[];
 	/**

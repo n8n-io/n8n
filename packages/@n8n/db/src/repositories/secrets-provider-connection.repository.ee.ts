@@ -196,6 +196,28 @@ export class SecretsProviderConnectionRepository extends Repository<SecretsProvi
 	}
 
 	/**
+	 * Returns the providerKeys of the enabled global providers and the enabled
+	 * providers granted to the project. A `null` project gets only global providers.
+	 */
+	async findAllAccessibleProviderKeysByProjectId(projectId: string | null): Promise<string[]> {
+		if (!(await this.exists())) return [];
+
+		const rows = await this.createQueryBuilder('connection')
+			.select('connection.providerKey', 'providerKey')
+			.leftJoin('connection.projectAccess', 'access')
+			.where('connection.isEnabled = :isEnabled', { isEnabled: true })
+			.andWhere(
+				new Brackets((qb) => {
+					qb.where('access.secretsProviderConnectionId IS NULL');
+					if (projectId !== null) qb.orWhere('access.projectId = :projectId', { projectId });
+				}),
+			)
+			.getRawMany<{ providerKey: string }>();
+
+		return rows.map((row) => row.providerKey);
+	}
+
+	/**
 	 * Find a connection by its providerKey if it is accessible from a project.
 	 * A connection is accessible if it's either:
 	 * - A global connection (no project access restrictions), OR

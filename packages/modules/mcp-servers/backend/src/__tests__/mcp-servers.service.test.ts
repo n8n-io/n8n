@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import type { EventService, ProjectScopeService } from '@n8n/backend-services';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -97,6 +98,7 @@ function setup() {
 		publishing,
 		files,
 		mock(),
+		mock<McpObservability>(),
 	);
 	return { service, servers, tools, connections, events, refreshTokens, drafts, files, publishing };
 }

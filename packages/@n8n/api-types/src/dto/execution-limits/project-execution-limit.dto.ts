@@ -106,14 +106,23 @@ export function toProjectLimitSource({
 		: { source: 'policy', policyId: id, policyName: name };
 }
 
+export type ProjectExecutionLimitPolicy = NonNullable<ProjectExecutionLimitDto['policy']>;
+
+export function toProjectLimitPolicy({
+	periodUnit,
+	maxExecutions,
+	policy,
+}: ResolvedProjectLimit): ProjectExecutionLimitPolicy {
+	const { policyId, policyName } = toProjectLimitSource(policy);
+
+	return { id: policyId, name: policyName, periodUnit, maxExecutions };
+}
+
 /** `null` means the project has no limit. */
 export function toProjectExecutionLimit(
 	limit: ResolvedProjectLimit | null,
 ): ProjectExecutionLimitDto {
 	if (!limit) return { source: 'none', policy: null };
 
-	const { source, policyId, policyName } = toProjectLimitSource(limit.policy);
-	const { periodUnit, maxExecutions } = limit;
-
-	return { source, policy: { id: policyId, name: policyName, periodUnit, maxExecutions } };
+	return { source: toProjectLimitSource(limit.policy).source, policy: toProjectLimitPolicy(limit) };
 }

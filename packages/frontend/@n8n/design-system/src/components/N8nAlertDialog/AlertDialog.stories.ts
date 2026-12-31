@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ref } from 'vue';
 
 import { N8nAlertDialog } from './index';
@@ -6,6 +7,7 @@ import N8nButton from '../N8nButton/Button.vue';
 
 const meta = {
 	title: 'Core/AlertDialog',
+	tags: ['visual'],
 	component: N8nAlertDialog,
 	parameters: {
 		docs: {
@@ -204,3 +206,23 @@ export const Variants = {
 		title: 'Save changes?',
 	},
 } satisfies Story;
+
+/*
+ * Open states for the visual tests. Each story clicks the trigger of an
+ * existing story and waits until the dialog shows. The dialog teleports to
+ * `body`, so the screenshot is of the full viewport.
+ */
+const openStory = (story: Story, triggerLabel: string): Story => ({
+	...story,
+	parameters: { ...story.parameters, visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('button', { name: triggerLabel }));
+		await waitFor(
+			async () => await expect(within(document.body).getByRole('dialog')).toBeVisible(),
+		);
+	},
+});
+
+export const DefaultOpen = openStory(Default, 'Save');
+export const DestructiveOpen = openStory(Destructive, 'Delete');
+export const SmallOpen = openStory(Sizes, 'Small');

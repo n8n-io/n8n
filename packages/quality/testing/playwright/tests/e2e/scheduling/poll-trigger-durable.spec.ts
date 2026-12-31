@@ -4,22 +4,13 @@ import {
 	fetchTriggerExecutionIds,
 } from './poll-trigger-helpers';
 import { makePollTriggerWorkflow, makeCronPollTriggerWorkflow } from './poll-trigger-workflow';
+import { durablePollTestConfig } from './scheduler-test-config';
 import { test, expect } from '../../../fixtures/base';
 
 // All three scheduler flags are required: with only `N8N_SCHEDULER_ENABLED` set,
 // activation falls back to the legacy in-memory poll cron; with all three, the
 // poll trigger runs as a `scheduled_job` row instead.
-test.use({
-	capability: {
-		services: ['proxy'],
-		env: {
-			N8N_SCHEDULER_ENABLED: 'true',
-			N8N_USE_WORKFLOW_PUBLICATION_SERVICE: 'true',
-			N8N_SCHEDULER_POLL_TRIGGERS_ENABLED: 'true',
-			N8N_SCHEDULER_EXECUTOR_INTERVAL: '1',
-		},
-	},
-});
+test.use(durablePollTestConfig);
 
 test.describe(
 	'Poll Trigger (durable scheduler)',
@@ -27,15 +18,6 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
-		test('should fire the activation-time seed poll and provision a durable job', async ({
-			api,
-			services,
-		}) => {
-			// Only proves the seed poll that runs inline on activation; the durable
-			// claim/dispatch path is exercised separately below.
-			await expectPollTriggerFires(api, services.proxy, makePollTriggerWorkflow);
-		});
-
 		test('should fire a poll trigger driven by a raw cron expression', async ({
 			api,
 			services,
@@ -48,7 +30,7 @@ test.describe(
 			api,
 			services,
 		}) => {
-			// The seed poll above runs inline on activation, bypassing the scheduler.
+			// The seed poll runs inline on activation, bypassing the scheduler.
 			// `fireScheduledJobsNow` moves the job's `nextRunAt` to now so the one-second
 			// executor sweep claims it instead of waiting for the real cron interval.
 			const { workflowId, nodeId } = await expectPollTriggerFires(

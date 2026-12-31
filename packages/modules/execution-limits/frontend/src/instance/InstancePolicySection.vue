@@ -3,7 +3,6 @@ import { useToast } from '@n8n/composables/useToast';
 import { N8nSettingsRowGroup, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { onMounted } from 'vue';
-import { useRouter } from 'vue-router';
 
 import LimitPolicyCard from '../components/LimitPolicyCard.vue';
 import { EXECUTION_LIMITS_INSTANCE_VIEW } from '../execution-limits.constants';
@@ -11,7 +10,6 @@ import InstancePolicyBadge from './InstancePolicyBadge.vue';
 import { useInstanceLimitStore } from './instance-limit.store';
 
 const i18n = useI18n();
-const router = useRouter();
 const toast = useToast();
 const store = useInstanceLimitStore();
 
@@ -35,7 +33,7 @@ onMounted(async () => {
 				icon-background="var(--color--primary--tint-3)"
 				:period-unit="store.instanceLimit.periodUnit"
 				:max-executions="store.instanceLimit.maxExecutions"
-				@select="router.push({ name: EXECUTION_LIMITS_INSTANCE_VIEW })"
+				:to="{ name: EXECUTION_LIMITS_INSTANCE_VIEW }"
 			>
 				<template #badge>
 					<InstancePolicyBadge />

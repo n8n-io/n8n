@@ -1,6 +1,5 @@
 import { MAX_PINNED_DATA_SIZE, MAX_WORKFLOW_SIZE, MAX_EXPECTED_REQUEST_SIZE } from '@n8n/api-types';
 import { CredentialsRepository } from '@n8n/db';
-import type { WorkflowEntity, WorkflowHistory } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	collectSubWorkflowOutput,
@@ -307,6 +306,15 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 			// AI Gateway managed credentials have no real DB record — skip, handled at execution time
 			if (nodeCredentials.__aiGatewayManaged) continue;
 
+			// Keep the Gateway credits backup choice when the reference is resolved again.
+			// A cached reference can come from another node, so take the choice from this node only.
+			const keepBackup = (resolved: INodeCredentialsDetails): INodeCredentialsDetails => {
+				const { __aiGatewayFallback: _cachedBackup, ...reference } = resolved;
+				return typeof nodeCredentials !== 'string' && nodeCredentials.__aiGatewayFallback === true
+					? { ...reference, __aiGatewayFallback: true }
+					: reference;
+			};
+
 			// Check if Node applies old credentials style
 			if (typeof nodeCredentials === 'string' || nodeCredentials.id === null) {
 				const name = typeof nodeCredentials === 'string' ? nodeCredentials : nodeCredentials.name;
@@ -325,7 +333,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 							name: credentials[0].name,
 						};
 						cache.set(cacheKey, resolvedCredential);
-						node.credentials[nodeCredentialType] = { ...resolvedCredential };
+						node.credentials[nodeCredentialType] = keepBackup(resolvedCredential);
 						continue;
 					}
 
@@ -336,7 +344,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 					});
 				} else {
 					// get credentials from cache
-					node.credentials[nodeCredentialType] = { ...cachedCredential };
+					node.credentials[nodeCredentialType] = keepBackup(cachedCredential);
 				}
 				continue;
 			}
@@ -352,7 +360,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 			]);
 			const cachedFallback = cache.get(idAndNameCacheKey);
 			if (cachedFallback !== undefined) {
-				node.credentials[nodeCredentialType] = { ...cachedFallback };
+				node.credentials[nodeCredentialType] = keepBackup(cachedFallback);
 				continue;
 			}
 
@@ -370,7 +378,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 						name: credentials.name,
 					};
 					cache.set(idCacheKey, resolvedCredential);
-					node.credentials[nodeCredentialType] = { ...resolvedCredential };
+					node.credentials[nodeCredentialType] = keepBackup(resolvedCredential);
 					continue;
 				}
 				if (unresolvedIds.has(nodeCredentials.id)) {
@@ -395,7 +403,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 						credentialCacheKey(['id', nodeCredentialType, credsByName[0].id]),
 						resolvedCredential,
 					);
-					node.credentials[nodeCredentialType] = { ...resolvedCredential };
+					node.credentials[nodeCredentialType] = keepBackup(resolvedCredential);
 					continue;
 				}
 
@@ -405,7 +413,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 			}
 
 			// get credentials from cache
-			node.credentials[nodeCredentialType] = { ...cachedById };
+			node.credentials[nodeCredentialType] = keepBackup(cachedById);
 		}
 	}
 
@@ -646,31 +654,6 @@ export async function updateParentExecutionWithChildResults(
 	);
 
 	return true;
-}
-
-/**
- * Determines the value to set for a workflow's active version based on the provided parameters.
- * Always updates the active version to the current version for active workflows, clears it when deactivating.
- *
- * @param dbWorkflow - The current workflow entity from the database, before the update
- * @param updatedVersion - The workflow history version of the updated workflow
- * @param updatedActive - Optional boolean indicating if the workflow's active status is being updated
- * @returns The workflow history version to set as active, null if deactivating, or the existing active version if unchanged
- */
-export function getActiveVersionUpdateValue(
-	dbWorkflow: WorkflowEntity,
-	updatedVersion: WorkflowHistory,
-	updatedActive?: boolean,
-) {
-	if (updatedActive) {
-		return updatedVersion;
-	}
-
-	if (updatedActive === false) {
-		return null;
-	}
-
-	return dbWorkflow.activeVersionId ? updatedVersion : null;
 }
 
 /**

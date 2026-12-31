@@ -17,6 +17,7 @@ import {
 	InstanceSettings,
 	StorageConfig,
 	WorkflowExecute,
+	getErrorTrace,
 } from 'n8n-core';
 import type {
 	ExecutionBlockedReason,
@@ -105,12 +106,19 @@ const MAX_STALLED_COUNT_RECHECK_JITTER_RATIO = 0.2;
  * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
  * process. A run with `configureAdditionalData` (a test run or an eval) stays in this process:
  * the hook is a closure over state in this process, and a queue job cannot carry it.
+ * A run with `runInCurrentProcess` stays too: its caller already holds a queue slot, for
+ * example an agent turn on a worker that calls a workflow tool, and waiting for another slot
+ * in the same queue can deadlock.
  */
 export function runsOnQueueWorker(
 	executionsConfig: Pick<ExecutionsConfig, 'mode'>,
-	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData'>,
+	data: Pick<IWorkflowExecutionDataProcess, 'configureAdditionalData' | 'runInCurrentProcess'>,
 ): boolean {
-	return executionsConfig.mode === 'queue' && data.configureAdditionalData === undefined;
+	return (
+		executionsConfig.mode === 'queue' &&
+		data.configureAdditionalData === undefined &&
+		data.runInCurrentProcess !== true
+	);
 }
 
 @Service()
@@ -960,6 +968,7 @@ export class WorkflowRunner {
 
 		// TODO: For realtime jobs should probably also not do retry or not retry if they are older than x seconds.
 		//       Check if they get retried by default and how often.
+		const errorTrace = getErrorTrace();
 		let job: Job | undefined;
 		let lifecycleHooks: ExecutionLifecycleHooks;
 		let startHookCalled = false;
@@ -980,6 +989,9 @@ export class WorkflowRunner {
 				// Carry the manual-execution identity for private credential resolution on the worker.
 				encryptedRunnerIdentity: data.encryptedRunnerIdentity,
 				poolName,
+				...(errorTrace && {
+					errorTrace: { traceId: errorTrace.traceId, spanId: errorTrace.spanId },
+				}),
 				// MCP-specific fields for queue mode support
 				isMcpExecution: data.isMcpExecution,
 				mcpType: data.mcpType,
@@ -1082,6 +1094,7 @@ export class WorkflowRunner {
 				}
 
 				const jobResult = this.scalingService.popJobResult(job);
+				if (jobResult?.errorTraceUsed) errorTrace?.onError?.();
 
 				let runData: IRun;
 
@@ -1156,7 +1169,7 @@ export class WorkflowRunner {
 							resultData: {
 								runData: {},
 								lastNodeExecuted: jobResult.lastNodeExecuted,
-								error: jobResult.error,
+								error: jobResult.error as ExecutionError | undefined,
 								metadata: jobResult.metadata,
 								failedBeforeStart: jobResult.failedBeforeStart,
 							},

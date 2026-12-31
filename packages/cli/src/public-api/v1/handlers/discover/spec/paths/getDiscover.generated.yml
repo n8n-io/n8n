@@ -15,16 +15,16 @@ parameters:
     in: query
   - schema:
       type: string
-      description: Filter to a specific resource (e.g. "workflow", "tags", "credential").
+      description: Filter to a specific resource (e.g. "workflow", "tags", "credential")
     required: false
-    description: Filter to a specific resource (e.g. "workflow", "tags", "credential").
+    description: Filter to a specific resource (e.g. "workflow", "tags", "credential")
     name: resource
     in: query
   - schema:
       type: string
-      description: Filter to endpoints with a specific operation (e.g. "read", "create", "list").
+      description: Filter to endpoints with a specific operation (e.g. "read", "create", "list")
     required: false
-    description: Filter to endpoints with a specific operation (e.g. "read", "create", "list").
+    description: Filter to endpoints with a specific operation (e.g. "read", "create", "list")
     name: operation
     in: query
 responses:

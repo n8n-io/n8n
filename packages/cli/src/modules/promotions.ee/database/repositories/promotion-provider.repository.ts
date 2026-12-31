@@ -34,6 +34,17 @@ export class PromotionProviderRepository {
 		return await this.table.managerFor(ctx).findOne(PromotionProvider, { where: { id } });
 	}
 
+	/** Makes other requests that assign this provider wait until the transaction ends. */
+	async lockProvider(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		await manager.findOne(PromotionProvider, {
+			select: { id: true },
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+	}
+
 	async insertProvider(
 		provider: NewPromotionProvider,
 		ctx: OperationContext,

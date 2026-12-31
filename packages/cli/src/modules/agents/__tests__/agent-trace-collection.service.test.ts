@@ -8,7 +8,6 @@ import { mock } from 'vitest-mock-extended';
 
 import type { AiService } from '@/services/ai.service';
 
-import { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import { AgentSessionLangSmithExportService } from '../agent-session-langsmith-export.service';
 import { AgentTraceCollectionService } from '../agent-trace-collection.service';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
@@ -41,8 +40,6 @@ function setup(
 	threadRepository.findOneBy.mockResolvedValue(
 		mock<AgentExecutionThread>({ id: 'thread-1', parentThreadId: null }),
 	);
-	const runtimeCache = mock<AgentRuntimeCacheService>();
-	Container.set(AgentRuntimeCacheService, runtimeCache);
 	const exportService = mock<AgentSessionLangSmithExportService>();
 	exportService.exportTurn.mockResolvedValue({ traceId: 'trace-1' });
 	Container.set(AgentSessionLangSmithExportService, exportService);
@@ -67,7 +64,6 @@ function setup(
 		service,
 		agentRepository,
 		threadRepository,
-		runtimeCache,
 		exportService,
 		logger,
 		telemetry,
@@ -122,13 +118,12 @@ describe('AgentTraceCollectionService', () => {
 	});
 
 	describe('setCollecting', () => {
-		it('stores the choice and rebuilds the agent runtime', async () => {
-			const { service, agentRepository, runtimeCache } = setup();
+		it('stores the choice', async () => {
+			const { service, agentRepository } = setup();
 
 			await service.setCollecting({ projectId: 'project-1', agentId: 'agent-1', enabled: false });
 
 			expect(agentRepository.setCollectTraces).toHaveBeenCalledWith('project-1', 'agent-1', false);
-			expect(runtimeCache.clearRuntimes).toHaveBeenCalledWith('agent-1');
 		});
 
 		it('rejects when the instance does not allow trace reporting', async () => {
@@ -141,13 +136,12 @@ describe('AgentTraceCollectionService', () => {
 		});
 
 		it('rejects when the agent is not in the project', async () => {
-			const { service, agentRepository, runtimeCache } = setup();
+			const { service, agentRepository } = setup();
 			agentRepository.setCollectTraces.mockResolvedValue(false);
 
 			await expect(
 				service.setCollecting({ projectId: 'project-1', agentId: 'agent-1', enabled: true }),
 			).rejects.toThrow(NotFoundError);
-			expect(runtimeCache.clearRuntimes).not.toHaveBeenCalled();
 		});
 	});
 

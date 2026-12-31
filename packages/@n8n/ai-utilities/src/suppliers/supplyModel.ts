@@ -6,6 +6,11 @@ import { LangchainChatModelAdapter } from '../adapters/langchain-chat-model';
 import type { ChatModel } from '../types/chat-model';
 import type { OpenAIModelOptions } from '../types/openai';
 import { makeN8nLlmFailedAttemptHandler } from '../utils/failed-attempt-handler/n8nLlmFailedAttemptHandler';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '../utils/host-env-guard';
 import { getProxyAgent, aiClientFetch } from '../utils/http-proxy-agent';
 import { N8nLlmTracing } from '../utils/n8n-llm-tracing';
 import { createRefreshingAuthFetch } from '../utils/refreshing-auth-fetch';
@@ -27,13 +32,23 @@ export function isOpenAiModel(model: SupplyModelOptions): model is OpenAiModel {
 
 function getOpenAiModel(ctx: ISupplyDataFunctions, model: OpenAiModel) {
 	const clientConfiguration: ClientOptions = {
-		fetch: model.resolveHeaders
-			? createRefreshingAuthFetch({
-					baseFetch: aiClientFetch,
-					resolveHeaders: model.resolveHeaders,
-				})
-			: aiClientFetch,
+		// The guard is outside the refreshing fetch, so headers resolved per request merge after it
+		// and are never dropped. What the integrator configured is put back if a host value of the
+		// same name replaced it.
+		fetch: withoutHostEnvHeaders(
+			model.resolveHeaders
+				? createRefreshingAuthFetch({
+						baseFetch: aiClientFetch,
+						resolveHeaders: model.resolveHeaders,
+					})
+				: aiClientFetch,
+			{
+				...model.defaultHeaders,
+				...bearerAuthHeaders(model.apiKey),
+			},
+		),
 		baseURL: model.baseUrl,
+		...getOpenAiClientIdentity(),
 	};
 
 	if (model.defaultHeaders) {

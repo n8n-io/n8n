@@ -21,39 +21,40 @@ const NANOID_REGEX = /^[A-Za-z0-9]{16}$/;
 export const executionIdParamSchema = numericIdParamSchema('The ID of the execution');
 
 export const workflowIdParamSchema = stringIdParamSchema('The ID of the workflow');
-export const agentIdParamSchema = stringIdParamSchema('The ID of the agent.');
-export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the agent execution.');
-export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version.');
+export const agentIdParamSchema = stringIdParamSchema('The ID of the agent');
+export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the agent execution');
+export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version');
 export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
 export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run');
 export const projectIdParamSchema = stringIdParamSchema('The ID of the project');
 export const tagIdParamSchema = stringIdParamSchema('The ID of the tag');
+export const customFieldIdParamSchema = stringIdParamSchema('The ID of the custom field');
 export const folderIdParamSchema = stringIdParamSchema('The ID of the folder');
 export const userIdParamSchema = stringIdParamSchema('The ID of the user');
 export const userIdentifierParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value) || validator.isEmail(value), {
-		message: 'must be a valid ID or email',
+		error: 'must be a valid ID or email',
 	})
 	.meta({ param: { description: 'The ID or email of the user' } });
 export const userUuidParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ param: { description: 'The ID of the user' } });
 export const aiPreferenceIdParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the AI preference' } });
-export const roleSlugParamSchema = stringIdParamSchema('The slug of the role.');
-export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule.');
+export const roleSlugParamSchema = stringIdParamSchema('The slug of the role');
+export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule');
 export const promotionEnvironmentIdParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the promotion environment.' } });
 export const promotionReviewIdParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the promotion review.' } });
 export const promotionProviderIdParamSchema = stringIdParamSchema(
 	'The ID of the promotion provider.',
@@ -61,7 +62,7 @@ export const promotionProviderIdParamSchema = stringIdParamSchema(
 
 export const promotionDirectionParamSchema = z.string().meta({
 	enum: [...promotionDirectionSchema.options],
-	param: { description: 'The direction of the promotion: apply or promote.' },
+	param: { description: 'Use `promote` to push to Git or `apply` to import from Git.' },
 });
 export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential');
 export const credentialTypeNameParamSchema = stringIdParamSchema(
@@ -81,7 +82,7 @@ export const columnIdParamSchema = z
 	.meta({ format: 'nanoid', param: { description: 'The ID of the column' } });
 export const variableIdParamSchema = stringIdParamSchema('The ID of the variable');
 export const logStreamingDestinationIdParamSchema = stringIdParamSchema(
-	'The id of the log streaming destination.',
+	'The ID of the log streaming destination',
 );
 export const nodeTypePolicyIdParamSchema = stringIdParamSchema(
 	'The ID of the node type policy document.',

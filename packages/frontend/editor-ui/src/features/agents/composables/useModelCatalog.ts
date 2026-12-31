@@ -248,6 +248,17 @@ export function useModelCatalog() {
 		return response;
 	}
 
+	/** Every provider's models in the public catalog, to preview them before the user connects. */
+	function getCatalogForPicker(): AgentModelsByProvider {
+		const response = createEmptyModelsResponse();
+		for (const provider of AGENT_MODEL_PROVIDERS) {
+			response[provider] = {
+				models: getModelsForProvider(provider).map((model) => toAgentModel(provider, model)),
+			};
+		}
+		return response;
+	}
+
 	function getDefaultModelForPicker(
 		credentials: AgentCredentialsByProvider | null,
 		provider: AgentModelProvider,
@@ -276,6 +287,7 @@ export function useModelCatalog() {
 		getModelsForProvider,
 		getModelInfo,
 		getModelsForPicker,
+		getCatalogForPicker,
 		getDefaultModelForPicker,
 		getVerifiedModels,
 		loadVerifiedModels,

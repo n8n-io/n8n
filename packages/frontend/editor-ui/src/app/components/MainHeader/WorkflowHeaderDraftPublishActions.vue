@@ -144,13 +144,20 @@ const isApprovalRequired = computed(() => approvalRequiredBy.value !== null);
 
 /** Whether the editor holds anything beyond the live version. */
 const hasUnpublishedChanges = computed(
-	() =>
-		workflowDocumentStore.value.versionId !== activeVersion.value?.versionId ||
-		uiStore.hasUnsavedWorkflowChanges,
+	() => !workflowDocumentStore.value.isSavedContentPublished || uiStore.hasUnsavedWorkflowChanges,
 );
 
-/** Re-applying the live version needs no review, e.g. to retry a failed publication. */
-const savedVersionIsLive = computed(() => !!activeVersion.value && !hasUnpublishedChanges.value);
+/**
+ * Re-applying the live version needs no review, e.g. to retry a failed publication.
+ * This compares the version IDs, not the content: a restored version is a new version,
+ * so the server requires a review for it even when its content is already live.
+ */
+const savedVersionIsLive = computed(
+	() =>
+		!!activeVersion.value &&
+		workflowDocumentStore.value.versionId === activeVersion.value.versionId &&
+		!uiStore.hasUnsavedWorkflowChanges,
+);
 
 /** An approved version needs no new review, e.g. when the publish after the approval failed. */
 const savedVersionIsApproved = computed(() => {

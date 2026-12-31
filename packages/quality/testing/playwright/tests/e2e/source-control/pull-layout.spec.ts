@@ -11,6 +11,10 @@ test.describe(
 	'Pull dialog layout',
 	{ annotation: [{ type: 'owner', description: 'Lifecycle & Governance' }] },
 	() => {
+		// The tests change the license state of a shared backend, so they must not run in parallel
+		test.describe.configure({ mode: 'default' });
+		test.afterEach(async ({ api }) => await api.disableFeature('sourceControl'));
+
 		for (const conflictCount of [1, 20]) {
 			test(`keeps workflows and actions visible with ${conflictCount} conflicting data tables`, async ({
 				n8n,

@@ -1,11 +1,15 @@
 operationId: removeProjectFromPromotionEnvironment
 tags:
   - Promotions
-summary: 'Beta: Unlink a project from a promotion environment'
+summary: 'Beta: Unlink a team project from a promotion environment'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Unlinks a team project from a project-scoped environment. The project then uses the default environment of that direction. The unlink changes nothing in Git, and the repository of the project environment keeps its last content. A project that is not linked returns 204. While project environments are off, the request returns 403. Without `project:update` on the project, the request returns 403. When the project is linked to another environment of that direction, the request returns 409. Open promotion reviews of a Promote environment that hold the project return 409. Close them first. For a Promote unlink, another operation on the project environment returns 423.
+  The project returns to the default environment for this direction. Unlinking an Apply environment leaves Git unchanged.
+
+  For Promote, close any open reviews that include the linked project first. n8n pushes a commit that removes the project from the base branch. The provider needs push access. If the host rejects the push, the operation still succeeds. Check `warnings` and remove any remaining files manually. Other Git errors stop the operation. If the push succeeds but the operation fails, retry the request.
+
+  Project environments must be on and you need `project:update`. If the project has no link, the request succeeds. A link to a different environment in this direction returns HTTP 409. HTTP 423 means another operation is running on the environment. Retry when it finishes.
 
   Requires the `promotions:manageEnvironments` API key scope.
 x-required-scope: promotions:manageEnvironments
@@ -24,8 +28,14 @@ parameters:
     name: projectId
     in: path
 responses:
-  '204':
+  '200':
     description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/promotionEnvironmentWarningsPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':
@@ -38,5 +48,7 @@ responses:
     $ref: ../../../../shared/spec/responses/locked.yml
   '429':
     $ref: ../../../../shared/spec/responses/tooManyRequests.yml
+  '500':
+    $ref: ../../../../shared/spec/responses/internalServerError.yml
   '503':
     $ref: ../../../../shared/spec/responses/serviceUnavailable.yml

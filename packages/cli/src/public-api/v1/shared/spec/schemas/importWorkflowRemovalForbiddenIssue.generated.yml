@@ -10,10 +10,10 @@ properties:
     type: string
   projectId:
     type: string
-    description: Project the workflow was being reconciled against.
+    description: Project that contains the workflow.
 required:
   - type
   - workflowId
   - name
   - projectId
-description: "A workflow the import would remove but the caller lacks `workflow:delete` on: either `folderConflictPolicy=overwrite` would remove it because the package does not contain it, or it is named in the selection's `deletedWorkflowIds`. Reported instead of removing a subset, which would leave the project matching neither the package nor its previous state."
+description: You need `workflow:delete` to remove this workflow with `folderConflictPolicy=overwrite` or `deletedWorkflowIds`.

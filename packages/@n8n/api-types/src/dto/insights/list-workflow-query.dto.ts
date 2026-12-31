@@ -31,7 +31,7 @@ export const INSIGHTS_WORKFLOW_SORT_OPTIONS = [
 
 const sortByValidator = z
 	.enum(INSIGHTS_WORKFLOW_SORT_OPTIONS, {
-		message: `sortBy must be one of: ${INSIGHTS_WORKFLOW_SORT_OPTIONS.join(', ')}`,
+		error: `sortBy must be one of: ${INSIGHTS_WORKFLOW_SORT_OPTIONS.join(', ')}`,
 	})
 	.optional();
 

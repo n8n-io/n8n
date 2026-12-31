@@ -8,7 +8,7 @@ import { createScheduler } from '@n8n/scheduler';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import type { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
+import type { SchedulerMetricsCollector } from '@/metrics/prometheus/scheduler-metrics.collector';
 
 import { DurableScheduler } from '../durable-scheduler';
 import { POLL_TRIGGER_TASK_TYPE } from '../poll-trigger-node/poll-trigger-task';
@@ -89,7 +89,7 @@ describe('DurableScheduler', () => {
 			}),
 			scheduleTriggerTaskHandler,
 			pollTriggerTaskHandler,
-			mock<PrometheusSchedulerMetricsService>(),
+			mock<SchedulerMetricsCollector>(),
 			workflowOwner,
 			agentOwner,
 			systemTaskOwner,

@@ -194,7 +194,8 @@ describe('CodeSandboxBackend', () => {
 			vi.spyOn(SandboxClient.prototype, 'createCodeSandbox').mockImplementation(
 				async ({ name }) => {
 					vi.advanceTimersByTime(2);
-					return { id: 'sbx', name, created: true, state: 'ready' };
+					const limits = { maxConcurrency: 2, memoryMb: 512, idleTimeoutMs: 60_000 };
+					return { id: 'sbx', name, created: true, state: 'ready', limits };
 				},
 			);
 			return vi.spyOn(SandboxClient.prototype, 'runCodeTask');

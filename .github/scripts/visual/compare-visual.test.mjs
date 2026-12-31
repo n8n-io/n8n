@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import {
 	buildDiffArtifact,
 	classify,
+	describeResult,
 	isCompleteRender,
 	readReport,
 	renderSummary,
@@ -321,6 +322,90 @@ describe('renderSummary', () => {
 		const summary = summaryOf({ changed: [], new: [], errors: ['Core/Button Default: boom'] });
 		assert.match(summary, /### Errors\n\n- `Core\/Button Default: boom`/);
 		assert.match(summary, /label does not approve them/);
+	});
+});
+
+describe('describeResult', () => {
+	const DIFFS = '/runner/n8n/packages/frontend/@n8n/storybook/.vitest/visual';
+	const prefix = `${DIFFS}/${BUTTON}/core-button-type-to-variant`;
+	/** The failure messages that Vitest 5.0.5 writes, with its colours. */
+	const changedMessage = (name, difference) =>
+		`Error: expect(element).toMatchScreenshot()\n\nScreenshot does not match the stored reference.\n${difference}\n\nReference screenshot:\n  \u001b[32m/tmp/visual-references/${BUTTON}/${name}-chromium-linux.png\u001b[39m\n\nActual screenshot:\n  \u001b[31m${DIFFS}/${BUTTON}/${name}-actual-chromium-linux.png\u001b[39m\n\n    at matchScreenshot`;
+	const newMessage = `Error: expect(element).toMatchScreenshot()\n\n${MISSING}\n\nReference screenshot:\n  \u001b[32m${prefix}-dark-reference-chromium-linux.png\u001b[39m\n`;
+	const story = (...failureMessages) => ({
+		...failed('Type To Variant', ...failureMessages),
+		meta: { storyId: 'core-button--type-to-variant' },
+	});
+	const describeShots = (test, ...names) => {
+		const headReport = report(test);
+		const result = classify({
+			headReport,
+			headExitCode: 1,
+			diffFiles: names.map((name) => `${BUTTON}/${name}-chromium-linux.png`),
+		});
+		return describeResult({ result, headReport, baseReportFound: true, toolingChanges: [] });
+	};
+
+	it('names the story, the state, the theme and the difference of each screenshot', () => {
+		const { changed, new: added } = describeShots(
+			story(
+				changedMessage(
+					'core-button-type-to-variant-focus-light',
+					'8031 pixels (ratio 0.03) differ.',
+				),
+				changedMessage(
+					'core-button-type-to-variant-light',
+					'Expected image dimensions to be 91×32px, but received 93×32px.',
+				),
+				newMessage,
+			),
+			'core-button-type-to-variant-focus-light-actual',
+			'core-button-type-to-variant-light-actual',
+			'core-button-type-to-variant-dark-reference',
+		);
+		const common = { file: BUTTON, story: 'Type To Variant' };
+		assert.deepEqual(changed, [
+			{
+				...common,
+				name: 'core-button-type-to-variant-focus-light',
+				state: 'focus',
+				theme: 'light',
+				difference: '8031 pixels (ratio 0.03)',
+			},
+			{
+				...common,
+				name: 'core-button-type-to-variant-light',
+				state: '',
+				theme: 'light',
+				difference: 'size 91×32 px → 93×32 px',
+			},
+		]);
+		assert.deepEqual(added, [
+			{
+				...common,
+				name: 'core-button-type-to-variant-dark',
+				state: '',
+				theme: 'dark',
+				difference: '',
+			},
+		]);
+	});
+
+	it('falls back to the screenshot name when no message names the image', () => {
+		const { changed } = describeShots(
+			failed('Default', MISMATCH),
+			'core-button-default-light-actual',
+		);
+		assert.deepEqual(changed, [
+			{
+				file: BUTTON,
+				name: 'core-button-default-light',
+				story: 'core-button-default-light',
+				state: '',
+				theme: 'light',
+				difference: '',
+			},
+		]);
 	});
 });
 

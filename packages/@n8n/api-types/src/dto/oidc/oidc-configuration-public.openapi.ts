@@ -2,7 +2,7 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
 export const oidcConfigurationFieldDocs = {
 	clientId: {
-		description: 'The client ID issued when registering n8n with the OIDC provider.',
+		description: 'The client ID issued when registering n8n with the OIDC provider',
 		example: 'n8n-client',
 	},
 	clientSecret: {
@@ -12,11 +12,11 @@ export const oidcConfigurationFieldDocs = {
 	},
 	discoveryEndpoint: {
 		format: 'uri',
-		description: "The OIDC provider's well-known discovery endpoint.",
+		description: "The OIDC provider's well-known discovery endpoint",
 		example: 'https://accounts.google.com/.well-known/openid-configuration',
 	},
 	loginEnabled: {
-		description: 'Whether OIDC single sign-on is enabled.',
+		description: 'Whether OIDC single sign-on is enabled',
 		example: false,
 	},
 	prompt: {
@@ -52,7 +52,7 @@ export const oidcConfigurationUpdateFieldDocs = {
 		example: 'my-client-secret',
 	},
 	prompt: {
-		description: 'The prompt parameter to use when authenticating.',
+		description: 'The prompt parameter to use when authenticating',
 		example: 'select_account',
 	},
 	authenticationContextClassReference: {

@@ -24,11 +24,10 @@ export const promotionRepositoryIdParamSchema = z
 	.string()
 	.min(1)
 	.max(256)
-	.refine((id) => id !== '.' && id !== '..', { message: 'Invalid repository ID' })
+	.refine((id) => id !== '.' && id !== '..', { error: 'Invalid repository ID' })
 	.meta({
 		param: {
-			description:
-				'The URL-encoded fullPath of the repository. A GitLab project ID is also accepted.',
+			description: 'URL-encoded repository `fullPath` or GitLab project ID.',
 		},
 	});
 

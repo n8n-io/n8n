@@ -45,6 +45,7 @@ export {
 export { UncacheableValueError } from './errors/cache-errors/uncacheable-value.error';
 export { PROJECT_OWNER_CACHE_KEY } from './services/cache/cache.constants';
 export { CacheService } from './services/cache/cache.service';
+export { CachedMetricQuery, CachedMetricQueryFactory } from './services/cache/cached-metric-query';
 export type { Hash, MaybeHash } from './services/cache/cache.types';
 export { RedisClientService } from './services/redis-client.service';
 export type { RedisClientType } from './services/redis.types';
@@ -93,7 +94,7 @@ export {
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
-	type AfterUserDeleted,
+	type AfterCommitCallback,
 	type ProjectOwnershipTransferHandler,
 	type UserDeletionActor,
 	type UserDeletionContext,
@@ -157,7 +158,11 @@ export {
 	type InstanceRegistryProvider,
 } from './services/instance-registry-proxy.service';
 export { PushProxy, type PushSender } from './services/push-proxy.service';
-export { TelemetryProxy, type TelemetryTracker } from './services/telemetry-proxy.service';
+export {
+	holdTelemetryEvents,
+	TelemetryProxy,
+	type TelemetryTracker,
+} from './services/telemetry-proxy.service';
 export { ExecutingUserIdentifierProxy } from './credentials/executing-user-identifier-proxy';
 export type { IExecutingUserIdentifier } from './credentials/executing-user-identifier.interface';
 export { ExecutionLedger, type CreatedExecution } from './executions/execution-ledger.service';

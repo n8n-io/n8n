@@ -1,6 +1,6 @@
 {
   "name": "@n8n/cli",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Client CLI for n8n — manage workflows, executions, and credentials from the terminal",
   "license": "LicenseRef-n8n-sustainable-use",
   "bin": {
@@ -16,14 +16,14 @@
   "scripts": {
     "clean": "rimraf dist .turbo",
     "dev": "pnpm watch",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json && tsdown",
-    "build:unchecked": "tsc -p tsconfig.build.json --noCheck && tsdown",
+    "typecheck": "tsrs --fast --noEmit",
+    "build": "tsrs --fast -p tsconfig.build.json && tsdown",
+    "build:unchecked": "tsrs --fast -p tsconfig.build.json --noCheck && tsdown",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "oxlint src --quiet",
     "lint:fix": "oxlint src --fix",
-    "watch": "tsc -p tsconfig.build.json --watch",
+    "watch": "tsrs --fast -p tsconfig.build.json --watch",
     "test": "vitest run",
     "test:unit": "vitest run"
   },
@@ -64,13 +64,13 @@
         "description": "View and update CLI configuration"
       },
       "promotion-provider": {
-        "description": "Create and manage promotion providers, and list the repositories and branches of a GitLab provider"
+        "description": "Manage Git providers and browse GitLab repositories and branches"
       },
       "promotion-environment": {
-        "description": "Create and manage promotion environments, and promote or apply packages"
+        "description": "Manage environments and move changes between n8n and Git"
       },
       "promotion-settings": {
-        "description": "Get the promotion settings and update whether every promote needs a review"
+        "description": "View promotion settings and set review requirements"
       },
       "promotion-review": {
         "description": "List and read promotion reviews"
@@ -79,7 +79,7 @@
         "description": "Pull changes from the configured source control provider"
       },
       "package": {
-        "description": "Export and import Agents and workflows as n8n packages (beta)"
+        "description": "Import and export n8n packages (beta)"
       },
       "skill": {
         "description": "Install n8n CLI skills for AI coding agents"
@@ -98,8 +98,8 @@
     "@n8n/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
-    "tsdown": "catalog:typescript",
+    "tsdown": "catalog:",
+    "tsrs": "catalog:",
     "typescript": "catalog:typescript",
     "vitest": "catalog:"
   }

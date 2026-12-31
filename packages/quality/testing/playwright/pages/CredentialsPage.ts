@@ -73,16 +73,6 @@ export class CredentialsPage extends BasePage {
 		await this.getResourcesListSearch().fill(query);
 	}
 
-	async sortByNameDescending() {
-		await this.page.getByTestId('resources-list-sort').click();
-		await this.page.getByText('Name (Z-A)').click();
-	}
-
-	async sortByNameAscending() {
-		await this.page.getByTestId('resources-list-sort').click();
-		await this.page.getByText('Name (A-Z)').click();
-	}
-
 	/** Types the search into the new-credential type list, which keeps the list open. */
 	async searchCredentialTypes(query: string): Promise<void> {
 		await this.getCredentialTypeSearch().fill(query);
@@ -116,6 +106,26 @@ export class CredentialsPage extends BasePage {
 	/** The popover that explains a restricted type. It is teleported out of the dialog. */
 	getRestrictedTypePopover() {
 		return this.page.getByTestId('node-restricted-popover').filter({ visible: true });
+	}
+
+	/** The confirmation dialog shown when closing a credential modal with unsaved changes. */
+	getUnsavedChangesDialog() {
+		return this.page.getByRole('dialog', { name: 'Close without saving?' });
+	}
+
+	/** The button in the unsaved-changes confirmation dialog that returns to editing. */
+	getUnsavedChangesKeepEditingButton() {
+		return this.getUnsavedChangesDialog().getByRole('button', { name: 'Keep Editing' });
+	}
+
+	/** The button in the unsaved-changes confirmation dialog that discards unsaved changes. */
+	getUnsavedChangesCloseButton() {
+		return this.getUnsavedChangesDialog().getByRole('button', { name: 'Close' });
+	}
+
+	/** The confirmation dialog shown when deleting an existing credential. */
+	getDeleteCredentialDialog() {
+		return this.page.getByRole('dialog', { name: 'Delete Credential?' });
 	}
 
 	/**
