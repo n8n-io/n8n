@@ -1,6 +1,6 @@
 import express from 'express';
 import nock from 'nock';
-import { access, rm } from 'node:fs/promises';
+import fs from 'node:fs';
 import type { Server, IncomingMessage } from 'node:http';
 import { createServer } from 'node:http';
 import request from 'supertest';
@@ -11,13 +11,37 @@ import { rawBodyReader } from '@/middlewares';
 
 import { createMultiFormDataParser } from '../webhook-form-data';
 
-vi.mock('node:fs/promises', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('node:fs/promises')>();
-	return { ...actual, rm: vi.fn(actual.rm) };
-});
-
 // Formidable requires FS to store the uploaded files
 vi.unmock('node:fs');
+
+/** Delays each file open, and returns the opened paths that still exist after all opens end. */
+const slowDownFileOpens = () => {
+	const realOpen = fs.open;
+	const opens: Array<Promise<string>> = [];
+
+	vi.spyOn(fs, 'open').mockImplementation(((
+		path: string,
+		flags: string,
+		mode: number,
+		done: (error: NodeJS.ErrnoException | null, fd: number) => void,
+	) => {
+		opens.push(
+			new Promise((resolve) => {
+				setTimeout(() => {
+					realOpen(path, flags, mode, (error, fd) => {
+						done(error, fd);
+						resolve(path);
+					});
+				}, 20);
+			}),
+		);
+	}) as typeof fs.open);
+
+	return {
+		openCount: () => opens.length,
+		remainingFiles: async () => (await Promise.all(opens)).filter((path) => fs.existsSync(path)),
+	};
+};
 
 /** Test server for testing the form data parsing */
 class TestServer {
@@ -84,7 +108,6 @@ describe('webhook-form-data', () => {
 	describe('createMultiFormDataParser', () => {
 		const oneKbData = Buffer.from('1'.repeat(1024));
 		const testServer = new TestServer();
-		const rmMock = vi.mocked(rm);
 		const cleanupFunctions: Array<() => Promise<void>> = [];
 		const parseWithCleanup = async (
 			parseFn: ReturnType<typeof createMultiFormDataParser>,
@@ -99,10 +122,6 @@ describe('webhook-form-data', () => {
 			nock.enableNetConnect('127.0.0.1');
 
 			testServer.start();
-		});
-
-		beforeEach(() => {
-			rmMock.mockClear();
 		});
 
 		afterEach(async () => {
@@ -194,9 +213,10 @@ describe('webhook-form-data', () => {
 			testServer.assertHasBeenCalled();
 		});
 
-		it('should reject with a 413 error when a single file exceeds the limit', async () => {
+		it('should reject with a 413 error and remove the file when a single file exceeds the limit', async () => {
 			const oneByteInMb = 1 / 1024 / 1024;
 			const parseFn = createMultiFormDataParser(oneByteInMb);
+			const { openCount, remainingFiles } = slowDownFileOpens();
 
 			await testServer
 				.sendRequestToHandler(async (req) => {
@@ -207,11 +227,40 @@ describe('webhook-form-data', () => {
 				.attach('file', oneKbData, 'file.txt');
 
 			testServer.assertHasBeenCalled();
-			expect(rmMock).toHaveBeenCalledExactlyOnceWith(expect.any(String), { force: true });
+			expect(openCount()).toBe(1);
+			expect(await remainingFiles()).toEqual([]);
+		});
 
-			const [filePath] = rmMock.mock.calls[0] ?? [];
-			if (filePath === undefined) throw new Error('Expected a temporary file to be removed');
-			await expect(access(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
+		it('should not keep files that start after the size limit was exceeded', async () => {
+			const oneKbInMb = 1 / 1024;
+			const parseFn = createMultiFormDataParser(oneKbInMb);
+			const { openCount, remainingFiles } = slowDownFileOpens();
+			const boundary = 'lateFileBoundary';
+			const filePart = (content: string) => [
+				`--${boundary}`,
+				'Content-Disposition: form-data; name="files"; filename="file.txt"',
+				'Content-Type: text/plain',
+				'',
+				content,
+			];
+			// One chunk with many small files, so that some start after the cleanup.
+			const body = [
+				...filePart('x'.repeat(2 * 1024)),
+				...Array.from({ length: 20 }, () => filePart('hello')).flat(),
+				`--${boundary}--`,
+				'',
+			].join('\r\n');
+
+			await testServer
+				.sendRequestToHandler(async (req) => {
+					await expect(parseFn(req)).rejects.toBeInstanceOf(ContentTooLargeError);
+				})
+				.set('Content-Type', `multipart/form-data; boundary=${boundary}`)
+				.send(body);
+
+			testServer.assertHasBeenCalled();
+			expect(openCount()).toBeGreaterThan(0);
+			expect(await remainingFiles()).toEqual([]);
 		});
 
 		it('should reject with a 413 error when the total upload size exceeds the limit', async () => {

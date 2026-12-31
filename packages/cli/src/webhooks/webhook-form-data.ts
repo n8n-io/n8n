@@ -1,6 +1,8 @@
 import formidable from 'formidable';
+import { createWriteStream, type WriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
+import { Writable } from 'node:stream';
 
 import { BadRequestError, ContentTooLargeError } from '@n8n/errors';
 import { discardBlankFileInputs } from '@/webhooks/webhook-blank-file-inputs';
@@ -35,6 +37,16 @@ const normalizeFormData = <T>(values: Record<string, T | T[]>) => {
 	}
 };
 
+const createDiscardStream = () => new Writable({ write: (_chunk, _encoding, done) => done() });
+
+const closeStream = async (stream: WriteStream) => {
+	if (stream.closed) return;
+	await new Promise<void>((resolve) => {
+		stream.once('close', resolve);
+		stream.destroy();
+	});
+};
+
 /**
  * Creates a function that parses multipart form data and returns its body with a cleanup callback.
  */
@@ -48,7 +60,17 @@ export const createMultiFormDataParser = (maxFormDataSizeInMb: number) => {
 		cleanup: () => Promise<void>;
 	}> {
 		const { encoding } = req;
-		const temporaryFilePaths = new Set<string>();
+		const fileStreams = new Set<WriteStream>();
+		let isCleanedUp = false;
+
+		const openTemporaryFile = (filePath: string) => {
+			// formidable can start another file after it reports an error.
+			if (isCleanedUp) return createDiscardStream();
+
+			const stream = createWriteStream(filePath);
+			fileStreams.add(stream);
+			return stream;
+		};
 
 		const form = formidable({
 			multiples: true,
@@ -61,16 +83,20 @@ export const createMultiFormDataParser = (maxFormDataSizeInMb: number) => {
 			// default, and its `minFileSize` default of 1 rejects it again on its own.
 			allowEmptyFiles: true,
 			minFileSize: 0,
-			// TODO: pass a custom `fileWriteStreamHandler` to create binary data files directly
+			// The formidable types omit `filepath` here.
+			// TODO: create binary data files directly
+			fileWriteStreamHandler: (file) =>
+				openTemporaryFile((file as unknown as formidable.File).filepath),
 		});
-		// Track files when they are created so cleanup does not depend on the normalized field map.
-		form.on('fileBegin', (_formName, file) => temporaryFilePaths.add(file.filepath));
 
 		const cleanup = async () => {
+			isCleanedUp = true;
 			await Promise.all(
-				[...temporaryFilePaths].map(async (filePath) => {
+				[...fileStreams].map(async (stream) => {
 					try {
-						await rm(filePath, { force: true });
+						// A pending open creates the file, so wait for it before the removal.
+						await closeStream(stream);
+						await rm(stream.path, { force: true });
 					} catch {
 						// Cleanup must not change the webhook response.
 					}
