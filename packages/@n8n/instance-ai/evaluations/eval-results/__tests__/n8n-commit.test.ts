@@ -54,6 +54,8 @@ describe('readN8nCommit', () => {
 		// CI machines can have `safe.directory = *`, which turns the ownership check off.
 		vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
 		vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+		// The assertion reads the English message of Git.
+		vi.stubEnv('LC_ALL', 'C');
 		// Git's own switch for its ownership check: a plain `git rev-parse` fails with it.
 		vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
 		expect(() =>
