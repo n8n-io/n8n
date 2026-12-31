@@ -188,41 +188,40 @@ test.describe('Workflow Executions', () => {
 			n8n,
 			api,
 		}) => {
-			await api.workflows.createExecutions(workflowId, TRIGGER_NODE_NAME, 8);
+			const executionIds = await api.workflows.createExecutions(workflowId, TRIGGER_NODE_NAME, 7);
+			expect(new Set(executionIds).size).toBe(7);
+			const newestFirst = executionIds.toReversed();
+			const editorPath = `/workflow/${workflowId}`;
+			const items = n8n.executions.getExecutionItems();
 
-			const executionsResponsePromise = n8n.page.waitForResponse((response) =>
-				response.url().includes('/rest/executions?filter='),
-			);
+			const expectExecution = async (index: number) => {
+				const id = newestFirst[index];
+				const path = `${editorPath}/executions/${id}`;
+				await expect(n8n.page).toHaveURL(path);
+				await expect(n8n.executions.getExecutionItem(id)).toHaveClass(/_active_/);
+				await expect(n8n.executions.getPreviewId()).toContainText(new RegExp(`ID#${id}(?:\\s|$)`));
+				await expect(n8n.executions.getPreviewCanvasNodes().first()).toBeVisible();
+			};
 
 			await n8n.canvas.clickExecutionsTab();
-			await executionsResponsePromise;
+			await expect(items).toHaveCount(7);
+			await expectExecution(0);
 
-			const preview = n8n.executions.getPreview();
-			await expect(preview).toBeAttached();
+			for (const index of [2, 4, 6]) {
+				await items.nth(index).click();
+				await expectExecution(index);
+			}
 
-			await n8n.executions.getExecutionItems().nth(2).click();
-			await expect(preview).toBeAttached();
-
-			await n8n.executions.getExecutionItems().nth(4).click();
-			await expect(preview).toBeAttached();
-
-			await n8n.executions.getExecutionItems().nth(6).click();
-			await expect(preview).toBeAttached();
-
-			await n8n.page.goBack();
-			await expect(preview).toBeAttached();
+			for (const index of [4, 2, 0]) {
+				await n8n.page.goBack();
+				await expectExecution(index);
+			}
 
 			await n8n.page.goBack();
-			await expect(preview).toBeAttached();
-
-			await n8n.page.goBack();
-			await expect(preview).toBeAttached();
-
-			await n8n.page.goBack();
-
-			await expect(n8n.page).not.toHaveURL(/\/executions/);
-			await expect(n8n.page).toHaveURL(/\/workflow\//);
+			await expect(n8n.page).toHaveURL(editorPath);
+			await expect(n8n.executions.getPreview()).toBeHidden();
 			await expect(n8n.canvas.canvasPane()).toBeVisible();
+			await expect(n8n.canvas.disabledNodes()).toContainText('Error');
 		});
 	});
 

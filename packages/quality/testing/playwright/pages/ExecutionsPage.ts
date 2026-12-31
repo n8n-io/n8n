@@ -24,6 +24,10 @@ export class ExecutionsPage extends BasePage {
 		return this.page.locator('div.execution-card');
 	}
 
+	getExecutionItem(executionId: string): Locator {
+		return this.page.getByTestId(`execution-details-${executionId}`);
+	}
+
 	getLastExecutionItem(): Locator {
 		const executionItems = this.getExecutionItems();
 		return executionItems.nth(0);
@@ -43,6 +47,10 @@ export class ExecutionsPage extends BasePage {
 
 	getPreview(): Locator {
 		return this.page.getByTestId('execution-preview-host');
+	}
+
+	getPreviewId(): Locator {
+		return this.page.getByTestId('execution-preview-id');
 	}
 
 	getPreviewCanvasNodes(): Locator {
