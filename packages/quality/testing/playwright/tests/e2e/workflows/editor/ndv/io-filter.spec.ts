@@ -8,7 +8,9 @@ test.describe(
 	() => {
 		test.beforeEach(async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow('Node_IO_filter.json');
-			await n8n.canvas.clickExecuteWorkflowButton();
+			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
+				'Workflow executed successfully',
+			);
 		});
 
 		test('should filter input/output data separately, and pinned data', async ({ n8n }) => {
