@@ -1,3 +1,11 @@
+## [3.7.9](https://github.com/n8n-io/n8n/compare/n8n@3.7.8...n8n@3.7.9) (2026-12-31)
+
+
+### Bug Fixes
+
+* **API, core:** Handle executions whose stored data is missing ([#49027](https://github.com/n8n-io/n8n/issues/49027)) ([a91de76](https://github.com/n8n-io/n8n/commit/a91de76adbed5764f362637bf32fcaf0d3df030e))
+
+
 ## [3.7.8](https://github.com/n8n-io/n8n/compare/n8n@3.7.7...n8n@3.7.8) (2026-12-30)
 
 
