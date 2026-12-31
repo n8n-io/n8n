@@ -42,6 +42,11 @@ export class SavedOAuthSession implements AccessTokenProvider {
 				throw sessionExpiredError(this.session);
 			}
 
+			// A new sign-in replaced the session. Do not continue a command as another user.
+			if (saved.userId !== this.session.userId) {
+				throw new ApiError(401, 'You signed in as a different user', 'Run the command again.');
+			}
+
 			// Another command refreshed the session while this one waited for the lock.
 			if (saved.accessToken !== rejectedToken && !isExpiring(saved)) {
 				this.session = saved;

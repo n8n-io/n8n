@@ -7,7 +7,11 @@ import { readConfig, type CliConfig } from '../config';
 import { loginWithBrowser } from '../oauth/login';
 import { openBrowser } from '../oauth/open-browser';
 import { OAuthError, OAuthNotSupportedError } from '../oauth/protocol';
-import { saveApiKey, saveOAuthSession } from '../oauth/saved-credentials';
+import {
+	PREVIOUS_SESSION_NOT_REVOKED,
+	saveApiKey,
+	saveOAuthSession,
+} from '../oauth/saved-credentials';
 
 async function prompt(question: string): Promise<string> {
 	const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
@@ -113,7 +117,11 @@ export default class Login extends Command {
 					? async () => await prompt('Paste the URL here: ')
 					: undefined,
 			});
-			await saveOAuthSession(session, { url, apiEndpoint: savedEndpoint(apiEndpoint) });
+			const { previousSessionEnded } = await saveOAuthSession(session, {
+				url,
+				apiEndpoint: savedEndpoint(apiEndpoint),
+			});
+			if (!previousSessionEnded) this.warn(PREVIOUS_SESSION_NOT_REVOKED);
 			this.log(
 				`Logged in${session.email ? ` as ${session.email}` : ''}. Config saved to ~/.n8n-cli/config.json`,
 			);
@@ -169,7 +177,12 @@ export default class Login extends Command {
 			this.error(`Could not connect to ${url}: ${msg}`);
 		}
 
-		await saveApiKey({ url, apiKey, apiEndpoint: savedEndpoint(apiEndpoint) });
+		const { previousSessionEnded } = await saveApiKey({
+			url,
+			apiKey,
+			apiEndpoint: savedEndpoint(apiEndpoint),
+		});
+		if (!previousSessionEnded) this.warn(PREVIOUS_SESSION_NOT_REVOKED);
 		this.log('Logged in successfully. Config saved to ~/.n8n-cli/config.json');
 	}
 

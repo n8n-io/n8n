@@ -53,7 +53,9 @@ export async function startCallbackListener(
 
 	const server = http.createServer((req, res) => {
 		const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-		const respond = (status: number, page: CallbackPage) => {
+		const respond = (status: number, page: CallbackPage, onSent = () => {}) => {
+			// The caller closes the listener after this, so the browser must have the page first.
+			res.once('close', onSent);
 			res.writeHead(status, {
 				'Content-Type': 'text/html; charset=utf-8',
 				'Cache-Control': 'no-store',
@@ -73,20 +75,28 @@ export async function startCallbackListener(
 
 		try {
 			const code = readCallback(url.searchParams, expected);
-			respond(200, {
-				title: 'The n8n CLI received your approval',
-				description: 'You can close this tab and return to your terminal.',
-				connected: true,
-			});
-			resolveCode(code);
+			respond(
+				200,
+				{
+					title: 'The n8n CLI received your approval',
+					description: 'You can close this tab and return to your terminal.',
+					connected: true,
+				},
+				() => resolveCode(code),
+			);
 		} catch (error) {
-			respond(400, {
-				title: 'Sign-in failed',
-				description: 'Return to your terminal for details.',
-				connected: false,
-			});
-			// Any local page can call this port, so a foreign response must not end the sign-in.
-			if (!(error instanceof CallbackMismatchError)) rejectCode(error);
+			respond(
+				400,
+				{
+					title: 'Sign-in failed',
+					description: 'Return to your terminal for details.',
+					connected: false,
+				},
+				() => {
+					// Any local page can call this port, so a foreign response must not end the sign-in.
+					if (!(error instanceof CallbackMismatchError)) rejectCode(error);
+				},
+			);
 		}
 	});
 
@@ -110,6 +120,8 @@ export async function startCallbackListener(
 		close: () => {
 			clearTimeout(timeout);
 			server.close();
+			// A browser can open a connection and not use it. It would keep the process running.
+			server.closeAllConnections();
 		},
 	};
 }

@@ -43,7 +43,7 @@ function release(owner: string): void {
 	}
 }
 
-/** Run `fn` while no other CLI process changes the saved session. */
+/** Run `fn` while no other CLI process changes the config. Use it for every config write. */
 export async function withConfigLock<T>(fn: () => Promise<T>): Promise<T> {
 	ensureConfigDir();
 	const owner = randomUUID();

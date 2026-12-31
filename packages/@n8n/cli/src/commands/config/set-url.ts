@@ -1,6 +1,7 @@
 import { Args, Command } from '@oclif/core';
 
 import { readConfig, writeConfig } from '../../config';
+import { withConfigLock } from '../../oauth/config-lock';
 
 export default class ConfigSetUrl extends Command {
 	static override description = 'Set the n8n instance URL';
@@ -16,9 +17,7 @@ export default class ConfigSetUrl extends Command {
 
 	async run(): Promise<void> {
 		const { args } = await this.parse(ConfigSetUrl);
-		const config = readConfig();
-		config.url = args.url;
-		writeConfig(config);
+		await withConfigLock(async () => writeConfig({ ...readConfig(), url: args.url }));
 		this.log(`URL set to ${args.url}`);
 	}
 }

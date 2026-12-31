@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import * as fs from 'node:fs';
+import { connect } from 'node:net';
 import * as path from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import ConfigSetApiEndpoint from '../commands/config/set-api-endpoint';
 import ConfigSetApiKey from '../commands/config/set-api-key';
+import ConfigSetUrl from '../commands/config/set-url';
 import Login from '../commands/login';
 import Logout from '../commands/logout';
 import TagList from '../commands/tag/list';
+import { N8nClient } from '../client';
 import { readConfig, writeConfig, type CliConfig, type OAuthSession } from '../config';
 import { SavedOAuthSession } from '../oauth/session';
 
@@ -27,6 +32,19 @@ const terminal = vi.hoisted(() => ({
 	openedUrls: [] as string[],
 	onOpen: (_url: string): void | Promise<void> => {},
 }));
+
+const lock = vi.hoisted(() => ({ onWait: () => {} }));
+
+vi.mock('node:timers/promises', async (importOriginal) => {
+	const original = await importOriginal<typeof import('node:timers/promises')>();
+	return {
+		...original,
+		setTimeout: async (delay: number) => {
+			lock.onWait();
+			await original.setTimeout(delay);
+		},
+	};
+});
 
 vi.mock('node:readline', () => ({
 	createInterface: () => ({
@@ -74,6 +92,7 @@ class FakeInstance {
 	revokeWorks = true;
 	codeChallenge = '';
 	registration: unknown;
+	accessTokenFor = (issued: number) => `access-${issued}`;
 	private issued = 0;
 
 	to(suffix: string) {
@@ -82,10 +101,11 @@ class FakeInstance {
 
 	private issueTokens() {
 		this.issued++;
-		this.validAccessTokens.add(`access-${this.issued}`);
+		const accessToken = this.accessTokenFor(this.issued);
+		this.validAccessTokens.add(accessToken);
 		this.validRefreshTokens.add(`refresh-${this.issued}`);
 		return json(200, {
-			access_token: `access-${this.issued}`,
+			access_token: accessToken,
 			refresh_token: `refresh-${this.issued}`,
 			expires_in: 3600,
 		});
@@ -129,6 +149,8 @@ class FakeInstance {
 			if (pathname === '/mcp-oauth/revoke') {
 				if (!this.revokeWorks) return json(500, { error: 'server_error' });
 				this.validRefreshTokens.delete(params.get('token') ?? '');
+				// An access token does not know its sign-in, so n8n deletes all of the client.
+				this.validAccessTokens.clear();
 				return json(200, {});
 			}
 			if (params.get('grant_type') === 'refresh_token') {
@@ -207,6 +229,7 @@ describe('browser sign-in', () => {
 		terminal.questions.length = 0;
 		terminal.openedUrls.length = 0;
 		terminal.answer = () => '';
+		lock.onWait = () => {};
 		terminal.onOpen = async (url) => {
 			await realFetch(approvedRedirect(url, instance));
 		};
@@ -290,6 +313,53 @@ describe('browser sign-in', () => {
 			expect(instance.to('/token').map(({ params }) => params.get('code'))).toEqual(['good-code']);
 		});
 
+		it('closes a connection that the browser opened but did not use', async () => {
+			let closed: Promise<unknown> | undefined;
+			terminal.onOpen = async (url) => {
+				const redirect = approvedRedirect(url, instance);
+				const unused = connect(Number(redirect.port), redirect.hostname);
+				closed = once(unused, 'close');
+				await once(unused, 'connect');
+				await realFetch(redirect);
+			};
+
+			await login();
+
+			// An open connection keeps the CLI process running.
+			await closed;
+		});
+
+		it('replaces a session of the same client and ends the old one', async () => {
+			instance.validRefreshTokens.add('old-refresh');
+			givenConfig({
+				url: INSTANCE,
+				oauth: session(),
+				oauthClients: { [INSTANCE]: 'known-client' },
+			});
+
+			await login();
+
+			expect(instance.validRefreshTokens.has('old-refresh')).toBe(false);
+			const { accessToken = '', refreshToken = '' } = readConfig().oauth ?? {};
+			expect(instance.validAccessTokens.has(accessToken)).toBe(true);
+			expect(instance.validRefreshTokens.has(refreshToken)).toBe(true);
+		});
+
+		it('keeps the current session when a new sign-in fails', async () => {
+			instance.validRefreshTokens.add('old-refresh');
+			givenConfig({ url: INSTANCE, oauth: session() });
+			terminal.onOpen = async (url) => {
+				const redirect = approvedRedirect(url, instance);
+				redirect.searchParams.set('code', 'expired-code');
+				await realFetch(redirect);
+			};
+
+			await expect(login()).rejects.toThrow('Sign-in failed');
+
+			expect(instance.validRefreshTokens.has('old-refresh')).toBe(true);
+			expect(readConfig().oauth?.refreshToken).toBe('old-refresh');
+		});
+
 		it('reuses a known client and replaces one that the server deleted', async () => {
 			givenConfig({ oauthClients: { [INSTANCE]: 'known-client' } });
 			await login();
@@ -299,6 +369,8 @@ describe('browser sign-in', () => {
 			await login();
 			expect(instance.to('/register')).toHaveLength(1);
 			expect(readConfig().oauth?.clientId).toBe('new-client');
+			// The sessions of a deleted client are gone, so there is nothing to warn about.
+			expect(output).not.toContain('did not confirm');
 		});
 
 		it('refuses an instance that names a different instance as the target of the token', async () => {
@@ -397,6 +469,86 @@ describe('browser sign-in', () => {
 			expect(instance.to('/token')).toHaveLength(1);
 		});
 
+		it.each([
+			{
+				command: 'set-url',
+				run: async () => await ConfigSetUrl.run(['https://new.example.com'], PACKAGE_ROOT),
+				saved: { url: 'https://new.example.com' },
+			},
+			{
+				command: 'set-api-endpoint',
+				run: async () => await ConfigSetApiEndpoint.run(['custom-api'], PACKAGE_ROOT),
+				saved: { url: 'https://n8n.example.com', apiEndpoint: 'custom-api' },
+			},
+		])('keeps the new tokens and the change of a parallel config $command', async (testCase) => {
+			instance.validRefreshTokens.add('old-refresh');
+			const expired = session({ expiresAt: 0 });
+			givenConfig({ url: INSTANCE, oauth: expired });
+			let answerRefresh = () => {};
+			const refreshAnswered = new Promise<void>((resolve) => {
+				answerRefresh = resolve;
+			});
+			vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+				await refreshAnswered;
+				return await instance.fetch(url, init);
+			});
+			const waitsForLock = new Promise<void>((resolve) => {
+				lock.onWait = resolve;
+			});
+
+			const refresh = new SavedOAuthSession(expired).getAccessToken();
+			const change = testCase.run();
+			await Promise.race([change, waitsForLock]);
+			answerRefresh();
+			await Promise.all([refresh, change]);
+
+			expect(readConfig()).toMatchObject({
+				...testCase.saved,
+				oauth: { accessToken: 'access-1', refreshToken: 'refresh-1' },
+			});
+		});
+
+		describe('when a new sign-in ends the session of a running command', () => {
+			const tokenOf = (userId: string) => (issued: number) =>
+				`header.${Buffer.from(JSON.stringify({ sub: userId, jti: issued })).toString('base64url')}.signature`;
+
+			async function createTagAfterLoginAs(userId: string) {
+				const running = session({ userId: 'user-a' });
+				instance.validRefreshTokens.add('old-refresh');
+				givenConfig({
+					url: INSTANCE,
+					oauth: running,
+					oauthClients: { [INSTANCE]: 'known-client' },
+				});
+				const client = new N8nClient({
+					baseUrl: INSTANCE,
+					accessTokens: new SavedOAuthSession(running),
+				});
+				instance.accessTokenFor = tokenOf(userId);
+				await login();
+				return await client.createTag('release');
+			}
+
+			it('stops the command if the user is different', async () => {
+				await expect(createTagAfterLoginAs('user-b')).rejects.toMatchObject({
+					message: 'You signed in as a different user',
+					statusCode: 401,
+					hint: 'Run the command again.',
+				});
+
+				expect(instance.to('/tags').map(({ headers }) => headers.get('Authorization'))).toEqual([
+					'Bearer old-access',
+				]);
+				expect(readConfig().oauth?.userId).toBe('user-b');
+			});
+
+			it('continues the command if the user is the same', async () => {
+				await createTagAfterLoginAs('user-a');
+
+				expect(instance.to('/tags')).toHaveLength(2);
+			});
+		});
+
 		it('takes over the lock of a process that stopped', async () => {
 			instance.validRefreshTokens.add('old-refresh');
 			givenConfig({ url: INSTANCE, oauth: session({ expiresAt: 0 }) });
@@ -491,6 +643,34 @@ describe('browser sign-in', () => {
 
 			expect(instance.validRefreshTokens.size).toBe(0);
 			expect(readConfig()).toEqual({ url: 'https://n8n.example.com', apiKey: 'good-key' });
+			expect(output).not.toContain('did not confirm');
+		});
+
+		it.each([
+			{
+				command: 'config set-api-key',
+				run: async () => await ConfigSetApiKey.run(['good-key'], PACKAGE_ROOT),
+				saved: { apiKey: 'good-key' },
+			},
+			{
+				command: 'login --api-key',
+				run: async () => await login('--api-key'),
+				saved: { apiKey: 'good-key' },
+			},
+			{
+				command: 'login',
+				run: async () => await login(),
+				saved: { oauth: { accessToken: 'access-1' } },
+			},
+		])('warns when $command cannot end the previous session', async ({ run, saved }) => {
+			instance.revokeWorks = false;
+			terminal.answer = (question) => (question.startsWith('API key') ? 'good-key' : '');
+			givenConfig({ url: INSTANCE, oauth: session() });
+
+			await run();
+
+			expect(output).toContain('did not confirm');
+			expect(readConfig()).toMatchObject(saved);
 		});
 	});
 });

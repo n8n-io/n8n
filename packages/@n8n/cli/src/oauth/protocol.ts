@@ -282,7 +282,8 @@ export async function revokeSession(session: OAuthSession): Promise<boolean> {
 			}),
 		);
 		return true;
-	} catch {
-		return false;
+	} catch (error) {
+		// The server deletes the sessions of a client together with the client.
+		return error instanceof OAuthError && error.code === 'invalid_client';
 	}
 }

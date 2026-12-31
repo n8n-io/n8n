@@ -10,7 +10,6 @@ import {
 	isClientRegistered,
 	registerClient,
 	REGISTERED_REDIRECT_URI,
-	revokeSession,
 	type AuthorizationServer,
 } from './protocol';
 import { saveOAuthClient } from './saved-credentials';
@@ -39,8 +38,7 @@ function readSubject(accessToken: string): string | undefined {
 }
 
 /** Only some roles can read users, so a missing email is not an error. */
-async function readEmail(client: N8nClient, accessToken: string): Promise<string | undefined> {
-	const userId = readSubject(accessToken);
+async function readEmail(client: N8nClient, userId?: string): Promise<string | undefined> {
 	if (!userId) return undefined;
 	try {
 		const { email } = await client.getUser(userId);
@@ -89,10 +87,6 @@ export async function loginWithBrowser(options: BrowserLoginOptions): Promise<OA
 		}
 	}
 
-	// A revocation ends every access token of the client, so do it before the new one exists.
-	const previous = readConfig().oauth;
-	if (previous) await revokeSession(previous);
-
 	const tokens = await exchangeCode(server, { clientId, code, redirectUri, verifier });
 
 	const client = new N8nClient({
@@ -104,6 +98,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions): Promise<OA
 		},
 	});
 	await client.discover();
+	const userId = readSubject(tokens.accessToken);
 
 	return {
 		resource: server.resource,
@@ -112,6 +107,7 @@ export async function loginWithBrowser(options: BrowserLoginOptions): Promise<OA
 		tokenEndpoint: server.tokenEndpoint,
 		revocationEndpoint: server.revocationEndpoint,
 		...tokens,
-		email: await readEmail(client, tokens.accessToken),
+		userId,
+		email: await readEmail(client, userId),
 	};
 }

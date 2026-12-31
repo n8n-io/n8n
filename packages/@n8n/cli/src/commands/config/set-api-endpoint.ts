@@ -2,6 +2,7 @@ import { Args, Command } from '@oclif/core';
 
 import { DEFAULT_API_ENDPOINT, normalizeApiEndpoint } from '../../client';
 import { readConfig, writeConfig } from '../../config';
+import { withConfigLock } from '../../oauth/config-lock';
 
 export default class ConfigSetApiEndpoint extends Command {
 	static override description =
@@ -19,13 +20,15 @@ export default class ConfigSetApiEndpoint extends Command {
 	async run(): Promise<void> {
 		const { args } = await this.parse(ConfigSetApiEndpoint);
 		const endpoint = normalizeApiEndpoint(args.endpoint);
-		const config = readConfig();
-		if (endpoint === DEFAULT_API_ENDPOINT) {
-			delete config.apiEndpoint;
-		} else {
-			config.apiEndpoint = endpoint;
-		}
-		writeConfig(config);
+		await withConfigLock(async () => {
+			const config = readConfig();
+			if (endpoint === DEFAULT_API_ENDPOINT) {
+				delete config.apiEndpoint;
+			} else {
+				config.apiEndpoint = endpoint;
+			}
+			writeConfig(config);
+		});
 		this.log(
 			endpoint === DEFAULT_API_ENDPOINT
 				? `API endpoint reset to ${DEFAULT_API_ENDPOINT} (default)`

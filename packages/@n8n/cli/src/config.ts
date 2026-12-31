@@ -18,6 +18,8 @@ export interface OAuthSession {
 	refreshToken: string;
 	/** When the access token expires, in milliseconds. */
 	expiresAt: number;
+	/** ID of the user, if the access token shows it. */
+	userId?: string;
 	/** Email of the user, if the token can read it. */
 	email?: string;
 }
