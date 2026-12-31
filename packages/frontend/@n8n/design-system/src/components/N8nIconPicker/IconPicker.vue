@@ -125,7 +125,7 @@ function getDefaultTab(): TabType {
 	return props.defaultTab;
 }
 
-/** Load Icons/Emojis seperately so we don't block the thread. Both load on hover so render is instant. */
+/** Load Icons/Emojis separately so we don't block the thread. Both load on hover so render is instant. */
 async function loadIconData() {
 	if (iconsLoaded.value || iconsLoading.value) return;
 	iconsLoading.value = true;
