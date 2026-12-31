@@ -1234,7 +1234,7 @@ const REMOTE_GIT_FAILURES: GitFailures = [
 		// libcurl with LibreSSL or OpenSSL, then GnuTLS: the issuer is not trusted
 		lines: [
 			/^fatal: unable to access '.*': SSL certificate (?:problem|OpenSSL verify result): (?:unable to get local issuer certificate|self[- ]signed certificate(?: in certificate chain)?)(?: \(\d+\))?$/,
-			/^fatal: unable to access '.*': server verification failed: certificate signer not trusted\. \(CAfile: .+\)$/,
+			/^fatal: unable to access '.*': (?:server|SSL certificate) verification failed: certificate signer not trusted\. \(CAfile: .+\)$/,
 		],
 	},
 	{
@@ -1250,7 +1250,7 @@ const REMOTE_GIT_FAILURES: GitFailures = [
 			"The Git host's certificate has expired. Ask the Git host's administrator to renew it.",
 		lines: [
 			/^fatal: unable to access '.*': SSL certificate (?:problem|OpenSSL verify result): certificate has expired(?: \(\d+\))?$/,
-			/^fatal: unable to access '.*': server verification failed: certificate has expired\. \(CAfile: .+\)$/,
+			/^fatal: unable to access '.*': (?:server|SSL certificate) verification failed: certificate has expired\. \(CAfile: .+\)$/,
 		],
 	},
 	{

@@ -298,6 +298,12 @@ const REMOTE_GIT_FAILURES = [
 		message: CERTIFICATE_NOT_TRUSTED,
 	},
 	{
+		case: 'certificate from an untrusted issuer, libcurl 8.18 with GnuTLS',
+		output:
+			"fatal: unable to access 'https://git.example.com/o/r.git/': SSL certificate verification failed: certificate signer not trusted. (CAfile: /etc/ssl/certs/ca-certificates.crt CRLfile: none)",
+		message: CERTIFICATE_NOT_TRUSTED,
+	},
+	{
 		// libcurl 8.5 prints the same line for an untrusted and an expired certificate.
 		case: 'certificate verification failed, libcurl 8.5',
 		output:
@@ -326,6 +332,12 @@ const REMOTE_GIT_FAILURES = [
 		case: 'expired certificate, libcurl 8.14',
 		output:
 			"fatal: unable to access 'https://git.example.com/o/r.git/': server verification failed: certificate has expired. (CAfile: /etc/ssl/certs/ca-certificates.crt CRLfile: none)",
+		message: CERTIFICATE_EXPIRED,
+	},
+	{
+		case: 'expired certificate, libcurl 8.18 with GnuTLS',
+		output:
+			"fatal: unable to access 'https://git.example.com/o/r.git/': SSL certificate verification failed: certificate has expired. (CAfile: /etc/ssl/certs/ca-certificates.crt CRLfile: none)",
 		message: CERTIFICATE_EXPIRED,
 	},
 	{
