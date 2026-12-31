@@ -103,7 +103,6 @@
     "@vitest/coverage-v8": "catalog:",
     "adm-zip": "^0.6.0",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:"
   },

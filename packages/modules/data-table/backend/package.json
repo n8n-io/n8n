@@ -78,7 +78,6 @@
     "@vitest/coverage-v8": "catalog:",
     "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

@@ -75,9 +75,9 @@ The generator makes these parts of the node:
 | Tag `Executions` | Resource `execution`, with the display name `Execution`. The generator makes the tag name and `x-displayName` singular |
 | `operationId` | Operation ID |
 | `summary` | Operation name in title case, and the action as it is. A deprecated operation gets ` (deprecated)` |
-| Parameter name | Field name. The display name is the parameter name in title case, for example `workflowVersionId` gives `Workflow Version ID` |
+| Parameter name | Field name. The display name is the parameter name in title case, with the acronyms from `ACRONYM` in `src/build-properties.ts` in upper case, for example `workflowVersionId` gives `Workflow Version ID` |
 | Parameter description | Field description, as it is in the spec |
-| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case. A lowercase letter or digit before an uppercase letter, `:`, `/`, `_`, and `-` are word breaks, for example `createdAt:desc` gives `Created At Desc` |
+| Enum value | Dropdown option. The value stays as it is in the spec. The name is the value in title case, with the same acronyms in upper case. A lowercase letter or digit before an uppercase letter, `:`, `/`, `_`, and `-` are word breaks, for example `createdAt:desc` gives `Created At Desc` |
 | Required parameter | Required field |
 | Optional parameter | Field in the `Options` collection. The node sends it only when the user adds it |
 | Header parameter in `headerParameters` of `src/n8n-node.config.ts`, for example `Idempotency-Key` | Field with the name from `headerParameters`, for example `idempotencyKey`. The node sends the value in the header |

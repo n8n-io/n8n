@@ -11,7 +11,7 @@ properties:
   existingProjectId:
     type: string
     nullable: true
-    description: Project that owns the existing workflow, or null when no owning project could be determined.
+    description: Project that owns the existing workflow, or `null` if unknown.
   isArchived:
     type: boolean
     description: Whether the existing workflow is archived.
@@ -24,4 +24,4 @@ required:
   - existingProjectId
   - isArchived
   - name
-description: A `source`-policy workflow whose id is already taken on the instance. Workflow ids are globally unique, so the id cannot be created in the target project. The existing workflow can be in another project, can lack an owner share, or can use a different source id. It can also be archived.
+description: Another workflow on this instance uses the package ID. This includes archived workflows and workflows in other projects.

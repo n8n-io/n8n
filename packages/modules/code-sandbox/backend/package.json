@@ -1,6 +1,7 @@
 {
   "name": "@n8n/backend-module-code-sandbox",
   "version": "0.7.0",
+  "private": true,
   "main": "dist/index.js",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -33,6 +34,7 @@
     "@n8n/backend-common": "workspace:*",
     "@n8n/backend-network": "workspace:*",
     "@n8n/backend-services": "workspace:*",
+    "@n8n/code-analyzer-js": "workspace:*",
     "@n8n/code-task-contract": "workspace:*",
     "@n8n/config": "workspace:*",
     "@n8n/constants": "workspace:*",
@@ -49,11 +51,11 @@
   },
   "devDependencies": {
     "@n8n/backend-test-utils": "workspace:*",
+    "@n8n/code-runtime-js": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "prom-client": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",

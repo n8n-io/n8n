@@ -36,7 +36,6 @@
     "@vitest/coverage-v8": "catalog:",
     "esbuild": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

@@ -28,7 +28,7 @@ vi.mock('@/mfa/helpers', () => ({
 	handleMfaDisable: async () => {},
 	isMfaFeatureEnabled: () => false,
 }));
-vi.mock('../token-exchange-metrics.service', () => {
+vi.mock('../token-exchange-metrics.collector', () => {
 	throw new Error('Unexpected import of the token exchange metrics collector');
 });
 

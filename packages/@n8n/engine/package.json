@@ -52,7 +52,6 @@
     "ioredis": "catalog:",
     "n8n-containers": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "supertest": "^7.1.1",
     "tsrs": "catalog:",
     "vitest": "catalog:"

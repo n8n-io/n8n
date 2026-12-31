@@ -65,7 +65,6 @@
     "n8n-containers": "workspace:*",
     "n8n-workflow": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

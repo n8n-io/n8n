@@ -1,3 +1,4 @@
+import { analyzeCode, type CodeAnalysis } from '@n8n/code-analyzer-js';
 import type { CodeTaskRequest } from '@n8n/backend-services';
 import {
 	CODE_TASK_CONTRACT_VERSION,
@@ -12,6 +13,8 @@ import {
 	type IRunExecutionData,
 	type ITaskDataConnections,
 } from 'n8n-workflow';
+
+import type { TaskMetrics } from './task-metrics';
 
 /** The default max input size of the code daemon. */
 export const MAX_TASK_INPUT_BYTES = 64 * 1024 * 1024;
@@ -78,11 +81,47 @@ function toTaskData(request: CodeTaskRequest): unknown {
 	};
 }
 
-/**
- * Builds the content of `task.json` for a JS task. The file holds all the data,
- * because n8n does not yet parse the code to find the data that the code uses.
- */
-export function buildTaskInput(taskId: string, request: CodeTaskRequest): Buffer {
+function selectTaskData(input: CodeTaskInput, analysis: CodeAnalysis) {
+	const { data, nodeMode } = input;
+	if (analysis.fallbackReason) return { data, fallbackReason: analysis.fallbackReason };
+
+	const names = new Set(analysis.neededNodeNames);
+	if (analysis.needs$prevNode) {
+		const previous = data.connectionInputSource?.main?.[0]?.previousNode;
+		if (!previous) return { data, fallbackReason: 'missing_source' as const };
+		names.add(previous);
+	}
+	function selectNodes<T>(entries: Record<string, T>) {
+		return Object.fromEntries(Object.entries(entries).filter(([name]) => names.has(name)));
+	}
+
+	const { workflow, runExecutionData, envProviderState } = data;
+	const { resultData } = runExecutionData;
+	// The runtime uses the input length to count iterations for unchunked per-item tasks.
+	const keepInput = analysis.needs$input || nodeMode === 'runOnceForEachItem';
+	const selected: CodeTaskInput['data'] = {
+		...data,
+		inputData: keepInput ? data.inputData : {},
+		workflow: { ...workflow, pinData: workflow.pinData && selectNodes(workflow.pinData) },
+		runExecutionData: {
+			...runExecutionData,
+			resultData: {
+				...resultData,
+				runData: selectNodes(resultData.runData),
+				pinData: resultData.pinData && selectNodes(resultData.pinData),
+			},
+		},
+		envProviderState: analysis.needs$env ? envProviderState : { ...envProviderState, env: {} },
+	};
+	return { data: selected, fallbackReason: 'none' as const };
+}
+
+/** Build task.json with only the data the JavaScript task needs. */
+export function buildTaskInput(
+	taskId: string,
+	request: CodeTaskRequest,
+	metrics?: TaskMetrics,
+): Buffer {
 	if (request.taskType !== 'javascript') {
 		throw new UserError(`The code sandbox cannot run ${request.taskType} code yet`);
 	}
@@ -103,25 +142,31 @@ export function buildTaskInput(taskId: string, request: CodeTaskRequest): Buffer
 	});
 	if (!parsed.ok) throw parsed.error;
 
-	const { chunk, data } = parsed.result;
+	const { chunk, code } = parsed.result;
+	const { data, fallbackReason } = selectTaskData(parsed.result, analyzeCode(code));
 	const input: CodeTaskInput = chunk
 		? { ...parsed.result, data: { ...data, inputData: toChunkInputData(data.inputData, chunk) } }
-		: parsed.result;
+		: { ...parsed.result, data };
 
-	const tooLarge = () =>
-		new UserError(
-			`The data of node "${request.node.name}" is too large for the code sandbox. The max is ${MAX_TASK_INPUT_BYTES / 1024 / 1024} MiB.`,
+	const tooLarge = (bytes?: number) => {
+		metrics?.recordInput({ fallbackReason, bytes, rejected: true });
+		const size = bytes === undefined ? '' : ' (' + bytes.toLocaleString('en-US') + ' bytes)';
+		return new UserError(
+			`The input for node "${request.node.name}" exceeds the ${MAX_TASK_INPUT_BYTES / 1024 / 1024} MiB sandbox limit${size}. Reduce the input data or process fewer items at a time.`,
 		);
+	};
 
-	let content: Buffer;
+	let json: string;
 	try {
-		content = Buffer.from(JSON.stringify(input));
+		json = JSON.stringify(input);
 	} catch (error) {
-		// `JSON.stringify` throws a `RangeError` for a string of more than about 512 MiB
-		if (error instanceof RangeError) throw tooLarge();
+		// JSON.stringify cannot create a string above the engine limit.
+		if (error instanceof RangeError && error.message === 'Invalid string length') throw tooLarge();
 		throw error;
 	}
-	if (content.length > MAX_TASK_INPUT_BYTES) throw tooLarge();
-
-	return content;
+	// Do not allocate a second copy of an oversized payload.
+	const bytes = Buffer.byteLength(json);
+	if (bytes > MAX_TASK_INPUT_BYTES) throw tooLarge(bytes);
+	metrics?.recordInput({ fallbackReason, bytes, rejected: false });
+	return Buffer.from(json);
 }

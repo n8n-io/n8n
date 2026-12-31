@@ -210,8 +210,8 @@ export class InstanceAiModule implements ModuleInterface {
 	}
 
 	async prometheusMetrics() {
-		const { PrometheusInstanceAiMetricsService } = await import('./instance-ai-metrics.service.js');
-		return [PrometheusInstanceAiMetricsService];
+		const { InstanceAiMetricsCollector } = await import('./instance-ai-metrics.collector.js');
+		return [InstanceAiMetricsCollector];
 	}
 
 	async systemTasks() {

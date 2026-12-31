@@ -845,7 +845,7 @@ describe('N8nChatInput', () => {
 			const focusSpy = vi.spyOn(textarea, 'focus');
 
 			// Call the exposed focusInput method
-			await wrapper.vm.focusInput();
+			wrapper.vm.focusInput();
 
 			// Verify focus was called
 			expect(focusSpy).toHaveBeenCalled();

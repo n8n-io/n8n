@@ -7,15 +7,6 @@ import {
 	createRunnableAgent,
 } from './agent-builder-chat-modes-helpers';
 
-test.use({
-	capability: {
-		env: {
-			N8N_ENABLED_MODULES: 'agents,instance-ai',
-			TEST_ISOLATION: 'agent-builder-chat-modes-matrix',
-		},
-	},
-});
-
 test.describe(
 	'Agent builder chat modes',
 	{ annotation: [{ type: 'owner', description: 'Agent' }] },
@@ -24,7 +15,7 @@ test.describe(
 			n8n,
 			api,
 		}) => {
-			setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
+			await setContextModuleSettings(n8n.page.context(), INSTANCE_AI_CHAT_MODES_SETTINGS);
 			const { project, agent, name } = await createRunnableAgent(api);
 			await n8n.page.setViewportSize({ width: 1920, height: 1080 });
 			await n8n.start.fromHome();

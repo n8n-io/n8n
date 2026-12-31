@@ -52,7 +52,6 @@
     "@types/lodash": "catalog:",
     "@vue/test-utils": "catalog:frontend",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "pinia": "catalog:frontend",
     "stylelint": "catalog:",
     "tsrs": "catalog:",

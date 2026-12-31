@@ -14,7 +14,7 @@ import { WebhookServer } from '@/webhooks/webhook-server';
 
 import { AgentsModule } from '../agents.module';
 
-vi.mock('../agent-metrics.service', () => {
+vi.mock('../agent-metrics.collector', () => {
 	throw new Error('Unexpected import of the Agent metrics collector');
 });
 

@@ -80,7 +80,7 @@ export async function applySelectedSkills(
 			({ agentPlan }) =>
 				agentPlan?.items.flatMap<[string, ResolvedAgentSkills]>((item) =>
 					item.action !== 'skip' && !item.config?.skills?.length
-						? [[item.sourceAgentId, { refs: [], followedSkillChanged: false }]]
+						? [[item.sourceAgentId, { refs: [], hasImportedSkillContentChange: false }]]
 						: [],
 				) ?? [],
 		),

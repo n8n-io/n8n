@@ -649,11 +649,15 @@ describe('buildProperties', () => {
 		).toEqual(['workflow', 'getWorkflows', 'getTag']);
 	});
 
-	it('should write the display names and the operation names in title case, with ID in upper case', () => {
-		const [, operation, versionId] = build(
+	it('should write the display names and the operation names in title case, with acronyms in upper case', () => {
+		const [, operation, versionId, workflowIds, connectionUrl] = build(
 			row('getWorkflowVersion', {
 				summary: 'Retrieve a workflow version',
-				parameters: [parameter('workflowVersionId', { required: true })],
+				parameters: [
+					parameter('workflowVersionId', { required: true }),
+					parameter('workflowIds', { required: true }),
+					parameter('connectionUrl', { required: true }),
+				],
 			}),
 		);
 
@@ -662,9 +666,11 @@ describe('buildProperties', () => {
 			action: 'Retrieve a workflow version',
 		});
 		expect(versionId.displayName).toBe('Workflow Version ID');
+		expect(workflowIds.displayName).toBe('Workflow IDs');
+		expect(connectionUrl.displayName).toBe('Connection URL');
 	});
 
-	it('should name each enum option from its value in title case, with ID in upper case and : / _ - as word breaks', () => {
+	it('should name each enum option from its value in title case, with acronyms in upper case and : / _ - as word breaks', () => {
 		const values = [
 			'createdAt:desc',
 			'global:chatUser',
@@ -672,6 +678,7 @@ describe('buildProperties', () => {
 			'select_account',
 			'reference-only',
 			'http/protobuf',
+			'startTls',
 		];
 		const properties = build(
 			row('getWorkflows', {
@@ -691,7 +698,8 @@ describe('buildProperties', () => {
 			id: 'ID',
 			select_account: 'Select Account',
 			'reference-only': 'Reference Only',
-			'http/protobuf': 'Http Protobuf',
+			'http/protobuf': 'HTTP Protobuf',
+			startTls: 'Start TLS',
 		});
 	});
 

@@ -7,16 +7,16 @@ export type PromotionRequireApproval = z.infer<typeof promotionRequireApprovalSc
 
 const requireApproval = promotionRequireApprovalSchema.meta({
 	description:
-		'Whether a promote needs a review. `whenConfigured`: each Promote environment with a `gitlab` provider uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so a promote with a `git` provider always pushes to the base branch.',
+		"For GitLab, `whenConfigured` uses each environment's review setting. `alwaysRequired` opens a merge request for every promotion when reviews are on. Generic Git always pushes to the base branch.",
 });
 
 const reviewsEnabled = z.boolean().meta({
 	description:
-		'Whether promotion reviews are on. `false`: every promote pushes to the base branch, whatever the Promote environment and `requireApproval` say. The default is `true`.',
+		'Turn reviews on or off. If off, all promotions push to the base branch regardless of `requireApproval` or environment settings. Defaults to `true`.',
 });
 
 const projectEnvironments = z.boolean().meta({
-	description: 'Whether project environments are on for this instance.',
+	description: 'Whether projects can use their own promotion environments.',
 });
 
 export class PromotionSettingsPublicDto extends Z.class({

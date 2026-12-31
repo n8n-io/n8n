@@ -6,13 +6,13 @@ type Operation = 'Promote' | 'Apply';
 
 const CONFIRM_DESCRIPTIONS: Record<Operation, string> = {
 	Promote:
-		'Promote without the missing dependencies of the workflows. The branch does not hold them after the Promote. Workflows that use them cannot be published where the branch is applied, until the dependencies exist there.',
+		'Push without missing dependencies. Add them on the destination before publishing affected workflows.',
 	Apply:
-		'Apply without the missing dependencies that do not stop the Apply. They stay missing on this instance. Apply does not create them. Workflows that use them cannot be published until the dependencies exist here.',
+		'Continue without missing dependencies unless they stop the import. Add them before publishing affected workflows.',
 };
 
 const CONFIRMATION_SCOPE =
-	'Without --expected-preview-revision, the flag confirms each missing dependency when the command runs. This includes a dependency that was not in the list that you reviewed.';
+	'Without --expected-preview-revision, you also confirm dependencies that went missing after your review.';
 
 export function confirmMissingDependenciesFlag(operation: Operation) {
 	return {
@@ -106,7 +106,7 @@ export function promoteDependencyLines(
 		{
 			title: 'In another project',
 			description:
-				'These dependencies are in other projects that you can access. This Promote does not include them.',
+				'This promotion excludes these dependencies. They belong to other projects you can access.',
 			entries: inGroup(missingDependencies, 'other-project'),
 		},
 		outsideAccessSection(missingDependencies, 'You do not have access to these dependencies.'),
@@ -114,8 +114,8 @@ export function promoteDependencyLines(
 			title: 'Cannot be promoted',
 			// The user cannot move a dependency that is in the personal project of another user.
 			description: personal.some(({ accessible }) => !accessible)
-				? 'These dependencies are in a personal project. Someone with access must move them to a team project to promote them.'
-				: 'These dependencies are in a personal project. Move them to a team project to promote them.',
+				? 'Ask someone with access to move these dependencies from a personal project to a team project.'
+				: 'Move these dependencies to a team project or ask the owner to move them.',
 			entries: personal,
 		},
 	];
@@ -130,13 +130,12 @@ export function applyDependencyLines(
 	const groups: Section[] = [
 		{
 			title: 'Needs your action',
-			description:
-				'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+			description: 'Resolve any dependency marked "stops the Apply" before continuing.',
 			entries: inGroup(missingDependencies, 'needs-action'),
 		},
 		outsideAccessSection(
 			missingDependencies,
-			'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+			'These dependencies are missing from the branch or belong to a project you cannot access.',
 		),
 	];
 	return sectionLines('Apply', missingDependencies, groups, undefined, options);
@@ -175,8 +174,7 @@ function outsideAccessSection(
 function warningsSection(warnings: PromotionDependencyWarning[]): Section {
 	return {
 		title: 'Warnings',
-		description:
-			'These references point to something that does not exist on the source instance, or that you cannot access.',
+		description: 'The source instance lacks these resources or you cannot access them.',
 		entries: warnings,
 	};
 }

@@ -202,6 +202,20 @@ describe('WhatsNewModal', () => {
 		expect(getByTestId('whats-new-modal-next-versions-link')).toHaveTextContent('1 version behind');
 	});
 
+	it('should count the versions that the instance is behind', async () => {
+		versionsStore.hasVersionUpdates = true;
+		versionsStore.nextVersions = [
+			{ ...currentVersion, name: '1.100.1' },
+			{ ...currentVersion, name: '1.100.2' },
+		];
+
+		const { findByTestId } = renderComponent({ props: { data: { articleId: 1 } } });
+
+		expect(await findByTestId('whats-new-modal-next-versions-link')).toHaveTextContent(
+			'2 versions behind',
+		);
+	});
+
 	it('should take user to update page when Update is clicked', async () => {
 		versionsStore.hasVersionUpdates = true;
 

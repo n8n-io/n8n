@@ -10,10 +10,10 @@ properties:
     type: string
   projectId:
     type: string
-    description: Project the folder was being reconciled against.
+    description: Project that contains the folder.
 required:
   - type
   - folderId
   - name
   - projectId
-description: A folder that `folderConflictPolicy=overwrite` would delete — the package does not define it and reconciliation leaves it empty — but the caller lacks `folder:delete` on the target project. Reported instead of removing a subset, which would leave the project matching neither the package nor its previous state.
+description: '`folderConflictPolicy=overwrite` would remove this empty folder. You need `folder:delete` in the destination project.'

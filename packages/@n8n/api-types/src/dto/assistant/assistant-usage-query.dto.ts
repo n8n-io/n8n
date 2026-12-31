@@ -56,7 +56,7 @@ export class AssistantUsageUsersQueryDto extends Z.class({
 	take: createTakeValidator(100),
 	sortBy: z
 		.enum(ASSISTANT_USAGE_USERS_SORT_OPTIONS, {
-			message: `sortBy must be one of: ${ASSISTANT_USAGE_USERS_SORT_OPTIONS.join(', ')}`,
+			error: `sortBy must be one of: ${ASSISTANT_USAGE_USERS_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
 }) {}
@@ -69,7 +69,7 @@ export class AssistantUsageProjectsQueryDto extends Z.class({
 	take: createTakeValidator(100),
 	sortBy: z
 		.enum(ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS, {
-			message: `sortBy must be one of: ${ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS.join(', ')}`,
+			error: `sortBy must be one of: ${ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS.join(', ')}`,
 		})
 		.optional(),
 }) {}

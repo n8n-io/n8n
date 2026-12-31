@@ -167,7 +167,7 @@ export function resolveSchema({
 			.any()
 			.optional()
 			.refine((val) => val === undefined, {
-				message: requirements
+				error: requirements
 					? `This field is only allowed when: ${requirements}`
 					: 'This field is not applicable for the current configuration',
 			});
@@ -228,5 +228,5 @@ export function resolveOneOfSchemas({
 	return z
 		.any()
 		.optional()
-		.refine((val) => val === undefined, { message });
+		.refine((val) => val === undefined, { error: message });
 }

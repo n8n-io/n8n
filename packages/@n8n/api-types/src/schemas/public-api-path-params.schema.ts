@@ -35,26 +35,26 @@ export const userIdParamSchema = stringIdParamSchema('The ID of the user');
 export const userIdentifierParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value) || validator.isEmail(value), {
-		message: 'must be a valid ID or email',
+		error: 'must be a valid ID or email',
 	})
 	.meta({ param: { description: 'The ID or email of the user' } });
 export const userUuidParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ param: { description: 'The ID of the user' } });
 export const aiPreferenceIdParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the AI preference' } });
 export const roleSlugParamSchema = stringIdParamSchema('The slug of the role.');
 export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule.');
 export const promotionEnvironmentIdParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the promotion environment.' } });
 export const promotionReviewIdParamSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the promotion review.' } });
 export const promotionProviderIdParamSchema = stringIdParamSchema(
 	'The ID of the promotion provider.',
@@ -62,7 +62,7 @@ export const promotionProviderIdParamSchema = stringIdParamSchema(
 
 export const promotionDirectionParamSchema = z.string().meta({
 	enum: [...promotionDirectionSchema.options],
-	param: { description: 'The direction of the promotion: apply or promote.' },
+	param: { description: 'Use `promote` to push to Git or `apply` to import from Git.' },
 });
 export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential');
 export const credentialTypeNameParamSchema = stringIdParamSchema(

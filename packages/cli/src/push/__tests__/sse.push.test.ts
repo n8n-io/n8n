@@ -1,4 +1,5 @@
 import { type PushMessage } from '@n8n/api-types';
+import type { AuthSession } from '@n8n/db';
 import EventEmitter from 'node:events';
 import { mock } from 'vitest-mock-extended';
 
@@ -17,6 +18,7 @@ const createMockConnection = () => {
 describe('SSEPush', () => {
 	const userId = 'test-user';
 	const executionId = 'test-execution-id';
+	const session: AuthSession = { token: 'session-token', expiresAt: new Date('2099-01-01') };
 
 	const pushRef = 'push-ref';
 	const connection = createMockConnection();
@@ -33,8 +35,8 @@ describe('SSEPush', () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		ssePush = new SSEPush(mock(), mock());
-		ssePush.add(pushRef, userId, connection);
-		ssePush.add(pushRef2, userId, connection2);
+		ssePush.add(pushRef, userId, connection, session);
+		ssePush.add(pushRef2, userId, connection2, session);
 	});
 
 	describe('add', () => {
@@ -78,6 +80,23 @@ describe('SSEPush', () => {
 		expect(ssePush.getDiagnosticCounts()).toEqual({ connections: 1 });
 	});
 
+	it('closes only the connections of ended sessions', async () => {
+		const freshPush = new SSEPush(mock(), mock());
+		const ended = createMockConnection();
+		const active = createMockConnection();
+		freshPush.add(pushRef, userId, ended, { ...session, token: 'ended-session' });
+		freshPush.add(pushRef2, userId, active, { ...session, token: 'active-session' });
+
+		await freshPush.closeConnectionsOfEndedSessions(async (sessionTokens) =>
+			sessionTokens.filter((sessionToken) => sessionToken === 'ended-session'),
+		);
+
+		expect(ended.res.end).toHaveBeenCalledTimes(1);
+		expect(freshPush.hasPushRef(pushRef)).toBe(false);
+		expect(active.res.end).not.toHaveBeenCalled();
+		expect(freshPush.hasPushRef(pushRef2)).toBe(true);
+	});
+
 	describe('does not remove replaced connection when old connection closes', () => {
 		test.each([
 			['end', 'req'],
@@ -88,11 +107,11 @@ describe('SSEPush', () => {
 			const newConn = createMockConnection();
 
 			const freshPush = new SSEPush(mock(), mock());
-			freshPush.add(pushRef, userId, oldConn);
+			freshPush.add(pushRef, userId, oldConn, session);
 			expect(freshPush.hasPushRef(pushRef)).toBe(true);
 
 			// Replace with new connection
-			freshPush.add(pushRef, userId, newConn);
+			freshPush.add(pushRef, userId, newConn, session);
 
 			// Old connection's event fires — should NOT remove the new connection
 			oldConn[emitterKey as 'req' | 'res'].emit(event);
@@ -160,8 +179,8 @@ describe('SSEPush', () => {
 			sharedPush = new SSEPush(mock(), mock());
 			userConn = createMockConnection();
 			otherUserConn = createMockConnection();
-			sharedPush.add(pushRef, userId, userConn);
-			sharedPush.add(pushRef, otherUserId, otherUserConn);
+			sharedPush.add(pushRef, userId, userConn, session);
+			sharedPush.add(pushRef, otherUserId, otherUserConn, session);
 		});
 
 		it('keeps the connection of the first user open', () => {

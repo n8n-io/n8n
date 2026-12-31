@@ -55,8 +55,12 @@ test.describe(
 				await n8n.page.keyboard.type('seeded');
 				await expect(output.getSearchInput()).toHaveValue('seeded');
 
-				// Escape closes the node details view and keeps the dialog open. Escape
-				// in the search field only leaves the field, so move the focus out first.
+				// The first Escape only clears the search, after the search applies.
+				await expect(output.getHighlightMarks().first()).toBeVisible();
+				await n8n.page.keyboard.press('Escape');
+				await expect(output.getSearchInput()).toHaveValue('');
+
+				// The next Escape closes the node details view and keeps the dialog open.
 				await output.getDataContainer().click();
 				await n8n.page.keyboard.press('Escape');
 				await expect(n8n.ndv.container).toBeHidden();

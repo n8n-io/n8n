@@ -1,3 +1,4 @@
+import { analyzeCode, type CodeAnalysis } from '@n8n/code-analyzer-js';
 import { Tournament } from '@n8n/tournament';
 import isObject from 'lodash/isObject';
 import set from 'lodash/set';
@@ -35,8 +36,7 @@ import type {
 import type { TaskParams } from '@/task-runner';
 import { noOp, TaskRunner } from '@/task-runner';
 
-import { BuiltInsParser } from './built-ins-parser/built-ins-parser';
-import { BuiltInsParserState } from './built-ins-parser/built-ins-parser-state';
+import { toDataRequestParams } from './data-request-params';
 import { isErrorLike } from './errors/error-like';
 import { ExecutionError } from './errors/execution-error';
 import { makeSerializable } from './errors/serializable-error';
@@ -121,8 +121,6 @@ export class JsTaskRunner extends TaskRunner {
 	] as const;
 
 	private readonly requireResolver: RequireResolver;
-
-	private readonly builtInsParser = new BuiltInsParser();
 
 	private readonly taskDataReconstruct = new DataRequestResponseReconstruct();
 
@@ -222,14 +220,11 @@ export class JsTaskRunner extends TaskRunner {
 			};
 		}
 
-		const neededBuiltInsResult = this.builtInsParser.parseUsedBuiltIns(settings.code);
-		const neededBuiltIns = neededBuiltInsResult.ok
-			? neededBuiltInsResult.result
-			: BuiltInsParserState.newNeedsAllDataState();
+		const neededBuiltIns = analyzeCode(settings.code);
 
 		const dataResponse = await this.requestData<DataRequestResponse>(
 			taskId,
-			neededBuiltIns.toDataRequestParams(settings.chunk),
+			toDataRequestParams(neededBuiltIns, settings.chunk),
 		);
 
 		const data = this.reconstructTaskData(dataResponse, settings.chunk);
@@ -568,7 +563,7 @@ export class JsTaskRunner extends TaskRunner {
 	}
 
 	private async requestNodeTypeIfNeeded(
-		neededBuiltIns: BuiltInsParserState,
+		neededBuiltIns: CodeAnalysis,
 		workflow: JsTaskData['workflow'],
 		taskId: string,
 	) {

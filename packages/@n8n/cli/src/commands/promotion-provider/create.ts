@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionProviderCreate extends BaseCommand {
 	static override description =
-		'Create a promotion provider from JSON. An SSH provider returns the generated public key; add it to the remote as a deploy key.';
+		'Create a promotion provider from JSON\n\nFor SSH, add the returned public key to the repository as a deploy key.';
 
 	static override examples = [
 		'echo \'{"name":"GitHub","type":"git","auth":{"authType":"ssh-key","keyType":"ed25519"}}\' | <%= config.bin %> promotion-provider create --stdin',

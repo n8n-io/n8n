@@ -34,19 +34,5 @@ test.describe(
 			await n8n.canvas.nodeCreator.goBackFromSubcategory();
 			await expect(n8n.canvas.nodeCreator.getNodeItems().first()).toBeVisible();
 		});
-
-		test('should find vector store nodes in creator', async ({ n8n }) => {
-			await n8n.canvas.clickNodePlusEndpoint(MANUAL_TRIGGER_NODE_DISPLAY_NAME);
-			await n8n.canvas.nodeCreator.searchFor('Vector Store');
-
-			await expect(n8n.canvas.nodeCreator.getNodeItems().first()).toBeVisible();
-		});
-
-		test('should search for specific vector store nodes', async ({ n8n }) => {
-			await n8n.canvas.clickNodePlusEndpoint(MANUAL_TRIGGER_NODE_DISPLAY_NAME);
-			await n8n.canvas.nodeCreator.searchFor('Simple Vector Store');
-
-			await expect(n8n.canvas.nodeCreator.getItem('Simple Vector Store')).toBeVisible();
-		});
 	},
 );

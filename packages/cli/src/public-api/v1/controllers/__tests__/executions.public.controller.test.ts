@@ -111,6 +111,7 @@ describe('ExecutionsPublicController', () => {
 			executionService.findManyAndCount.mockResolvedValue({
 				executions: [redactableExecution()],
 				count: 1,
+				lastId: '1',
 			});
 			executionRedactionServiceProxy.processExecutions.mockRejectedValue(stop);
 		});

@@ -166,6 +166,7 @@ vi.mock('@n8n/rest-api-client/api/workflowHistory', () => ({
 }));
 
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import { usePinnedData } from '@/app/composables/usePinnedData';
 import * as workflowHelpersModule from '@/app/composables/useWorkflowHelpers';
 import * as nodeGroupOperationGuards from '@/features/workflows/canvas/composables/useCanvasNodeGroupOperationGuards';
 import {
@@ -6895,6 +6896,39 @@ describe('useCanvasOperations', () => {
 			expect(result.nodes?.[0].position).toEqual([448, 448]);
 		});
 
+		it('removes only the credentials that do not exist on this instance', async () => {
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+				(importedNodes, connections) =>
+					createTestWorkflowObject({ nodes: importedNodes, connections }),
+			);
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.getCredentialById = vi.fn((id: string) =>
+				id === 'known' ? mock<ICredentialsResponse>({ id: 'known' }) : undefined,
+			) as unknown as typeof credentialsStore.getCredentialById;
+			const known = { id: 'known', name: 'Known' };
+			const withoutId = { id: null, name: 'Without ID' };
+
+			const result = await useCanvasOperations().importWorkflowData(
+				{
+					nodes: [
+						createTestNode({
+							name: 'Pasted',
+							credentials: {
+								n8nApi: { id: 'unknown', name: 'Unknown' },
+								slackApi: known,
+								withoutId,
+							},
+						}),
+					],
+					connections: {},
+				},
+				'paste',
+				{ trackEvents: false },
+			);
+
+			expect(result.nodes?.[0].credentials).toEqual({ slackApi: known, withoutId });
+		});
+
 		it('centers the bounding box when pasting nodes with different leftmost and topmost nodes', async () => {
 			const nodes = [
 				createTestNode({ name: 'Top', position: [400, 0] }),
@@ -8276,6 +8310,28 @@ describe('useCanvasOperations', () => {
 			expect(duplicatedNodeIds.length).toBe(2);
 			expect(duplicatedNodeIds).not.toContain('1');
 			expect(duplicatedNodeIds).not.toContain('2');
+		});
+
+		it('should copy the pinned data to the duplicated node', async () => {
+			useNodeTypesStore().nodeTypes = {
+				[SET_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: SET_NODE_TYPE }) },
+			};
+			const node = createTestNode({ id: 'set', name: 'Edit Fields', type: SET_NODE_TYPE });
+			workflowDocumentStoreInstance.allNodes = [node];
+			workflowDocumentStoreInstance.canvasNames = new Set([node.name]);
+			vi.spyOn(workflowDocumentStoreInstance, 'pinnedDataByNodeName', 'get').mockReturnValue({
+				[node.name]: [{ json: { test: 1 } }],
+			});
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodesByIds').mockReturnValue([node]);
+			vi.mocked(workflowDocumentStoreInstance.outgoingConnectionsByNodeName).mockReturnValue({});
+			mockCreateWorkflowObject();
+
+			await useCanvasOperations().duplicateNodes([node.id]);
+
+			expect(vi.mocked(usePinnedData)).toHaveBeenCalledWith(
+				expect.objectContaining({ name: 'Edit Fields1' }),
+			);
+			expect(setDataMock).toHaveBeenCalledWith([{ test: 1 }], 'add-nodes');
 		});
 
 		it('places a duplicated node clear of the agent card under the last click', async () => {
@@ -10642,6 +10698,24 @@ describe('useCanvasOperations', () => {
 
 			expect(position).toEqual([224, 0]);
 			// The AI Agent width (224) plus NODE_X_SPACING (128)
+			expect(target.position).toEqual([576, 0]);
+		});
+
+		it('should not move the target when an inserted AI Agent fits before it', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [576, 0],
+			});
+
+			const position = insertOnConnection(source, target, [source, target], {
+				nodeType: configurableNodeType,
+			});
+
+			// The AI Agent is 224 wide, so it ends 128 before T
+			expect(position).toEqual([224, 0]);
 			expect(target.position).toEqual([576, 0]);
 		});
 

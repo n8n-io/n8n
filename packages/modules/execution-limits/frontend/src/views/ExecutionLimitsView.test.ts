@@ -10,6 +10,7 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { createPinia } from 'pinia';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import {
 	EXECUTION_LIMITS_INSTANCE_VIEW,
 	EXECUTION_LIMITS_MODULE_ID,
@@ -126,13 +127,26 @@ describe('ExecutionLimitsView', () => {
 		expect(queryByTestId('limit-policy-card')).not.toBeInTheDocument();
 	});
 
-	it('opens the instance page when the instance policy card is clicked', async () => {
-		const { getByTestId } = renderView({ pinia: createPinia() });
-		await waitFor(() => expect(getByTestId('limit-policy-card')).toBeInTheDocument());
+	it('links the instance policy card to the instance page', async () => {
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [
+				{
+					path: '/instance',
+					name: EXECUTION_LIMITS_INSTANCE_VIEW,
+					component: { template: '<div />' },
+				},
+			],
+		});
+		const { findByRole } = renderView({
+			pinia: createPinia(),
+			global: { plugins: [router], stubs: { RouterLink: false } },
+		});
 
-		await fireEvent.click(getByTestId('limit-policy-card'));
-
-		expect(push).toHaveBeenCalledExactlyOnceWith({ name: EXECUTION_LIMITS_INSTANCE_VIEW });
+		expect(await findByRole('link', { name: 'Instance policy' })).toHaveAttribute(
+			'href',
+			'/instance',
+		);
 	});
 
 	it('includes the release channel suffix in the document title on non-stable channels', async () => {
