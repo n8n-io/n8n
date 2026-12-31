@@ -7020,7 +7020,7 @@
 	"settings.api.tabs.mine": "Mine",
 	"settings.api.tabs.all": "All",
 	"settings.connectedApps": "Connected apps",
-	"settings.connectedApps.description": "Apps that can use the n8n API on behalf of a user, such as the n8n CLI. Each app chooses its own name, so n8n can't confirm who made it.",
+	"settings.connectedApps.description": "Apps that can use the n8n API on behalf of a user, such as the n8n CLI.",
 	"settings.connectedApps.search.placeholder": "Search apps",
 	"settings.connectedApps.search.noResults": "No connected apps match your search.",
 	"settings.connectedApps.empty.title": "No connected apps",
