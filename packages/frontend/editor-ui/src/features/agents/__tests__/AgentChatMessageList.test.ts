@@ -3,6 +3,8 @@ import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectio
 import { AGENT_ATTACHMENT_URL_KEY } from '../components/agentChatInjectionKeys';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
+import { createI18n } from 'vue-i18n';
+import en from '@n8n/i18n/locales/en.json';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { computed, h } from 'vue';
@@ -1701,24 +1703,28 @@ describe('AgentChatMessageList', () => {
 					],
 					messagingState: 'idle',
 				},
+				// The sentence of a failed check uses `I18nT`, which the `useI18n` mock does not reach.
+				global: {
+					plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+				},
 			});
 			return wrapper
 				.findAll('[data-test-id="agent-chat-guardrail-stop-callout"]')
-				.map((callout) => callout.text());
+				.map((callout) => callout.text().replace(/\s+/g, ' '));
 		}
 
 		it.each([
-			[{ stage: 'before' }, 'message Policy check'],
-			[{ stage: 'after' }, 'reply Policy check'],
-			[{ subAgent: true, toolCallId: 'tc-1' }, 'subAgent Policy check'],
+			[{ stage: 'before' }, "the agent didn't answer your message."],
+			[{ stage: 'after' }, "the agent's reply isn't shown."],
+			[{ subAgent: true, toolCallId: 'tc-1' }, 'the sub-agent stopped.'],
 			[
 				{ subAgent: true, toolCallId: 'tc-1', toolName: 'post_message' },
-				'subAgentTool Policy check Post message',
+				"the sub-agent didn't get a result from Post message.",
 			],
-			[{ toolCallId: 'tc-1', toolName: 'post_message' }, 'toolCall Policy check Post message'],
+			[{ toolCallId: 'tc-1', toolName: 'post_message' }, "Post message didn't run."],
 			[
 				{ stage: 'after', toolCallId: 'tc-1', toolName: 'post_message' },
-				'toolResult Policy check Post message',
+				"the agent didn't get the result of Post message.",
 			],
 		])('says what stopped and why for %o', (overrides, expected) => {
 			const [text, ...others] = callouts(
@@ -1733,7 +1739,9 @@ describe('AgentChatMessageList', () => {
 
 			// The reason takes the place of the stop, which reads like a refusal.
 			expect(others).toEqual([]);
-			expect(text).toBe(`agents.chat.guardrailCheckFailed.${expected} ${cause}`);
+			expect(text).toBe(
+				`The guardrail "Policy check" couldn't run in this test chat, so ${expected} ${cause}`,
+			);
 		});
 
 		it('shows the same failure of several calls once', () => {

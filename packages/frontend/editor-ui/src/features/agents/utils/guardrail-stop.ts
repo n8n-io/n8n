@@ -101,7 +101,8 @@ export function parseGuardrailCheckFailure(
 	return guardrailCheckFailureSchema.safeParse(event.payload).data;
 }
 
-function guardrailCheckFailureKey({
+/** The sentence that says what the failed check stopped. */
+export function guardrailCheckFailureKey({
 	stage,
 	subAgent,
 	toolName,

@@ -3,13 +3,15 @@ import type { GuardrailCheckFailure } from '@n8n/api-types';
 import { N8nCallout } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
+import { I18nT } from 'vue-i18n';
 
 import {
-	guardrailCheckFailureText,
+	guardrailCheckFailureKey,
 	guardrailStopLabelKey,
 	guardrailStopType,
 	type GuardrailStop,
 } from '../utils/guardrail-stop';
+import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
 
 const props = defineProps<{
 	stop?: GuardrailStop;
@@ -20,7 +22,6 @@ const props = defineProps<{
 const i18n = useI18n();
 
 const label = computed(() => {
-	if (props.checkFailure) return guardrailCheckFailureText(props.checkFailure, i18n);
 	if (!props.stop) return '';
 	return i18n.baseText(guardrailStopLabelKey(props.stop), {
 		interpolate: { type: i18n.baseText(guardrailStopType(props.stop)) },
@@ -35,7 +36,19 @@ const label = computed(() => {
 		:class="$style.blue"
 		data-test-id="agent-chat-guardrail-stop-callout"
 	>
-		{{ label }}
+		<!-- Each name is isolated, so a right-to-left name cannot move the punctuation. -->
+		<span v-if="checkFailure">
+			<I18nT :keypath="guardrailCheckFailureKey(checkFailure)" scope="global">
+				<template #name>
+					<bdi>{{ checkFailure.guardrailName }}</bdi>
+				</template>
+				<template #tool>
+					<bdi>{{ resolveToolNameForDisplay(checkFailure.toolName, i18n) }}</bdi>
+				</template>
+			</I18nT>
+			{{ checkFailure.cause }}
+		</span>
+		<template v-else>{{ label }}</template>
 	</N8nCallout>
 </template>
 
