@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, type StyleValue, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, ref, watch, type StyleValue } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { IRunDataDisplayMode } from '@/Interface';
 import type { NodePanelType } from '@/features/ndv/shared/ndv.types';
@@ -88,6 +88,8 @@ const documentKeyHandler = (event: KeyboardEvent) => {
 		case 'cancel':
 			inputRef.value?.blur();
 			opened.value = false;
+			debouncedEmitUpdate.cancel();
+			search.value = '';
 			emit('update:modelValue', '');
 
 			if (focusReturnTo.value instanceof HTMLElement) {
@@ -105,6 +107,11 @@ const onSearchUpdate = (value: string) => {
 	search.value = value;
 	void debouncedEmitUpdate(value);
 };
+
+// The panel mounts this input again when a run starts or ends. This keeps the text of the last debounce.
+onBeforeUnmount(() => {
+	if (search.value !== props.modelValue) emit('update:modelValue', search.value);
+});
 
 const onFocus = () => {
 	opened.value = true;

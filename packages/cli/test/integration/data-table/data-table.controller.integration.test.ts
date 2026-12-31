@@ -1955,6 +1955,31 @@ describe('POST /projects/:projectId/data-tables/:dataTableId/insert', () => {
 			.expect(404);
 	});
 
+	test('should insert each row of a burst of requests', async () => {
+		const dataTable = await createDataTable(ownerProject, {
+			columns: [{ name: 'first', type: 'string' }],
+		});
+		const names = Array.from({ length: 20 }, (_, i) => `Row ${i}`);
+
+		const responses = await Promise.all(
+			names.map(
+				async (first) =>
+					await authOwnerAgent
+						.post(`/projects/${ownerProject.id}/data-tables/${dataTable.id}/insert`)
+						.send({ data: [{ first }], returnType: 'id' }),
+			),
+		);
+
+		expect(responses.map(({ status }) => status)).toEqual(Array(20).fill(200));
+		const { data } = await dataTableRowsRepository.getManyAndCount(
+			dataTable.id,
+			{},
+			dataTable.columns,
+			{},
+		);
+		expect(data.map(({ first }) => first).sort()).toEqual([...names].sort());
+	});
+
 	test("should not insert rows in another user's personal project data table", async () => {
 		const dataTable = await createDataTable(ownerProject, {
 			columns: [

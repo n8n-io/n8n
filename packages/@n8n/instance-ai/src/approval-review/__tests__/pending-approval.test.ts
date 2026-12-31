@@ -97,6 +97,13 @@ describe('readPendingApproval', () => {
 });
 
 describe('routeApproval', () => {
+	it.each(['agent_builder_call_agent', 'call_agent'])(
+		'always asks before a live agent test with %s',
+		(toolName) => {
+			expect(routeApproval({ toolName, args: {} })).toBe('always-ask');
+		},
+	);
+
 	it('always asks before the assistant publishes an agent', () => {
 		const payload = {
 			message: 'Publish Support agent and go live.',

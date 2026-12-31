@@ -16,17 +16,17 @@ properties:
       - column-id-conflict
   sourceId:
     type: string
-    description: Absent for import-wide failures (`module-disabled`, `permission-denied`).
+    description: Omitted when `module-disabled` or `permission-denied` applies to the entire import.
   name:
     type: string
   existingProjectId:
     type: string
-    description: 'For `id-conflict`: the project owning the conflicting target table.'
+    description: Project that owns the table with the same ID.
   missingColumns:
     type: array
     items:
       type: string
-    description: 'For `schema-incompatible`: package columns absent from the target table.'
+    description: Package columns missing from the destination table.
   typeMismatches:
     type: array
     items:
@@ -42,12 +42,12 @@ properties:
         - column
         - expectedType
         - actualType
-    description: 'For `schema-incompatible`: package columns whose target type differs.'
+    description: Columns with different types in the package and destination.
   extraColumns:
     type: array
     items:
       type: string
-    description: 'For `schema-incompatible` under the `fail` policy: target columns not in the package schema.'
+    description: Extra destination columns that block the import under `fail`.
   overwriteChanges:
     type: array
     items:
@@ -67,21 +67,21 @@ properties:
           rename-column: importDataTableRenameColumnOperation.generated.yml
           reorder-columns: importDataTableReorderColumnsOperation.generated.yml
           rename-table: importDataTableRenameTableOperation.generated.yml
-      description: A single change `dataTableSchemaConflictPolicy=overwrite` would make (or made) to a matched target table's schema. `destructive` operations remove the values in a column.
+      description: A change to a table under `overwrite`. A destructive change deletes all values in the affected column.
       type: object
-    description: 'For `schema-incompatible`: the changes `overwrite` would make to the target table.'
+    description: Changes that `overwrite` would make to the destination table.
   missingScope:
     type: string
     enum:
       - dataTable:create
       - dataTable:update
-    description: 'For `permission-denied`: the project scope the user lacks.'
+    description: Missing project permission.
   conflictingTableId:
     type: string
-    description: 'For `name-conflict`: the other table that holds or claims the name.'
+    description: Other table that uses or requests this name.
   currentName:
     type: string
-    description: "For a rename `name-conflict`: the matched table's current name."
+    description: Current table name before the requested rename.
   column:
     type: object
     properties:
@@ -92,7 +92,7 @@ properties:
     required:
       - id
       - name
-    description: 'For `column-id-conflict`: the package column whose id a column of another table already uses. The import endpoints do not return this. They fail with an error.'
+    description: Another table uses this column ID. The import returns an error.
   usedBy:
     type: array
     items:
@@ -101,4 +101,4 @@ required:
   - type
   - kind
   - usedBy
-description: A data table referenced by the package's workflows that could not be resolved against the target project — under `dataTableMissingMode=must-preexist` or `dataTableSchemaConflictPolicy`, or because the data table module is disabled on this instance, or the caller lacks the scope the resolution needs.
+description: The import can't use this data table. Check the table, its columns, your permissions, and whether data tables are enabled.

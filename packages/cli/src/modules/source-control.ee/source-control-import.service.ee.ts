@@ -36,10 +36,11 @@ import { Service } from '@n8n/di';
 import { PROJECT_ADMIN_ROLE_SLUG } from '@n8n/permissions';
 import { In, type DataSourceOptions, type EntityManager } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { redactText } from '@n8n/utils/redaction/redact-text';
 import { sleep } from '@n8n/utils/sleep';
 import glob from 'fast-glob';
 import isEqual from 'lodash/isEqual';
-import { Credentials, ErrorReporter, InstanceSettings } from 'n8n-core';
+import { Credentials, ErrorReporter, InstanceSettings, shouldReportError } from 'n8n-core';
 import pLimit from 'p-limit';
 import type { AutoPublishMode, INode } from 'n8n-workflow';
 import {
@@ -54,6 +55,10 @@ import { readFile as fsReadFile } from 'node:fs/promises';
 import path from 'path';
 import { v4 as uuid } from 'uuid';
 
+import {
+	getFieldsWithStringDefault,
+	omitBlankFieldsWithDefault,
+} from '@/credentials/credential-data-merge';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
@@ -1427,6 +1432,9 @@ export class SourceControlImportService {
 				}
 
 				const newCredentialObject = new Credentials({ id, name }, type);
+				const fieldsWithDefault = getFieldsWithStringDefault(
+					this.credentialsService.getCredentialTypePropertiesWithParents(type),
+				);
 
 				if (existingCredential?.data) {
 					// Credential exists - merge expressions from remote while preserving local plain values
@@ -1439,13 +1447,16 @@ export class SourceControlImportService {
 					const mergedData = mergeRemoteCrendetialDataIntoLocalCredentialData({
 						local: localData,
 						remote: data,
+						fieldsWithDefault,
 					});
 					await newCredentialObject.setData(mergedData);
 				} else {
 					// This is a safe guard, in principle remote data should already be sanitized
 					// This prevents importing invalid data that should have not been synched in the first place
 					const sanitizedData = sanitizeCredentialData(data);
-					await newCredentialObject.setData(sanitizedData);
+					await newCredentialObject.setData(
+						omitBlankFieldsWithDefault(sanitizedData, fieldsWithDefault),
+					);
 				}
 
 				this.logger.debug(`Updating credential id ${newCredentialObject.id as string}`);
@@ -2420,10 +2431,27 @@ export class SourceControlImportService {
 			.join(', ');
 		const overflow =
 			candidates.length > maxListed ? ` and ${candidates.length - maxListed} more` : '';
-		const message = `Failed to delete ${type}(s) ${resources}${overflow} while pulling from source control: ${ensureError(error).message}`;
-		// report centrally: the controller rewraps this as a 4xx, which would
-		// otherwise hide an unexpected server-side failure from monitoring
-		this.errorReporter.error(ensureError(error), { extra: { message } });
+		const original = ensureError(error);
+		const message = `Failed to delete ${type}(s) ${resources}${overflow} while pulling from source control: ${original.message}`;
+
+		// Check the original error before the controller converts the failure to a 4xx.
+		if (shouldReportError(error)) {
+			const diagnostic = new Error('Failed to delete resources while pulling from source control');
+			// The reporter uses frames to identify duplicates. Exclude the full message and any appended cause.
+			const header = Error.prototype.toString.call(original);
+			const { stack } = original;
+			const frames =
+				typeof stack === 'string' && stack.startsWith(header)
+					? /^(?:\n    at .+)+/.exec(stack.slice(header.length))?.[0]
+					: undefined;
+			diagnostic.stack = frames
+				? `${diagnostic.toString()}${redactText(frames, { detect: ['email', 'url'] }).text}`
+				: undefined;
+			this.errorReporter.error(diagnostic, {
+				extra: { resourceType: type, resourceCount: candidates.length },
+			});
+		}
+
 		return new UnexpectedError(message, { cause: error });
 	}
 

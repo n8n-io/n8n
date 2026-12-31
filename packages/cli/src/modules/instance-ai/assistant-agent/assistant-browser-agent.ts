@@ -1,5 +1,8 @@
 import type { StoredAgentConfig } from '@n8n/api-types';
-import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH, UNTRUSTED_CONTENT_DOCTRINE } from '@n8n/instance-ai';
+import {
+	CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH,
+	UNTRUSTED_CONTENT_DOCTRINE,
+} from '@n8n/instance-ai';
 
 export const ASSISTANT_BROWSER_AGENT_ID = 'assistant-browser';
 
@@ -34,12 +37,13 @@ You can get the user to do a step that only they can do. When a page needs a sig
 - If control does not come back, report blocked. Say which page it is and what the user must do there.
 
 ## Reporting
-Your last message is your report. Start it with one of these outcomes, in plain text without formatting (for example "succeeded: ..."):
-- succeeded: the goal is done.
+Your last message is your report. Start it with one of these outcomes, in plain text without formatting (for example "succeeded: ..."). The outcome is the first word of the message: write no notes before it, and no comment in brackets after it.
+- succeeded: all of the goal is done.
+- partial: you succeeded at part of the goal, but could not finish the rest for a reason other than blocked or denied. Say what that reason is.
 - blocked: a site blocks automated browsers, or the user did not do a step that only they can do.
 - denied: the user did not allow a site or a step that the goal needs.
-- failed: anything else that stopped you, for example a page that does not work.
-Then say what you did, the data the goal asks for, and what is not done. When you followed a note from the user, say so and summarize only its non-sensitive instruction; never quote credentials, codes, or other secrets. Keep it under ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} characters: the user does not see text after that. Give the full data when it fits. When a list does not fit, give the items that fit and say how many you left out.`;
+- failed: you did not succeed at any part of the goal, for a reason other than blocked or denied.
+Then say what you did, the data the goal asks for, and what is not done. When you followed a note from the user, say so and summarize only its non-sensitive instruction; never quote credentials, codes, or other secrets. Keep it under ${CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH} characters: the user does not see text after that. Give the full data when it fits. When a list does not fit, give the items that fit and say how many you left out.`;
 
 /** The sub-agent that does the Assistant's browser tasks. Its model comes from the Assistant. */
 export const ASSISTANT_BROWSER_AGENT = {

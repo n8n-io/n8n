@@ -5,31 +5,27 @@ import { ref } from 'vue';
 import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 
 const flagState = ref<boolean | string | undefined>(undefined);
-const isVariantEnabled = vi.fn((_flag: string, variant: string) => flagState.value === variant);
+const getVariant = vi.fn((flag: string) =>
+	flag === AGENT_SAFE_TESTING_FLAG ? flagState.value : undefined,
+);
 
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({ isVariantEnabled }),
+	usePostHog: () => ({ getVariant }),
 }));
 
 describe('useAgentSafeTestingFlag', () => {
-	it('returns true only in the test variant of the safe-testing experiment', () => {
-		flagState.value = 'test';
+	it('follows the flag, and is on only for boolean true or the test variant', () => {
 		const enabled = useAgentSafeTestingFlag();
 
-		expect(enabled.value).toBe(true);
-		expect(isVariantEnabled).toHaveBeenCalledWith(AGENT_SAFE_TESTING_FLAG, 'test');
-	});
-
-	it('returns false in control, for a boolean flag, or when unset', () => {
-		const enabled = useAgentSafeTestingFlag();
-
-		flagState.value = 'control';
-		expect(enabled.value).toBe(false);
-
-		flagState.value = true;
-		expect(enabled.value).toBe(false);
-
-		flagState.value = undefined;
-		expect(enabled.value).toBe(false);
+		for (const [value, expected] of [
+			['test', true],
+			['control', false],
+			[true, true],
+			[false, false],
+			[undefined, false],
+		] as const) {
+			flagState.value = value;
+			expect(enabled.value).toBe(expected);
+		}
 	});
 });

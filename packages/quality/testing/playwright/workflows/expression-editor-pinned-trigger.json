@@ -1,0 +1,72 @@
+{
+	"name": "Expression editor pinned trigger",
+	"nodes": [
+		{
+			"parameters": {
+				"rule": {
+					"interval": [{}]
+				}
+			},
+			"id": "0b6cf0b6-4a53-4d5e-8a53-6a5f0a0e1001",
+			"name": "Schedule Trigger",
+			"type": "n8n-nodes-base.scheduleTrigger",
+			"typeVersion": 1.2,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {},
+			"id": "0b6cf0b6-4a53-4d5e-8a53-6a5f0a0e1002",
+			"name": "No Operation, do nothing",
+			"type": "n8n-nodes-base.noOp",
+			"typeVersion": 1,
+			"position": [208, 0]
+		},
+		{
+			"parameters": {
+				"resource": "all",
+				"operation": "getAll"
+			},
+			"id": "0b6cf0b6-4a53-4d5e-8a53-6a5f0a0e1003",
+			"name": "Get many items",
+			"type": "n8n-nodes-base.hackerNews",
+			"typeVersion": 1,
+			"position": [416, 0]
+		}
+	],
+	"connections": {
+		"Schedule Trigger": {
+			"main": [
+				[
+					{
+						"node": "No Operation, do nothing",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"No Operation, do nothing": {
+			"main": [
+				[
+					{
+						"node": "Get many items",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"pinData": {
+		"Schedule Trigger": [
+			{
+				"json": {
+					"myStr": "Monday"
+				}
+			}
+		]
+	},
+	"settings": {
+		"executionOrder": "v1"
+	}
+}

@@ -35,8 +35,8 @@ export class ModelUsageModule implements ModuleInterface {
 	}
 
 	async prometheusMetrics() {
-		const { PrometheusModelUsageMetricsService } = await import('./model-usage-metrics.service.js');
-		return [PrometheusModelUsageMetricsService];
+		const { ModelUsageMetricsCollector } = await import('./model-usage-metrics.collector.js');
+		return [ModelUsageMetricsCollector];
 	}
 
 	async entities() {

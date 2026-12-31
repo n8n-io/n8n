@@ -70,8 +70,6 @@ test.describe(
 			}) => {
 				const nodeNames = ['A', 'B', 'C'];
 
-				await n8n.navigate.toWorkflow('new');
-				await n8n.partialExecutionComposer.enablePartialExecutionV2();
 				const { workflowId } = await n8n.start.fromImportedWorkflow(
 					'Test_workflow_partial_execution_v2.json',
 				);

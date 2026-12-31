@@ -6,6 +6,7 @@ import { tags } from '@lezer/highlight';
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { captureException } from '@sentry/vue';
 
+import { shouldReportError } from '@/app/plugins/sentry';
 import { ignoreUpdateAnnotation } from '@/app/utils/forceParse';
 import type {
 	ColoringStateEffect,
@@ -121,7 +122,9 @@ export const coloringStateField = StateField.define<DecorationSet>({
 				}
 			}
 		} catch (error) {
-			captureException(error);
+			if (shouldReportError(error)) {
+				captureException(error);
+			}
 		}
 
 		return colorings;

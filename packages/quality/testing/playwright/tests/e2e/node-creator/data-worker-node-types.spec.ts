@@ -96,7 +96,9 @@ test.describe(
 				n8n,
 			}) => {
 				await n8n.start.fromBlankCanvas();
-				await addCodeNodeAndOpenNdv(n8n);
+				await expect
+					.poll(async () => await databaseLocks(n8n.page))
+					.toEqual({ held: 1, pending: 0 });
 				// This tab's data worker waits for the database lock, and becomes its owner.
 				await openEditorInNewTab(n8n);
 

@@ -42,10 +42,8 @@ export class TokenExchangeModule implements ModuleInterface {
 			return [];
 		}
 
-		const { PrometheusTokenExchangeMetricsService } = await import(
-			'./token-exchange-metrics.service.js'
-		);
-		return [PrometheusTokenExchangeMetricsService];
+		const { TokenExchangeMetricsCollector } = await import('./token-exchange-metrics.collector.js');
+		return [TokenExchangeMetricsCollector];
 	}
 
 	async systemTasks() {

@@ -1,4 +1,5 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
@@ -15,6 +16,7 @@ import { mockedStore } from '@/__tests__/utils';
 import { convertDbMessages } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 import AgentChatActivity from '@/features/agents/components/AgentChatActivity.vue';
+import AgentTestChatPage from '@/features/agents/components/AgentTestChatPage.vue';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
 import { TOOL_CALL_STATE } from '@/features/agents/constants';
 import {
@@ -64,6 +66,43 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		});
 		vi.mocked(getAgentChatQueue).mockResolvedValue({ items: [], steerableExecutionId: null });
 		vi.mocked(resetAgentTestRun).mockResolvedValue({ reset: true });
+	});
+
+	it('shows the skill update once above the reply when the test chat reopens', async () => {
+		vi.mocked(getChatMessages).mockResolvedValue({
+			messages: [
+				{
+					id: 'exec-1:assistant',
+					role: 'assistant',
+					executionId: 'exec-1',
+					executionStatus: 'success',
+					content: [
+						{ type: 'host-event', name: 'skill-updated', key: 'word', payload: 'Word' },
+						{ type: 'text', text: 'CHEESE' },
+					],
+				},
+			],
+			openSuspensions: [],
+			activeExecutionId: null,
+		});
+		const pinia = createTestingPinia();
+		mockedStore(usePushConnectionStore).addEventListener.mockReturnValue(() => {});
+		const { findByText, getByText } = createComponentRenderer(AgentTestChatPage)({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				effectiveSessionId: 'session-1',
+				initialized: true,
+				agent: null,
+				localConfig: null,
+				connectedTriggers: [],
+			},
+			pinia,
+		});
+
+		const reply = await findByText('CHEESE');
+		const hint = getByText('Loaded updated skill “Word”');
+		expect(hint.compareDocumentPosition(reply)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it('keeps raw tool calls collapsed under the N tool calls toggle and shows how each ran after reload', () => {
@@ -132,6 +171,33 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(routeRows[1]).toHaveAttribute('data-route', 'simulated_made_up');
 	});
 
+	// TRUST-1659: The provider's tool search has no chip in a test run.
+	it('counts only tool calls with a chip in the test run header', async () => {
+		const toolCalls: ToolCall[] = [
+			{ tool: 'anthropic.tool_search', toolCallId: 'call-search', state: TOOL_CALL_STATE.DONE },
+			{
+				tool: 'gmail_send',
+				toolCallId: 'call-email',
+				state: TOOL_CALL_STATE.DONE,
+				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+			},
+		];
+
+		const { getByRole, getByTestId, getAllByTestId, rerender } = renderToolSteps({
+			props: { toolCalls, testRun: true },
+			pinia: createTestingPinia(),
+		});
+
+		expect(getByTestId('agent-tool-call-route-row')).toHaveAttribute('data-route', 'simulated');
+		const toggle = getByRole('button', { name: /tool call/i });
+		expect(toggle).toHaveAccessibleName('1 tool call');
+		await userEvent.click(toggle);
+		expect(getAllByTestId('ai-activity-tool')).toHaveLength(2);
+
+		await rerender({ testRun: false });
+		expect(getByRole('button', { name: /tool call/i })).toHaveAccessibleName('2 tool calls');
+	});
+
 	it('collapses even a single simulated raw tool call under the tool calls toggle', () => {
 		const singleSimulatedCall: ToolCall = {
 			tool: 'gmail_send',
@@ -151,7 +217,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			pinia: createTestingPinia(),
 		});
 
-		const rawGroupToggle = getByRole('button', { name: /1 tool calls/i });
+		const rawGroupToggle = getByRole('button', { name: '1 tool call' });
 		expect(rawGroupToggle).toHaveAttribute('aria-expanded', 'false');
 	});
 
@@ -168,7 +234,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			props: { toolCalls: [localCall], testRun: true },
 			pinia: createTestingPinia(),
 		});
-		expect(testRun.getByRole('button', { name: /1 tool calls/i })).toHaveAttribute(
+		expect(testRun.getByRole('button', { name: '1 tool call' })).toHaveAttribute(
 			'aria-expanded',
 			'false',
 		);
@@ -178,7 +244,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			props: { toolCalls: [localCall] },
 			pinia: createTestingPinia(),
 		});
-		expect(liveRun.queryByRole('button', { name: /1 tool calls/i })).not.toBeInTheDocument();
+		expect(liveRun.queryByRole('button', { name: /tool call/i })).not.toBeInTheDocument();
 	});
 
 	it('does not show Fix with Assistant callout for a simulated blocked tool call', () => {
@@ -222,8 +288,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -294,8 +360,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -339,8 +405,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -394,8 +460,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -458,8 +524,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
@@ -515,8 +581,8 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isVariantEnabled.mockImplementation(
-			(flag, variant) => flag === AGENT_SAFE_TESTING_FLAG && variant === 'test',
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
 		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});

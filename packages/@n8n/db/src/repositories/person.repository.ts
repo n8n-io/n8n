@@ -63,7 +63,11 @@ export class PersonRepository {
 	}
 
 	async findByIdWithRole(id: string, ctx: OperationContext = {}): Promise<Person | null> {
-		return await this.table.managerFor(ctx).findOne(Person, { where: { id }, relations: ['role'] });
+		// Each request runs this. `findOne` with a relation adds a second query to apply its limit.
+		const [person] = await this.table
+			.managerFor(ctx)
+			.find(Person, { where: { id }, relations: ['role'] });
+		return person ?? null;
 	}
 
 	/** With the role and the auth identities, which login and SSO checks read. */

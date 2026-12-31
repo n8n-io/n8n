@@ -5,7 +5,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentUpdate extends BaseCommand {
 	static override description =
-		'Update the name, provider, remote, or settings of a promotion environment, from JSON. Settings replace the whole saved settings and must match the direction. Direction and scope cannot change.';
+		'Update a promotion environment from JSON\n\n' +
+		"Send the full remote or settings object to replace it. You can't change the direction or scope.";
 
 	static override examples = [
 		'echo \'{"name":"Production (EU)"}\' | <%= config.bin %> promotion-environment update env-1 --stdin',

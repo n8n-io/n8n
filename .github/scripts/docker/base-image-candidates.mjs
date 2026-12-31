@@ -512,34 +512,32 @@ export const isUpstreamGateStatus = (status) => /^in-\d+h-gate$/.test(status ?? 
 /**
  * Why a person must review a ready digest or rebuilt image before the merge.
  * CI builds and tests the images, but it does not check these facts. Empty
- * when the digest can auto-merge. `gateHours` are the hours of the gate that
- * the digest or image passed or skipped.
+ * when the digest can auto-merge. A new package is not a reason: the PR body
+ * lists it. `gateHours` are the hours of the gate that the digest or image
+ * passed or skipped.
  */
 export function reviewReasons({
-	platforms = [],
 	gateSkipped = false,
 	gateHours = DEFAULT_UPSTREAM_GATE_HOURS,
 	pythonPatch,
 }) {
 	const reasons = [];
-	if (platforms.some((platform) => (platform.addedPackages ?? []).length > 0))
-		reasons.push('a pin adds packages to the image');
 	if (gateSkipped) reasons.push(`a manual run skipped the ${gateHours}-hour gate`);
 	if (pythonPatch?.kind === 'minor') reasons.push(PYTHON_MINOR_REASON);
 	return reasons;
 }
 
 /**
- * Applies the publisher check, the upstream gate and the package-set rule to a
- * candidate. A digest is ready when its publisher is verified and it is at
- * least `gateHours` old. A manual run skips the gate. A gate of 0 hours is off,
- * so a digest without a publish time also passes it. A digest with a reason in
- * reviewReasons is ready without auto-merge, so that a person reviews it.
+ * Applies the publisher check and the upstream gate to a candidate. A digest is
+ * ready when its publisher is verified and it is at least `gateHours` old. A
+ * manual run skips the gate. A gate of 0 hours is off, so a digest without a
+ * publish time also passes it. A digest with a reason in reviewReasons is ready
+ * without auto-merge, so that a person reviews it.
  * `group` names its PR: `daily`, `review`, `node` for a Node update, or
- * `python` for a Python update. A PR can
- * auto-merge when none of its pins has a reason: each pin passed the upstream
- * gate (with a publish time from Rekor or Docker Hub) and adds no package. The
- * result keeps `gateHours` for the texts of the PRs and the alerts.
+ * `python` for a Python update. A PR can auto-merge when none of its pins has a
+ * reason: each pin passed the upstream gate (with a publish time from Rekor or
+ * Docker Hub), and the PR has no newer Python minor. The result keeps
+ * `gateHours` for the texts of the PRs and the alerts.
  */
 export function applyGate(
 	candidate,

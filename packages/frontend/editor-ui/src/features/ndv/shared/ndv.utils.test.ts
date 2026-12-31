@@ -1,5 +1,7 @@
-import { describe, it, expect, afterAll, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { ResponseError } from '@n8n/rest-api-client';
+import { captureException } from '@sentry/vue';
 import type {
 	IConnections,
 	NodeParameterValueType,
@@ -26,9 +28,37 @@ import type { INodeUi, IUpdateInformation } from '@/Interface';
 import { type Ref, ref } from 'vue';
 import { runDataDisplayModeRegistry } from '@n8n/frontend-module-sdk';
 
+vi.mock('@sentry/vue', () => ({ captureException: vi.fn() }));
+
 describe('updateDynamicConnections', () => {
-	afterAll(() => {
+	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	function updateWithError(error: Error) {
+		const node = mock<INodeUi>({ name: 'TestNode', type: SWITCH_NODE_TYPE });
+		const connections = { TestNode: { main: [] } };
+		return updateDynamicConnections(node, connections, {
+			name: 'parameters.numberOutputs',
+			get value(): never {
+				throw error;
+			},
+		});
+	}
+
+	it('returns null without reporting a 404 response', () => {
+		const error = new ResponseError('Not Found', { httpStatusCode: 404 });
+
+		expect(updateWithError(error)).toBeNull();
+		expect(captureException).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		new Error('Unexpected connection update failure'),
+		new ResponseError('Internal Server Error', { httpStatusCode: 500 }),
+	])('returns null and reports $message once', (error) => {
+		expect(updateWithError(error)).toBeNull();
+		expect(captureException).toHaveBeenCalledExactlyOnceWith(error);
 	});
 
 	it('should remove extra outputs when the number of outputs decreases', () => {

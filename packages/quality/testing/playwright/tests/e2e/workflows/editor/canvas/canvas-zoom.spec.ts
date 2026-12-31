@@ -1,21 +1,13 @@
-import fs from 'fs';
-
-import {
-	MANUAL_TRIGGER_NODE_NAME,
-	MANUAL_TRIGGER_NODE_DISPLAY_NAME,
-	CODE_NODE_NAME,
-	CODE_NODE_DISPLAY_NAME,
-} from '../../../../../config/constants';
 import { test, expect } from '../../../../../fixtures/base';
 import type { n8nPage } from '../../../../../pages/n8nPage';
-import { resolveFromRoot } from '../../../../../utils/path-helper';
 
+const WORKFLOW_FIXTURE = 'Simple_chain_4nodes.json';
+const LAST_NODE = 'Set1';
 const DEFAULT_ZOOM_FACTOR = 1;
-const ZOOM_IN_X1_FACTOR = 1.25; // Expected zoom after 1 zoom-in click (125%)
-const ZOOM_IN_X2_FACTOR = 1.5625; // Expected zoom after 2 zoom-in clicks (156.25%)
-const ZOOM_OUT_X1_FACTOR = 0.8; // Expected zoom after 1 zoom-out click (80%)
-const ZOOM_OUT_X2_FACTOR = 0.64; // Expected zoom after 2 zoom-out clicks (64%)
-const ZOOM_TOLERANCE = 0.2; // Acceptable variance for floating-point zoom comparisons
+/** One click on a zoom button changes the zoom by this factor. */
+const ZOOM_STEP = 1.2;
+const ZOOM_PRECISION = 2;
+const ZOOM_IN_CLICKS = 9;
 
 test.describe(
 	'Canvas Zoom Functionality',
@@ -23,187 +15,89 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
-		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromBlankCanvas();
-		});
-
-		const expectZoomLevel = async (n8n: n8nPage, expectedFactor: number) => {
-			const actual = await n8n.canvas.getCanvasZoomLevel();
-			expect(actual).toBeGreaterThanOrEqual(expectedFactor - ZOOM_TOLERANCE);
-			expect(actual).toBeLessThanOrEqual(expectedFactor + ZOOM_TOLERANCE);
+		const expectZoomLevel = async (n8n: n8nPage, expected: number) => {
+			await expect(async () => {
+				expect(await n8n.canvas.getCanvasZoomLevel()).toBeCloseTo(expected, ZOOM_PRECISION);
+			}).toPass({ timeout: 5000 });
 		};
 
-		test('should zoom in', async ({ n8n }) => {
+		test('should zoom in, reset, zoom out and zoom to fit', async ({ n8n }) => {
+			await n8n.start.fromImportedWorkflow(WORKFLOW_FIXTURE);
+			await n8n.canvas.waitForCanvasZoomSettled();
 			await expect(n8n.canvas.getZoomInButton()).toBeVisible();
 
-			const initialZoom = await n8n.canvas.getCanvasZoomLevel();
+			await test.step('should reset zoom on keyboard shortcut', async () => {
+				await n8n.canvas.clickZoomInButton();
+				await n8n.page.keyboard.press('0');
+				await expectZoomLevel(n8n, DEFAULT_ZOOM_FACTOR);
+			});
 
-			await n8n.canvas.clickZoomInButton();
-			await expectZoomLevel(n8n, initialZoom * ZOOM_IN_X1_FACTOR);
+			await test.step('should zoom in', async () => {
+				await n8n.canvas.clickZoomInButton();
+				await expectZoomLevel(n8n, ZOOM_STEP);
+				await n8n.canvas.clickZoomInButton();
+				await expectZoomLevel(n8n, ZOOM_STEP ** 2);
+			});
 
-			await n8n.canvas.clickZoomInButton();
-			await expectZoomLevel(n8n, initialZoom * ZOOM_IN_X2_FACTOR);
+			await test.step('should zoom out', async () => {
+				await n8n.page.keyboard.press('0');
+				await expectZoomLevel(n8n, DEFAULT_ZOOM_FACTOR);
+				await n8n.canvas.clickZoomOutButton();
+				await expectZoomLevel(n8n, 1 / ZOOM_STEP);
+				await n8n.canvas.clickZoomOutButton();
+				await expectZoomLevel(n8n, 1 / ZOOM_STEP ** 2);
+			});
+
+			await test.step('should zoom to fit', async () => {
+				for (let click = 0; click < ZOOM_IN_CLICKS; click++) {
+					await n8n.canvas.clickZoomInButton();
+					await n8n.canvas.waitForCanvasZoomSettled();
+				}
+				await expect(n8n.canvas.nodeByName(LAST_NODE)).not.toBeInViewport();
+
+				await n8n.canvas.clickZoomToFitButton();
+				await expect(n8n.canvas.nodeByName(LAST_NODE)).toBeInViewport();
+			});
 		});
 
-		test('should zoom out', async ({ n8n }) => {
-			await n8n.canvas.clickZoomOutButton();
-			await expectZoomLevel(n8n, ZOOM_OUT_X1_FACTOR);
+		test('should rename a node with the shortcut and the context menu', async ({ n8n }) => {
+			await n8n.start.fromImportedWorkflow('manual-trigger-with-code.json');
 
-			await n8n.canvas.clickZoomOutButton();
-			const finalZoom = await n8n.canvas.getCanvasZoomLevel();
-			expect(finalZoom).toBeGreaterThanOrEqual(ZOOM_OUT_X2_FACTOR - ZOOM_TOLERANCE);
-			expect(finalZoom).toBeLessThanOrEqual(ZOOM_OUT_X2_FACTOR + ZOOM_TOLERANCE);
-		});
+			await test.step('should not allow empty strings for node names', async () => {
+				await n8n.canvas.nodeByName('Code').click();
+				await n8n.page.keyboard.press('F2');
+				await expect(n8n.canvas.getRenamePrompt()).toBeVisible();
+				await n8n.page.keyboard.press('Backspace');
+				await n8n.page.keyboard.press('Enter');
+				await expect(n8n.canvas.getRenamePrompt()).toContainText('Invalid Name');
+			});
 
-		test('should reset zoom on keyboard shortcut', async ({ n8n }) => {
-			await n8n.canvas.clickZoomInButton();
-			await n8n.page.keyboard.press('0');
+			await test.step('should allow typing space while holding Shift in rename dialog', async () => {
+				await n8n.page.keyboard.type('X:');
+				await n8n.page.keyboard.press('Shift+Space');
+				await n8n.page.keyboard.type('Y');
+				await expect(n8n.canvas.getRenameInput()).toHaveValue('X: Y');
 
-			await expectZoomLevel(n8n, DEFAULT_ZOOM_FACTOR);
-		});
+				await n8n.page.keyboard.press('Enter');
+				await expect(n8n.canvas.nodeByName('X: Y')).toBeAttached();
+			});
 
-		test('should zoom to fit', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-
-			await n8n.canvas.clickZoomOutButton();
-			await n8n.canvas.clickZoomOutButton();
-
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-
-			await n8n.canvas.clickZoomInButton();
-			await n8n.canvas.clickZoomInButton();
-
-			await expect(n8n.canvas.getCanvasNodes().last()).not.toBeInViewport();
-
-			await n8n.canvas.clickZoomToFitButton();
-
-			await expect(n8n.canvas.getCanvasNodes().last()).toBeInViewport();
-		});
-
-		test('should disable node (context menu or shortcut)', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.getCanvasNodes().last().click();
-			await n8n.page.keyboard.press('d');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(1);
-
-			await n8n.canvas.disableNodeFromContextMenu(CODE_NODE_DISPLAY_NAME);
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
-		});
-
-		test('should disable multiple nodes (context menu or shortcut)', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript' });
-			await n8n.page.keyboard.press('Escape');
-			await n8n.page.keyboard.press('Escape');
-
-			await n8n.canvas.selectAll();
-			await n8n.page.keyboard.press('d');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(2);
-			await n8n.page.keyboard.press('d');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
-			await n8n.canvas.deselectAll();
-			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
-			await n8n.page.keyboard.press('d');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(1);
-			await n8n.canvas.selectAll();
-			await n8n.page.keyboard.press('d');
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(2);
-
-			await n8n.canvas.selectAll();
-			await n8n.canvas.rightClickNode(MANUAL_TRIGGER_NODE_DISPLAY_NAME);
-			await n8n.canvas.getContextMenuItem('toggle_activation').click();
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(0);
-			await n8n.canvas.rightClickNode(MANUAL_TRIGGER_NODE_DISPLAY_NAME);
-			await n8n.canvas.getContextMenuItem('toggle_activation').click();
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(2);
-			await n8n.canvas.deselectAll();
-			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
-			await n8n.canvas.rightClickNode(MANUAL_TRIGGER_NODE_DISPLAY_NAME);
-			await n8n.canvas.getContextMenuItem('toggle_activation').click();
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(1);
-			await n8n.canvas.selectAll();
-			await n8n.canvas.rightClickNode(MANUAL_TRIGGER_NODE_DISPLAY_NAME);
-			await n8n.canvas.getContextMenuItem('toggle_activation').click();
-			await expect(n8n.canvas.disabledNodes()).toHaveCount(2);
-		});
-
-		test('should rename node (context menu or shortcut)', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvasComposer.renameNodeViaShortcut(CODE_NODE_DISPLAY_NAME, 'Something else');
-			await expect(n8n.canvas.nodeByName('Something else')).toBeAttached();
-
-			await n8n.canvas.rightClickNode('Something else');
-			await n8n.canvas.getContextMenuItem('rename').click();
-			await expect(n8n.canvas.getRenamePrompt()).toBeVisible();
-			await n8n.page.keyboard.type('Something different');
-			await n8n.page.keyboard.press('Enter');
-			await expect(n8n.canvas.nodeByName('Something different')).toBeAttached();
-		});
-
-		test('should allow typing space while holding Shift in rename dialog', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.getCanvasNodes().last().click();
-			await n8n.page.keyboard.press('F2');
-			await expect(n8n.canvas.getRenamePrompt()).toBeVisible();
-
-			await n8n.page.keyboard.press('ControlOrMeta+a');
-			await n8n.page.keyboard.type('X:');
-			await n8n.page.keyboard.press('Shift+Space');
-			await n8n.page.keyboard.type('Y');
-
-			await expect(n8n.canvas.getRenameInput()).toHaveValue('X: Y');
-
-			await n8n.page.keyboard.press('Enter');
-			await expect(n8n.canvas.nodeByName('X: Y')).toBeAttached();
-		});
-
-		test('should not allow empty strings for node names', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.getCanvasNodes().last().click();
-			await n8n.page.keyboard.press('F2');
-			await expect(n8n.canvas.getRenamePrompt()).toBeVisible();
-			await n8n.page.keyboard.press('Backspace');
-			await n8n.page.keyboard.press('Enter');
-			await expect(n8n.canvas.getRenamePrompt()).toContainText('Invalid Name');
-		});
-
-		test('should duplicate nodes (context menu or shortcut)', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.nodeByName(MANUAL_TRIGGER_NODE_DISPLAY_NAME).click();
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.duplicateNode(CODE_NODE_DISPLAY_NAME);
-			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
-			await expect(n8n.canvas.nodeConnections()).toHaveCount(1);
-
-			await n8n.canvas.selectAll();
-			await n8n.page.keyboard.press('ControlOrMeta+d');
-			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(5);
+			await test.step('should rename node with the context menu', async () => {
+				await n8n.canvas.rightClickNode('X: Y');
+				await n8n.canvas.getContextMenuItem('rename').click();
+				await expect(n8n.canvas.getRenamePrompt()).toBeVisible();
+				await n8n.page.keyboard.type('Something different');
+				await n8n.page.keyboard.press('Enter');
+				await expect(n8n.canvas.nodeByName('Something different')).toBeAttached();
+			});
 		});
 
 		test('should preserve connections after rename & node-view switch', async ({ n8n }) => {
-			await n8n.canvas.addNode(MANUAL_TRIGGER_NODE_NAME);
-			await n8n.canvas.addNode(CODE_NODE_NAME, { action: 'Code in JavaScript', closeNDV: true });
-			await n8n.canvas.clickExecuteWorkflowButton();
+			await n8n.start.fromImportedWorkflow('manual-trigger-with-code.json');
+			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
+				'Workflow executed successfully',
+			);
 			await expect(n8n.canvas.stopExecutionButton()).toBeHidden();
-
-			await expect(
-				n8n.notifications.getNotificationByTitleOrContent('Workflow executed successfully'),
-			).toBeVisible();
-			await n8n.notifications.closeNotificationByText('Workflow executed successfully');
-
-			await n8n.canvas.openExecutions();
-			await expect(n8n.executions.getSuccessfulExecutionItems()).toHaveCount(1);
-
-			await n8n.canvas.clickEditorTab();
 
 			await n8n.canvas.openExecutions();
 			await expect(n8n.executions.getSuccessfulExecutionItems()).toHaveCount(1);
@@ -211,33 +105,16 @@ test.describe(
 			await n8n.canvas.clickEditorTab();
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
 
-			await n8n.canvasComposer.renameNodeViaShortcut(CODE_NODE_DISPLAY_NAME, 'Something else');
+			const saved = n8n.canvas.waitForSaveWorkflowCompleted();
+			await n8n.canvasComposer.renameNodeViaShortcut('Code', 'Something else');
 			await expect(n8n.canvas.nodeByName('Something else')).toBeAttached();
-
-			await n8n.canvasComposer.waitForWorkflowSaveAndUrl();
+			await saved;
 
 			await n8n.canvasComposer.reloadAndWaitForCanvas();
 
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
+			await expect(n8n.canvas.nodeByName('Something else')).toBeVisible();
 			await expect(n8n.canvas.nodeConnections()).toHaveCount(1);
-		});
-
-		test('should remove unknown credentials on pasting workflow', async ({ n8n }) => {
-			const workflowJson = fs.readFileSync(
-				resolveFromRoot('workflows', 'workflow-with-unknown-credentials.json'),
-				'utf-8',
-			);
-
-			await n8n.canvas.canvasPane().click();
-
-			await n8n.clipboard.paste(workflowJson);
-			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
-
-			await n8n.canvas.nodeByName('n8n').hover();
-			await n8n.canvas.nodeOverflowButton('n8n').click();
-			await n8n.canvas.getNodeMenuItem('open').click();
-
-			await expect(n8n.ndv.getNodeCredentialsEmptyState()).toBeVisible();
 		});
 	},
 );

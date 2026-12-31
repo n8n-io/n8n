@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
+import { roleMappingRuleQueryFieldDocs } from './role-mapping-rule-public.openapi';
 import { Z } from '../../zod-class';
 import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 
@@ -25,5 +26,5 @@ export class RoleMappingRuleListPublicDto extends Z.class({
 export class RoleMappingRuleListQueryPublicDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	cursor: z.string().optional(),
-	type: z.enum(['instance', 'project']).optional(),
+	type: z.enum(['instance', 'project']).optional().meta(roleMappingRuleQueryFieldDocs.type),
 }) {}

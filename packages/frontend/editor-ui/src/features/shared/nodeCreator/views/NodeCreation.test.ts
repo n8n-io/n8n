@@ -51,13 +51,17 @@ vi.mock('@/app/composables/useWorkflowId', () => ({
 	useRouteWorkflowId: () => ({ value: 'test-workflow-id' }),
 }));
 
-vi.mock('@/app/composables/useEditorContext', () => ({
-	useEditorContext: () => ({
-		aiAssistant: { value: false },
-		aiBuilder: { value: false },
-		instanceAi: { value: false },
-	}),
-}));
+const editorContext = vi.hoisted(() => ({ aiAssistant: false }));
+vi.mock('@/app/composables/useEditorContext', async () => {
+	const { ref } = await import('vue');
+	return {
+		useEditorContext: () => ({
+			aiAssistant: ref(editorContext.aiAssistant),
+			aiBuilder: ref(false),
+			instanceAi: ref(false),
+		}),
+	};
+});
 
 vi.mock('@/app/composables/useInstanceAiEditorCapability', () => ({
 	useInstanceAiEditorCapability: () => ({ openWorkflow: undefined }),
@@ -84,6 +88,7 @@ let pinia: ReturnType<typeof createTestingPinia>;
 describe('NodeCreation', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		editorContext.aiAssistant = false;
 		pinia = createTestingPinia();
 		settingsStore = mockedStore(useSettingsStore);
 		settingsStore.settings = defaultSettings;
@@ -151,6 +156,17 @@ describe('NodeCreation', () => {
 		});
 
 		expect(queryByTestId('command-bar-button')).not.toBeInTheDocument();
+	});
+
+	it.each([true, false])('shows the assistant button only when the assistant is on (%s)', (on) => {
+		editorContext.aiAssistant = on;
+
+		const { queryByTestId } = renderComponent({
+			pinia,
+			props: { nodeViewScale: 1, createNodeActive: false, focusPanelActive: false },
+		});
+
+		expect(queryByTestId('ask-assistant-canvas-action-button') !== null).toBe(on);
 	});
 
 	describe('content above the toolbar', () => {

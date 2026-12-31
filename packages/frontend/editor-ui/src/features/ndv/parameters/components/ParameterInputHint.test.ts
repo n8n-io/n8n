@@ -27,4 +27,17 @@ describe('ParameterInputHint.vue', () => {
 		const hint = getByTestId('parameter-input-hint').parentElement;
 		expect(hint?.className).not.toMatch(/redacted/);
 	});
+
+	it.each([
+		{ hint: ' test', text: '\u00a0test' },
+		{ hint: ' ', text: '\u00a0' },
+		{ hint: '<div></div>', text: '<div></div>' },
+	])('shows the text of "$hint" as it is', ({ hint, text }) => {
+		const { getByTestId } = renderComponent(ParameterInputHint, {
+			pinia: createTestingPinia(),
+			props: { hint },
+		});
+
+		expect(getByTestId('parameter-input-hint').textContent).toBe(text);
+	});
 });

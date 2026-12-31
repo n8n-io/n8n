@@ -7,7 +7,9 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentPromoteCheck extends BaseCommand {
 	static override description =
-		'List what a Promote of all team projects does not include, before you promote. Missing dependencies are the credentials, sub-workflows and error workflows that the workflows use and that the branch does not hold after the Promote. Warnings are the references to a credential, workflow, variable or data table that does not exist on this instance, or to a data table that you cannot access. The command lists them by group and never names the project of a dependency. When dependencies are missing, the output ends with the promote command that confirms exactly the listed dependencies. The command changes nothing, and it exits 0 with or without entries. Use --json for the full check. Requires a Promote environment with instance scope.';
+		'Check for missing dependencies before promoting team projects\n\n' +
+		'Review credentials, sub-workflows, and error workflows that would be missing from the branch. Warnings require no confirmation. If dependencies are missing, the output includes a command to confirm the list you reviewed.\n\n' +
+		"This check makes no changes. Missing dependencies don't change the exit code. Use --json for the full check.";
 
 	static override examples = [
 		'<%= config.bin %> promotion-environment promote-check env-1',

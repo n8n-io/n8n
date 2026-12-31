@@ -6,7 +6,7 @@ const DIRECTIONS: readonly PromotionDirection[] = ['apply', 'promote'];
 
 /** Positional argument for the commands that address one direction. */
 export const directionArg = Args.string({
-	description: 'Direction to address',
+	description: 'Use promote for changes to Git or apply for changes to n8n',
 	options: [...DIRECTIONS],
 	required: true,
 });

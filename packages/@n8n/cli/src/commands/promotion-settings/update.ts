@@ -4,7 +4,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionSettingsUpdate extends BaseCommand {
 	static override description =
-		'Update whether every GitLab promote needs a review. GitLab opens a merge request only when reviews are on. Generic Git always pushes to the base branch.';
+		'Set when GitLab promotions need approval\n\n' +
+		'This setting applies only when reviews are on. Generic Git always pushes to the base branch.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-settings update --require-approval=alwaysRequired',
@@ -14,7 +15,7 @@ export default class PromotionSettingsUpdate extends BaseCommand {
 		...BaseCommand.baseFlags,
 		'require-approval': Flags.string({
 			description:
-				'When reviews are on, GitLab opens a merge request for every promote (alwaysRequired) or only for environments with createBranchOnPromotion on (whenConfigured, default). Generic Git always pushes to the base branch.',
+				"Open a merge request for every promotion (alwaysRequired) or follow each environment's setting (whenConfigured, default).",
 			options: ['whenConfigured', 'alwaysRequired'],
 		}),
 	};

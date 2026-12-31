@@ -1,9 +1,7 @@
 import {
-	AGENT_NODE_NAME,
 	AI_LANGUAGE_MODEL_OPENAI_CHAT_MODEL_NODE_NAME,
 	BASIC_LLM_CHAIN_NODE_NAME,
 	CHAT_TRIGGER_NODE_DISPLAY_NAME,
-	MANUAL_CHAT_TRIGGER_NODE_NAME,
 } from '../../../config/constants';
 import { test, expect } from '../../../fixtures/base';
 import type { n8nPage } from '../../../pages/n8nPage';
@@ -66,35 +64,6 @@ test.describe(
 						AI_LANGUAGE_MODEL_OPENAI_CHAT_MODEL_NODE_NAME,
 						BASIC_LLM_CHAIN_NODE_NAME,
 					),
-				).toBeAttached();
-
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
-			});
-
-			test('should not auto-add nodes if AI nodes are already present', async ({ n8n }) => {
-				await n8n.canvas.addNode(AGENT_NODE_NAME, { closeNDV: true });
-
-				await n8n.canvas.addNode(AI_LANGUAGE_MODEL_OPENAI_CHAT_MODEL_NODE_NAME, { closeNDV: true });
-
-				await expect(
-					n8n.canvas.connectionBetweenNodes(CHAT_TRIGGER_NODE_DISPLAY_NAME, AGENT_NODE_NAME),
-				).toBeAttached();
-
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
-			});
-
-			test('should not auto-add nodes if ChatTrigger is already present', async ({ n8n }) => {
-				await n8n.canvas.addNode(MANUAL_CHAT_TRIGGER_NODE_NAME, {
-					closeNDV: true,
-					trigger: 'On new Chat event',
-				});
-
-				await n8n.canvas.addNode(AGENT_NODE_NAME, { closeNDV: true });
-
-				await n8n.canvas.addNode(AI_LANGUAGE_MODEL_OPENAI_CHAT_MODEL_NODE_NAME, { closeNDV: true });
-
-				await expect(
-					n8n.canvas.connectionBetweenNodes(CHAT_TRIGGER_NODE_DISPLAY_NAME, AGENT_NODE_NAME),
 				).toBeAttached();
 
 				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);

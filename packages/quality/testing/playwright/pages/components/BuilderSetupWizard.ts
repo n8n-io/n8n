@@ -64,11 +64,6 @@ export class BuilderSetupWizard {
 		return this.page.getByTestId(`parameter-input-${paramName}`);
 	}
 
-	/** "Used in X nodes" hint shown on grouped credential cards */
-	getNodesHint(): Locator {
-		return this.page.getByTestId('builder-setup-card-nodes-hint');
-	}
-
 	/** Step indicator text, e.g. "1 of 2" */
 	getStepIndicator(current: number, total: number): Locator {
 		return this.getCard().getByText(`${current} of ${total}`);

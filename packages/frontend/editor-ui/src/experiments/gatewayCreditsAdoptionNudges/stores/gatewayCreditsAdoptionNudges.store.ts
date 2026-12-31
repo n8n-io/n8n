@@ -18,7 +18,8 @@ export type AdoptionNudgePlacement =
 	| 'assistant_mention_picker'
 	| 'agent_tools_modal'
 	| 'blank_agent'
-	| 'node_credential_backup';
+	| 'node_credential_backup'
+	| 'chat_model_suggestion';
 
 export const useGatewayCreditsAdoptionNudgesStore = defineStore(
 	STORES.EXPERIMENT_GATEWAY_CREDITS_ADOPTION_NUDGES,

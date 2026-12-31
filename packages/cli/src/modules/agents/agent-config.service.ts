@@ -114,8 +114,8 @@ export class AgentConfigService {
 			expectedRevision: number;
 			metadata?: AgentDefinitionMetadata;
 			plannedDestinations?: PlannedAgentDestinations;
-			/** The import changed a followed Skill before this save. */
-			followedSkillChanged?: boolean;
+			/** Report a Skill content change even when the Agent still references the same Skill. */
+			hasImportedSkillContentChange?: boolean;
 			/** A package import replaces the definition of an archived agent. */
 			allowArchivedUpdate?: boolean;
 		},
@@ -192,7 +192,7 @@ export class AgentConfigService {
 					agent.integrations,
 					{
 						skills:
-							options.followedSkillChanged ||
+							options.hasImportedSkillContentChange ||
 							!isEqual(
 								previousSkills.skills,
 								await this.agentSkillRefs.skillsForRefs(skillRefs, {}),

@@ -15,13 +15,15 @@ describe('useAgentTestScenariosExperiment', () => {
 		setActivePinia(createTestingPinia({ createSpy: vi.fn }));
 	});
 
-	function enrol(safeTestingVariant?: string) {
+	function enrol(safeTestingValue?: string | boolean) {
 		const posthog = usePostHog();
 		vi.mocked(posthog.isVariantEnabled).mockImplementation(
 			(flag, variant) =>
-				(flag === AGENT_TEST_SCENARIOS_EXPERIMENT.name &&
-					variant === AGENT_TEST_SCENARIOS_EXPERIMENT.variant) ||
-				(flag === AGENT_SAFE_TESTING_EXPERIMENT.name && variant === safeTestingVariant),
+				flag === AGENT_TEST_SCENARIOS_EXPERIMENT.name &&
+				variant === AGENT_TEST_SCENARIOS_EXPERIMENT.variant,
+		);
+		vi.mocked(posthog.getVariant).mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_EXPERIMENT.name ? safeTestingValue : undefined,
 		);
 		return posthog;
 	}
@@ -37,10 +39,6 @@ describe('useAgentTestScenariosExperiment', () => {
 			AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 			AGENT_TEST_SCENARIOS_EXPERIMENT.variant,
 		);
-		expect(posthog.isVariantEnabled).toHaveBeenCalledWith(
-			AGENT_SAFE_TESTING_EXPERIMENT.name,
-			AGENT_SAFE_TESTING_EXPERIMENT.test,
-		);
 	});
 
 	it('keeps enrollment false and hides when in control or disabled', () => {
@@ -53,31 +51,27 @@ describe('useAgentTestScenariosExperiment', () => {
 		expect(shouldShow.value).toBe(false);
 	});
 
-	it('hides when 140_agent_safe_testing is assigned to the test variant', () => {
-		enrol(AGENT_SAFE_TESTING_EXPERIMENT.test);
+	it.each([AGENT_SAFE_TESTING_EXPERIMENT.test, true])(
+		'hides when 140_agent_safe_testing is %j',
+		(value) => {
+			enrol(value);
 
-		const { isEnabled, shouldShow } = useAgentTestScenariosExperiment();
+			const { isEnabled, shouldShow } = useAgentTestScenariosExperiment();
 
-		expect(isEnabled.value).toBe(true);
-		expect(shouldShow.value).toBe(false);
-	});
+			expect(isEnabled.value).toBe(true);
+			expect(shouldShow.value).toBe(false);
+		},
+	);
 
-	it('shows when 140_agent_safe_testing is assigned to the control variant', () => {
-		const posthog = enrol(AGENT_SAFE_TESTING_EXPERIMENT.control);
+	it.each([AGENT_SAFE_TESTING_EXPERIMENT.control, false])(
+		'shows when 140_agent_safe_testing is %j',
+		(value) => {
+			enrol(value);
 
-		const { isEnabled, shouldShow } = useAgentTestScenariosExperiment();
+			const { isEnabled, shouldShow } = useAgentTestScenariosExperiment();
 
-		expect(isEnabled.value).toBe(true);
-		expect(shouldShow.value).toBe(true);
-		// Only the test variant turns safe testing on, so a control user keeps test scenarios.
-		expect(posthog.isVariantEnabled).toHaveBeenCalledWith(
-			AGENT_SAFE_TESTING_EXPERIMENT.name,
-			AGENT_SAFE_TESTING_EXPERIMENT.test,
-		);
-		expect(posthog.isVariantEnabled).not.toHaveBeenCalledWith(
-			AGENT_SAFE_TESTING_EXPERIMENT.name,
-			AGENT_SAFE_TESTING_EXPERIMENT.control,
-		);
-		expect(posthog.isFeatureEnabled).not.toHaveBeenCalledWith(AGENT_SAFE_TESTING_EXPERIMENT.name);
-	});
+			expect(isEnabled.value).toBe(true);
+			expect(shouldShow.value).toBe(true);
+		},
+	);
 });

@@ -144,7 +144,7 @@ export function useRunWorkflow(useRunWorkflowOpts: {
 			return;
 		}
 
-		toast.clearAllStickyNotifications();
+		toast.clearStickyNotificationsOnRun();
 
 		try {
 			// Get the direct parents of the node

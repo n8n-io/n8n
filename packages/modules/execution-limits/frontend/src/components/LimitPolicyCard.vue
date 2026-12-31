@@ -2,6 +2,7 @@
 import type { ExecutionLimitPeriodUnit } from '@n8n/api-types';
 import { N8nIcon, N8nSettingsRow, N8nText, type IconName } from '@n8n/design-system';
 import { computed, useId } from 'vue';
+import { RouterLink, type RouteLocationRaw } from 'vue-router';
 
 import LimitPolicyIcon from './LimitPolicyIcon.vue';
 import LimitSummary from './LimitSummary.vue';
@@ -14,12 +15,13 @@ const props = withDefaults(
 		iconBackground?: string;
 		periodUnit: ExecutionLimitPeriodUnit;
 		maxExecutions: number | null;
-		clickable?: boolean;
+		to: RouteLocationRaw;
 	}>(),
-	{ description: undefined, iconBackground: 'var(--background--subtle)', clickable: true },
+	{
+		description: undefined,
+		iconBackground: 'var(--background--subtle)',
+	},
 );
-
-const emit = defineEmits<{ select: [] }>();
 
 const slots = defineSlots<{
 	badge?: () => unknown;
@@ -38,13 +40,7 @@ const describedBy = computed(() =>
 </script>
 
 <template>
-	<N8nSettingsRow
-		:clickable="clickable"
-		:title="title"
-		:aria-describedby="describedBy"
-		data-test-id="limit-policy-card"
-		@click="emit('select')"
-	>
+	<N8nSettingsRow :class="$style.linked" hoverable :title="title" data-test-id="limit-policy-card">
 		<template #visual>
 			<LimitPolicyIcon :icon="icon" :background="iconBackground" />
 		</template>
@@ -58,7 +54,9 @@ const describedBy = computed(() =>
 						:class="$style.line"
 						data-test-id="limit-policy-card-title"
 					>
-						{{ title }}
+						<RouterLink :to="to" :class="$style.link" :aria-describedby="describedBy">
+							{{ title }}
+						</RouterLink>
 					</N8nText>
 					<span v-if="slots.badge" :class="$style.badge" data-test-id="limit-policy-card-badge">
 						<slot name="badge" />
@@ -93,20 +91,33 @@ const describedBy = computed(() =>
 		<template #action>
 			<span :class="$style.action">
 				<LimitSummary :id="summaryId" :period-unit="periodUnit" :max-executions="maxExecutions" />
-				<N8nIcon
-					v-if="clickable"
-					icon="chevron-right"
-					size="small"
-					color="text-light"
-					:class="$style.chevron"
-				/>
+				<N8nIcon icon="chevron-right" size="small" color="text-light" :class="$style.chevron" />
 			</span>
 		</template>
 	</N8nSettingsRow>
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/focus';
 @use '@n8n/design-system/css/mixins/utils';
+
+.linked:has(.link:focus-visible) {
+	@include focus.focus-ring;
+	outline-offset: calc(-1 * var(--focus--border-width));
+}
+
+.link {
+	color: inherit;
+	text-decoration: none;
+	outline: none;
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: 2;
+	}
+}
 
 .info {
 	display: flex;
@@ -128,6 +139,8 @@ const describedBy = computed(() =>
 }
 
 .badge {
+	position: relative;
+	z-index: 3;
 	flex: 0 0 auto;
 }
 

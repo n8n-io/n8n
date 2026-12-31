@@ -632,8 +632,9 @@ describe('holdNodePatch', () => {
 describe('reviewReasons', () => {
 	const platforms = (addedPackages) => [{ platform: 'linux/amd64', addedPackages }];
 
-	it('gives no reason for a digest that can auto-merge', () => {
+	it('gives no reason for a digest that can auto-merge, also when it adds packages', () => {
 		assert.deepEqual(reviewReasons({ platforms: platforms([]), publisher: {} }), []);
+		assert.deepEqual(reviewReasons({ platforms: platforms(['curl']), publisher: {} }), []);
 	});
 
 	it('asks a person to check the Python sandbox for a new Python minor only', () => {
@@ -644,10 +645,10 @@ describe('reviewReasons', () => {
 	it('gives each reason for a review', () => {
 		assert.deepEqual(
 			reviewReasons({
-				platforms: platforms(['curl']),
+				pythonPatch: { kind: 'minor' },
 				gateSkipped: true,
 			}),
-			['a pin adds packages to the image', 'a manual run skipped the 72-hour gate'],
+			['a manual run skipped the 72-hour gate', PYTHON_MINOR_REASON],
 		);
 	});
 
@@ -850,13 +851,14 @@ describe('applyGate', () => {
 		assert.equal(result.group, 'node');
 	});
 
-	it('turns auto-merge off for a digest that adds a package', () => {
+	it('puts a digest that adds a package in the daily group with auto-merge', () => {
 		const result = applyGate(candidate(['curl']), publisher(hoursAgo(96)), {
 			now,
 			skipGate: false,
 		});
 		assert.equal(result.status, 'ready');
-		assert.equal(result.autoMerge, false);
+		assert.equal(result.autoMerge, true);
+		assert.equal(result.group, 'daily');
 	});
 });
 
@@ -1040,7 +1042,7 @@ describe('renderSummary', () => {
 		const ready = applyGate(
 			result,
 			{ publisher: 'docker-official', verified: true, publishedAt: '2026-11-17T00:00:00.000Z' },
-			{ now: Date.parse('2026-11-20T00:00:00Z'), skipGate: false },
+			{ now: Date.parse('2026-11-18T00:00:00Z'), skipGate: true },
 		);
 		const summary = renderSummary([ready, evaluateSource(pin, digest('a'), [])]);
 		assert.match(
