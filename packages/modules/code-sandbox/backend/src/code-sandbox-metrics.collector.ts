@@ -9,7 +9,7 @@ import type {
 import { Service } from '@n8n/di';
 
 @Service()
-export class PrometheusCodeSandboxMetricsService implements PrometheusMetricsCollector {
+export class CodeSandboxMetricsCollector implements PrometheusMetricsCollector {
 	readonly enabled = true;
 
 	constructor(

@@ -37,7 +37,7 @@ export type PromotionEnvironmentRemote = z.infer<typeof promotionEnvironmentRemo
 const promotionEnvironmentRemotePublicSchema = promotionEnvironmentRemoteSchema.extend({
 	repositoryPath: z.string().optional().meta({
 		description:
-			'The stored repository path of a Git host remote. URL-encode it before you use it as repositoryId to list branches. Requests do not accept it.',
+			'Repository path from the Git host. URL-encode it for `repositoryId` when listing branches. Read-only.',
 	}),
 });
 
@@ -67,7 +67,7 @@ export const promotionGitPromoteSettingsSchema = z
 		baseBranchName: branchNameSchema,
 		createBranchOnPromotion: z.boolean().meta({
 			description:
-				'When true, a promote with a `gitlab` provider pushes to a new branch created from `baseBranchName` and opens a merge request. A `git` provider has no reviews: the value is stored, but each promote pushes to `baseBranchName`. The instance review settings can override the value.',
+				'For GitLab, push to a new branch from `baseBranchName` and open a merge request. Instance review settings take precedence. Generic Git always pushes to `baseBranchName`.',
 		}),
 	})
 	.strict();
@@ -202,8 +202,7 @@ const promotionEnvironmentFields = {
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
 	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).meta({
-		description:
-			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
+		description: 'Linked team projects in ID order. Empty for instance environments.',
 	}),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),

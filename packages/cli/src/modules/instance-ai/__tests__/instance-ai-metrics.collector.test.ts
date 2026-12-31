@@ -12,7 +12,7 @@ import { mock } from 'vitest-mock-extended';
 import { DatabaseMetricQueryService } from '@/metrics/prometheus/database-metric-query.service';
 import { WebhookServer } from '@/webhooks/webhook-server';
 
-import { PrometheusInstanceAiMetricsService } from '../instance-ai-metrics.service';
+import { InstanceAiMetricsCollector } from '../instance-ai-metrics.collector';
 import { InstanceAiRunProbe } from '../instance-ai-run-probe';
 import '../instance-ai.module';
 
@@ -83,11 +83,7 @@ describe('instance-ai-run-finished', () => {
 	beforeEach(() => {
 		events = new EventService();
 		const config = new PrometheusMetricsConfig();
-		const collector = new PrometheusInstanceAiMetricsService(
-			config,
-			events,
-			new InstanceAiRunProbe(),
-		);
+		const collector = new InstanceAiMetricsCollector(config, events, new InstanceAiRunProbe());
 		collector.init({ app: mock(), promClient });
 	});
 

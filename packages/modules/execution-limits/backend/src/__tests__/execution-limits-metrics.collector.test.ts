@@ -4,9 +4,9 @@ import type { PrometheusClient } from '@n8n/decorators';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusExecutionLimitsMetricsService } from '../execution-limits-metrics.service';
+import { ExecutionLimitsMetricsCollector } from '../execution-limits-metrics.collector';
 
-describe('PrometheusExecutionLimitsMetricsService', () => {
+describe('ExecutionLimitsMetricsCollector', () => {
 	const promClient = mock<PrometheusClient>();
 	const metrics = new Map<string, Metric>();
 
@@ -21,7 +21,7 @@ describe('PrometheusExecutionLimitsMetricsService', () => {
 	}
 
 	let events: EventService;
-	let service: PrometheusExecutionLimitsMetricsService;
+	let service: ExecutionLimitsMetricsCollector;
 	let config: PrometheusMetricsConfig;
 	const instanceSettings = mock<InstanceSettings>({ instanceType: 'main' });
 
@@ -33,7 +33,7 @@ describe('PrometheusExecutionLimitsMetricsService', () => {
 		config.prefix = 'n8n_';
 		config.includeExecutionLimitsMetrics = true;
 		events = new EventService();
-		service = new PrometheusExecutionLimitsMetricsService(config, instanceSettings, events);
+		service = new ExecutionLimitsMetricsCollector(config, instanceSettings, events);
 	});
 
 	describe('enabled', () => {

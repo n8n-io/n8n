@@ -10,9 +10,9 @@ import type { PrometheusClient } from '@n8n/decorators';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import { PrometheusExecutionLedgerMetricsService } from '../execution-ledger-metrics.service';
+import { ExecutionLedgerMetricsCollector } from '../execution-ledger-metrics.collector';
 
-describe('PrometheusExecutionLedgerMetricsService', () => {
+describe('ExecutionLedgerMetricsCollector', () => {
 	const NOW = new Date('2026-01-01T00:00:00.000Z');
 
 	const config = new PrometheusMetricsConfig();
@@ -24,7 +24,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 	});
 	const ledger = mock<ExecutionLedger>();
 
-	let service: PrometheusExecutionLedgerMetricsService;
+	let service: ExecutionLedgerMetricsCollector;
 	const instancesByName = new Map<string, FakeMetric>();
 
 	/** One value per label set, like `prom-client`. */
@@ -87,7 +87,7 @@ describe('PrometheusExecutionLedgerMetricsService', () => {
 		ledger.getParkedRowCounts.mockResolvedValue({ _unreadable: 0 });
 		Object.assign(ledger, { isEnabled: true });
 
-		service = new PrometheusExecutionLedgerMetricsService(
+		service = new ExecutionLedgerMetricsCollector(
 			config,
 			instanceSettings,
 			ledger,

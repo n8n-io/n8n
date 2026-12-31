@@ -60,10 +60,10 @@ export class ExecutionLimitsModule implements ModuleInterface {
 	}
 
 	async prometheusMetrics() {
-		const { PrometheusExecutionLimitsMetricsService } = await import(
-			'./execution-limits-metrics.service.js'
+		const { ExecutionLimitsMetricsCollector } = await import(
+			'./execution-limits-metrics.collector.js'
 		);
-		return [PrometheusExecutionLimitsMetricsService];
+		return [ExecutionLimitsMetricsCollector];
 	}
 
 	async systemTasks() {

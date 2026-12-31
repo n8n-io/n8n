@@ -15,7 +15,7 @@ const BACKLOG_CACHE_TTL_MS = 60 * Time.seconds.toMilliseconds;
 
 /** Metrics for the execution ledger fold. Main only, because only mains fold. */
 @Service()
-export class PrometheusExecutionLedgerMetricsService implements PrometheusMetricsCollector {
+export class ExecutionLedgerMetricsCollector implements PrometheusMetricsCollector {
 	constructor(
 		private readonly config: PrometheusMetricsConfig,
 		private readonly instanceSettings: InstanceSettings,

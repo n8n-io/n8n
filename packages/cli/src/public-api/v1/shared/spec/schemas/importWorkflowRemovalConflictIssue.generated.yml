@@ -8,7 +8,7 @@ properties:
     type: string
   workflowId:
     type: string
-    description: The destination id of the selected workflow.
+    description: Destination ID of the selected workflow.
   projectId:
     type: string
 required:
@@ -16,4 +16,4 @@ required:
   - sourceWorkflowId
   - workflowId
   - projectId
-description: A selected workflow resolves to a destination id in `deletedWorkflowIds`. The import stops before any writes, including when the conflict policy is `skip`.
+description: "`deletedWorkflowIds` includes a selected workflow's destination ID. This blocks the import even with `conflictPolicy=skip`."

@@ -6,18 +6,18 @@ properties:
       - missing-node-type
   nodeType:
     type: string
-    description: Full node type name as used by the package's workflows.
+    description: Full node type name in the package.
   typeVersion:
     type: number
-    description: Node type version the package's workflows use.
+    description: Node type version in the package.
   usedBy:
     type: array
     items:
       $ref: packageRequirementConsumer.generated.yml
-    description: Package consumers that use this node type and version.
+    description: Items in the package that use this node type and version.
 required:
   - type
   - nodeType
   - typeVersion
   - usedBy
-description: A node type — or a version of a node type — used by a package workflow that this instance does not have, under `missingNodeTypeMode=fail`. One issue is reported per missing `(nodeType, typeVersion)` pair.
+description: This instance lacks a required node type or version. With `missingNodeTypeMode=fail`, each missing combination blocks the import.

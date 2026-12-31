@@ -62,7 +62,7 @@ export const promotionProviderIdParamSchema = stringIdParamSchema(
 
 export const promotionDirectionParamSchema = z.string().meta({
 	enum: [...promotionDirectionSchema.options],
-	param: { description: 'The direction of the promotion: apply or promote.' },
+	param: { description: 'Use `promote` to push to Git or `apply` to import from Git.' },
 });
 export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential');
 export const credentialTypeNameParamSchema = stringIdParamSchema(

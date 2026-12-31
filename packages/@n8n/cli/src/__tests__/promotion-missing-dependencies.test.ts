@@ -69,7 +69,7 @@ describe('promoteDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'In another project (2)',
-			'These dependencies are in other projects that you can access. This Promote does not include them.',
+			'This promotion excludes these dependencies. They belong to other projects you can access.',
 			'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 			'  Credential "CRM" (httpHeaderAuth): used by Weekly report',
 			'',
@@ -78,11 +78,11 @@ describe('promoteDependencyLines', () => {
 			'  Workflow "Send alert": used by Weekly report',
 			'',
 			'Cannot be promoted (1)',
-			'These dependencies are in a personal project. Move them to a team project to promote them.',
+			'Move these dependencies to a team project or ask the owner to move them.',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance, or that you cannot access.',
+			'The source instance lacks these resources or you cannot access them.',
 			'  Variable "API_URL": used by Weekly report',
 		]);
 	});
@@ -90,7 +90,7 @@ describe('promoteDependencyLines', () => {
 	it('leaves out a group that has no entry', () => {
 		expect(promoteDependencyLines([PERSONAL], [])).toEqual([
 			'Cannot be promoted (1)',
-			'These dependencies are in a personal project. Move them to a team project to promote them.',
+			'Move these dependencies to a team project or ask the owner to move them.',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 		]);
 	});
@@ -100,7 +100,7 @@ describe('promoteDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'Cannot be promoted (2)',
-			'These dependencies are in a personal project. Someone with access must move them to a team project to promote them.',
+			'Ask someone with access to move these dependencies from a personal project to a team project.',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 		]);
@@ -109,7 +109,7 @@ describe('promoteDependencyLines', () => {
 	it('lists warnings when no dependency is missing', () => {
 		expect(promoteDependencyLines([], [warning({ kind: 'credential', name: 'Old key' })])).toEqual([
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance, or that you cannot access.',
+			'The source instance lacks these resources or you cannot access them.',
 			'  Credential "Old key": used by Weekly report',
 		]);
 	});
@@ -138,11 +138,11 @@ describe('promoteDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'In another project (1)',
-			'These dependencies are in other projects that you can access. This Promote does not include them.',
+			'This promotion excludes these dependencies. They belong to other projects you can access.',
 			'  Credential "Billing API" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance, or that you cannot access.',
+			'The source instance lacks these resources or you cannot access them.',
 			'  Variable "API_URL": used by Weekly report',
 			'',
 			'Other (2)',
@@ -178,7 +178,7 @@ describe('promoteDependencyLines', () => {
 			'  Credential "My token" (httpHeaderAuth): used by Weekly report',
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance, or that you cannot access.',
+			'The source instance lacks these resources or you cannot access them.',
 			'  Variable "API_URL": used by Weekly report',
 		]);
 	});
@@ -210,12 +210,12 @@ describe('applyDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'Needs your action (2)',
-			'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+			'Resolve any dependency marked "stops the Apply" before continuing.',
 			'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
 			'  Variable "API_URL": not on this instance; stops the Apply; used by Weekly report',
 			'',
 			'Outside your access (1)',
-			'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+			'These dependencies are missing from the branch or belong to a project you cannot access.',
 			'  Credential "Send alert": not on this instance; stops the Apply; used by Weekly report',
 		]);
 	});
@@ -242,7 +242,7 @@ describe('applyDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'Outside your access (1)',
-			'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+			'These dependencies are missing from the branch or belong to a project you cannot access.',
 			'  Workflow "Send alert": not on this instance and not on the branch; used by Weekly report',
 		]);
 	});
@@ -279,7 +279,7 @@ describe('applyDependencyLines', () => {
 
 		expect(lines).toEqual([
 			'Outside your access (1)',
-			'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+			'These dependencies are missing from the branch or belong to a project you cannot access.',
 			'  Workflow "Send alert": archived on this instance; used by Weekly report',
 			'',
 			'Other (2)',
@@ -472,11 +472,11 @@ describe('control characters in the values of an entry', () => {
 
 		expect(lines).toEqual([
 			'In another project (1)',
-			'These dependencies are in other projects that you can access. This Promote does not include them.',
+			'This promotion excludes these dependencies. They belong to other projects you can access.',
 			`  Credential "Billing"\\n\\n${ESCAPED_BLOCK}" (http\\rAuth): in project "Sales"\\n\\n${ESCAPED_BLOCK}"; used by Weekly\\n\\n${ESCAPED_BLOCK}, Invoices`,
 			'',
 			'Warnings (1)',
-			'These references point to something that does not exist on the source instance, or that you cannot access.',
+			'The source instance lacks these resources or you cannot access them.',
 			'  Variable "API\\u001b[2K_URL": used by Weekly report',
 		]);
 	});
@@ -498,7 +498,7 @@ describe('control characters in the values of an entry', () => {
 
 		expect(lines).toEqual([
 			'Needs your action (2)',
-			'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+			'Resolve any dependency marked "stops the Apply" before continuing.',
 			`  Workflow "Send alert\\n\\n${ESCAPED_BLOCK}" (id wf\\n9): archived on this instance; used by Weekly\\treport; only when the Apply does not include wf\\n9`,
 			'  data\\ntable "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
 		]);
