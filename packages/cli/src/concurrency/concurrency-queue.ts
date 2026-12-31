@@ -12,6 +12,8 @@ export class ConcurrencyQueue extends TypedEmitter<ConcurrencyEvents> {
 	private readonly queue: Array<{
 		executionId: string;
 		resolve: () => void;
+		/** How many callers block the execution. It can start only at zero. */
+		blocks: number;
 	}> = [];
 
 	constructor(private capacity: number) {
@@ -27,7 +29,7 @@ export class ConcurrencyQueue extends TypedEmitter<ConcurrencyEvents> {
 			this.emit('execution-throttled', { executionId });
 
 			// eslint-disable-next-line @typescript-eslint/return-await
-			return new Promise<void>((resolve) => this.queue.push({ executionId, resolve }));
+			return new Promise<void>((resolve) => this.queue.push({ executionId, resolve, blocks: 0 }));
 		}
 	}
 
@@ -53,6 +55,24 @@ export class ConcurrencyQueue extends TypedEmitter<ConcurrencyEvents> {
 		}
 	}
 
+	/** Keep an execution in the queue, but do not let it start until `unblock()`. */
+	block(executionId: string) {
+		const item = this.queue.find((queued) => queued.executionId === executionId);
+		if (item) item.blocks++;
+	}
+
+	/** End one block. The execution starts now if a place became free while it was blocked. */
+	unblock(executionId: string) {
+		const item = this.queue.find((queued) => queued.executionId === executionId);
+		if (!item || item.blocks === 0) return;
+
+		item.blocks--;
+
+		// Each queued execution already took one from the capacity, so add them back.
+		const freePlaces = this.capacity + this.queue.length;
+		if (item.blocks === 0 && freePlaces > 0) this.resolveNext();
+	}
+
 	getAll() {
 		return new Set(this.queue.map((item) => item.executionId));
 	}
@@ -62,11 +82,11 @@ export class ConcurrencyQueue extends TypedEmitter<ConcurrencyEvents> {
 	}
 
 	private resolveNext() {
-		const item = this.queue.shift();
+		const index = this.queue.findIndex((item) => item.blocks === 0);
 
-		if (!item) return;
+		if (index === -1) return;
 
-		const { resolve, executionId } = item;
+		const [{ resolve, executionId }] = this.queue.splice(index, 1);
 
 		this.emit('execution-released', executionId);
 

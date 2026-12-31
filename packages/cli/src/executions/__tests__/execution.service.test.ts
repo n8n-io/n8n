@@ -5,11 +5,14 @@ import {
 	type ExecutionRedactionServiceProxy,
 	WorkflowVersionedSettingsService,
 } from '@n8n/backend-services';
-import { mockInstance } from '@n8n/backend-test-utils';
+import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type {
 	AnnotationTagMappingRepository,
+	CanceledExecution,
 	ExecutionAnnotationRepository,
+	ExecutionEntity,
 	IExecutionBase,
 	IExecutionDb,
 	IExecutionResponse,
@@ -23,12 +26,13 @@ import { Container } from '@n8n/di';
 import { QueryFailedError } from '@n8n/typeorm';
 import type { IRun, IRunData, IRunExecutionData, ITaskData } from 'n8n-workflow';
 import { ManualExecutionCancelledError, WorkflowOperationError } from 'n8n-workflow';
+import { setImmediate } from 'node:timers/promises';
 import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
 import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
-import type { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
+import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
@@ -40,6 +44,7 @@ import type { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { ExecutionService } from '@/executions/execution.service';
 import type { ExecutionRequest } from '@/executions/execution.types';
+import { ProductionHold } from '@/memory-guard/production-hold';
 import type { ExecutionStopService } from '@/scaling/execution-stop.service';
 import { ScalingService } from '@/scaling/scaling.service';
 import type { Job } from '@/scaling/scaling.types';
@@ -1527,6 +1532,147 @@ describe('ExecutionService', () => {
 
 				expect(result).toMatchObject({ status: 'success' });
 			});
+
+			describe.each(['concurrency limit', 'memory hold'] as const)(
+				'when the run waits for the %s',
+				(reason) => {
+					const mode = 'trigger';
+					const queued = () =>
+						mock<IExecutionResponse>({ id: '123', workflowId: 'wf', status: 'new', mode });
+					const canceledRow = {
+						id: '123',
+						workflowId: 'wf',
+						mode,
+						startedAt: null,
+						stoppedAt: new Date('2026-01-01T00:00:00.000Z'),
+					} as const;
+
+					/** Make run `123` wait in the real queue or hold, and stop it with a save that is open. */
+					const stopWaitingRun = async () => {
+						const productionLimit = reason === 'concurrency limit' ? 1 : -1;
+						const hold = new ProductionHold(mock());
+						const control = new ConcurrencyControlService(
+							mockLogger(),
+							executionCancelService,
+							mock(),
+							mock(),
+							mock<GlobalConfig>({
+								executions: {
+									mode: 'regular',
+									concurrency: { productionLimit, evaluationLimit: -1 },
+								},
+							}),
+							mock(),
+							hold,
+						);
+
+						if (reason === 'memory hold') hold.start();
+						else await control.throttle({ mode, executionId: 'other' });
+
+						const started = vi.fn();
+						void control.throttle({ mode, executionId: '123' }).then(started);
+						await setImmediate();
+
+						concurrencyControl.has.mockImplementation((id) => control.has(id));
+						concurrencyControl.remove.mockImplementation((target) => control.remove(target));
+						concurrencyControl.block.mockImplementation((id) => control.block(id));
+						concurrencyControl.unblock.mockImplementation((id) => control.unblock(id));
+
+						const save = createDeferredPromise<{ canceled: CanceledExecution[] }>();
+						executionCancelService.markAsCanceled.mockReturnValue(save.promise);
+						const stop = executionService.stop('123', ['wf']);
+						await setImmediate();
+
+						return {
+							started,
+							save,
+							stop,
+							/** The other run ends, or the memory guard lets a held run start. */
+							freePlace: () =>
+								reason === 'memory hold' ? hold.admit(1) : control.release({ mode }),
+							/** The memory guard tries again on each check. The queue does not. */
+							nextGuardCheck: () => reason === 'memory hold' && hold.admit(1),
+						};
+					};
+
+					it('keeps the run waiting while the cancellation saves, and lets it start if that fails', async () => {
+						executionPersistence.findWithUnflattenedData.mockImplementation(async () => queued());
+						const { started, save, stop, freePlace, nextGuardCheck } = await stopWaitingRun();
+
+						freePlace();
+						await setImmediate();
+						expect(started).not.toHaveBeenCalled();
+
+						save.reject(new Error('ledger insert failed'));
+						await expect(stop).rejects.toThrow('ledger insert failed');
+						nextGuardCheck();
+						await setImmediate();
+						expect(started).toHaveBeenCalledTimes(1);
+					});
+
+					it('never starts the run when a place becomes free during a successful cancellation', async () => {
+						executionPersistence.findWithUnflattenedData.mockImplementation(async () => queued());
+						const { started, save, stop, freePlace, nextGuardCheck } = await stopWaitingRun();
+
+						freePlace();
+						save.resolve({ canceled: [canceledRow] });
+
+						await expect(stop).resolves.toMatchObject({ status: 'canceled' });
+						nextGuardCheck();
+						await setImmediate();
+						expect(started).not.toHaveBeenCalled();
+					});
+
+					it('never starts the run when the cancellation commits but its reply is lost', async () => {
+						executionPersistence.findWithUnflattenedData.mockImplementation(async () => queued());
+						executionRepository.findOne.mockResolvedValueOnce({
+							...canceledRow,
+							status: 'canceled',
+						} as ExecutionEntity);
+						const { started, save, stop, freePlace, nextGuardCheck } = await stopWaitingRun();
+
+						freePlace();
+						save.reject(new Error('read ECONNRESET'));
+
+						await expect(stop).resolves.toMatchObject({ status: 'canceled' });
+						nextGuardCheck();
+						await setImmediate();
+						expect(started).not.toHaveBeenCalled();
+					});
+
+					it.each([
+						{ saved: 'canceled' as const, starts: 0 },
+						{ saved: 'new' as const, starts: 1 },
+					])(
+						'keeps the run waiting until the database answers, then follows the `$saved` status',
+						async ({ saved, starts }) => {
+							executionPersistence.findWithUnflattenedData.mockImplementation(async () => queued());
+							const { started, save, stop, freePlace, nextGuardCheck } = await stopWaitingRun();
+							vi.useFakeTimers({ toFake: ['setTimeout'] });
+							onTestFinished(() => {
+								vi.useRealTimers();
+							});
+							executionRepository.findOne
+								.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+								.mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+								.mockResolvedValueOnce({ ...canceledRow, status: saved } as ExecutionEntity);
+
+							freePlace();
+							save.reject(new Error('read ECONNRESET'));
+							await expect(stop).rejects.toThrow('read ECONNRESET');
+							await vi.advanceTimersByTimeAsync(1_000);
+							nextGuardCheck();
+							await setImmediate();
+							expect(started).not.toHaveBeenCalled();
+
+							await vi.advanceTimersByTimeAsync(2_000);
+							nextGuardCheck();
+							await setImmediate();
+							expect(started).toHaveBeenCalledTimes(starts);
+						},
+					);
+				},
+			);
 		});
 
 		describe('scaling mode', () => {

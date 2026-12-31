@@ -8,6 +8,8 @@ interface HeldExecution {
 	executionId: string;
 	heldAt: number;
 	admit: () => void;
+	/** How many callers block the execution. It can start only at zero. */
+	blocks: number;
 }
 
 /**
@@ -43,21 +45,37 @@ export class ProductionHold {
 	async wait(executionId: string) {
 		this.eventService.emit('memory-guard-execution-held', { executionId });
 		await new Promise<void>((admit) => {
-			this.held.push({ executionId, heldAt: Date.now(), admit });
+			this.held.push({ executionId, heldAt: Date.now(), admit, blocks: 0 });
 		});
 	}
 
-	/** Let up to `count` held executions start, oldest first. Returns how many started. */
+	/**
+	 * Let up to `count` held executions start, oldest first. Skips blocked executions.
+	 * Returns how many started.
+	 */
 	admit(count: number) {
 		let started = 0;
 		while (started < count) {
-			const item = this.held.shift();
-			if (!item) break;
+			const index = this.held.findIndex(({ blocks }) => blocks === 0);
+			if (index === -1) break;
+			const [item] = this.held.splice(index, 1);
 			item.admit();
 			this.release(item, true);
 			started++;
 		}
 		return started;
+	}
+
+	/** Keep an execution held, but do not let `admit()` start it until `unblock()`. */
+	block(executionId: string) {
+		const item = this.held.find((held) => held.executionId === executionId);
+		if (item) item.blocks++;
+	}
+
+	/** End one block. A later `admit()` can then start the execution. */
+	unblock(executionId: string) {
+		const item = this.held.find((held) => held.executionId === executionId);
+		if (item && item.blocks > 0) item.blocks--;
 	}
 
 	/** Like the concurrency queue, never resume a removed execution. Returns whether it was held. */

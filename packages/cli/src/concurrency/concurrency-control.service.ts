@@ -212,6 +212,25 @@ export class ConcurrencyControlService {
 	}
 
 	/**
+	 * Keep a waiting execution in its queue, but do not let it start. Use it while a
+	 * cancellation saves, then call `remove()` on success or `unblock()` on failure.
+	 */
+	block(executionId: string) {
+		this.productionHold.block(executionId);
+		if (!this.isEnabled) return;
+		this.queues.forEach((queue) => queue.block(executionId));
+	}
+
+	/**
+	 * Let a blocked execution start again when it has a place.
+	 */
+	unblock(executionId: string) {
+		this.productionHold.unblock(executionId);
+		if (!this.isEnabled) return;
+		this.queues.forEach((queue) => queue.unblock(executionId));
+	}
+
+	/**
 	 * Empty the production queue, releasing all capacity back. Also cancel any
 	 * enqueued executions that have response promises, as these cannot
 	 * be re-run via `Start.runEnqueuedExecutions` during startup.
