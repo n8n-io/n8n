@@ -10,6 +10,7 @@ import { updateDisplayOptions } from '../../../../../utils/utilities';
 import { pipedriveApiRequest } from '../../transport';
 import { visibleToOption } from '../common.description';
 import { currencies } from '../../../utils';
+import { normalizeLeadChannel } from './leadChannel';
 
 const properties: INodeProperties[] = [
 	{
@@ -226,6 +227,8 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 			if (Object.keys(rest).length) {
 				Object.assign(body, rest);
 			}
+
+			normalizeLeadChannel(this.getNode(), body, i);
 
 			if (value) {
 				Object.assign(body, { value: value.valueProperties });
