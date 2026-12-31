@@ -19,7 +19,7 @@ import {
 } from '@/features/workflows/canvas/canvas.utils';
 import { useCanvasMapping } from '@/features/workflows/canvas/composables/useCanvasMapping';
 import type { CanvasNodeGroupView } from './useCanvasNodeGroupView';
-import { createTestNode } from '@/__tests__/mocks';
+import { createTestNode, createTestTaskData } from '@/__tests__/mocks';
 import type { INodeUi } from '@/Interface';
 import { CanvasNodeRenderType, type CanvasNodeData } from '../canvas.types';
 import { MarkerType } from '@xyflow/vue';
@@ -664,43 +664,69 @@ describe('useCanvasMapping — mapped connections', () => {
 		expect(mapped.value[0].data?.status).toBe('running');
 	});
 
-	it('marks the connection as "pinned" when source has pin data and run data', () => {
-		const { allNodes, connections } = makeWorkflow({
-			Alpha: { main: [[{ node: 'Beta', type: 'main', index: 0 }]] },
-		});
+	it.each(['workflow', 'execution'])(
+		'prefers %s pins to success for single-node and workflow runs',
+		(pinSource) => {
+			const { allNodes, connections } = makeWorkflow({
+				Alpha: { main: [[{ node: 'Beta', type: 'main', index: 0 }]] },
+			});
+			const pinned = ref(true);
+			const pinData = computed(() => (pinned.value ? [{ json: { value: 1 } }] : undefined));
+			const rd = createEmptyCanvasRenderData();
+			if (pinSource === 'workflow') {
+				rd.pinnedDataByNodeId.set('a', pinData);
+			} else {
+				rd.getDisplayedExecutionPinData = (nodeId) => (nodeId === 'a' ? pinData.value : undefined);
+			}
+			const { connections: mapped } = useCanvasMapping({
+				nodes: ref(allNodes),
+				connections: ref(connections),
+				renderData: shallowRef(rd),
+			});
+
+			setRunData(rd, 'a', [createTestTaskData()]);
+			expect(mapped.value[0].data?.status).toBe('pinned');
+
+			setRunData(rd, 'b', [createTestTaskData()]);
+			rd.executionRunDataOutputMapByNodeId.set('a', { main: { '0': { total: 1, iterations: 1 } } });
+			expect(mapped.value[0].data?.status).toBe('pinned');
+
+			pinned.value = false;
+			expect(mapped.value[0].data?.status).toBe('success');
+		},
+	);
+
+	it('maps new connections from a pinned output to new and previously unconnected nodes', () => {
+		const {
+			allNodes: [source, target],
+		} = makeWorkflow({});
+		const nodes = ref([source]);
+		const connections = ref<IConnections>({});
 		const rd = createEmptyCanvasRenderData();
 		rd.pinnedDataByNodeId.set(
 			'a',
 			computed(() => [{ json: { value: 1 } }]),
 		);
-		setRunData(rd, 'a', [{ executionStatus: 'success' } as ITaskData]);
-
+		setRunData(rd, 'a', [createTestTaskData()]);
 		const { connections: mapped } = useCanvasMapping({
-			nodes: ref(allNodes),
-			connections: ref(connections),
+			nodes,
+			connections,
 			renderData: shallowRef(rd),
 		});
+		expect(mapped.value).toHaveLength(0);
 
-		expect(mapped.value[0].data?.status).toBe('pinned');
-	});
+		// A drag from the output adds the target and its connection together.
+		nodes.value.push(target);
+		connections.value.Alpha = { main: [[{ node: 'Beta', type: 'main', index: 0 }]] };
+		expect(mapped.value).toMatchObject([{ source: 'a', target: 'b', data: { status: 'pinned' } }]);
 
-	it('marks the connection as "pinned" when source has execution pin data and run data', () => {
-		const { allNodes, connections } = makeWorkflow({
-			Alpha: { main: [[{ node: 'Beta', type: 'main', index: 0 }]] },
-		});
-		const executionPinData = [{ json: { ok: true } }];
-		const rd = createEmptyCanvasRenderData({
-			getDisplayedExecutionPinData: (nodeId) => (nodeId === 'a' ? executionPinData : undefined),
-		});
-		setRunData(rd, 'a', [{ executionStatus: 'success' } as ITaskData]);
-
-		const { connections: mapped } = useCanvasMapping({
-			nodes: ref(allNodes),
-			connections: ref(connections),
-			renderData: shallowRef(rd),
-		});
-
-		expect(mapped.value[0].data?.status).toBe('pinned');
+		nodes.value.push(createTestNode({ id: 'c', name: 'Gamma' }));
+		expect(mapped.value).toHaveLength(1);
+		connections.value.Alpha.main[0]?.push({ node: 'Gamma', type: 'main', index: 0 });
+		expect(mapped.value).toMatchObject([
+			{ source: 'a', target: 'b', data: { status: 'pinned' } },
+			{ source: 'a', target: 'c', data: { status: 'pinned' } },
+		]);
 	});
 
 	it('marks the connection as "success" when source produced run data and target has run data too', () => {
