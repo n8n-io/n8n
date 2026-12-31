@@ -1,0 +1,75 @@
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.service.test.ts
+  s_2736508dcf635d::t_4b8c80fc5298fa 252-253,270-271
+packages/cli/src/modules/promotions.ee/__tests__/apply-dependency-check.test.ts
+  s_2736508dcf635d::t_13f6b54db90c07 425-426,479,482-484,487,491-493
+packages/cli/src/modules/promotions.ee/__tests__/apply-preview.test.ts
+  s_2736508dcf635d::t_e19556bad0f87d 136
+packages/cli/src/modules/promotions.ee/__tests__/branch-index.test.ts
+  s_2736508dcf635d::t_44d931092fd7ad 59
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.parity.integration.test.ts
+  s_2736508dcf635d::t_8f3f4ae436192d 205,213,218,223-224,233-243,465,468,477-479
+packages/cli/src/modules/promotions.ee/__tests__/derived-package.test.ts
+  s_2736508dcf635d::t_b0989f3911f805 366,376-382,385-389,395,398,400-404,534-542,546,550-551
+packages/cli/src/modules/promotions.ee/__tests__/instance-promote-project-removal.integration.test.ts
+  s_2736508dcf635d::t_a570c498c08507 320,331-344,598,600,602-603,605-606,610,615-616,618-619,622,832,840,843-844,847-853
+packages/cli/src/modules/promotions.ee/__tests__/project-apply-environment-link.integration.test.ts
+  s_2736508dcf635d::t_c7656980ccdf2e 216,297,316
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_2736508dcf635d::t_0ef8ed6291e76a 863
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_2736508dcf635d::t_0e77eb258baf36 399-402,410,430,435,444,745-777,790,792,794-800,1562,1595-1609
+packages/cli/src/modules/promotions.ee/__tests__/promotion-checkout-cleanup.service.test.ts
+  s_2736508dcf635d::t_12abbff4f75dfb 4,273-274,283,374,377-378,382,398,400,403-407,412-415,467-469,471,473-478,618-621,624-625,866,880
+packages/cli/src/modules/promotions.ee/__tests__/promotion-credential-selection.service.test.ts
+  s_2736508dcf635d::t_a4fd1ef9035140 25
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environment.repository.integration.test.ts
+  s_2736508dcf635d::t_b98d3a0a034672 2,65-70,72-92,96-101,103-115,117-124,202-206
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environment.resolver.integration.test.ts
+  s_2736508dcf635d::t_3c25805a2cb184 229-233,243-249
+packages/cli/src/modules/promotions.ee/__tests__/promotion-environments.service.test.ts
+  s_2736508dcf635d::t_65e0890fc2cff1 160,171,298-302,314-318,321-325
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.credentials.test.ts
+  s_2736508dcf635d::t_66dd52e03f4c7c 41,43-50,189
+packages/cli/src/modules/promotions.ee/__tests__/promotion-preview.revision.test.ts
+  s_2736508dcf635d::t_b0f91320351b46 78-79
+packages/cli/src/modules/promotions.ee/__tests__/promotion-provider.repository.integration.test.ts
+  s_2736508dcf635d::t_3c8d9f45d4fcf2 2,48-50,52-54,56,59-61,63-65,69-78,80,106-112,116,160-174
+packages/cli/src/modules/promotions.ee/__tests__/promotion-providers.service.test.ts
+  s_2736508dcf635d::t_f8b099b7e27469 106,114,122-123,126,136,148,481-488
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_2736508dcf635d::t_b3999837768e04 5,363,367,376-377,379-380,383,388-389,393,609-617,619-621,623-627,629-638,640,642-643,645-649,651-654,660,664-678,680-687,690-693,695-703,705-709,711-735,737-747,749,756-759,765,770,772,781,783,825,834,844-848,910,912,919-921,935-942
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review.repository.integration.test.ts
+  s_2736508dcf635d::t_84a9b99746170e 301
+packages/cli/src/modules/promotions.ee/__tests__/promotion-working-directory.service.test.ts
+  s_2736508dcf635d::t_66058a71777a31 7
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.integration.test.ts
+  s_2736508dcf635d::t_3b3d1026890f6e 18-28,176,195,356
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  s_2736508dcf635d::t_7bd39eed90ac40 1,911,919,1569,1575,1617,1628-1629
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_2736508dcf635d::t_71cb9799c76c5d 310,312,315,479,920-928,930-935,937-942,944-951,953-976,1075,1185,1204-1206,1208,1210-1213,1362,1375-1376,1382,1384,1389,1662,1672-1675,1680,1689,1694,1700,1704,1706-1708,1710-1715,1718,1723,1727,1731,1735-1739,1741,2036,2039-2043,2045-2056,2058-2062,2065,2069,2071-2079,2394,2423-2424,2449-2452,2454-2458,2460-2466,2469-2471,2906-2911,3074,3079,3083-3088,3092,3094-3105,3110-3116,3316-3317,3319,3323-3328,3335-3350,3353-3364,4173,4176,4190-4205,4306,4314,4317-4318,4321-4328,4474,4498-4500,4504,4573,4626,4629,4668,4670,4695,4698,4706-4722,4725,4727-4728,4742,4765,4769-4774,4786-4788,4887-4930,4979,4988-4990,4992-5007,5010-5011,5015-5023,5025,5027,5029-5042,5247-5257,5259-5260,5262-5263,5265-5269,5373-5375,5386-5388,5390-5392,5462,5470-5472,5492,5496,5503-5506,5515,5543-5544,5547,5551-5552,5616,5636-5639,5643,5649-5652,5656-5660,6184,6193-6195,6342
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_2736508dcf635d::t_0721e2b0466ce5 399-417,438-441,453-454,460-461,466,502,504-523,530-533,743,884-892,915-916,921,1151-1182,1184,1186-1194,1398-1399,1403-1407,1409-1422,1424-1426,1542-1550,2301-2323,2325-2330,2332-2339,2350-2351,2353,2355-2356,2358-2361,2364-2366,2369-2370,2372-2384,2960-2961,2963-2965,2967-2970,2972,2979,2983-2986,3436-3439,3445,3475,3482,3632-3633,3635-3637,3639-3641,3643-3645,3664-3665,3667-3699,3701,3703-3707,3709-3711,3713-3722,3724-3738,3740-3767,4001,4003,4013,4021,4029,4042-4060,4067-4070,4089,4101,4110
+packages/cli/src/modules/promotions.ee/__tests__/working-copy-updater.test.ts
+  s_2736508dcf635d::t_fba3a46b16e2b0 158-180,276,281,289-292,602,639,653,665-667,1034,1048,1052-1057,1061,1066,1073-1077,1084-1085,1092-1093,1096-1101
+packages/cli/src/public-api/v1/controllers/__tests__/promotions.public.controller.test.ts
+  s_2736508dcf635d::t_61ae733c19cb3e 171-176,178-180
+packages/cli/test/integration/public-api/promotions.test.ts
+  s_2736508dcf635d::t_3fe17e4949ab52 5,8,681-686,688-689,691,2066,2068-2069,2071-2074,2076,2180,2182,2185,2188-2204,2722-2738,2809,2823-2824,2835-2836,2865-2903,2986-2999,3378,3380-3381,3384-3395
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b6a0c6a35de7a72391a87c9510f30dba3c35f18c",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
