@@ -100,48 +100,52 @@ describe('package export command', () => {
 		);
 	});
 
-	it.each([
+	describe.each([
 		{
 			selection: 'workflows and folders',
 			args: ['--workflow-id=wf-1', '--folder-id=fld-1'],
 			ids: { workflowIds: ['wf-1'], folderIds: ['fld-1'] },
-			includeTags: false,
-			includeVariableValues: true,
 		},
 		{
 			selection: 'projects',
 			args: ['--project-id=p-1', '--project-id=p-2'],
 			ids: { projectIds: ['p-1', 'p-2'] },
-			includeTags: true,
-			includeVariableValues: false,
 		},
-	])(
-		'exports $selection with explicit policies',
-		async ({ args, ids, includeTags, includeVariableValues }) => {
-			const { exportPackage } = await runExport([
-				...args,
-				'--output=/tmp/export.n8np',
-				`--include-tags=${includeTags}`,
-				`--include-variable-values=${includeVariableValues}`,
-				'--include-archived=true',
-				'--include-preferences=false',
-				'--dependency-policy=reference-only',
-				'--credential-export-policy=no-values',
-				'--version-policy=prefer-published',
-			]);
-			expect(exportPackage).toHaveBeenCalledWith({
-				...ids,
-				skillIds: [],
-				includeTags,
-				includeVariableValues,
-				includeArchived: true,
-				dependencyPolicy: 'reference-only',
-				credentialExportPolicy: 'no-values',
-				versionPolicy: 'prefer-published',
-			});
-			expect(mockedWriteFileSync).toHaveBeenCalledWith('/tmp/export.n8np', Buffer.from('package'));
-		},
-	);
+	])('exporting $selection', ({ args, ids }) => {
+		it.each([
+			{ includeTags: false, includeVariableValues: true },
+			{ includeTags: true, includeVariableValues: false },
+		])(
+			'forwards tags=$includeTags and variable values=$includeVariableValues',
+			async ({ includeTags, includeVariableValues }) => {
+				const { exportPackage } = await runExport([
+					...args,
+					'--output=/tmp/export.n8np',
+					`--include-tags=${includeTags}`,
+					`--include-variable-values=${includeVariableValues}`,
+					'--include-archived=true',
+					'--include-preferences=false',
+					'--dependency-policy=reference-only',
+					'--credential-export-policy=no-values',
+					'--version-policy=prefer-published',
+				]);
+				expect(exportPackage).toHaveBeenCalledWith({
+					...ids,
+					skillIds: [],
+					includeTags,
+					includeVariableValues,
+					includeArchived: true,
+					dependencyPolicy: 'reference-only',
+					credentialExportPolicy: 'no-values',
+					versionPolicy: 'prefer-published',
+				});
+				expect(mockedWriteFileSync).toHaveBeenCalledWith(
+					'/tmp/export.n8np',
+					Buffer.from('package'),
+				);
+			},
+		);
+	});
 
 	it.each([
 		{
