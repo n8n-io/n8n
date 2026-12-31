@@ -18,6 +18,19 @@ const heartbeatIntervalOption: INodeProperties = {
 	hint: 'Value in milliseconds. Lowered automatically if it is more than a third of the Session Timeout.',
 };
 
+const errorRetryDelayOption: INodeProperties = {
+	displayName: 'Retry Delay on Error',
+	name: 'errorRetryDelay',
+	type: 'number',
+	default: 5000,
+	description:
+		'Delay in milliseconds before retrying after a failed offset resolution. This prevents rapid retry loops that could overwhelm the Kafka broker.',
+	hint: 'Value in milliseconds',
+	typeOptions: {
+		minValue: 1000,
+	},
+};
+
 const sessionTimeoutOption: INodeProperties = {
 	displayName: 'Session Timeout',
 	name: 'sessionTimeout',
@@ -109,8 +122,7 @@ export const versionDescription: INodeTypeDescription = {
 				{
 					name: 'Immediately',
 					value: 'immediately',
-					description:
-						'Resolve offset when the execution starts. A failed execution is not redelivered.',
+					description: 'Resolve offset when the execution starts, without waiting for it to finish',
 					displayOptions: leaseSafe,
 				},
 			],
@@ -301,22 +313,10 @@ export const versionDescription: INodeTypeDescription = {
 					hint: 'Value in milliseconds',
 				},
 				{
-					displayName: 'Retry Delay on Error',
-					name: 'errorRetryDelay',
-					type: 'number',
-					default: 5000,
-					description:
-						'Delay in milliseconds before retrying after a failed offset resolution. This prevents rapid retry loops that could overwhelm the Kafka broker.',
-					hint: 'Value in milliseconds',
-					typeOptions: {
-						minValue: 1000,
-					},
-					displayOptions: {
-						hide: {
-							'/resolveOffset': ['immediately'],
-						},
-					},
+					...errorRetryDelayOption,
+					displayOptions: { ...beforeLeaseSafe, hide: { '/resolveOffset': ['immediately'] } },
 				},
+				{ ...errorRetryDelayOption, displayOptions: leaseSafe },
 				{ ...sessionTimeoutOption, displayOptions: beforeLeaseSafe },
 				{ ...sessionTimeoutOption, default: 10000, displayOptions: leaseSafe },
 			],

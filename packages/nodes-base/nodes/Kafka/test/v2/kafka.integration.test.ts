@@ -549,20 +549,22 @@ describe('hand-over between consumers against a real broker', () => {
 		let second: Awaited<ReturnType<typeof join>> | undefined;
 		try {
 			const first = await join();
+			let closeStartedAt: number;
 			try {
 				await produceToBothPartitions('before');
 				await receive(first.received, ['before-0', 'before-1'], 60_000);
 				expect(first.received).toEqual(expect.arrayContaining(['before-0', 'before-1']));
 			} finally {
+				closeStartedAt = Date.now();
 				await first.handle.close();
 			}
 
 			await produceToBothPartitions('after');
-			const startedAt = Date.now();
 			second = await join();
-			await receive(second.received, ['after-0', 'after-1'], 15_000 - (Date.now() - startedAt));
+			await receive(second.received, ['after-0', 'after-1'], 15_000);
 
 			expect(second.received).toEqual(expect.arrayContaining(['after-0', 'after-1']));
+			expect(Date.now() - closeStartedAt).toBeLessThan(15_000);
 		} finally {
 			await second?.handle.close();
 			await producer.disconnect();

@@ -33,7 +33,7 @@ export interface DataEmitterOptions {
 	resolveOffsetMode: ResolveOffsetMode;
 	/** Required when the mode is `onStatus`. */
 	allowedStatuses?: string[];
-	/** Seconds an execution may run before the wait is abandoned. */
+	/** Seconds the emitter waits for the start or the end of an execution. */
 	executionTimeoutSeconds?: number;
 	errorRetryDelay?: number;
 	/** In `immediately` mode, advance only after the execution starts. */
@@ -68,9 +68,9 @@ const HOLD_BACK: OffsetVerdict = Object.freeze({ mayAdvance: false });
  * whether its offsets may advance. `mayAdvance: false` means the caller must not
  * record the chunk as done, so Kafka delivers it again.
  *
- * `immediately` does not wait for the execution to finish, which is at-most-once
- * after the hand-off, or after the start with `waitForStart`. The other three wait
- * for the execution and are at-least-once. This mirrors v1's `configureDataEmitter`,
+ * `immediately` resolves at the hand-off, or at the start with `waitForStart`, and
+ * does not wait for the execution to finish. The other three wait for the
+ * execution and are at-least-once. This mirrors v1's `configureDataEmitter`,
  * with the mode and its inputs resolved by the caller rather than read from node
  * parameters here.
  * @param ctx - Trigger context used to emit and log
@@ -85,7 +85,7 @@ export function createDataEmitter(
 	return options.resolveOffsetMode !== 'immediately'
 		? createAwaitingEmitter(ctx, options, closeSignal)
 		: options.waitForStart
-			? createStartAwaitingEmitter(ctx, options.errorRetryDelay, closeSignal)
+			? createStartAwaitingEmitter(ctx, options, closeSignal)
 			: createImmediateEmitter(ctx, closeSignal);
 }
 
@@ -106,16 +106,25 @@ function createImmediateEmitter(ctx: DataEmitterContext, closeSignal: AbortSigna
 /** Waits for the execution to start, and advances only if it does. */
 function createStartAwaitingEmitter(
 	ctx: DataEmitterContext,
-	errorRetryDelay: number | undefined,
+	options: DataEmitterOptions,
 	closeSignal: AbortSignal,
 ): DataEmitter {
+	const deadlineSeconds = options.executionTimeoutSeconds ?? DEFAULT_EXECUTION_TIMEOUT_SECONDS;
+
 	const closedError = () =>
 		new OperationalError('Trigger closed before the execution started, offsets not resolved.');
 
-	return createHoldingEmitter(ctx, errorRetryDelay, closeSignal, async (items) => {
+	return createHoldingEmitter(ctx, options.errorRetryDelay, closeSignal, async (items) => {
 		const start = ctx.helpers.createDeferredPromise();
 		ctx.emit([items], undefined, undefined, undefined, start);
-		await raceAbort(start.promise, closeSignal, closedError);
+
+		const started = raceAbort(start.promise, closeSignal, closedError);
+		await withinDeadline(
+			ctx,
+			started,
+			deadlineSeconds,
+			`Execution did not start within ${deadlineSeconds} seconds, offsets not resolved.`,
+		);
 	});
 }
 
@@ -194,14 +203,7 @@ function resolveAllowedStatuses(
 	return options.allowedStatuses;
 }
 
-/**
- * Starts one execution and waits for it, bounded by the workflow's timeout and
- * by close.
- * @param deadlineSeconds - Zero or less means unbounded. n8n treats a workflow
- * timeout of <= 0 that way (workflow-execute-additional-data.ts:255), and handing
- * it to setTimeout would fire on the next tick and fail every hand-off. A
- * deadline too large for a timer is treated the same way, for the same reason.
- */
+/** Starts one execution and waits for it, bounded by the workflow's timeout and by close. */
 async function awaitExecution(
 	ctx: DataEmitterContext,
 	items: INodeExecutionData[],
@@ -213,27 +215,42 @@ async function awaitExecution(
 	ctx.emit([items], undefined, response);
 
 	const finished = raceAbort(response.promise, closeSignal, closedError);
-	if (deadlineSeconds <= 0) return await finished;
+	return await withinDeadline(
+		ctx,
+		finished,
+		deadlineSeconds,
+		`Execution took longer than the configured workflow timeout of ${deadlineSeconds} seconds to complete, offsets not resolved.`,
+	);
+}
+
+/**
+ * Rejects with `overrunMessage` if `pending` does not settle in time.
+ * @param deadlineSeconds - Zero or less means unbounded. n8n treats a workflow
+ * timeout of <= 0 that way (workflow-execute-additional-data.ts:255), and handing
+ * it to setTimeout would fire on the next tick and fail every hand-off. A
+ * deadline too large for a timer is treated the same way, for the same reason.
+ */
+async function withinDeadline<T>(
+	ctx: DataEmitterContext,
+	pending: Promise<T>,
+	deadlineSeconds: number,
+	overrunMessage: string,
+): Promise<T> {
+	if (deadlineSeconds <= 0) return await pending;
 
 	// Past the 32-bit timer limit setTimeout fires after 1ms instead of waiting,
 	// which would fail every hand-off rather than time out a slow one. A deadline
 	// of 24 days or more is unbounded in practice, so treat it as such.
 	const deadlineMs = deadlineSeconds * 1000;
-	if (deadlineMs > MAX_TIMER_DELAY_MS) return await finished;
+	if (deadlineMs > MAX_TIMER_DELAY_MS) return await pending;
 
 	let timer: NodeJS.Timeout | undefined;
 	try {
 		return await Promise.race([
-			finished,
+			pending,
 			new Promise<never>((_, reject) => {
 				timer = setTimeout(
-					() =>
-						reject(
-							new NodeOperationError(
-								ctx.getNode(),
-								`Execution took longer than the configured workflow timeout of ${deadlineSeconds} seconds to complete, offsets not resolved.`,
-							),
-						),
+					() => reject(new NodeOperationError(ctx.getNode(), overrunMessage)),
 					deadlineMs,
 				);
 			}),

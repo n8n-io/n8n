@@ -96,6 +96,25 @@ describe('createDataEmitter', () => {
 			expect(mockedSleep).toHaveBeenCalledWith(5000, expect.any(AbortSignal));
 		});
 
+		it('holds the offset back when the start outlives the workflow timeout', async () => {
+			vi.useFakeTimers();
+			try {
+				const pending = build({ ...options, executionTimeoutSeconds: 10 })(ITEMS);
+				let verdict: OffsetVerdict | undefined;
+				void pending.then((result) => (verdict = result));
+
+				await vi.advanceTimersByTimeAsync(10_000);
+
+				expect(verdict).toStrictEqual({ mayAdvance: false });
+				expect(logger.error).toHaveBeenCalledWith(
+					expect.stringContaining('did not start within 10 seconds'),
+					expect.anything(),
+				);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('holds the offset back without an error log when closed during the wait', async () => {
 			const controller = new AbortController();
 			const pending = build(options, controller.signal)(ITEMS);

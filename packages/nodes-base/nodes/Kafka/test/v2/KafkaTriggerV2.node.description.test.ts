@@ -52,12 +52,16 @@ function optionEntries(description: INodeTypeDescription): INodeProperties[] {
  * The sibling values below are chosen so every predicate that depends on another
  * field rather than on the version resolves to visible: Only Message needs JSON
  * Parse Message on, and Retry Delay on Error is hidden only for the
- * `immediately` offset mode. This is the full set a user could see, so nothing
+ * `immediately` offset mode before 2.1. This is the full set a user could see, so nothing
  * is missed for depending on a sibling.
  */
-function visibleOptions(description: INodeTypeDescription, typeVersion: number): INodeProperties[] {
+function visibleOptions(
+	description: INodeTypeDescription,
+	typeVersion: number,
+	resolveOffset = 'onCompletion',
+): INodeProperties[] {
 	const values: INodeParameters = { jsonParseMessage: true };
-	const root: INodeParameters = { ...values, resolveOffset: 'onCompletion' };
+	const root: INodeParameters = { ...values, resolveOffset };
 
 	return optionEntries(description).filter((option) =>
 		NodeHelpers.displayParameter(values, option, { typeVersion }, description, root),
@@ -124,6 +128,22 @@ describe('KafkaTriggerV2 description', () => {
 
 		expect(shown.map(({ description }) => description)).toEqual([expect.stringContaining(text)]);
 	});
+
+	it.each([
+		{ typeVersion: 2, resolveOffset: 'immediately', count: 0 },
+		{ typeVersion: 2, resolveOffset: 'onCompletion', count: 1 },
+		{ typeVersion: 2.1, resolveOffset: 'immediately', count: 1 },
+		{ typeVersion: 2.1, resolveOffset: 'onCompletion', count: 1 },
+	])(
+		'shows Retry Delay on Error $count times at version $typeVersion with $resolveOffset',
+		({ typeVersion, resolveOffset, count }) => {
+			const shown = visibleOptions(v2, typeVersion, resolveOffset).filter(
+				({ name }) => name === 'errorRetryDelay',
+			);
+
+			expect(shown).toHaveLength(count);
+		},
+	);
 
 	it('shows the version 2 timeout defaults at version 2', () => {
 		expect(shownTimeoutDefaults(v2, 2)).toStrictEqual([
