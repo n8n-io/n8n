@@ -8,6 +8,7 @@ vi.mock('../../src/utils/eval-agents', () => ({
 	JUDGE_MODEL: 'test-sonnet-model',
 	resolveJudgeModel: vi.fn((pinned?: string) => pinned ?? 'test-sonnet-model'),
 	resolveJudgeEffort: vi.fn(() => 'high'),
+	resolveEvalModelUrl: vi.fn(),
 }));
 
 import { createEvalAgent } from '../../src/utils/eval-agents';

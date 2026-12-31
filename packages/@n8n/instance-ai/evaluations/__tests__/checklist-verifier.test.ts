@@ -11,6 +11,7 @@ vi.mock('../../src/utils/eval-agents', () => ({
 	})),
 	resolveJudgeModel: vi.fn(() => 'anthropic/test-model'),
 	resolveJudgeEffort: vi.fn(() => 'high'),
+	resolveEvalModelUrl: vi.fn(),
 	EPHEMERAL_CACHE: {},
 }));
 

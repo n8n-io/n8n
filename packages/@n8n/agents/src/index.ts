@@ -378,6 +378,7 @@ export {
 	mintAzureFoundryDeploymentsToken,
 } from './runtime/model/model-factory';
 export type { FetchFn, EmbeddingProviderOptions } from './runtime/model/model-factory';
+export { getModelProviderQuirks } from './runtime/model/provider-quirks';
 export { createOpenAiConfigModel } from './runtime/model/openai-config-model';
 export {
 	hasAzureApiKey,

@@ -57,7 +57,7 @@ const judgeSchema = z
 		/** The name of the judge in the harness, for example `eval-checklist-verifier`. */
 		name: z.string(),
 		model: z.string(),
-		/** Absent when the harness sets none. */
+		/** The effort that sets the reasoning of the request. Absent when no effort changes the request. */
 		effort: z.string().optional(),
 		/** Changes when the system prompt of the judge changes. The prompt itself is in git. */
 		promptHash: z.string().regex(/^[0-9a-f]{12}$/),

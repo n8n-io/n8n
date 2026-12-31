@@ -148,6 +148,13 @@ function allowsKeylessCustomEndpoint(provider: string): boolean {
 	return provider === 'custom';
 }
 
+/** The custom base URL that the environment sets for an eval model. */
+export function resolveEvalModelUrl(modelId: string): string | undefined {
+	const evalEndpoint = getDedicatedEvalEndpoint(modelId);
+	if (evalEndpoint) return evalEndpoint.url;
+	return isResolvingBuilderModel(modelId) ? getModelUrl() : undefined;
+}
+
 export function resolveEvalModelConfig(model?: string): EvalModelConfig {
 	const modelId = getModelId(model);
 	const { provider, model: providerModelId } = splitModelId(modelId);
@@ -160,7 +167,7 @@ export function resolveEvalModelConfig(model?: string): EvalModelConfig {
 		provider,
 		providerModelId,
 		apiKey: getApiKey(modelId),
-		url: evalEndpoint?.url ?? (attachBuilderEndpoint ? getModelUrl() : undefined),
+		url: resolveEvalModelUrl(modelId),
 		headers: attachBuilderEndpoint ? getModelHeaders() : undefined,
 	};
 }

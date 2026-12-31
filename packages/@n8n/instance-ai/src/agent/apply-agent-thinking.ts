@@ -1,4 +1,11 @@
-import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
+import type {
+	Agent,
+	AnthropicThinkingEffort,
+	ModelConfig,
+	Provider,
+	ReasoningLevel,
+	ThinkingConfig,
+} from '@n8n/agents';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
 import {
 	getGoogleVertexUnderlyingProvider,
@@ -50,19 +57,22 @@ function getConfiguredEffort(): AnthropicEffort | undefined {
 	return ANTHROPIC_EFFORTS.find((supported) => supported === effort);
 }
 
+/** The one setting that {@link applyAgentThinking} puts on an agent. */
+export type AgentThinking =
+	| { reasoning: ReasoningLevel }
+	| { provider: Provider; config: ThinkingConfig };
+
 /** An explicit effort wins over the env override and the OpenAI per-model default. */
-export function applyAgentThinking(
-	agent: Agent,
+export function resolveAgentThinking(
 	modelId: ModelConfig,
 	effort?: AnthropicThinkingEffort,
-): void {
+): AgentThinking | undefined {
 	const provider = resolveModelProvider(modelId);
 	const resolvedModelId = resolveModelIdString(modelId) ?? '';
 
 	if (provider === 'openrouter') {
 		const reasoningEffort = effort ?? getConfiguredEffort();
-		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
-		return;
+		return reasoningEffort !== undefined ? { reasoning: reasoningEffort } : undefined;
 	}
 
 	// A Foundry deployment name does not say what the model can do, so only a Claude deployment
@@ -73,8 +83,7 @@ export function applyAgentThinking(
 		const reasoningEffort = isAzureFoundryAnthropicModel(resolvedModelId)
 			? (effort ?? getConfiguredEffort() ?? 'medium')
 			: parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
-		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
-		return;
+		return reasoningEffort !== undefined ? { reasoning: reasoningEffort } : undefined;
 	}
 
 	const capabilities = resolveModelCapabilities(resolvedModelId || provider);
@@ -87,39 +96,37 @@ export function applyAgentThinking(
 	) {
 		const reasoningEffort =
 			effort ?? parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
-		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
-		return;
+		return reasoningEffort !== undefined ? { reasoning: reasoningEffort } : undefined;
 	}
 
 	if (provider === 'custom') {
 		// No blanket default: env override → known-model map → omit.
 		const { reasoningEffort } = resolveCustomModelExperimentDefaultsFromEnv(resolvedModelId);
 		const replayReasoning = parseReplayReasoning(process.env.N8N_INSTANCE_AI_REPLAY_REASONING);
-		if (reasoningEffort !== undefined || replayReasoning !== undefined) {
-			agent.thinking('custom', {
+		if (reasoningEffort === undefined && replayReasoning === undefined) return;
+		return {
+			provider: 'custom',
+			config: {
 				...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
 				...(replayReasoning !== undefined ? { replayReasoning } : {}),
-			});
-		}
-		return;
+			},
+		};
 	}
 
 	if (provider === 'moonshotai') {
 		const { reasoningEffort } = resolveCustomModelExperimentDefaultsFromEnv(resolvedModelId);
 
-		if (reasoningEffort !== undefined) {
-			agent.thinking('moonshotai', { reasoningEffort });
-		}
-		return;
+		if (reasoningEffort === undefined) return;
+		return { provider: 'moonshotai', config: { reasoningEffort } };
 	}
 
 	if (provider === 'openai') {
 		// A custom base URL can be a gateway to any model, so it gets no default effort.
 		if (effort === undefined && hasCustomOpenAiUrl(modelId)) return;
-		agent.thinking('openai', {
-			reasoningEffort: effort ?? (isGpt56OrNewerModel(modelId) ? 'medium' : 'high'),
-		});
-		return;
+		return {
+			provider: 'openai',
+			config: { reasoningEffort: effort ?? (isGpt56OrNewerModel(modelId) ? 'medium' : 'high') },
+		};
 	}
 
 	// The capability check above lets only Claude through on Bedrock.
@@ -131,16 +138,25 @@ export function applyAgentThinking(
 	) {
 		const claudeProvider =
 			provider === 'anthropic' || provider === 'aws-bedrock' ? provider : 'google-vertex-anthropic';
-		agent.thinking(claudeProvider, {
-			mode: 'adaptive',
-			effort: effort ?? getConfiguredEffort() ?? 'medium',
-		});
-		return;
+		return {
+			provider: claudeProvider,
+			config: { mode: 'adaptive', effort: effort ?? getConfiguredEffort() ?? 'medium' },
+		};
 	}
 
-	if (provider === 'xai') {
-		if (isGrok45Model(modelId)) {
-			agent.thinking('xai', { reasoningEffort: 'medium' });
-		}
+	if (provider === 'xai' && isGrok45Model(modelId)) {
+		return { provider: 'xai', config: { reasoningEffort: 'medium' } };
 	}
+	return;
+}
+
+export function applyAgentThinking(
+	agent: Agent,
+	modelId: ModelConfig,
+	effort?: AnthropicThinkingEffort,
+): void {
+	const settings = resolveAgentThinking(modelId, effort);
+	if (!settings) return;
+	if ('reasoning' in settings) agent.reasoning(settings.reasoning);
+	else agent.thinking(settings.provider, settings.config);
 }

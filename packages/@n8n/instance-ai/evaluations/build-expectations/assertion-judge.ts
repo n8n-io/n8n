@@ -7,6 +7,7 @@ import {
 	resolveJudgeEffort,
 	resolveJudgeModel,
 } from '../../src/utils/eval-agents';
+import { resolveSentEffort } from '../eval-results/judge-effort';
 import { recordJudge } from '../eval-results/judges';
 import { BUILD_EXPECTATIONS_VERIFY_PROMPT } from '../system-prompts/build-expectations-verify';
 import type { BuildExpectationResult } from '../types';
@@ -80,10 +81,11 @@ export async function judgeExpectations(
 ): Promise<BuildExpectationResult[]> {
 	if (assertions.length === 0) return [];
 
+	const model = resolveJudgeModel(JUDGE_MODEL);
 	recordJudge({
 		name: 'eval-build-expectations-verifier',
-		model: resolveJudgeModel(JUDGE_MODEL),
-		effort: resolveJudgeEffort(),
+		model,
+		effort: resolveSentEffort(model, resolveJudgeEffort()),
 		prompt: instructions,
 	});
 

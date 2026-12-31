@@ -10,6 +10,7 @@
 import { z } from 'zod/v3';
 
 import { createEvalAgent } from '../../src/utils/eval-agents';
+import { resolveSentEffort } from '../eval-results/judge-effort';
 import { recordJudge } from '../eval-results/judges';
 import type { DiscoveryStreamStatus } from '../discovery/types';
 
@@ -119,8 +120,13 @@ export function renderJudgePrompt({ steps, endStatus }: JudgeInput): string {
 
 /** Throws when no attempt returns a valid verdict. */
 export async function judgeRoute(input: JudgeInput): Promise<JudgeVerdict> {
-	// Not `judge: true`: the routing judge pins its model and sets no effort.
-	recordJudge({ name: 'eval-routing-judge', model: JUDGE_MODEL, prompt: SYSTEM_PROMPT });
+	// Not `judge: true`: the routing judge pins its model and sets no effort of its own.
+	recordJudge({
+		name: 'eval-routing-judge',
+		model: JUDGE_MODEL,
+		effort: resolveSentEffort(JUDGE_MODEL, undefined),
+		prompt: SYSTEM_PROMPT,
+	});
 	let lastError = 'no attempt made';
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 		const agent = createEvalAgent('eval-routing-judge', {

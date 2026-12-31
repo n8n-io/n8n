@@ -6,6 +6,7 @@ import {
 	resolveJudgeEffort,
 	resolveJudgeModel,
 } from '../../../src/utils/eval-agents';
+import { resolveSentEffort } from '../../eval-results/judge-effort';
 import { recordJudge } from '../../eval-results/judges';
 import type { WorkflowResponse } from '../../clients/n8n-client';
 import { parseJudgeVerdict, REASONING_FIRST_SUFFIX } from '../../utils/llm-judge';
@@ -45,10 +46,11 @@ interface LlmCheckOptions {
 const agentCache = new Map<string, Agent>();
 
 function getOrCreateAgent(name: string, modelId: string, instructions: string): Agent {
+	const judgeModel = resolveJudgeModel(modelId);
 	recordJudge({
 		name: `eval-binary-${name}`,
-		model: resolveJudgeModel(modelId),
-		effort: resolveJudgeEffort(),
+		model: judgeModel,
+		effort: resolveSentEffort(judgeModel, resolveJudgeEffort()),
 		prompt: instructions,
 	});
 	const key = `${name}:${modelId}`;

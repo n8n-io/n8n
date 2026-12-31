@@ -9,6 +9,7 @@ import {
 	resolveJudgeModel,
 	resolveEvalModelConfig,
 } from '../../src/utils/eval-agents';
+import { resolveSentEffort } from '../eval-results/judge-effort';
 import { recordJudge } from '../eval-results/judges';
 import type { VerificationArtifact } from '../harness/scenario-execution';
 import { MOCK_EXECUTION_VERIFY_PROMPT } from '../system-prompts/mock-execution-verify';
@@ -202,6 +203,11 @@ export function supportsOpenAiReasoning(modelId: string): boolean {
 	return /^(gpt-5(?:$|[-.])|o[1-9](?:$|[-.]))/.test(normalized);
 }
 
+/** The effort of the native request. The judge record reads it here too, so the two cannot differ. */
+function nativeVerifierEffort(providerModelId: string): 'high' | undefined {
+	return supportsOpenAiReasoning(providerModelId) ? 'high' : undefined;
+}
+
 /**
  * The OpenAI Responses request the native verifier sends. The replay export builds its
  * request here too, so both send the same instructions, schema and request settings. The
@@ -212,10 +218,11 @@ export function buildNativeVerifierRequestBody(
 	providerModelId: string,
 	instructions = MOCK_EXECUTION_VERIFY_PROMPT,
 ) {
+	const effort = nativeVerifierEffort(providerModelId);
 	return {
 		model: providerModelId,
 		max_output_tokens: VERIFIER_MAX_OUTPUT_TOKENS,
-		...(supportsOpenAiReasoning(providerModelId) ? { reasoning: { effort: 'high' } } : {}),
+		...(effort ? { reasoning: { effort } } : {}),
 		input: [
 			{
 				role: 'developer',
@@ -432,10 +439,8 @@ export async function verifyChecklist(
 		model: model.modelId,
 		// The native request sets its own effort.
 		effort: useNativeOpenAiVerifier
-			? supportsOpenAiReasoning(model.providerModelId)
-				? 'high'
-				: undefined
-			: resolveJudgeEffort(),
+			? nativeVerifierEffort(model.providerModelId)
+			: resolveSentEffort(model.modelId, resolveJudgeEffort()),
 		prompt: instructions,
 	});
 
