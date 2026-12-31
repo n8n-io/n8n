@@ -388,6 +388,24 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		expect(error.httpStatusCode).toBe(500);
 	});
 
+	it('redacts an email across the SDK length limit in a linked cause', async () => {
+		const reporter = await initSentry(0);
+		const events = collectErrorEvents();
+		const message = `${prefix}boundary-user@example.com`;
+		const cause = new Error(message);
+		const error = new UnexpectedError('outer', { cause });
+
+		reporter.error(error);
+		await flush(1000);
+
+		expect(events).toHaveLength(1);
+		expect(events[0].exception?.values).toMatchObject([
+			{ mechanism: { source: 'cause' }, value: `${prefix}[REDACTED]` },
+			{ value: 'outer' },
+		]);
+		expect(cause.message).toBe(message);
+	});
+
 	it('preserves message, stack frames, and safe tags/extra for a clean 5xx UnexpectedError', async () => {
 		const reporter = await initSentry(0);
 		const events = collectErrorEvents();
