@@ -25,6 +25,14 @@ export interface KnowledgeCollectionSummary {
 	totalFileSizeBytes: number;
 }
 
+/** Optional changes to a shared collection when it moves to another project. */
+interface SharedCollectionTransferChanges {
+	/** A new name for the collection. */
+	name?: string;
+	/** The "last updated" time to save. If it is not set, the current time is used. */
+	updatedAt?: Date;
+}
+
 const AGENT_ID_BATCH_SIZE = 500;
 
 class KnowledgeCollectionTable extends BaseRepository<KnowledgeCollection> {
@@ -120,6 +128,14 @@ export class KnowledgeCollectionRepository {
 		});
 
 		return dependencies.map(({ knowledgeCollectionId }) => knowledgeCollectionId);
+	}
+
+	/** Whether the project owns at least one shared collection. */
+	async existsSharedByProjectId(projectId: string, ctx: OperationContext): Promise<boolean> {
+		return await this.table.managerFor(ctx).existsBy(KnowledgeCollection, {
+			projectId,
+			kind: 'shared',
+		});
 	}
 
 	/** The shared collections that the project owns. */
@@ -456,14 +472,20 @@ export class KnowledgeCollectionRepository {
 	 * inside a transaction. A destination collection with the same name fails the
 	 * unique index.
 	 */
-	async transferShared(id: string, destinationProjectId: string, ctx: OperationContext) {
+	async transferShared(
+		id: string,
+		destinationProjectId: string,
+		ctx: OperationContext,
+		{ name, updatedAt = new Date() }: SharedCollectionTransferChanges = {},
+	) {
 		const manager = this.table.managerFor(ctx);
 
 		// `update` skips the entity hooks, so the update time is set here.
 		await manager.update(
 			KnowledgeCollection,
 			{ id, kind: 'shared' },
-			{ projectId: destinationProjectId, updatedAt: new Date() },
+			// TypeORM skips a value that is `undefined`, so without `name` the name stays.
+			{ projectId: destinationProjectId, updatedAt, name },
 		);
 		await manager.delete(SharedKnowledgeCollection, { knowledgeCollectionId: id });
 		await manager.insert(SharedKnowledgeCollection, {

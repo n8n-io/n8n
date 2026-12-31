@@ -39,6 +39,7 @@ import ProjectSettingsCustomTelemetryTags from '../components/ProjectSettingsCus
 import ProjectWorkerPoolsSection from '../components/ProjectWorkerPoolsSection.vue';
 import { getResourcePermissions } from '@n8n/permissions';
 import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
 
@@ -102,6 +103,7 @@ const isTelemetryTagsValid = ref(true);
 const isValid = computed(
 	() => isNameValid.value && isDescriptionValid.value && isTelemetryTagsValid.value,
 );
+const isCollectionsEnabled = useIsCollectionsEnabled();
 const resourceCounts = ref<ResourceCounts>({
 	credentials: -1,
 	dataTables: -1,
@@ -489,7 +491,9 @@ const onSubmit = async () => {
 
 const onDelete = async () => {
 	if (projectsStore.currentProjectId) {
-		resourceCounts.value = await projectsStore.getResourceCounts(projectsStore.currentProjectId);
+		resourceCounts.value = await projectsStore.getResourceCounts(projectsStore.currentProjectId, {
+			includeCollections: isCollectionsEnabled.value,
+		});
 	}
 
 	dialogVisible.value = true;
