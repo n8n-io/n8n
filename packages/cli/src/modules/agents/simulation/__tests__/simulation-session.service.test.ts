@@ -510,6 +510,30 @@ describe('SimulationSessionService', () => {
 		);
 	});
 
+	it.each([
+		['before', ''],
+		['both', ''],
+		[undefined, ''],
+		['after', 'Post the release note'],
+	])(
+		'gives the simulator no message that a guardrail of the agent still has to check (stage %s)',
+		async (stage, firstMessage) => {
+			const backend = llmBackend();
+			const pii = { id: 'g1', kind: 'pii', type: 'all', ...(stage && { stage }) };
+			const { service } = setup({
+				backend,
+				agentConfig: {
+					...config,
+					config: { ...config.config, guardrails: { main: [pii] } },
+				} as unknown as AgentJsonConfig,
+			});
+
+			await service.openForDraftRun(openInput);
+
+			expect(backend.openWorld).toHaveBeenCalledWith(expect.objectContaining({ firstMessage }));
+		},
+	);
+
 	it('blocks every call with simulator_unavailable when no backend is registered', async () => {
 		const { service } = setup();
 

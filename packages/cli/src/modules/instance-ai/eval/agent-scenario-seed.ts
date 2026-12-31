@@ -143,6 +143,7 @@ export async function generateAgentScenarioSeed(
 			});
 			const result = await agent.generate(userPrompt, {
 				providerOptions: { anthropic: { maxTokens: 8192 } },
+				...(options.model?.guardrails && { guardrails: await options.model.guardrails() }),
 				abortSignal: options.signal ?? AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
 			});
 

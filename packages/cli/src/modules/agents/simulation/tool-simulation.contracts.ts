@@ -1,4 +1,4 @@
-import type { FetchFn, ModelConfig } from '@n8n/agents';
+import type { FetchFn, GuardrailsOptions, ModelConfig } from '@n8n/agents';
 import type {
 	ToolCallEvidence,
 	ToolCallFallbackReason,
@@ -91,6 +91,10 @@ export interface SimulatorModel {
 	fetch: FetchFn;
 	/** The model gets no reasoning setting that the agent does not send. */
 	plain: true;
+	/** Whether the budget of the agent allows one more call. */
+	hasBudget(): Promise<boolean>;
+	/** Each model call must run with these. They add its cost to the budget of the agent. */
+	guardrails(): Promise<GuardrailsOptions | undefined>;
 	/** Runs model calls so that their usage counts for the agent, apart from its own runs. */
 	run<T>(call: () => Promise<T>): Promise<T>;
 }
@@ -106,7 +110,7 @@ export interface OpenWorldInput extends SimulatorScope {
 	 * model tokens. The signal is for the open only: a world lives longer than the turn.
 	 */
 	signal?: AbortSignal;
-	/** Can seed the world. */
+	/** Can seed the world. Empty when a guardrail of the agent checks the input of its model. */
 	firstMessage: string;
 	/** Set when this world replaces a world of earlier turns that the chat lost. */
 	lostWorld?: WorldLostReason;
@@ -143,7 +147,11 @@ export interface SimulationWorld {
  */
 export class SimulatorUnavailableError extends OperationalError {}
 
-export { AGENT_MODEL_FAILED_DETAIL, AGENT_MODEL_UNUSABLE_DETAIL } from '@n8n/api-types';
+export {
+	AGENT_BUDGET_SPENT_DETAIL,
+	AGENT_MODEL_FAILED_DETAIL,
+	AGENT_MODEL_UNUSABLE_DETAIL,
+} from '@n8n/api-types';
 
 /**
  * A served reply must be one a real service could send. Anything else is a broken backend, so the

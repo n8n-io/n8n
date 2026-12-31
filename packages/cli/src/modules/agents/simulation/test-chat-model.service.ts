@@ -1,5 +1,14 @@
-import type { FetchFn } from '@n8n/agents';
-import { AI_GATEWAY_MANAGED_TAG, MANAGED_CREDENTIAL_TOKEN } from '@n8n/api-types';
+import {
+	createBudgetGuardrail,
+	type ExecutionOptions,
+	type FetchFn,
+	type RunOptions,
+} from '@n8n/agents';
+import {
+	AI_GATEWAY_MANAGED_TAG,
+	MANAGED_CREDENTIAL_TOKEN,
+	type BudgetGuardrailConfig,
+} from '@n8n/api-types';
 import { OutboundHttp } from '@n8n/backend-network';
 import { UserRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -9,6 +18,7 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 import { createAiProxyFetch } from '@/utils/ai-proxy-fetch';
 
+import { budgetChargeOptions, withBudgetGuardrail } from '../budget-guardrail';
 import { resolveCredentialAwareModelConfig } from '../json-config/model-config';
 import { AgentRepository } from '../repositories/agent.repository';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
@@ -19,6 +29,8 @@ export interface TestChatModelOwner {
 	userId: string;
 	agentId: string;
 	projectId: string;
+	/** The thread of the test chat. The session budget of the agent counts by it. */
+	testChatId?: string;
 }
 
 /**
@@ -60,12 +72,42 @@ export class TestChatModelService {
 			},
 			fetch: async (input, init) => await modelFetch(input, init),
 			plain: true,
+			hasBudget: async () => await this.hasBudget(owner),
+			guardrails: async () =>
+				withBudgetGuardrail<RunOptions & ExecutionOptions>({}, await this.budgetInput(owner))
+					.guardrails,
 			run: async (call) =>
 				await runAgentSideModelCalls(
 					{ agentId: owner.agentId, projectId: owner.projectId, user: { id: owner.userId } },
 					call,
 				),
 		};
+	}
+
+	/** The budget rows that a turn of the agent in the same chat uses. */
+	private async budgetInput(owner: TestChatModelOwner) {
+		const { budget } = await this.read(owner);
+		return { budget, agentId: owner.agentId, sessionId: owner.testChatId };
+	}
+
+	private async hasBudget(owner: TestChatModelOwner): Promise<boolean> {
+		let input: Awaited<ReturnType<typeof this.budgetInput>>;
+		try {
+			input = await this.budgetInput(owner);
+		} catch (error) {
+			// `resolve` stops the call then, and the user reads what to check.
+			if (error instanceof UserError) return true;
+			throw error;
+		}
+		const charge = budgetChargeOptions(input);
+		if (!charge) return true;
+		const decision = await createBudgetGuardrail(charge).before?.({
+			callId: '',
+			model: '',
+			source: 'turn',
+			input: undefined,
+		});
+		return decision?.action !== 'stop';
 	}
 
 	/** Reads no secret and calls no model. */
@@ -97,7 +139,13 @@ export class TestChatModelService {
 		if (!model || !credential || credential === MANAGED_CREDENTIAL_TOKEN) {
 			throw new UserError('This agent has no model and credential.');
 		}
-		return { user, model, credential, responsesApiEnabled: config?.responsesApiEnabled };
+		return {
+			user,
+			model,
+			credential,
+			responsesApiEnabled: config?.responsesApiEnabled,
+			budget: config?.guardrails?.budget,
+		};
 	}
 }
 
@@ -106,4 +154,5 @@ interface ReadModel {
 	model: string;
 	credential: string;
 	responsesApiEnabled: boolean | undefined;
+	budget: BudgetGuardrailConfig | undefined;
 }

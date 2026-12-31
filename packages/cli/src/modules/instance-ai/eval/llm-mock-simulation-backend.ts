@@ -12,6 +12,7 @@ import type { FetchFn } from '@n8n/agents';
 import type { IHttpRequestMethods, INode } from 'n8n-workflow';
 
 import {
+	AGENT_BUDGET_SPENT_DETAIL,
 	AGENT_MODEL_FAILED_DETAIL,
 	AGENT_MODEL_UNUSABLE_DETAIL,
 	type OpenWorldInput,
@@ -150,6 +151,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 				scenarioHints,
 			});
 		}
+		if (!(await model.hasBudget())) throw new SimulatorUnavailableError(AGENT_BUDGET_SPENT_DETAIL);
 		const deadline = AbortSignal.timeout(SCENARIO_TIMEOUT_MS);
 		const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
 		let seed: InstanceAiEvalAgentScenarioSeed;
@@ -288,6 +290,7 @@ export class LlmMockSimulationBackend implements SimulationBackend {
 				// A lookup takes only the state of a world, and every reply here is made up. So the
 				// mock does not pay for a reply that n8n would not use.
 				if (call.lookup) return LOOKUP_UNSUPPORTED;
+				if (!(await model.hasBudget())) return BUDGET_SPENT;
 				if (request.protocol === 'web_search') {
 					const body = await untilStopped(webSearch(request.args, { signal }), signal);
 					if (body.note === WEB_SEARCH_MOCK_FAILURE_NOTE) {
@@ -391,6 +394,8 @@ const NO_SCENARIO: InstanceAiEvalAgentScenarioSeed = {
 	toolHints: {},
 	warnings: [],
 };
+
+const BUDGET_SPENT: SimulatedReply = { outcome: 'unavailable', detail: AGENT_BUDGET_SPENT_DETAIL };
 
 const MODEL_FAILED: SimulatedReply = { outcome: 'unavailable', detail: AGENT_MODEL_FAILED_DETAIL };
 

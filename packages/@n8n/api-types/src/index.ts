@@ -1308,6 +1308,7 @@ export {
 } from './schemas/execution-limit-settings.schema';
 
 export {
+	AGENT_BUDGET_SPENT_DETAIL,
 	AGENT_MODEL_FAILED_DETAIL,
 	AGENT_MODEL_UNUSABLE_DETAIL,
 	AGENT_SAFE_TESTING_FLAG,
