@@ -259,6 +259,16 @@ const applicableSuggestionIds = computed(() =>
 // A long apply sends its batches one after another, so the checks still waiting to be sent
 // must not change under it. Every row waits until the whole apply is done.
 const isApplyingSuggestions = computed(() => applyingSuggestionIds.value.length > 0);
+const rowDisabledReason = computed(() => {
+	if (props.disabled) return i18n.baseText('agents.builder.agentEvals.checks.disabled.cannotEdit');
+	if (showingPreviousRun.value) {
+		return i18n.baseText('agents.builder.agentEvals.checks.disabled.previousRun');
+	}
+	if (isApplyingSuggestions.value) {
+		return i18n.baseText('agents.builder.agentEvals.checks.disabled.applying');
+	}
+	return undefined;
+});
 
 async function onApplySuggestion(resultId: string) {
 	await applySuggestions([resultId]);
@@ -525,6 +535,7 @@ onBeforeUnmount(store.stopPollingRun);
 				:not-graded="row.notGraded"
 				:applying-suggestion="applyingSuggestionIds.includes(row.id)"
 				:disabled="disabled || showingPreviousRun || isApplyingSuggestions"
+				:disabled-reason="rowDisabledReason"
 				:running-check="row.status === 'waiting'"
 				hide-revise
 				view="complete"

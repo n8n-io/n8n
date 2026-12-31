@@ -483,6 +483,36 @@ describe('AgentEvalTryRow', () => {
 			expect(emitted('delete-check')).toBeTruthy();
 		});
 
+		it.each([
+			{
+				name: 'an ungraded check',
+				props: { status: 'fail', notGraded: true },
+				button: 'actually-fine',
+			},
+			{
+				name: 'an ungraded check',
+				props: { status: 'fail', notGraded: true },
+				button: 'run-check',
+			},
+			{ name: 'a failed check', props: { status: 'work' }, button: 'actually-fine' },
+		] as const)('says why $button is disabled on $name', async ({ props, button: suffix }) => {
+			const user = userEvent.setup();
+			const { getByTestId, emitted } = renderComponent({
+				props: { testId: 'row', disabled: true, disabledReason: 'Results are loading', ...props },
+			});
+			await user.click(getByTestId('row-toggle'));
+
+			const button = getByTestId(`row-${suffix}`);
+			expect(getByTestId('row-disabled-reason')).toHaveTextContent('Results are loading');
+			expect(button).toHaveAccessibleDescription('Results are loading');
+			button.focus();
+			expect(button).toHaveFocus();
+			await user.click(button);
+			await user.keyboard('{Enter} ');
+			expect(emitted('actually-fine')).toBeUndefined();
+			expect(emitted('rerun-check')).toBeUndefined();
+		});
+
 		it('disables the delete button for a read-only viewer', async () => {
 			const user = userEvent.setup();
 			const { getByTestId, emitted } = renderWithRule({ testId: 'row', disabled: true });

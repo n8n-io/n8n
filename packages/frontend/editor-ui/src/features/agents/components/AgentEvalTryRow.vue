@@ -9,7 +9,7 @@
  * in its place. A "needs work" or "couldn't finish" case still opens with no
  * output, to reach the correction form.
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, useId, watch } from 'vue';
 import {
 	N8nButton,
 	N8nIcon,
@@ -53,6 +53,8 @@ const props = defineProps<{
 	whatToCheck?: string | null;
 	/** No `agent:update` — disables the correction controls (not expanding/viewing). */
 	disabled?: boolean;
+	/** Why the row is disabled. Shown next to the buttons, which then stay focusable. */
+	disabledReason?: string;
 	/** True where there's no backend primitive to persist a correction yet (the
 	 *  checks panel, for an already-committed run) — hides the note/Save-check
 	 *  flow but keeps "Actually fine" available, since that's a local override
@@ -92,6 +94,8 @@ const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const expanded = ref(false);
 const suggestion = ref('');
 const root = ref<HTMLElement | null>(null);
+const disabledReasonId = useId();
+const shownDisabledReason = computed(() => (props.disabled ? props.disabledReason : undefined));
 
 // A case the judge marked as needing work or unable to finish gets a chance to
 // say what should have happened instead — a passed or not-yet-run case has
@@ -395,6 +399,15 @@ watch(
 					/>
 				</template>
 			</template>
+			<N8nText
+				v-if="shownDisabledReason"
+				:id="disabledReasonId"
+				size="small"
+				color="text-light"
+				:data-test-id="testId && `${testId}-disabled-reason`"
+			>
+				{{ shownDisabledReason }}
+			</N8nText>
 			<div :class="$style.correctionActions">
 				<div :class="$style.primaryActions">
 					<template v-if="needsCorrection">
@@ -409,38 +422,54 @@ watch(
 						>
 							{{ i18n.baseText('instanceAi.testAgentPreview.saveCorrection') }}
 						</N8nButton>
-						<N8nButton
-							variant="ghost"
-							size="small"
-							:disabled="disabled || savingCheck"
-							:data-test-id="testId && `${testId}-actually-fine`"
-							@click="onActuallyFine"
-						>
-							{{ i18n.baseText('instanceAi.testAgentPreview.actuallyFine') }}
-						</N8nButton>
+						<N8nTooltip as-child :content="shownDisabledReason" :disabled="!shownDisabledReason">
+							<N8nButton
+								variant="ghost"
+								size="small"
+								:disabled="disabled || savingCheck"
+								:focusable-when-disabled="!!shownDisabledReason"
+								:aria-describedby="shownDisabledReason ? disabledReasonId : undefined"
+								:data-test-id="testId && `${testId}-actually-fine`"
+								@click="onActuallyFine"
+							>
+								{{ i18n.baseText('instanceAi.testAgentPreview.actuallyFine') }}
+							</N8nButton>
+						</N8nTooltip>
 					</template>
 					<template v-else>
 						<!-- An ungraded check has no correction to save, but the user can still accept the answer. -->
-						<N8nButton
+						<N8nTooltip
 							v-if="notGraded"
-							variant="ghost"
-							size="small"
-							:disabled="disabled || savingCheck"
-							:data-test-id="testId && `${testId}-actually-fine`"
-							@click="onActuallyFine"
+							as-child
+							:content="shownDisabledReason"
+							:disabled="!shownDisabledReason"
 						>
-							{{ i18n.baseText('instanceAi.testAgentPreview.actuallyFine') }}
-						</N8nButton>
-						<N8nButton
-							size="small"
-							variant="outline"
-							:disabled="disabled"
-							:loading="runningCheck"
-							:data-test-id="testId && `${testId}-run-check`"
-							@click="onRunCheck"
-						>
-							{{ i18n.baseText('instanceAi.testAgentPreview.runCheck') }}
-						</N8nButton>
+							<N8nButton
+								variant="ghost"
+								size="small"
+								:disabled="disabled || savingCheck"
+								:focusable-when-disabled="!!shownDisabledReason"
+								:aria-describedby="shownDisabledReason ? disabledReasonId : undefined"
+								:data-test-id="testId && `${testId}-actually-fine`"
+								@click="onActuallyFine"
+							>
+								{{ i18n.baseText('instanceAi.testAgentPreview.actuallyFine') }}
+							</N8nButton>
+						</N8nTooltip>
+						<N8nTooltip as-child :content="shownDisabledReason" :disabled="!shownDisabledReason">
+							<N8nButton
+								size="small"
+								variant="outline"
+								:disabled="disabled"
+								:focusable-when-disabled="!!shownDisabledReason"
+								:aria-describedby="shownDisabledReason ? disabledReasonId : undefined"
+								:loading="runningCheck"
+								:data-test-id="testId && `${testId}-run-check`"
+								@click="onRunCheck"
+							>
+								{{ i18n.baseText('instanceAi.testAgentPreview.runCheck') }}
+							</N8nButton>
+						</N8nTooltip>
 					</template>
 				</div>
 				<!-- Ghost, so it never outranks Run check or Actually fine. -->
