@@ -170,7 +170,7 @@ function usePanelDimension(
 	function finish(): void {
 		if (dragSize.value === undefined) return;
 
-		/** Seperate final size so full collapse/full size panels don't overwrite saved size */
+		/** Separate final size so full collapse/full size panels don't overwrite saved size */
 		const finalSize = isCollapsed.value || isFullSize.value ? initialSize : size.value;
 		setSize(finalSize);
 		dragSize.value = undefined;
