@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import {
 	AI_CREDENTIAL_TYPE,
 	AI_MODEL,
@@ -6,6 +7,7 @@ import {
 	DEFAULT_DIGEST_OPTIONS,
 	type DigestFormat,
 	type DigestNodeNames,
+	previousRunExpression,
 	usesAi,
 } from './dailyInboxDigest';
 
@@ -292,6 +294,32 @@ describe('buildDailyInboxDigestWorkflow', () => {
 			expect(queryOf(NAMES.slackMentions)).toContain(
 				`$("${NAMES.slackAccount}").first().json.user_id`,
 			);
+		});
+
+		it('starts the search on the day of the previous run', () => {
+			const workflow = withSlack({ hour: 8, minute: 30 });
+			const query = (nodeNamed(workflow, NAMES.slackDms)?.parameters as { query: string }).query;
+
+			expect(query).toContain(previousRunExpression({ hour: 8, minute: 30, weekdaysOnly: false }));
+			expect(digestValue(workflow)).toContain('Number(item.json.ts) * 1000 >');
+		});
+
+		describe('previous run', () => {
+			// The expression runs in the workflow, where `$today` is the start of the day.
+			const previousRun = (weekdaysOnly: boolean, today: string) =>
+				new Function(
+					'$today',
+					`return ${previousRunExpression({ hour: 8, minute: 30, weekdaysOnly })}`,
+				)(DateTime.fromISO(today)).toISODate() as string;
+
+			it('is yesterday for a daily digest', () => {
+				expect(previousRun(false, '2027-01-04')).toBe('2027-01-03');
+			});
+
+			it('is Friday on a Monday for a weekday digest', () => {
+				expect(previousRun(true, '2027-01-04')).toBe('2027-01-01');
+				expect(previousRun(true, '2027-01-05')).toBe('2027-01-04');
+			});
 		});
 
 		it('keeps the email digest when Slack fails', () => {

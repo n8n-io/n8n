@@ -33,14 +33,30 @@ export const SLACK_NODE_TYPE = 'n8n-nodes-base.slack';
 export const SLACK_NODE_VERSION = 2.3;
 
 /**
+ * The run before this one, as an expression. The digest shows the Slack messages that came after
+ * it, so no message is missed between two runs and none shows twice. On a Monday the schedule for
+ * weekdays only ran last on Friday.
+ */
+export function previousRunExpression({
+	hour,
+	minute,
+	weekdaysOnly,
+}: Pick<DailyInboxDigestOptions, 'hour' | 'minute' | 'weekdaysOnly'>): string {
+	const days = weekdaysOnly ? '$today.weekday === 1 ? 3 : 1' : '1';
+	return `$today.minus({ days: ${days} }).set({ hour: ${hour}, minute: ${minute} })`;
+}
+
+/**
  * What the digest reads from Slack. The token of the Slack credential acts as the user, so the
  * search finds the messages that the user can see. `to:me` finds the direct messages to the user,
- * and `<@id>` finds the messages that mention them. Both look back from the start of yesterday.
+ * and `<@id>` finds the messages that mention them. `after:` takes a date and excludes it, so the
+ * search starts on the day of the previous run. The digest then drops the older messages.
  */
-const SLACK_SINCE = "$today.minus({ days: 2 }).toFormat('yyyy-MM-dd')";
-const SLACK_DMS_QUERY = `={{ 'to:me after:' + ${SLACK_SINCE} }}`;
-const slackMentionsQuery = (accountName: string) =>
-	`={{ '<@' + $(${JSON.stringify(accountName)}).first().json.user_id + '> after:' + ${SLACK_SINCE} }}`;
+const slackSince = (previousRun: string) =>
+	`${previousRun}.minus({ days: 1 }).toFormat('yyyy-MM-dd')`;
+const slackDmsQuery = (previousRun: string) => `={{ 'to:me after:' + ${slackSince(previousRun)} }}`;
+const slackMentionsQuery = (previousRun: string, accountName: string) =>
+	`={{ '<@' + $(${JSON.stringify(accountName)}).first().json.user_id + '> after:' + ${slackSince(previousRun)} }}`;
 const SLACK_SEARCH_LIMIT = 20;
 
 export interface DigestCredential {
@@ -165,11 +181,11 @@ const EMAIL_FIELDS: Record<DigestProvider, { sender: string; subject: string; pr
  * the other formats this is the list that the AI step reads, so each email comes with its preview.
  */
 function buildDigestExpression(
-	format: DigestFormat,
-	provider: DigestProvider,
+	options: DailyInboxDigestOptions,
 	names: DigestNodeNames,
 	withSlack: boolean,
 ): string {
+	const { format, provider } = options;
 	const fields = EMAIL_FIELDS[provider];
 	const bullet = format === 'bullets' ? '• ' : '';
 	const preview = usesAi(format) ? ` + '\\n' + item.json.${fields.preview}` : '';
@@ -181,10 +197,12 @@ function buildDigestExpression(
 
 	if (!withSlack) return `={{ ${emails}.join('\\n') || '${NO_UNREAD_TEXT}' }}`;
 
-	// A direct message that mentions the user is in both searches. It shows once.
+	// A direct message that mentions the user is in both searches. It shows once. A Slack `ts` is
+	// the time of the message in seconds.
 	const slack =
 		`[...$(${JSON.stringify(names.slackDms)}).all(), ...$(${JSON.stringify(names.slackMentions)}).all()]` +
 		'.filter((item, index, all) => item.json.permalink && ' +
+		`Number(item.json.ts) * 1000 > ${previousRunExpression(options)}.toMillis() && ` +
 		'all.findIndex((other) => other.json.permalink === item.json.permalink) === index)' +
 		`.map((item) => '${bullet}Slack, ' + item.json.username + ': ' + String(item.json.text).slice(0, 300))`;
 
@@ -327,9 +345,11 @@ const slackCredentials = (slackCredential?: DigestCredential) =>
  * still goes out when Slack does not answer.
  */
 function buildSlackReadNodes(
-	{ slackCredential }: DailyInboxDigestOptions,
+	options: DailyInboxDigestOptions,
 	names: DigestNodeNames,
 ): Record<SlackNode, WorkflowNode> {
+	const { slackCredential } = options;
+	const previousRun = previousRunExpression(options);
 	const shared = {
 		executeOnce: true,
 		alwaysOutputData: true,
@@ -370,7 +390,7 @@ function buildSlackReadNodes(
 			typeVersion: SLACK_NODE_VERSION,
 			position: [column(3, false), 0],
 			...shared,
-			parameters: search(SLACK_DMS_QUERY),
+			parameters: search(slackDmsQuery(previousRun)),
 			...slackCredentials(slackCredential),
 		},
 		slackMentions: {
@@ -380,7 +400,7 @@ function buildSlackReadNodes(
 			typeVersion: SLACK_NODE_VERSION,
 			position: [column(4, false), 0],
 			...shared,
-			parameters: search(slackMentionsQuery(names.slackAccount)),
+			parameters: search(slackMentionsQuery(previousRun, names.slackAccount)),
 			...slackCredentials(slackCredential),
 		},
 	};
@@ -523,7 +543,7 @@ function buildNodes(
 								id: NODE_IDS.buildField,
 								name: 'digest',
 								type: 'string',
-								value: buildDigestExpression(format, provider, names, withSlack),
+								value: buildDigestExpression(options, names, withSlack),
 							},
 						],
 					},
