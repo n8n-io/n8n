@@ -64,12 +64,14 @@ describe('N8nClient', () => {
 		});
 
 		// The multi-part request code path adjusts the headers, so we assert the client remains.
-		it('sends the n8n CLI client header with a multipart body', async () => {
+		it('sends the CLI header and omits unset import options', async () => {
 			await client.importPackage(
 				{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-				{ conflictPolicy: 'fail' },
+				{ conflictPolicy: 'fail', missingNodeTypeMode: undefined },
 			);
 
+			const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+			expect((init.body as FormData).has('missingNodeTypeMode')).toBe(false);
 			expect(fetchMock).toHaveBeenCalledOnce();
 			expect(getHeadersFromMockCall().get('x-n8n-client')).toBe('n8n-cli');
 		});
@@ -527,10 +529,10 @@ describe('N8nClient', () => {
 		});
 
 		describe('exportPackage', () => {
-			// The API default is true for both flags, so each false must reach it.
+			// The API defaults to including variable values and tags. Send each false explicitly.
 			it.each([
-				{ includeVariableValues: false, includeTags: true },
-				{ includeVariableValues: true, includeTags: false },
+				{ includeVariableValues: false, includeTags: true, includePreferences: true },
+				{ includeVariableValues: true, includeTags: false, includePreferences: false },
 			])('posts every export field as JSON and returns the archive bytes (%o)', async (flags) => {
 				fetchMock.mockResolvedValue(binaryResponse(200, new Uint8Array([1, 2, 3])));
 				const fields: Required<ExportPackageFields> = {
@@ -541,7 +543,6 @@ describe('N8nClient', () => {
 					skillIds: ['skill-1'],
 					preferenceIds: ['preference-1'],
 					includeSkills: true,
-					includePreferences: false,
 					...flags,
 					includeArchived: true,
 					dependencyPolicy: 'include-in-package',
@@ -702,6 +703,7 @@ describe('N8nClient', () => {
 				fetchMock.mockResolvedValue(jsonResponse(200, { workflows: [], bindings: {} }));
 				const textFields = {
 					conflictPolicy: 'fail',
+					missingNodeTypeMode: 'import-anyway',
 					projectId: 'proj-1',
 					idPolicy: 'source',
 					publishingPolicy: 'match-source',
@@ -731,9 +733,7 @@ describe('N8nClient', () => {
 						skillIds: ['one'],
 						deletedSkillIds: ['two'],
 						deletedPreferenceIds: ['three'],
-						// Without a value, the instance default decides.
 						folderId: '',
-						missingNodeTypeMode: undefined,
 					},
 				);
 

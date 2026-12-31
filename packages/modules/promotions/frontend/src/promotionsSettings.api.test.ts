@@ -1,4 +1,5 @@
 import { makePublicApiRequest, ResponseError } from '@n8n/rest-api-client';
+import { blocked } from './__tests__/bindings.fixtures';
 import { applyProjectSelection, continueApplyProjectSelection } from './promotions.api';
 import {
 	applyPromotion,
@@ -71,17 +72,28 @@ it.each([
 	);
 });
 
-// The view tests replace these functions, so only this test sees a wrong path.
+const selection = { workflowIds: ['wf-a', 'wf-b'] };
 it.each([
-	{ send: applyProjectSelection, path: '/promotions/projects/id-1/apply' },
-	{ send: continueApplyProjectSelection, path: '/promotions/projects/id-1/apply/continue' },
-	{ send: applyPromotion, path: '/promotions/environments/id-1/apply' },
-	{ send: continueApplyPromotion, path: '/promotions/environments/id-1/apply/continue' },
-])('posts an Apply to $path', async ({ send, path }) => {
+	{ send: applyProjectSelection, selection, path: '/promotions/projects/id-1/apply' },
+	{
+		send: continueApplyProjectSelection,
+		selection,
+		path: '/promotions/projects/id-1/apply/continue',
+	},
+	{ send: applyPromotion, selection: {}, path: '/promotions/environments/id-1/apply' },
+	{
+		send: continueApplyPromotion,
+		selection: {},
+		path: '/promotions/environments/id-1/apply/continue',
+	},
+])('posts an Apply to $path', async ({ send, path, selection: fields }) => {
+	const result = blocked();
+	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
 	const body = {
+		...fields,
 		expectedSource: { environmentId: 'env-1', branchName: 'main', commitSha: 'a'.repeat(40) },
 	};
-	await send(context, 'id-1', body);
+	expect(await send(context, 'id-1', body)).toBe(result);
 	expect(makePublicApiRequest).toHaveBeenLastCalledWith(context, 'POST', path, body);
 });
 

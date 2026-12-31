@@ -135,6 +135,30 @@ describe('package import command', () => {
 		});
 	});
 
+	it.each([
+		['preserve-published-state', 'keep-existing'],
+		['match-source', 'overwrite'],
+		['unpublish-all', 'fail'],
+	])(
+		'accepts publishing policy %s and credential conflict policy %s',
+		async (publishingPolicy, credentialConflictPolicy) => {
+			const importPackage = await runWithArgv([
+				'--file=/tmp/export.n8np',
+				'--conflict-policy=fail',
+				`--publishing-policy=${publishingPolicy}`,
+				`--credential-conflict-policy=${credentialConflictPolicy}`,
+			]);
+			expect(importPackage).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					conflictPolicy: 'fail',
+					publishingPolicy,
+					credentialConflictPolicy,
+				}),
+			);
+		},
+	);
+
 	it('returns Agent summaries, channel setup, and publication failures without failing the definition import', async () => {
 		const result = {
 			agents: [
@@ -215,12 +239,17 @@ describe('package import command', () => {
 		const importPackage = await runWithArgv([
 			'--file=/tmp/export.n8np',
 			'--project=p-1',
+			'--project-conflict-policy=merge',
 			'--folder=f-1',
 		]);
 
 		expect(importPackage).toHaveBeenCalledWith(
 			expect.anything(),
-			expect.objectContaining({ projectId: 'p-1', folderId: 'f-1' }),
+			expect.objectContaining({
+				projectId: 'p-1',
+				folderId: 'f-1',
+				projectConflictPolicy: 'merge',
+			}),
 		);
 	});
 
@@ -236,15 +265,20 @@ describe('package import command', () => {
 		).rejects.toThrow(/Nonexistent flag/i);
 	});
 
-	it('selects and removes Skills by ID', async () => {
+	it('selects and removes global Skills by ID', async () => {
 		const importPackage = await runWithArgv([
 			'--file=/tmp/skills.n8np',
 			'--skill-id=one',
+			'--skill-parent-policy=global',
 			'--delete-skill-id=two',
 		]);
 		expect(importPackage).toHaveBeenCalledWith(
 			expect.anything(),
-			expect.objectContaining({ skillIds: ['one'], deletedSkillIds: ['two'] }),
+			expect.objectContaining({
+				skillIds: ['one'],
+				deletedSkillIds: ['two'],
+				skillParentPolicy: 'global',
+			}),
 		);
 	});
 });
