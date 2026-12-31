@@ -80,9 +80,9 @@ import type { ProjectService } from '@/services/project.service.ee';
 
 import { mockExistingCredential } from './credentials.test-data';
 
-const ownerUser = mock<User>({ id: 'owner-id', role: GLOBAL_OWNER_ROLE });
+const ownerUser = Object.assign(mock<User>(), { id: 'owner-id', role: GLOBAL_OWNER_ROLE });
 const ownerActor: PolicyActor = { kind: 'user', user: ownerUser };
-const memberUser = mock<User>({ id: 'member-id', role: GLOBAL_MEMBER_ROLE });
+const memberUser = Object.assign(mock<User>(), { id: 'member-id', role: GLOBAL_MEMBER_ROLE });
 /** A custom instance role that can see every credential but not use one. */
 const viewOnlyUser = mock<User>({
 	id: 'view-only-id',

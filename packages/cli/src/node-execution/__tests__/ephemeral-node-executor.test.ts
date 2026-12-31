@@ -1921,6 +1921,7 @@ describe('EphemeralNodeExecutor', () => {
 			).resolves.toEqual({ count: 9 });
 		} finally {
 			await Expression.disposeExpressionEngine();
+			Expression.setExpressionEngine('legacy');
 		}
 	});
 });

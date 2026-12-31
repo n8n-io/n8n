@@ -264,18 +264,21 @@ describe('OidcService', () => {
 			settingsRepository.findByKey = vi.fn().mockResolvedValue(mockConfigFromDB);
 
 			// Mock the discovery endpoint response
-			global.fetch = vi.fn().mockResolvedValue({
-				ok: true,
-				json: async () => {
-					return await Promise.resolve({
-						issuer: 'https://example.com',
-						authorization_endpoint: 'https://example.com/auth',
-						token_endpoint: 'https://example.com/token',
-						userinfo_endpoint: 'https://example.com/userinfo',
-						jwks_uri: 'https://example.com/jwks',
-					});
-				},
-			});
+			vi.stubGlobal(
+				'fetch',
+				vi.fn().mockResolvedValue({
+					ok: true,
+					json: async () => {
+						return await Promise.resolve({
+							issuer: 'https://example.com',
+							authorization_endpoint: 'https://example.com/auth',
+							token_endpoint: 'https://example.com/token',
+							userinfo_endpoint: 'https://example.com/userinfo',
+							jwks_uri: 'https://example.com/jwks',
+						});
+					},
+				}),
+			);
 
 			await oidcService.reload();
 
@@ -401,18 +404,21 @@ describe('OidcService', () => {
 				loadOnStartup: true,
 			});
 
-			global.fetch = vi.fn().mockResolvedValue({
-				ok: true,
-				json: async () => {
-					return await Promise.resolve({
-						issuer: 'https://example.com',
-						authorization_endpoint: 'https://example.com/auth',
-						token_endpoint: 'https://example.com/token',
-						userinfo_endpoint: 'https://example.com/userinfo',
-						jwks_uri: 'https://example.com/jwks',
-					});
-				},
-			});
+			vi.stubGlobal(
+				'fetch',
+				vi.fn().mockResolvedValue({
+					ok: true,
+					json: async () => {
+						return await Promise.resolve({
+							issuer: 'https://example.com',
+							authorization_endpoint: 'https://example.com/auth',
+							token_endpoint: 'https://example.com/token',
+							userinfo_endpoint: 'https://example.com/userinfo',
+							jwks_uri: 'https://example.com/jwks',
+						});
+					},
+				}),
+			);
 
 			const result = await oidcService.loadConfigurationFromDatabase(true);
 

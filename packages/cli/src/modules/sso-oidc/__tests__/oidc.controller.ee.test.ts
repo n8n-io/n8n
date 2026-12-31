@@ -47,7 +47,7 @@ const controller = new OidcController(
 
 const loginPath: OidcLoginPath = { path: 'settings-row' };
 
-const person = mock<Person>({
+const person = Object.assign(mock<Person>(), {
 	id: '456',
 	email: 'oidc-user@example.com',
 	firstName: 'OIDC',
@@ -763,7 +763,7 @@ describe('OidcController', () => {
 
 	describe('logout', () => {
 		const makeLogoutReq = (cookies: Record<string, string>) =>
-			mock<AuthenticatedRequest>({ cookies, user: person });
+			Object.assign(mock<AuthenticatedRequest>(), { cookies, user: person });
 
 		beforeEach(() => {
 			vi.mocked(isOidcCurrentAuthenticationMethod).mockReturnValue(true);

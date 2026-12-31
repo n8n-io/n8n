@@ -545,7 +545,7 @@ describe('ProjectService', () => {
 
 		it('should not throw error for existing role even if unlicensed', async () => {
 			projectRepository.findOne.mockResolvedValueOnce(
-				mock<Project>({
+				Object.assign(mock<Project>(), {
 					id: projectId,
 					type: 'team',
 					projectRelations: [{ userId: 'user1', role: PROJECT_ADMIN_ROLE }],
@@ -576,7 +576,7 @@ describe('ProjectService', () => {
 			it('calls cleanupOrphanedEntriesForUsers with the IDs of removed members', async () => {
 				// ARRANGE — project has two members; incoming relations keep only user1
 				projectRepository.findOne.mockResolvedValueOnce(
-					mock<Project>({
+					Object.assign(mock<Project>(), {
 						id: projectId,
 						type: 'team',
 						projectRelations: [
@@ -599,7 +599,7 @@ describe('ProjectService', () => {
 			it('calls cleanupOrphanedEntriesForUsers with union of removed and role-changed IDs', async () => {
 				// ARRANGE — user2 removed, user3 role changed
 				projectRepository.findOne.mockResolvedValueOnce(
-					mock<Project>({
+					Object.assign(mock<Project>(), {
 						id: projectId,
 						type: 'team',
 						projectRelations: [
@@ -632,7 +632,7 @@ describe('ProjectService', () => {
 			it('does not call cleanupOrphanedEntriesForUsers when no members are affected', async () => {
 				// ARRANGE — incoming relations are identical to current ones
 				projectRepository.findOne.mockResolvedValueOnce(
-					mock<Project>({
+					Object.assign(mock<Project>(), {
 						id: projectId,
 						type: 'team',
 						projectRelations: [
@@ -678,7 +678,7 @@ describe('ProjectService', () => {
 
 		it('does not report a conflict for an instance admin who holds another role', async () => {
 			projectRepository.findOne.mockResolvedValueOnce(
-				mock<Project>({
+				Object.assign(mock<Project>(), {
 					id: '12345',
 					type: 'team',
 					projectRelations: [{ userId: 'admin', role: PROJECT_VIEWER_ROLE }],
@@ -738,7 +738,7 @@ describe('ProjectService', () => {
 			const projectId = 'proj-1';
 			const userId = 'user-to-remove';
 			projectRepository.findOne.mockResolvedValueOnce(
-				mock<Project>({
+				Object.assign(mock<Project>(), {
 					id: projectId,
 					type: 'team',
 					projectRelations: [
@@ -760,7 +760,7 @@ describe('ProjectService', () => {
 			const projectId = 'proj-1';
 			const ownerId = 'owner-user';
 			projectRepository.findOne.mockResolvedValueOnce(
-				mock<Project>({
+				Object.assign(mock<Project>(), {
 					id: projectId,
 					type: 'team',
 					projectRelations: [
@@ -778,7 +778,7 @@ describe('ProjectService', () => {
 
 		it('throws when trying to remove an instance admin', async () => {
 			projectRepository.findOne.mockResolvedValueOnce(
-				mock<Project>({
+				Object.assign(mock<Project>(), {
 					id: 'proj-1',
 					type: 'team',
 					projectRelations: [{ userId: 'admin', role: PROJECT_ADMIN_ROLE }],
@@ -794,7 +794,7 @@ describe('ProjectService', () => {
 
 		it('throws a forbidden error for a personal project', async () => {
 			projectRepository.findOne.mockResolvedValueOnce(
-				mock<Project>({
+				Object.assign(mock<Project>(), {
 					id: 'proj-1',
 					type: 'personal',
 					projectRelations: [{ userId: 'member', role: PROJECT_VIEWER_ROLE }],

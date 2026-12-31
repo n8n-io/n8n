@@ -8,15 +8,18 @@ const { globSync } = fs as unknown as {
 };
 
 /**
- * An npm package that loads while fake timers are active can keep them. Each later test
- * file in the same worker then waits for a clock that does not move.
+ * A file with one of these gets its own worker:
+ * - `useFakeTimers()`: an npm package that loads while fake timers are active can keep them.
+ *   Each later file in the same worker then waits for a clock that does not move.
+ * - `SomeClass.prototype.method = ...`: a class of an npm package stays loaded with the fake
+ *   method. `vi.spyOn(SomeClass.prototype, 'method')` is safe, because Vitest restores it.
  */
-const NEEDS_OWN_WORKER = /useFakeTimers\(/;
+const NEEDS_OWN_WORKER = /useFakeTimers\(|\.prototype\.\w+\s*=[^=]/;
 
 type Options = {
 	include: string[];
 	exclude?: string[];
-	/** Files that change or need the state of an npm package. */
+	/** Files that need their own worker, because they change state that they cannot put back. */
 	isolated?: string[];
 	cwd?: string;
 };
@@ -40,7 +43,16 @@ export function sharedWorkerProjects({
 		);
 
 	return [
-		{ test: { name: 'shared', include, exclude: [...skip, ...own], isolate: false } },
+		{
+			test: {
+				name: 'shared',
+				include,
+				exclude: [...skip, ...own],
+				isolate: false,
+				// Read by `setup/shared-worker.ts`.
+				provide: { sharedWorker: true },
+			},
+		},
 		{ test: { name: 'isolated', include: own.length ? own : ['no-test-file'], isolate: true } },
 	];
 }

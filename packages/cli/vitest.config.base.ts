@@ -1,3 +1,4 @@
+import { sharedWorkerProjects } from '@n8n/vitest-config/node';
 import { createVitestConfigWithDecorators } from '@n8n/vitest-config/node-decorators';
 import { tscDecoratorTransform } from '@n8n/vitest-config/tsc-decorator-transform';
 import path from 'node:path';
@@ -140,3 +141,15 @@ export const baseConfig = mergeConfig(
 		},
 	},
 );
+
+/** The SQLite and the Postgres integration suites run the same files. */
+export const integrationProjects = sharedWorkerProjects({
+	include: ['test/integration/**/*.test.ts', 'src/**/*.integration.test.ts'],
+	isolated: [
+		// These start `DataDeduplicationService`, a singleton without a way to stop it.
+		'test/integration/commands/execute-batch.execution-limits.cmd.test.ts',
+		'test/integration/deduplication/deduplication-helper.test.ts',
+		// It starts the error reporter, which adds listeners for process errors.
+		'test/integration/mcp-servers/mcp-server-observability.test.ts',
+	],
+});

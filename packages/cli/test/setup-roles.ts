@@ -6,14 +6,10 @@ const require = createRequire(__filename);
 const constants = path.join(path.dirname(require.resolve('@n8n/db')), 'constants.js');
 const { ALL_BUILTIN_ROLES } = require(constants) as typeof import('@n8n/db');
 
-const worker = globalThis as typeof globalThis & { n8nTestRoles?: string };
-
-// `mock({ role: GLOBAL_OWNER_ROLE })` changes the role itself, and a shared worker keeps the role.
-worker.n8nTestRoles ??= JSON.stringify(ALL_BUILTIN_ROLES);
-const original = JSON.parse(worker.n8nTestRoles) as typeof ALL_BUILTIN_ROLES;
-
-for (const [slug, role] of Object.entries(ALL_BUILTIN_ROLES)) {
-	for (const key of Object.keys(role))
-		if (!(key in original[slug])) Reflect.deleteProperty(role, key);
-	Object.assign(role, original[slug]);
+// `mock<User>({ role: GLOBAL_OWNER_ROLE })` writes to the role, and other test files use the same
+// object. A frozen role makes that test fail. Use `Object.assign(mock<User>(), { role })`.
+for (const role of Object.values(ALL_BUILTIN_ROLES)) {
+	role.scopes.forEach(Object.freeze);
+	Object.freeze(role.scopes);
+	Object.freeze(role);
 }

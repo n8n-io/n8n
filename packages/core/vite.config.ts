@@ -8,7 +8,15 @@ export default mergeConfig(
 		{
 			globalSetup: ['./test/setup.ts'],
 			setupFiles: ['./test/setup-mocks.ts'],
-			projects: sharedWorkerProjects({ cwd: __dirname, include: ['**/*.{test,spec}.ts'] }),
+			projects: sharedWorkerProjects({
+				cwd: __dirname,
+				include: ['**/*.{test,spec}.ts'],
+				// These start the error reporter, which adds listeners for process errors.
+				isolated: [
+					'src/errors/__tests__/error-reporter.test.ts',
+					'src/errors/__tests__/error-reporter.sentry-sdk.test.ts',
+				],
+			}),
 		},
 		// Pin `zod` and `n8n-workflow` to their CJS build so cross-boundary `instanceof`
 		// (`ZodType`, `UserError`) holds against the externalized CJS dist. See

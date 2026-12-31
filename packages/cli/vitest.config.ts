@@ -23,6 +23,8 @@ export default mergeConfig(unitConfig, {
 			// It needs real TLS sockets, and `nock` can replace them in a shared worker.
 			isolated: [
 				'src/modules/engine-v2/control-plane/__tests__/engine-control-plane-server.test.ts',
+				// It boots a full command, which adds process listeners and starts singletons.
+				'src/commands/__tests__/execute-batch.test.ts',
 			],
 		}),
 	},

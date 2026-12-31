@@ -31,9 +31,9 @@ import { SourceControlContext } from '../types/source-control-context';
 import type { SourceControlWorkflowVersionId } from '../types/source-control-workflow-version-id';
 
 // Reuse typed user mocks at module scope to avoid performance issues related to recreating nested proxy mocks per test
-const globalAdminUser = mock<User>({ role: GLOBAL_ADMIN_ROLE });
-const globalAdminUserWithId = mock<User>({ id: '1', role: GLOBAL_ADMIN_ROLE });
-const globalMemberUser = mock<User>({ role: GLOBAL_MEMBER_ROLE });
+const globalAdminUser = Object.assign(mock<User>(), { role: GLOBAL_ADMIN_ROLE });
+const globalAdminUserWithId = Object.assign(mock<User>(), { id: '1', role: GLOBAL_ADMIN_ROLE });
+const globalMemberUser = Object.assign(mock<User>(), { role: GLOBAL_MEMBER_ROLE });
 
 describe('getStatus', () => {
 	const gitService = mock<SourceControlGitService>();
@@ -195,7 +195,7 @@ describe('getStatus', () => {
 		});
 
 		it('requires the user to have permission to read the rows', async () => {
-			const user = mock<User>({
+			const user = Object.assign(mock<User>(), {
 				role: {
 					...GLOBAL_ADMIN_ROLE,
 					scopes: GLOBAL_ADMIN_ROLE.scopes.filter((scope) => scope.slug !== 'dataTable:readRow'),

@@ -45,7 +45,7 @@ const controller = new SamlController(
 	instanceSettingsLoaderConfig,
 );
 
-const person = mock<Person>({
+const person = Object.assign(mock<Person>(), {
 	id: '123',
 	password: 'password',
 	authIdentities: [],
