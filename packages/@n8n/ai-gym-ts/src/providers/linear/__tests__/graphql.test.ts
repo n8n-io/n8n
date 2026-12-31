@@ -272,6 +272,16 @@ describe('Linear GraphQL API', () => {
 		});
 	});
 
+	// TRUST-1701
+	it('preserves a 600-character description when it creates an issue', async () => {
+		const description = 'x'.repeat(600);
+		const created = await gql(CREATE, { title: 'Fix login', teamId: await teamId(), description });
+		expect(bodyOf(created).data?.issueCreate.success).toBe(true);
+
+		const read = await gql('{ issue(id: "ENG-1") { description } }');
+		expect(bodyOf(read).data?.issue.description).toBe(description);
+	});
+
 	it('creates, reads, updates, lists, comments on and deletes an issue as the node does', async () => {
 		const created = await gql(CREATE, {
 			title: 'Fix login',
