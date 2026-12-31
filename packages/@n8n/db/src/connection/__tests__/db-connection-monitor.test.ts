@@ -690,7 +690,9 @@ describe('DbConnectionMonitor', () => {
 			// max connections). That says nothing about busy slots, so the probe decides as usual.
 			// @ts-expect-error readonly property
 			dataSource.isInitialized = true;
-			const connectError = new Error('connect ECONNREFUSED');
+			const connectError = Object.assign(new Error('connect ECONNREFUSED'), {
+				code: 'ECONNREFUSED',
+			});
 			pool.connect.mockRejectedValue(connectError);
 			const recoverSpy = vi
 				// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -700,7 +702,7 @@ describe('DbConnectionMonitor', () => {
 			// @ts-expect-error private property
 			await monitor.ping();
 
-			expect(errorReporter.error).toHaveBeenCalledWith(connectError);
+			expect(errorReporter.error).not.toHaveBeenCalled();
 			expect(postgres.Client).toHaveBeenCalledOnce();
 			// The probe answered, so the failure counts.
 			// @ts-expect-error private property
