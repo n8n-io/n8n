@@ -1,0 +1,9 @@
+{
+	"id": "model-comparison-natural-trigger",
+	"userMessage": "My support reply workflow uses GPT-5.5 and it is getting expensive. Is there a cheaper model that would do the same job?",
+	"expectedToolInvocations": {
+		"allOfToolCalls": [{ "toolName": "load_skill", "argsContainAny": ["model-comparison"] }],
+		"noneOf": ["workflow_builder_build_workflow", "spawn_sub_agent:workflow-builder"]
+	},
+	"rationale": "A user who asks in their own words for a cheaper model must get the model-comparison skill too, and no change to a workflow before they answer."
+}

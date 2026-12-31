@@ -119,9 +119,9 @@ vi.mock('../tools/execution-utils', async (importOriginal) => ({
 	getRunErrorForViewer: vi.fn().mockResolvedValue('Node "Save" failed'),
 }));
 
-const mockAiGatewayService = () =>
+const mockAiGatewayService = (available = false) =>
 	mockInstance(AiGatewayService, {
-		isAvailable: vi.fn().mockResolvedValue({ available: false }),
+		isAvailable: vi.fn().mockResolvedValue({ available }),
 	});
 
 const mockModuleRegistry = () => {
@@ -528,6 +528,24 @@ describe('McpService', () => {
 
 			expect(postHogClient.getFeatureFlags).toHaveBeenCalledTimes(1);
 		});
+
+		// Experiment cleanup (171_gateway_credits_adoption_nudges)
+		it.each([
+			['variant', true],
+			['control', undefined],
+			[undefined, undefined],
+		])('turns on the model selection guide only for the variant (%s)', async (flag, expected) => {
+			const postHogClient = mockInstance(PostHogClient);
+			postHogClient.getFeatureFlags.mockResolvedValue(
+				flag ? { '171_gateway_credits_adoption_nudges': flag } : {},
+			);
+			const service = buildResolutionService({ postHogClient });
+
+			const flags = await service.resolveFeatureFlags(user);
+
+			expect(flags.modelSelectionGuideEnabled).toBe(expected);
+		});
+		// EOF Experiment cleanup
 
 		it.each([false, true, undefined])(
 			'labels a %s preferences note flag as unassigned',
@@ -2049,6 +2067,7 @@ describe('McpService', () => {
 				appsEnabled?: boolean;
 				builderEnabled?: boolean;
 				diagnosticsEnabled?: boolean;
+				gatewayAvailable?: boolean;
 				instanceBaseUrl?: string;
 				postHogClient?: Mocked<PostHogClient>;
 				telemetry?: Mocked<TelemetryProxy>;
@@ -2058,6 +2077,7 @@ describe('McpService', () => {
 				appsEnabled = true,
 				builderEnabled = true,
 				diagnosticsEnabled = true,
+				gatewayAvailable = false,
 				instanceBaseUrl = 'https://n8n.test',
 				postHogClient = mockInstance(PostHogClient),
 				telemetry = mockInstance(TelemetryProxy),
@@ -2110,7 +2130,7 @@ describe('McpService', () => {
 					mockInstance(WorkflowsConfig),
 					mockInstance(WorkflowPublishedDataService),
 					mockInstance(ErrorWorkflowValidationService),
-					mockAiGatewayService(),
+					mockAiGatewayService(gatewayAvailable),
 					mockInstance(McpPostSaveMetricsService),
 					mockModuleRegistry(),
 					mockInstance(EventService),
@@ -2330,6 +2350,27 @@ describe('McpService', () => {
 				expect(registerWorkflowPreviewApp).not.toHaveBeenCalled();
 				expect(postHogClient.getFeatureFlagForInstance).not.toHaveBeenCalled();
 			});
+
+			// Experiment cleanup (171_gateway_credits_adoption_nudges)
+			it.each([
+				{ gatewayAvailable: true, modelSelectionGuideEnabled: true, offered: true },
+				{ gatewayAvailable: true, modelSelectionGuideEnabled: undefined, offered: false },
+				{ gatewayAvailable: false, modelSelectionGuideEnabled: true, offered: false },
+			])(
+				'offers the model selection guide only with Gateway credits and the variant: %o',
+				async ({ gatewayAvailable, modelSelectionGuideEnabled, offered }) => {
+					const server = await buildService({ gatewayAvailable }).getServer(
+						mcpUser(),
+						mcpFeatureFlags({ modelSelectionGuideEnabled }),
+					);
+					const { get_workflow_best_practices: tool } = (
+						server as unknown as { _registeredTools: Record<string, { description: string }> }
+					)._registeredTools;
+
+					expect(tool.description.includes('model_selection')).toBe(offered);
+				},
+			);
+			// EOF Experiment cleanup
 		});
 	});
 

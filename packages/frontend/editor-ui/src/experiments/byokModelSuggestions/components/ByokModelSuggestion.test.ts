@@ -13,10 +13,15 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT } from '@/app/constants/experiments';
 
 const addNodesAndConnections = vi.hoisted(() => vi.fn());
+const openWorkflow = vi.hoisted(() => vi.fn());
+const instanceAiVisible = vi.hoisted(() => ({ value: true }));
+const instanceAiReady = vi.hoisted(() => ({ value: true }));
+const dataSharing = vi.hoisted(() => ({ value: true }));
 const aiGatewayEnabled = vi.hoisted(() => ({ value: true }));
 const balance = vi.hoisted((): { value: number | undefined } => ({ value: 5 }));
 const showMessage = vi.hoisted(() => vi.fn(() => ({ close: vi.fn() })));
@@ -30,6 +35,18 @@ const isNodeTypeRestricted = vi.hoisted(() => vi.fn((_type: string) => false));
 vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	isNodeTypeRestricted,
+}));
+
+vi.mock('@/app/composables/useEditorContext', () => ({
+	useEditorContext: () => ({ instanceAi: computed(() => instanceAiVisible.value) }),
+}));
+
+vi.mock('@/features/ai/instanceAi/composables/useInstanceAiAvailability', () => ({
+	useInstanceAiReady: () => computed(() => instanceAiReady.value),
+}));
+
+vi.mock('@/app/composables/useInstanceAiEditorCapability', () => ({
+	useInstanceAiEditorCapability: () => ({ openWorkflow }),
 }));
 
 vi.mock('@/features/ai/assistant/assistant.api', () => ({ getGatewayModelPrices }));
@@ -92,6 +109,9 @@ describe('ByokModelSuggestion', () => {
 		localStorage.clear();
 		aiGatewayEnabled.value = true;
 		balance.value = 5;
+		instanceAiVisible.value = true;
+		instanceAiReady.value = true;
+		dataSharing.value = true;
 		canServeCredentialType.mockReturnValue(true);
 		isNodeTypeRestricted.mockReturnValue(false);
 		setActivePinia(createTestingPinia({ stubActions: false }));
@@ -111,6 +131,10 @@ describe('ByokModelSuggestion', () => {
 	function renderToastMessage() {
 		const [[options]] = showMessage.mock.calls as unknown as Array<[{ message: VNode }]>;
 		render(defineComponent({ render: () => options.message }));
+	}
+
+	function mockDataSharing() {
+		mockedStore(useSettingsStore).isAiDataSharingEnabled = dataSharing.value;
 	}
 
 	function setVariant(variant: string | undefined) {
@@ -244,6 +268,46 @@ describe('ByokModelSuggestion', () => {
 		await userEvent.click(screen.getByTestId('byok-model-suggestion-switch-back'));
 
 		expect(addNodesAndConnections).toHaveBeenCalledTimes(1);
+	});
+
+	it('opens n8n Assistant with the comparison message', async () => {
+		setVariant('variant');
+		mockDataSharing();
+		renderComponent({ props: { node: openAiChatModel } });
+
+		await userEvent.click(await screen.findByTestId('byok-model-suggestion-compare'));
+
+		expect(openWorkflow).toHaveBeenCalledWith('byok_model_suggestion', {
+			message: expect.stringContaining('Compare the AI models'),
+			prefillType: 'byok_model_comparison',
+		});
+	});
+
+	it('opens n8n Assistant once when Compare is clicked twice', async () => {
+		setVariant('variant');
+		mockDataSharing();
+		openWorkflow.mockReturnValueOnce(new Promise(() => {}));
+		renderComponent({ props: { node: openAiChatModel } });
+
+		const compare = await screen.findByTestId('byok-model-suggestion-compare');
+		await userEvent.click(compare);
+		await userEvent.click(compare);
+
+		expect(openWorkflow).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['n8n Assistant is hidden', instanceAiVisible],
+		['n8n Assistant is not set up', instanceAiReady],
+		['AI data sharing is off', dataSharing],
+	])('hides Compare when %s', async (_, flag) => {
+		setVariant('variant');
+		flag.value = false;
+		mockDataSharing();
+		renderComponent({ props: { node: openAiChatModel } });
+
+		expect(await screen.findByTestId('byok-model-suggestion-try')).toBeInTheDocument();
+		expect(screen.queryByTestId('byok-model-suggestion-compare')).not.toBeInTheDocument();
 	});
 
 	it('selects no node when the switch back adds none', async () => {
