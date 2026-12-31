@@ -3,8 +3,9 @@ import { convertArrayToReadableStream, MockLanguageModelV3 } from 'ai/test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { z } from 'zod/v3';
 
-import { createEvalAgent } from '../eval-agents';
+import { createEvalAgent, Tool } from '../eval-agents';
 import { EvalUsageMeter, recordEvalUsage } from '../eval-usage';
 
 const ORIGINAL_ENV = { ...process.env };
@@ -157,5 +158,45 @@ describe('eval usage meter', () => {
 				outputTokens: 10,
 			},
 		]);
+	});
+
+	it('counts the call that ends the run with a tool, and makes no call after it', async () => {
+		const model = modelReporting({ noCache: 10, cacheRead: 0, cacheWrite: 0, output: 5 });
+		const callTool = {
+			content: [{ type: 'tool-call', toolCallId: 't1', toolName: 'submit', input: '{}' }],
+			finishReason: { unified: 'tool-calls', raw: 'tool_use' },
+			usage: {
+				inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+				outputTokens: { total: 5, text: 5, reasoning: 0 },
+			},
+			warnings: [],
+		} as const;
+		const doGenerate = vi.spyOn(model, 'doGenerate').mockResolvedValue({
+			...callTool,
+			content: [...callTool.content],
+			warnings: [],
+		});
+		let done = false;
+		const agent = createEvalAgent('eval-mock-responder', {
+			instructions: 'Submit.',
+			resolvedModel: model,
+			isDone: () => done,
+		}).tool(
+			new Tool('submit')
+				.description('Submit')
+				.input(z.object({}))
+				.handler(async () => {
+					done = true;
+					return await Promise.resolve('Submitted.');
+				})
+				.build(),
+		);
+		const meter = new EvalUsageMeter();
+
+		const result = await meter.run(async () => await agent.generate('Go'));
+
+		expect(result.error).toBeUndefined();
+		expect(doGenerate).toHaveBeenCalledTimes(1);
+		expect(meter.entries()).toEqual([expect.objectContaining({ calls: 1, outputTokens: 5 })]);
 	});
 });
