@@ -1,0 +1,20 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 13547-13549
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentEvalTryRow.test.ts
+  h_8a472ace01776f 486-515
+packages/frontend/editor-ui/src/features/agents/components/AgentEvalChecksPanel.vue
+  h_8a472ace01776f 262-271,538
+packages/frontend/editor-ui/src/features/agents/components/AgentEvalTryRow.vue
+  h_8a472ace01776f 12,56-57,97-98,402-410,425-437,441,443-445,447-472
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0b87d0d8b064aa2ac3d08fb81d404f61681a49ac",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

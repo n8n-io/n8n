@@ -1,0 +1,16 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  h_9b272a633435fb 1294-1295
+packages/@n8n/cli/src/commands/promotion-settings/update.ts
+  h_9b272a633435fb 6-7,17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84b5104776a2c96530e1e4ffc2499715ef45cdcb",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

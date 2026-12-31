@@ -1,0 +1,19 @@
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_7a4dbaa4f9f845::t_313c6bc91edd9c 10-15,774-775,781-783,786-789,792-798
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a6cd02e84eef0c68b9645f843a5a93ae463c9bf",
+  "prompts": {},
+  "sessions": {
+    "s_7a4dbaa4f9f845": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cb76-7481-75a0-8e21-3e3fe913a629",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

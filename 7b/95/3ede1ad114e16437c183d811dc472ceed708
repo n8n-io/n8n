@@ -1,0 +1,16 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_9b272a633435fb 14231
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.vue
+  h_9b272a633435fb 4,176-179,707-720
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7b953ede1ad114e16437c183d811dc472ceed708",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

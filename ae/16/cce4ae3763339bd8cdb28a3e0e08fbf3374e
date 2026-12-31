@@ -1,0 +1,14 @@
+packages/frontend/editor-ui/src/features/settings/sso/zz.ts
+  h_425f570cc35a09 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae16cce4ae3763339bd8cdb28a3e0e08fbf3374e",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+packages/cli/src/modules/mcp-guard/http-simulator.ts
+  h_8a472ace01776f 128-133
+packages/cli/src/modules/mcp-guard/__tests__/http-simulator.test.ts
+  h_8a472ace01776f 114-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4985a89b5cee2263f20bb3674ac93b47b9ae2628",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

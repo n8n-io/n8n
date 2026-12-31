@@ -1,0 +1,68 @@
+packages/@n8n/api-types/src/dto/index.ts
+  h_9b272a633435fb 997-998,1001,1004-1006,1008,1014,1016-1017,1019-1020
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-operations.dto.test.ts
+  h_9b272a633435fb 8,177,191,193,196,231-245
+packages/@n8n/api-types/src/dto/promotions/promotion-common.dto.ts
+  h_9b272a633435fb 50,59
+packages/@n8n/api-types/src/dto/promotions/promotion-operations.dto.ts
+  h_9b272a633435fb 26,64-78,82-107,109-111,193,263-272,274-280,283-309,311-355
+packages/@n8n/backend-services/src/errors/__tests__/rest-error-response.test.ts
+  h_9b272a633435fb 98-118
+packages/@n8n/backend-services/src/errors/rest-error-response.ts
+  h_9b272a633435fb 6,70-72
+packages/@n8n/cli/src/__tests__/client.test.ts
+  h_9b272a633435fb 416-438
+packages/@n8n/cli/src/client.ts
+  h_9b272a633435fb 278-286,401-414,581-584,600,614-622,638-647,656,672-681
+packages/cli/BREAKING-CHANGES.md
+  h_9b272a633435fb 158-172
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  h_9b272a633435fb 360,362,372,389,744,746,837-841,885-886
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  h_9b272a633435fb 981-988,1001,1015-1017,1022,1107,1112,1114-1120,1135,1172,1186,1193,1321,1323,1393,1396-1397,1742-1752
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  h_9b272a633435fb 1562-1563,1586-1587,1632-1633,3976,3983,3988-3989,4019-4020,4023-4024,4319-4323,5062-5063,5149-5150,5516-5530
+packages/cli/src/public-api/v1/controllers/promotions.mapper.ts
+  h_9b272a633435fb 1-59
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  h_9b272a633435fb 2-3,6,18-19,22,54-55,94-95,101-112,677,680,683-687,696-702,735,738,741-745,754-755,762,772,775,777-781,790-791,798,926,931,934-938,946-947,952,964,967,970-974,982-983,990,1000,1003,1006-1010,1018-1019,1026
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyPackage.generated.yml
+  h_9b272a633435fb 8,48,56,66-95,99-120
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyProjectSelection.generated.yml
+  h_9b272a633435fb 8,67,75,85-114,118-139
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyPackage.generated.yml
+  h_9b272a633435fb 8,49,55,65,75-104,108-129
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyProjectSelection.generated.yml
+  h_9b272a633435fb 8,68,74,84,94-123,127-148
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promotePackage.generated.yml
+  h_9b272a633435fb 8,37,40,48,58-79,83-104
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  h_9b272a633435fb 8,54,57,65,75-96,100-121
+packages/cli/src/public-api/v1/openapi-gen/__tests__/generated-spec-drift.test.ts
+  h_9b272a633435fb 4-9,40-65,69-71,73-77
+packages/cli/src/public-api/v1/shared/spec/schemas/appliedResultDto.generated.yml
+  h_9b272a633435fb 1-232
+packages/cli/src/public-api/v1/shared/spec/schemas/promotedResultDto.generated.yml
+  h_9b272a633435fb 1-85
+packages/cli/test/integration/public-api/promotions.test.ts
+  h_9b272a633435fb 1,2181,2198-2202,2987,3281,3295-3302,3331,3395-3403,3511,3545,3559-3566,3598,3659-3667
+packages/modules/promotions/frontend/src/postPromotionOperation.test.ts
+  h_9b272a633435fb 1-35
+packages/modules/promotions/frontend/src/postPromotionOperation.ts
+  h_9b272a633435fb 1-28
+packages/modules/promotions/frontend/src/promotions.api.ts
+  h_9b272a633435fb 19-20,97,110,119
+packages/modules/promotions/frontend/src/promotionsSettings.api.ts
+  h_9b272a633435fb 30-31,230,241,253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7e6a6b9dd146e12c49639fe1e3e8b5f675efb25c",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

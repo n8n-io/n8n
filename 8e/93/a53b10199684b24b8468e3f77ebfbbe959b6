@@ -1,0 +1,46 @@
+packages/@n8n/api-types/src/index.ts
+  h_8a472ace01776f 1313
+packages/@n8n/api-types/src/schemas/__tests__/agent-safe-testing.schema.test.ts
+  h_8a472ace01776f 6,13-25
+packages/@n8n/api-types/src/schemas/agent-safe-testing.schema.ts
+  h_8a472ace01776f 6,9-17
+packages/@n8n/instance-ai/skills/agent-builder/SKILL.md
+  h_8a472ace01776f 218-223
+packages/cli/src/modules/agents/__tests__/agents-builder-tools.service.test.ts
+  h_8a472ace01776f 3470,3472,3474-3476,3478,3492-3497
+packages/cli/src/modules/agents/builder/agents-builder-tools.service.ts
+  h_8a472ace01776f 559-581,1002-1005,1038
+packages/cli/src/modules/agents/simulation/__tests__/safe-testing-flag-gate.test.ts
+  h_8a472ace01776f 33,37-38
+packages/cli/src/modules/agents/simulation/safe-testing-flag-gate.ts
+  h_8a472ace01776f 1,8,17
+packages/cli/src/modules/mcp-guard/FLOW.md
+  h_8a472ace01776f 48,53
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  h_8a472ace01776f 233-236
+packages/frontend/editor-ui/src/experiments/agentTestScenarios/useAgentTestScenariosExperiment.test.ts
+  h_8a472ace01776f 18,22-26,54-57,59,61-64,66-69,71,73-76
+packages/frontend/editor-ui/src/experiments/agentTestScenarios/useAgentTestScenariosExperiment.ts
+  h_8a472ace01776f 17
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  h_8a472ace01776f 56-60
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatSafeTesting.test.ts
+  h_8a472ace01776f 225-226,297-298,342-343,397-398,461-462,518-519
+packages/frontend/editor-ui/src/features/agents/__tests__/useAgentSafeTestingFlag.test.ts
+  h_8a472ace01776f 8-10,13,17,20-29
+packages/frontend/editor-ui/src/features/agents/composables/useAgentSafeTestingFlag.ts
+  h_8a472ace01776f 1,8-9,14
+packages/frontend/editor-ui/src/features/ai/instanceAi/composables/__tests__/useGatewayActionsOffer.test.ts
+  h_8a472ace01776f 258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e93a53b10199684b24b8468e3f77ebfbbe959b6",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

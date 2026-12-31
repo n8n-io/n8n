@@ -1,0 +1,34 @@
+packages/@n8n/instance-ai/src/index.ts
+  h_8a472ace01776f 554-556
+packages/@n8n/instance-ai/src/utils/__tests__/eval-agents.test.ts
+  h_8a472ace01776f 211-220
+packages/@n8n/instance-ai/src/utils/eval-agents.ts
+  h_8a472ace01776f 336-340,356-357,368,415-425
+packages/cli/src/modules/instance-ai/eval/__tests__/mock-utils.test.ts
+  h_8a472ace01776f 5,10-11,39-75
+packages/cli/src/modules/instance-ai/eval/agent-scenario-seed.ts
+  h_8a472ace01776f 3,7-8,36-37,142,156-160
+packages/cli/src/modules/instance-ai/eval/mcp-mock-fetch.ts
+  h_8a472ace01776f 3,7,61-65,195,222-223,225-228,271,278,305-306,308-310,320-328,367,390,398
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 28,169-170,861,1226,1268-1269
+packages/cli/src/modules/instance-ai/eval/mock-utils.ts
+  h_8a472ace01776f 1,4-9,12-13,22-55,69,75-78,91
+packages/cli/src/modules/instance-ai/eval/web-search-mock.ts
+  h_8a472ace01776f 5,52-53,147,155-156
+packages/cli/src/modules/mcp-guard/__tests__/http-simulator.test.ts
+  h_8a472ace01776f 114-119
+packages/cli/src/modules/mcp-guard/http-simulator.ts
+  h_8a472ace01776f 128-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d4e787ce78839a421db3fff378548fc5c3b137d6",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

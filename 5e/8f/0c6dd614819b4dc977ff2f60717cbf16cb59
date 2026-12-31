@@ -1,0 +1,127 @@
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_50d82628558d7e::t_d61ee0fe105735 3,23,44
+packages/@n8n/cli/docs/commands/package.md
+  s_50d82628558d7e::t_011a3a88d1adb1 6,137,167
+packages/@n8n/cli/src/__tests__/promotion-environment-operations.test.ts
+  s_50d82628558d7e::t_1448c053b8d35d 319,782,809
+  s_50d82628558d7e::t_070e252e99a4e2 317,322,780,788,807,816
+packages/@n8n/cli/src/commands/package/import-selection.ts
+  s_50d82628558d7e::t_011a3a88d1adb1 68
+packages/@n8n/cli/src/__tests__/promotion-expected-preview-revision.test.ts
+  s_50d82628558d7e::t_e4d498c5fc5134 17-30
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_50d82628558d7e::t_d61ee0fe105735 91
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_50d82628558d7e::t_d61ee0fe105735 66,152
+packages/@n8n/cli/src/commands/promotion-environment/apply-command.ts
+  s_50d82628558d7e::t_1448c053b8d35d 169
+  s_50d82628558d7e::t_070e252e99a4e2 115,117,164
+packages/@n8n/cli/src/commands/promotion-environment/missing-dependencies.ts
+  s_50d82628558d7e::t_070e252e99a4e2 108-109
+packages/@n8n/cli/src/commands/promotion-environment/apply.ts
+  s_50d82628558d7e::t_011a3a88d1adb1 18
+packages/@n8n/cli/src/__tests__/promotion-confirm-missing-dependencies.test.ts
+  s_50d82628558d7e::t_070e252e99a4e2 63
+packages/@n8n/cli/src/commands/package/import.ts
+  s_50d82628558d7e::t_011a3a88d1adb1 60,69
+packages/@n8n/cli/src/commands/promotion-environment/expected-source.ts
+  s_50d82628558d7e::t_011a3a88d1adb1 30,36,43,50
+packages/@n8n/cli/src/__tests__/promotion-environment-list-changes.test.ts
+  s_50d82628558d7e::t_070e252e99a4e2 139
+packages/@n8n/cli/src/__tests__/promotion-missing-dependencies.test.ts
+  s_50d82628558d7e::t_070e252e99a4e2 72,141,475
+packages/@n8n/cli/docs/commands/promotions.md
+  s_50d82628558d7e::t_e4d498c5fc5134 968-972
+  s_50d82628558d7e::t_011a3a88d1adb1 852-854
+  s_50d82628558d7e::t_070e252e99a4e2 436,800
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/exportPackage.generated.yml
+  s_50d82628558d7e::t_a239bfec687835 6,151
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  s_50d82628558d7e::t_4bb6365173c646 6,18,137
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackageSelection.generated.yml
+  s_50d82628558d7e::t_c6bba7c3b7941f 6,71
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/addProjectToPromotionEnvironment.generated.yml
+  s_50d82628558d7e::t_4635aa554e9654 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyPackage.generated.yml
+  s_50d82628558d7e::t_c47902311643a4 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/applyProjectSelection.generated.yml
+  s_50d82628558d7e::t_7857665c6d97e5 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/connectPromotionCheckout.generated.yml
+  s_50d82628558d7e::t_802097703703f6 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyPackage.generated.yml
+  s_50d82628558d7e::t_738a69e3208ee1 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyProjectSelection.generated.yml
+  s_50d82628558d7e::t_a77da666146e86 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/createPromotionEnvironment.generated.yml
+  s_50d82628558d7e::t_d3ce60a8f73de3 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/createPromotionProvider.generated.yml
+  s_50d82628558d7e::t_74d8f8bc2e88a2 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/deletePromotionEnvironment.generated.yml
+  s_50d82628558d7e::t_28ebd42d64ac52 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/deletePromotionProvider.generated.yml
+  s_50d82628558d7e::t_b7cb2714fae126 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/disconnectPromotionCheckout.generated.yml
+  s_50d82628558d7e::t_c3e18a691f3a95 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChangeDetails.generated.yml
+  s_50d82628558d7e::t_ec65e2508cfe04 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChanges.generated.yml
+  s_50d82628558d7e::t_aec8d8fb520a12 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromoteCheck.generated.yml
+  s_50d82628558d7e::t_6fad5e3b6ad571 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChangeDetails.generated.yml
+  s_50d82628558d7e::t_c20c4ea04f0ef7 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChanges.generated.yml
+  s_50d82628558d7e::t_f6f4dedd901ffd 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironment.generated.yml
+  s_50d82628558d7e::t_8dd81765029cb8 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironmentApplyPackageProjects.generated.yml
+  s_50d82628558d7e::t_62686a37880337 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironmentMissingProjects.generated.yml
+  s_50d82628558d7e::t_7a42350d31ef0b 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironmentProjects.generated.yml
+  s_50d82628558d7e::t_fcd0878d0abe0a 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironments.generated.yml
+  s_50d82628558d7e::t_b544074a919f99 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionProvider.generated.yml
+  s_50d82628558d7e::t_deda9ed7669eca 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionProviderRepositories.generated.yml
+  s_50d82628558d7e::t_33f2ed1af5b8b0 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionProviderRepositoryBranches.generated.yml
+  s_50d82628558d7e::t_376c2177b4dd08 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionProviders.generated.yml
+  s_50d82628558d7e::t_e6158a8ef1e5df 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionReview.generated.yml
+  s_50d82628558d7e::t_64b0758f8c6bfb 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionReviews.generated.yml
+  s_50d82628558d7e::t_f63fce71b4d5aa 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionSettings.generated.yml
+  s_50d82628558d7e::t_2921da9ae42230 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promotePackage.generated.yml
+  s_50d82628558d7e::t_37e42d90435dfe 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  s_50d82628558d7e::t_50aaa1e33dadc1 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/removeProjectFromPromotionEnvironment.generated.yml
+  s_50d82628558d7e::t_1611247b7d3ab0 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionEnvironment.generated.yml
+  s_50d82628558d7e::t_53d7a820fcda14 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionProvider.generated.yml
+  s_50d82628558d7e::t_e49a9e367ae58b 6
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/updatePromotionSettings.generated.yml
+  s_50d82628558d7e::t_cfafba3f87b7af 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e8f0c6dd614819b4dc977ff2f60717cbf16cb59",
+  "prompts": {},
+  "sessions": {
+    "s_50d82628558d7e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c722-888d-7e83-9877-ae78ad07727b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

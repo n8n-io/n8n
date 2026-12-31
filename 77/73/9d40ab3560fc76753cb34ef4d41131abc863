@@ -1,0 +1,182 @@
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 37-39
+packages/@n8n/ai-gym-ts/src/core/gym.ts
+  h_8a472ace01776f 10,23-27,72,231,277-287,314-316
+packages/@n8n/ai-gym-ts/src/core/service.ts
+  h_8a472ace01776f 30-35,60
+packages/@n8n/ai-gym-ts/src/index.ts
+  h_8a472ace01776f 23
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/google-calendar.test.ts
+  h_8a472ace01776f 135-167,501-678
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/model.test.ts
+  h_8a472ace01776f 1,6-8,53-66,71-77
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/events.ts
+  h_8a472ace01776f 21-22,77-79,86-93,224-226,228,233-236,243-244,246,283-291,310-311,368-369,371-372,392-397,399-400,412
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/model.ts
+  h_8a472ace01776f 124-125,127,132,135,137-139,142,144,147-191,194-195,197
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/world.ts
+  h_8a472ace01776f 1,7-8,18-21
+packages/@n8n/ai-gym-ts/src/providers/linear/__tests__/graphql.test.ts
+  h_8a472ace01776f 45-47,178-274,376-378,380,398-473,481-491,509,540
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql-document.ts
+  h_8a472ace01776f 65-70,72,76-77,80-82,218-232
+packages/@n8n/ai-gym-ts/src/providers/linear/graphql.ts
+  h_8a472ace01776f 9,27-28,31,44-47,59,72,159,168,170-193,197-198,200-202,204-212,218-234,236-240,245-256,260,268-269,272,275,277-285,288-289,293-295,311-312,317,347,464-467,482-485,528,591-599,607-610,614-623,630-634,638-653,690-692
+packages/@n8n/ai-gym-ts/src/providers/linear/mcp.ts
+  h_8a472ace01776f 17,21,576
+packages/@n8n/ai-gym-ts/src/providers/linear/world.ts
+  h_8a472ace01776f 264-291
+packages/@n8n/api-types/src/dto/execution-limits/__tests__/execution-limit-status.dto.test.ts
+  h_8a472ace01776f 1-103
+packages/@n8n/api-types/src/dto/execution-limits/execution-limit-status.dto.ts
+  h_8a472ace01776f 1-117
+packages/@n8n/api-types/src/dto/execution-limits/project-execution-limit.dto.ts
+  h_8a472ace01776f 109-120,127
+packages/@n8n/api-types/src/dto/index.ts
+  h_8a472ace01776f 249-258
+packages/@n8n/backend-common/src/modules/module-registry.ts
+  h_8a472ace01776f 288-289
+packages/@n8n/config/src/configs/nodes.config.ts
+  h_8a472ace01776f 25-41,66-79
+packages/@n8n/config/test/config.test.ts
+  h_8a472ace01776f 227,1536-1573
+packages/cli/package.json
+  h_8a472ace01776f 217
+packages/cli/src/__tests__/license-renewal-grace.test.ts
+  h_8a472ace01776f 1-535
+packages/cli/src/__tests__/license.test.ts
+  h_8a472ace01776f 5,569-632,764-780,791-793,821,828-832,845-877,885,901-903,942-944,961-963,1014,1016-1017,1022,1025-1027,1038-1040,1044-1048,1067-1069,1088-1090,1112,1118,1122-1124,1135-1137,1157-1159,1168-1173,1179,1192-1194,1214-1220,1224-1226,1228,1234,1244,1247,1252,1264,1270,1282,1284,1306,1308-1310,1350,1362,1365,1386,1389-1391,1412,1415-1418
+packages/cli/src/__tests__/load-nodes-and-credentials.test.ts
+  h_8a472ace01776f 1449-1494
+packages/cli/src/__tests__/node-types.soft-exclude.test.ts
+  h_8a472ace01776f 4,8,18,22-24,30,32-33,37-58,61-68,106-242
+packages/cli/src/__tests__/utils.test.ts
+  h_8a472ace01776f 12,469-496
+packages/cli/src/commands/__tests__/start.test.ts
+  h_8a472ace01776f 605,725,728-734,761,770
+packages/cli/src/commands/start.ts
+  h_8a472ace01776f 421-423,432
+packages/cli/src/controllers/node-types.controller.ts
+  h_8a472ace01776f 11
+packages/cli/src/license.ts
+  h_8a472ace01776f 55,60-63,71,108-110,169-170,172,180,194-199,211-212,345-352,357,368-376,378-396,398-401,406-407,410-415,418-451,453-454,456-459,461-462,464,467,474-500,505-506,509,513,547-548,567,572-574,582-592,594-600,609-618,658-661
+packages/cli/src/load-nodes-and-credentials.ts
+  h_8a472ace01776f 725-726,735-736
+packages/cli/src/metrics/__tests__/prometheus-metrics.service.test.ts
+  h_8a472ace01776f 19-20,30-36,77-79,83,92-95,98-104,107-108,113,121,124,132,142-146,194,202-204
+packages/cli/src/metrics/prometheus/__tests__/db-pool-metrics-exposition.test.ts
+  h_8a472ace01776f 15,73-77
+packages/cli/src/metrics/prometheus/built-in-collectors.ts
+  h_8a472ace01776f 1-59
+packages/cli/src/metrics/prometheus/prometheus.service.ts
+  h_8a472ace01776f 8,37-39
+packages/cli/src/modules/agents/__tests__/agent-execution-orchestrator.service.test.ts
+  h_8a472ace01776f 2762-2787
+packages/cli/src/modules/agents/__tests__/agent-test-run.service.test.ts
+  h_8a472ace01776f 892-932
+packages/cli/src/modules/agents/agent-execution-orchestrator.service.ts
+  h_8a472ace01776f 1688,1875,2685-2697
+packages/cli/src/modules/agents/agent-test-run.service.ts
+  h_8a472ace01776f 44,530-536,543-545,548,554,556-561,563-564,570,580-587
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 1078-1081,1277-1278,1310-1407
+packages/cli/src/modules/agents/simulation/__tests__/gym-world-save-restore.test.ts
+  h_8a472ace01776f 3,136-179,361-364
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.service.test.ts
+  h_8a472ace01776f 184-339
+packages/cli/src/modules/agents/simulation/__tests__/simulation-session.test.ts
+  h_8a472ace01776f 88-116
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.suite.ts
+  h_8a472ace01776f 633-636,1608-1621
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 11-12,53,75,213,218,224,251,306-309,386,391,489,716-719,723,761,764-770,774-790
+packages/cli/src/modules/agents/simulation/gym/ts-ai-gym.ts
+  h_8a472ace01776f 6,168-169
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  h_8a472ace01776f 10,72-73,241-269,272,403-410,425-431,607-618,717,720-730,747,787,811,815-821,1448-1450,1503-1504
+packages/cli/src/modules/agents/simulation/simulation-session.ts
+  h_8a472ace01776f 191-194,261-280,598,600-601
+packages/cli/src/modules/agents/simulation/tool-simulation.contracts.ts
+  h_8a472ace01776f 84-88
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 91-109
+packages/cli/src/modules/instance-ai/eval/agent-scenario-seed.ts
+  h_8a472ace01776f 34-35,141-144,153
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 94,100-109,382-383
+packages/cli/src/node-soft-exclude/__tests__/node-soft-exclude.service.test.ts
+  h_8a472ace01776f 32-35,138,186-319,323,335,343,354,362,375
+packages/cli/src/node-soft-exclude/node-soft-exclude.service.ts
+  h_8a472ace01776f 8-9,15,59-92,103-104,115-129,133-230,363-370,372-373,375-378
+packages/cli/src/node-soft-exclude/node-soft-exclude.types.ts
+  h_8a472ace01776f 27-29
+packages/cli/src/node-types.ts
+  h_8a472ace01776f 16,27-29,31-32,36,56-59,61,65,74-103,138-145,201,207,222,226-227,230,254,358-361
+packages/cli/src/public-api/v1/controllers/__tests__/execution-limits.public.controller.test.ts
+  h_8a472ace01776f 37,40,42,59-67,74-79,156-164
+packages/cli/src/public-api/v1/controllers/execution-limits.public.controller.ts
+  h_8a472ace01776f 5-6,9-10,20,22-23,61-65,67,73-82,144-160,187-211,232-251
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/getInstanceExecutionLimitStatus.generated.yml
+  h_8a472ace01776f 1-63
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/getProjectExecutionLimitStatus.generated.yml
+  h_8a472ace01776f 1-99
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/listProjectExecutionLimitStatus.generated.yml
+  h_8a472ace01776f 1-102
+packages/cli/src/public-api/v1/openapi.decorator-routes.generated.yml
+  h_8a472ace01776f 222-224,228-230,234-236
+packages/cli/src/utils.ts
+  h_8a472ace01776f 32-51
+packages/cli/src/utils/shared-work.ts
+  h_8a472ace01776f 1-61
+packages/cli/src/workflows/deprecated-nodes-validation.service.ts
+  h_8a472ace01776f 130,174-177,195-197
+packages/cli/test/integration/execution-limits.controller.test.ts
+  h_8a472ace01776f 935-940,978-1111,1157-1162,1181-1184,1190-1195,1239
+packages/cli/test/integration/public-api/execution-limits.test.ts
+  h_8a472ace01776f 44-83,621-966
+packages/frontend/@n8n/frontend-module-sdk/src/types/capability.ts
+  h_8a472ace01776f 318
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 2512,3880-3881,12934
+packages/frontend/editor-ui/src/app/capabilities.manifest.test.ts
+  h_8a472ace01776f 558
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentFilesPanel.test.ts
+  h_8a472ace01776f 64
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentKnowledgeFileModal.test.ts
+  h_8a472ace01776f 12-15,24-26,31,34,39,52,74,80-82
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentKnowledgeFileViewerModal.test.ts
+  h_8a472ace01776f 39-45
+packages/frontend/editor-ui/src/features/agents/components/AgentFilesPanel.vue
+  h_8a472ace01776f 22,121,125
+packages/frontend/editor-ui/src/features/agents/components/AgentKnowledgeFileModal.vue
+  h_8a472ace01776f 14,16,22-23,30,61,64,141-147,149-184,234-240
+packages/frontend/editor-ui/src/features/agents/utils/knowledgeFile.test.ts
+  h_8a472ace01776f 1-5,32-42
+packages/frontend/editor-ui/src/features/agents/utils/knowledgeFile.ts
+  h_8a472ace01776f 2,29-44
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionHelpers.test.ts
+  h_8a472ace01776f 3,26,38,58-69
+packages/frontend/editor-ui/src/features/execution/executions/composables/useExecutionHelpers.ts
+  h_8a472ace01776f 29
+packages/frontend/editor-ui/src/features/ndv/settings/components/NodeVersionPicker.test.ts
+  h_8a472ace01776f 8-9,238-240,264
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policies.controller.test.ts
+  h_8a472ace01776f 14-16
+packages/modules/execution-limits/backend/src/execution-limit-policies.controller.ts
+  h_8a472ace01776f 2,6,10,29,36-39,128-184
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  h_8a472ace01776f 230,233,237
+pnpm-lock.yaml
+  h_8a472ace01776f 5555-5556,14682-14683,30992
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77739d40ab3560fc76753cb34ef4d41131abc863",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/cli/src/modules/promotions.ee/promotions-git.service.ts
+  h_9b272a633435fb 1237,1253
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.integration.test.ts
+  h_9b272a633435fb 9,82,131
+packages/cli/src/modules/promotions.ee/__tests__/promotions-git.service.test.ts
+  h_9b272a633435fb 300-305,337-342
+packages/cli/test/shared/self-signed-git-server.ts
+  h_9b272a633435fb 7,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab5488740824d8d038db9f01646a215a4014be4b",
+  "prompts": {},
+  "humans": {
+    "h_9b272a633435fb": {
+      "author": "Irénée <irenee.ajeneza@n8n.io>"
+    }
+  }
+}

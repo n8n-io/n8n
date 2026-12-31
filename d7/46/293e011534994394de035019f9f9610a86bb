@@ -1,0 +1,16 @@
+packages/frontend/editor-ui/src/features/loose.ts
+  h_425f570cc35a09 1
+packages/frontend/editor-ui/src/features/settings/loose.ts
+  h_425f570cc35a09 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d746293e011534994394de035019f9f9610a86bb",
+  "prompts": {},
+  "humans": {
+    "h_425f570cc35a09": {
+      "author": "alex <alex@n8n.io>"
+    }
+  }
+}

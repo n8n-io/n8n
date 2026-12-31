@@ -1,0 +1,14 @@
+packages/modules/code-sandbox/backend/package.json
+  h_8fb27e0cdf6d1e 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7c158b5cef64dcf87f15dbcc340e0df2454e20ba",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
