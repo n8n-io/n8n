@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-type-availability-policies",
-  "version": "0.11.18",
+  "version": "0.11.19",
   "type": "module",
   "main": "src/index.ts",
   "exports": {
