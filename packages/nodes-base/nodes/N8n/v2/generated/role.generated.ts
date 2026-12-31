@@ -420,7 +420,8 @@ export const properties: INodeProperties[] = [
 		routing: {
 			send: {
 				type: "body",
-				property: "description"
+				property: "description",
+				value: "={{ $value || null }}"
 			}
 		},
 		displayOptions: {

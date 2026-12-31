@@ -126,6 +126,10 @@ export const properties: INodeProperties[] = [
 				value: "settingsSsoSaml"
 			},
 			{
+				name: "Skill",
+				value: "skill"
+			},
+			{
 				name: "Source Control",
 				value: "sourceControl"
 			},

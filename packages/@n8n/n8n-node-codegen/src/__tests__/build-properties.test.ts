@@ -199,6 +199,33 @@ describe('buildProperties', () => {
 		});
 	});
 
+	it('should send null for an empty required nullable string field, and the value for an optional one', () => {
+		const properties = build(
+			row('updateSkill', {
+				method: 'PUT',
+				parameters: [
+					parameter('projectId', {
+						location: 'body',
+						required: true,
+						schema: { type: 'string', nullable: true },
+					}),
+					parameter('description', {
+						location: 'body',
+						schema: { type: 'string', nullable: true },
+					}),
+				],
+			}),
+		);
+
+		expect(named(properties, 'projectId')?.routing).toEqual({
+			send: { type: 'body', property: 'projectId', value: '={{ $value || null }}' },
+		});
+		const options = named(properties, 'options')?.options as INodeProperties[];
+		expect(named(options, 'description')?.routing).toEqual({
+			send: { type: 'body', property: 'description' },
+		});
+	});
+
 	it('should send a header field in Options as a request header with the header name', () => {
 		const properties = build(
 			row('createWorkflow', {

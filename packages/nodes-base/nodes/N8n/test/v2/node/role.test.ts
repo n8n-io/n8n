@@ -58,7 +58,7 @@ describe('N8nV2 role operations', () => {
 
 	harness.setupTest(
 		testData(
-			'should send the chosen scopes as a list and an empty description that removes the current one',
+			'should send the chosen scopes as a list and a null description when Description is empty',
 			{
 				resource: 'role',
 				operation: 'updateRole',
@@ -73,7 +73,7 @@ describe('N8nV2 role operations', () => {
 					path: '/roles/project%3Areviewer-1a2b3c',
 					requestBody: {
 						displayName: 'Reviewer',
-						description: '',
+						description: null,
 						scopes: ['workflow:read', 'execution:read'],
 					},
 					statusCode: 200,

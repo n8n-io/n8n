@@ -118,6 +118,12 @@ const communityPackageField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const skillFields: Fields = {
+	scope: { default: 'instance' },
+	instructions: { typeOptions: { rows: 4 } },
+	references: { hint: 'For example [{"path": "notes.md", "content": "..."}]' },
+};
+
 const customFieldsExclude = 'Custom fields are behind a feature flag; node support comes later';
 
 const roleField = (typeOptions: INodeProperties['typeOptions']): Partial<INodeProperties> => ({
@@ -570,11 +576,17 @@ export const overrides = {
 		},
 	},
 
-	createSkill: { exclude: 'Not reviewed yet' },
-	deleteSkill: { exclude: 'Not reviewed yet' },
-	getSkill: { exclude: 'Not reviewed yet' },
-	listSkills: { exclude: 'Not reviewed yet' },
-	updateSkill: { exclude: 'Not reviewed yet' },
+	createSkill: { fields: skillFields },
+	listSkills: { default: true },
+	updateSkill: {
+		fields: {
+			...skillFields,
+			projectId: { required: false, hint: 'Leave empty for an instance skill' },
+			skillHash: {
+				hint: 'Use the Skill Hash from Retrieve a Skill. If the skill changed since then, the update fails.',
+			},
+		},
+	},
 
 	getSourceControlStatus: {
 		default: true,

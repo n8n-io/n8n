@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the skill.
+    description: The ID of the skill
     name: skillId
     in: path
 responses:
