@@ -433,6 +433,8 @@ describe('Linear GraphQL API', () => {
 		['{ constructor { nodes { id } } }', undefined, 400, 'Cannot query field on type Query'],
 		['{ toString { nodes { id } } }', undefined, 400, 'Cannot query field on type Query'],
 		['mutation { nope }', undefined, 400, 'Cannot query field on type Mutation'],
+		['{ attachmentCreate { success } }', undefined, 400, 'Cannot query field on type Query'],
+		['mutation { document { id } }', undefined, 400, 'Cannot query field on type Mutation'],
 		['subscription { x }', undefined, 400, 'Failed to parse GraphQL document'],
 	])('answers %s %j with %i %s', async (query, variables, status, message) => {
 		const reply = await gql(query, variables);
@@ -467,8 +469,13 @@ describe('Linear GraphQL API', () => {
 		// Get Many issue relations and customer needs, as the node reads them.
 		'{ issueRelations { nodes { id } } }',
 		'{ customerNeeds { nodes { id } } }',
-		// TRUST-1696: Search Issues in version 2 of the Linear node.
 		'{ searchIssues(term: "login") { nodes { id } } }',
+		'{ documents { nodes { id } } }',
+		'mutation { attachmentCreate(input: {issueId: "i", title: "Link", url: "https://example.org"}) { success } }',
+		'mutation { issueLabelUpdate(id: "l1", input: {name: "Bug"}) { success } }',
+		// Linear uses the same field to read a project update and to update a project.
+		'{ projectUpdate(id: "p1") { id } }',
+		'mutation { projectUpdate(id: "p1", input: {name: "App"}) { success } }',
 		'mutation { issueArchive(id: "ENG-1") { success } }',
 	])('answers 501 for a field of Linear that it does not serve: %s', async (query) => {
 		expect((await gql(query))?.statusCode).toBe(501);
