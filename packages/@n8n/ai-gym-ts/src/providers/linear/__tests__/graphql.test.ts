@@ -467,6 +467,8 @@ describe('Linear GraphQL API', () => {
 		// Get Many issue relations and customer needs, as the node reads them.
 		'{ issueRelations { nodes { id } } }',
 		'{ customerNeeds { nodes { id } } }',
+		// TRUST-1696: Search Issues in version 2 of the Linear node.
+		'{ searchIssues(term: "login") { nodes { id } } }',
 		'mutation { issueArchive(id: "ENG-1") { success } }',
 	])('answers 501 for a field of Linear that it does not serve: %s', async (query) => {
 		expect((await gql(query))?.statusCode).toBe(501);
