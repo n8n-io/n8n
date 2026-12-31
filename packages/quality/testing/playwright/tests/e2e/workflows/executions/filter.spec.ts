@@ -28,13 +28,17 @@ test.describe(
 				await expect(n8n.executions.getFilterForm()).toBeVisible();
 				await expect(n8n.executions.getFilterBadge()).toBeHidden();
 
+				await n8n.executions.getStatusSelectCombobox().click();
+				await expect(n8n.executions.getFilterForm()).toBeVisible();
+
 				const filterRequestPromise = n8n.page.waitForResponse(
 					(response) =>
 						response.url().includes('/rest/executions?filter=') && response.url().includes('error'),
 				);
-				await n8n.executions.selectFilterStatus('Error');
+				await n8n.executions.getStatusOption('Error').click();
 				await filterRequestPromise;
 
+				await expect(n8n.executions.getFilterForm()).toBeVisible();
 				await expect(n8n.executions.getFilterBadge()).toBeVisible();
 				await expect(n8n.executions.getFailedExecutionItems()).toHaveCount(2);
 				await expect(n8n.executions.getSuccessfulExecutionItems()).toHaveCount(0);

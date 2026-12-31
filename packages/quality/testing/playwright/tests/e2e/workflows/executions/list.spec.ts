@@ -1,66 +1,8 @@
 import flatted from 'flatted';
+import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../../fixtures/base';
 import executionOutOfMemoryResponse from '../../../../fixtures/execution-out-of-memory-server-response.json';
-
-test.describe(
-	'Executions Filter',
-	{
-		annotation: [{ type: 'owner', description: 'Lifecycle & Governance' }],
-	},
-	() => {
-		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('Test_workflow_4_executions_view.json');
-		});
-
-		// There is flakiness in this test. When the dropdown is opened, at times it appears to automatically close even without user interaction.
-		// Manual timeouts have been added to try to mitigate this, but it still happens.
-		test.fixme(
-			'should keep popover open when selecting from dropdown inside it',
-			async ({ n8n }) => {
-				// Regression test: Element Plus dropdowns are teleported to body, causing
-				// Reka UI's DismissableLayer to detect clicks as "outside" and close the popover.
-				// This test verifies the popover stays open during and after dropdown selection.
-
-				// Create some executions first
-				await n8n.executionsComposer.createExecutions(2);
-
-				// Go to executions tab
-				await n8n.canvas.clickExecutionsTab();
-				await expect(n8n.executions.getExecutionItems().first()).toBeVisible();
-
-				// Open filter popover
-				await n8n.executions.openFilter();
-				const filterForm = n8n.executions.getFilterForm();
-				await n8n.page.waitForTimeout(1500);
-				await expect(filterForm).toBeVisible();
-
-				// Click to open the status dropdown
-				await n8n.executions.getStatusSelect().click();
-				// Verify popover is still open while dropdown is open
-				await expect(filterForm).toBeVisible();
-
-				// Set up listener for the filtered executions request
-				const filterRequestPromise = n8n.page.waitForRequest(
-					(request) =>
-						request.url().includes('/rest/executions?filter=') && request.url().includes('success'),
-				);
-
-				await n8n.page.waitForTimeout(500);
-				// Select an option from the dropdown
-				await n8n.executions.getStatusOption('Success').click();
-
-				// Verify the filter request was sent to the backend (confirms selection worked)
-				const filterRequest = await filterRequestPromise;
-				expect(filterRequest.url()).toContain('status');
-				expect(filterRequest.url()).toContain('success');
-
-				// KEY ASSERTION: Verify the popover did NOT close after selecting from dropdown
-				await expect(filterForm).toBeVisible();
-			},
-		);
-	},
-);
 
 const ERROR_MESSAGES = {
 	OUT_OF_MEMORY: 'Workflow did not finish, possible out-of-memory issue',
@@ -69,6 +11,48 @@ const ERROR_MESSAGES = {
 const TRIGGER_NODE_NAME = "On clicking 'execute'";
 
 test.describe('Workflow Executions', () => {
+	test(
+		'should keep workflow name and tags after reloading and editing in Executions',
+		{ annotation: [{ type: 'owner', description: 'Lifecycle & Governance' }] },
+		async ({ n8n, api }) => {
+			const { workflowId, createdWorkflow } = await api.workflows.importWorkflowFromFile(
+				'Test_workflow_4_executions_view.json',
+			);
+			const tag = await api.tags.create(`tag-${nanoid(8)}`);
+			const replacementTag = await api.tags.create(`tag-${nanoid(8)}`);
+			await api.workflows.setTags(workflowId, [tag.id]);
+			const { executionId } = await api.workflows.runManually(workflowId, TRIGGER_NODE_NAME);
+			await api.workflows.waitForExecutionById(executionId);
+
+			await n8n.navigate.toExecution(workflowId, executionId);
+			await expect(n8n.executions.getPreview()).toBeVisible();
+			await n8n.page.reload();
+			await expect(n8n.executions.getPreview()).toBeVisible();
+			await expect(n8n.canvas.getWorkflowName()).toHaveAttribute('title', createdWorkflow.name);
+			await n8n.canvas.openDescriptionAndTagsModal();
+			await expect(n8n.canvas.getTagPills()).toHaveText([tag.name]);
+
+			await n8n.canvas.getTagCloseButton().click();
+			await n8n.canvas.openTagsDropdownInModal();
+			await n8n.canvas.getTagItemInDropdownByName(replacementTag.name).click();
+			await n8n.canvas.saveDescriptionAndTagsModal();
+			const newName = `Renamed ${nanoid(8)}`;
+			await n8n.canvas.setWorkflowName(newName);
+			await n8n.page.keyboard.press('Enter');
+
+			// The executions view saves the name when the user leaves the workflow.
+			await n8n.sideBar.clickHomeButton();
+			await n8n.modal.clickButton(/^Save$/);
+			await expect(n8n.page).toHaveURL(/\/home\/workflows/);
+
+			await n8n.navigate.toExecution(workflowId, executionId);
+			await expect(n8n.executions.getPreview()).toBeVisible();
+			await expect(n8n.canvas.getWorkflowName()).toHaveAttribute('title', newName);
+			await n8n.canvas.openDescriptionAndTagsModal();
+			await expect(n8n.canvas.getTagPills()).toHaveText([replacementTag.name]);
+		},
+	);
+
 	test.describe('when workflow is saved', () => {
 		let workflowId: string;
 
@@ -198,16 +182,6 @@ test.describe('Workflow Executions', () => {
 				.getErrorNotificationsInPreview()
 				.filter({ hasText: ERROR_MESSAGES.OUT_OF_MEMORY });
 			await expect(errorNotification.first()).toBeVisible();
-		});
-
-		test.fixme(
-			'should show workflow data in executions tab after hard reload and modify name and tags',
-			async () => {
-				// TODO: Migrate from Cypress
-			},
-		);
-		test.fixme('should load items and auto scroll after filter change', async () => {
-			// TODO: This should be a component test
 		});
 
 		test('should redirect back to editor after seeing a couple of execution using browser back button', async ({

@@ -189,9 +189,4 @@ export class ExecutionsPage extends BasePage {
 	async resetFilter(): Promise<void> {
 		await this.getFilterResetButton().click();
 	}
-
-	async selectFilterStatus(status: string): Promise<void> {
-		await this.getStatusSelectCombobox().click();
-		await this.getVisiblePopoverOption(status).click();
-	}
 }
