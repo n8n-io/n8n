@@ -1,0 +1,31 @@
+packages/nodes-base/nodes/N8n/test/v2/node/skill.test.ts
+  s_d7933e09a7b499::t_624ec5aaf5c492 1-59
+packages/@n8n/api-types/src/agents/skills.schema.ts
+  s_d7933e09a7b499::t_df2284d0e131ad 364-368
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_d7933e09a7b499::t_e18356ce6bce13 27
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_d7933e09a7b499::t_f03bf9d55a7e3a 95,119-123
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_d7933e09a7b499::t_d177f475e960f0 202-228
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_d7933e09a7b499::t_b8a66913b6fe5f 121-126,493,495-497,499-503
+  s_d7933e09a7b499::t_fa87009c4b5e6f 494
+  s_d7933e09a7b499::t_f03bf9d55a7e3a 498
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f9ff569118ada3ae9afd406f43010ba3e2a781ef",
+  "prompts": {},
+  "sessions": {
+    "s_d7933e09a7b499": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2ec0cda3-b97e-4432-bf9d-e39f0327f251",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
