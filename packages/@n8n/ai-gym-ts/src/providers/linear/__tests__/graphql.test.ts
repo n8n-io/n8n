@@ -282,6 +282,59 @@ describe('Linear GraphQL API', () => {
 		expect(bodyOf(read).data?.issue.description).toBe(description);
 	});
 
+	it('saves issue text at the byte limits on create and update', async () => {
+		const title = 'é'.repeat(256);
+		const description = 'é'.repeat(8192);
+		const created = await gql(CREATE, { teamId: await teamId(), title, description });
+		expect(bodyOf(created).data?.issueCreate.issue).toMatchObject({ title, description });
+
+		const input = { title: 'a'.repeat(512), description: 'b'.repeat(16_384) };
+		const updated = await gql(UPDATE_V2, { id: 'ENG-1', input });
+		expect(bodyOf(updated).data?.issueUpdate.success).toBe(true);
+		const read = await gql('{ issue(id: "ENG-1") { title description } }');
+		expect(bodyOf(read).data?.issue).toMatchObject(input);
+	});
+
+	it.each([
+		['title', 512],
+		['description', 16_384],
+	] as const)(
+		'rejects an oversized %s without creating or changing an issue',
+		async (field, limit) => {
+			const input = { title: 'New', description: 'New', [field]: 'é'.repeat(limit / 2) + 'x' };
+			const error = {
+				message: `${field} is too long (${limit} bytes at most)`,
+				extensions: { code: 'BAD_USER_INPUT' },
+			};
+			const team = await teamId();
+			const created = await gql(CREATE, { teamId: team, ...input });
+			expect(bodyOf(created).errors?.[0]).toMatchObject(error);
+			expect((await tenant.state('linear')).issues).toEqual([]);
+
+			await gql(CREATE, { teamId: team, title: 'Old', description: 'Old' });
+			const updated = await gql(UPDATE_V2, { id: 'ENG-1', input });
+			expect(bodyOf(updated).errors?.[0]).toMatchObject(error);
+			const read = await gql('{ issue(id: "ENG-1") { title description } }');
+			expect(bodyOf(read).data?.issue).toMatchObject({ title: 'Old', description: 'Old' });
+		},
+	);
+
+	it('saves an inline comment at the byte limit and rejects one extra byte', async () => {
+		await gql(CREATE, { teamId: await teamId(), title: 'Discuss' });
+		const body = 'é'.repeat(8192);
+		const created = await gql(
+			`mutation { commentCreate(input: { issueId: "ENG-1", body: "${body}" }) { success } }`,
+		);
+		expect(bodyOf(created).data?.commentCreate.success).toBe(true);
+
+		const refused = await gql(COMMENT, { issueId: 'ENG-1', body: body + 'x' });
+		expect(bodyOf(refused).errors?.[0]).toMatchObject({
+			message: 'body is too long (16384 bytes at most)',
+			extensions: { code: 'BAD_USER_INPUT' },
+		});
+		expect((await tenant.state('linear')).comments).toMatchObject([{ body }]);
+	});
+
 	it('creates, reads, updates, lists, comments on and deletes an issue as the node does', async () => {
 		const created = await gql(CREATE, {
 			title: 'Fix login',
