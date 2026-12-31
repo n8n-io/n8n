@@ -27,6 +27,7 @@ packages/@n8n/cli/src/__tests__/promotion-command-wiring.test.ts
   s_436d9f6bbf08ff::t_e5b05054298b14 2,4,24-25,29-32,34-35,37-38,41-121,142-143,149-150,152-165,168,170,202-214,218
 packages/@n8n/cli/src/__tests__/promotion-confirm-missing-dependencies.test.ts
   s_436d9f6bbf08ff::t_fd62a4a27d423b 482,497-515,535-536,538-540,565-566,568-581,584-595,597-600,603-617,619-621,624-625,627-629,631-644,646-652,655-657,659-660,662-664,666-674,676-687,689-695,698-711,713-716,719-721,723-725,728-736,738-742,745-752,754-763,765-769,771-774,776-780
+  s_2736508dcf635d::t_011d39475e853a 675
 packages/@n8n/cli/src/__tests__/promotion-environment-add-project.test.ts
   s_436d9f6bbf08ff::t_fb5b10b25cab64 28-32,34,38,46-49,53
 packages/@n8n/cli/src/__tests__/promotion-environment-leave-warnings.test.ts
