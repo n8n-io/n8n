@@ -37,6 +37,7 @@ import { Telemetry } from '@/telemetry';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 
 import { saveCredential } from '../shared/db/credentials';
+import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
@@ -243,6 +244,62 @@ describe('POST /n8n-packages/import-selection', () => {
 			.attach('package', tarBuffer, 'import.n8np');
 
 		expect(response.statusCode).toBe(400);
+	});
+
+	it('identifies the protected workflow when the project role refuses deletion', async () => {
+		const project = await createTeamProject('Target', owner);
+		const protectedWorkflow = await createWorkflow({ name: 'Protected' }, project);
+
+		// Grant the API key delete scope so the request reaches the project permission check.
+		// The project role must cause the 422 response.
+		const member = await createMemberWithApiKey({
+			scopes: ['project:create', 'project:update', 'workflow:import', 'workflow:delete'],
+		});
+		const importOnlyRole = await createCustomRoleWithScopeSlugs(
+			[
+				'project:read',
+				'project:list',
+				'project:update',
+				'workflow:create',
+				'workflow:read',
+				'workflow:update',
+				'workflow:import',
+				'workflow:list',
+				'workflow:publish',
+				'folder:create',
+				'folder:read',
+				'folder:update',
+				'folder:list',
+				'credential:read',
+				'credential:list',
+			],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, importOnlyRole.slug);
+
+		const tarBuffer = await buildProjectPackage(project.id);
+
+		const response = await testServer
+			.publicApiAgentFor(member)
+			.post('/n8n-packages/import-selection')
+			.field('selectedProjectId', project.id)
+			.field('selectedWorkflowIds', JSON.stringify(['WFA']))
+			.field('deletedWorkflowIds', JSON.stringify([protectedWorkflow.id]))
+			.attach('package', tarBuffer, 'import.n8np');
+
+		expect(response.statusCode).toBe(422);
+		expect(response.body).toMatchObject({
+			message: expect.stringContaining('Import blocked'),
+			issues: [
+				expect.objectContaining({
+					type: 'workflow-removal-forbidden',
+					workflowId: protectedWorkflow.id,
+				}),
+			],
+		});
+		expect(
+			await Container.get(WorkflowRepository).findOneByOrFail({ id: protectedWorkflow.id }),
+		).toMatchObject({ isArchived: false });
 	});
 
 	it('fails due to missing API Key', async () => {

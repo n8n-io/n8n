@@ -393,6 +393,9 @@ describe('project shell import', () => {
 			expect((await findWorkflow(kept.id))?.isArchived).toBe(false);
 			// The package's own workflow is matched by sourceWorkflowId, so it is retained.
 			expect((await findWorkflow(packagedWorkflowId))?.isArchived).toBe(false);
+			expect(result.removedFolders).toEqual([]);
+			expect(await findFolder('FA')).toMatchObject({ id: 'FA' });
+			expect((await reconcile('overwrite')).removedWorkflows).toEqual([]);
 		});
 
 		// LIGO-1105

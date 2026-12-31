@@ -933,6 +933,15 @@ describe('promotion-environment apply-selection command', () => {
 		);
 	});
 
+	it('exits 3 without reporting a successful project Apply when the source changed', async () => {
+		const { run, succeed, exit } = runApplySelection(SOURCE_CHANGED_RESULT);
+
+		await run();
+
+		expect(succeed).not.toHaveBeenCalled();
+		expect(exit).toHaveBeenCalledWith(3);
+	});
+
 	it('names the project preview command when the preview changed', async () => {
 		const { run, logToStderr } = runApplySelection(PREVIEW_CHANGED_RESULT);
 

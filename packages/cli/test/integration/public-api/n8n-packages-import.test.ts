@@ -589,6 +589,25 @@ describe('POST /n8n-packages/import', () => {
 			});
 		});
 
+		test('returns 409 with a credential-conflict issue under fail', async () => {
+			const tarBuffer = await differingPackage();
+			const response = await authOwnerAgent
+				.post('/n8n-packages/import')
+				.field('conflictPolicy', 'fail')
+				.field('credentialConflictPolicy', 'fail')
+				.attach('package', tarBuffer, 'import.n8np');
+
+			expect(response.statusCode).toBe(409);
+			expect(response.body.issues).toEqual([
+				expect.objectContaining({
+					type: 'credential-conflict',
+					kind: 'differs',
+					targetId: credential.id,
+				}),
+			]);
+			expect(await stored()).toEqual({ name: 'GitHub', data: { accessToken: 'stored-secret' } });
+		});
+
 		test('returns 403 under overwrite when the API key lacks credential:update', async () => {
 			const limitedOwner = await createOwnerWithApiKey({ scopes: ['workflow:import'] });
 			credential = await saveCredential(

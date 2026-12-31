@@ -850,76 +850,87 @@ describe('credentialConflictPolicy=overwrite writes', () => {
 		expect(data).not.toHaveProperty('oauthTokenData');
 	});
 
-	it('leaves a credential owned outside the import unchanged', async () => {
-		const otherProject = await createTeamProject('Other', owner);
-		const credential = await saveOwnedCredential(githubCredentialPayload({ name: 'GitHub' }), {
-			project: otherProject,
-		});
-		await shareCredentialWithProjects(credential, [project]);
+	it.each(['fail', 'overwrite'] as const)(
+		'%s leaves a credential owned outside the import unchanged',
+		async (credentialConflictPolicy) => {
+			const otherProject = await createTeamProject('Other', owner);
+			const credential = await saveOwnedCredential(githubCredentialPayload({ name: 'GitHub' }), {
+				project: otherProject,
+			});
+			await shareCredentialWithProjects(credential, [project]);
 
-		const result = await importPackage({
-			user: owner,
-			projectId: project.id,
-			credentialConflictPolicy: 'overwrite',
-			packageBuffer: await workflowPackage(credential, {
-				name: 'Renamed',
-				data: { accessToken: EXPRESSION },
-			}),
-		});
+			const result = await importPackage({
+				user: owner,
+				projectId: project.id,
+				credentialConflictPolicy,
+				packageBuffer: await workflowPackage(credential, {
+					name: 'Renamed',
+					data: { accessToken: EXPRESSION },
+				}),
+			});
 
-		expect(result.credentials.updated).toEqual([]);
-		expect(result.credentials.matched).toEqual([credential.id]);
-		const stored = await storedCredential(credential.id);
-		expect(stored.credential.name).toBe('GitHub');
-		expect(stored.credential.data).toBe(credential.data);
-	});
+			expect(result.credentials.updated).toEqual([]);
+			expect(result.credentials.matched).toEqual([credential.id]);
+			const stored = await storedCredential(credential.id);
+			expect(stored.credential.name).toBe('GitHub');
+			expect(stored.credential.data).toBe(credential.data);
+		},
+	);
 
-	it('leaves a global credential owned outside the import unchanged, also for its owner', async () => {
-		const credential = await saveCredential(
-			githubCredentialPayload({ name: 'Global GitHub', isGlobal: true }),
-			{ user: owner, role: 'credential:owner' },
-		);
+	it.each(['fail', 'overwrite'] as const)(
+		'%s leaves a global credential owned outside the import unchanged, also for its owner',
+		async (credentialConflictPolicy) => {
+			const credential = await saveCredential(
+				githubCredentialPayload({ name: 'Global GitHub', isGlobal: true }),
+				{ user: owner, role: 'credential:owner' },
+			);
 
-		const result = await importPackage({
-			user: owner,
-			projectId: project.id,
-			credentialConflictPolicy: 'overwrite',
-			packageBuffer: await workflowPackage(credential, {
-				name: 'Renamed',
-				data: { accessToken: EXPRESSION },
-			}),
-		});
+			const result = await importPackage({
+				user: owner,
+				projectId: project.id,
+				credentialConflictPolicy,
+				packageBuffer: await workflowPackage(credential, {
+					name: 'Renamed',
+					data: { accessToken: EXPRESSION },
+				}),
+			});
 
-		expect(result.credentials.updated).toEqual([]);
-		const stored = await storedCredential(credential.id);
-		expect(stored.credential.name).toBe('Global GitHub');
-		expect(stored.credential.data).toBe(credential.data);
-	});
+			expect(result.credentials.updated).toEqual([]);
+			const stored = await storedCredential(credential.id);
+			expect(stored.credential.name).toBe('Global GitHub');
+			expect(stored.credential.data).toBe(credential.data);
+		},
+	);
 
 	it.each([
-		['managed', { isManaged: true }],
-		['resolvable', { isResolvable: true }],
-	])('leaves a %s credential unchanged', async (_label, flags) => {
-		const credential = await saveOwnedCredential(
-			githubCredentialPayload({ name: 'GitHub', ...flags }),
-			{ project },
-		);
+		['managed', { isManaged: true }, 'overwrite'],
+		['managed', { isManaged: true }, 'fail'],
+		['resolvable', { isResolvable: true }, 'overwrite'],
+		['resolvable', { isResolvable: true }, 'fail'],
+	] as const)(
+		'leaves a %s credential unchanged (%o, %s)',
+		async (_label, flags, credentialConflictPolicy) => {
+			const credential = await saveOwnedCredential(
+				githubCredentialPayload({ name: 'GitHub', ...flags }),
+				{ project },
+			);
 
-		const result = await importPackage({
-			user: owner,
-			projectId: project.id,
-			credentialConflictPolicy: 'overwrite',
-			packageBuffer: await workflowPackage(credential, {
-				name: 'Renamed',
-				data: { accessToken: EXPRESSION },
-			}),
-		});
+			const result = await importPackage({
+				user: owner,
+				projectId: project.id,
+				credentialConflictPolicy,
+				packageBuffer: await workflowPackage(credential, {
+					name: 'Renamed',
+					data: { accessToken: EXPRESSION },
+				}),
+			});
 
-		expect(result.credentials.updated).toEqual([]);
-		const stored = await storedCredential(credential.id);
-		expect(stored.credential.name).toBe('GitHub');
-		expect(stored.credential.data).toBe(credential.data);
-	});
+			expect(result.credentials.updated).toEqual([]);
+			const stored = await storedCredential(credential.id);
+			expect(stored.credential.name).toBe('GitHub');
+			expect(stored.credential.data).toBe(credential.data);
+		},
+	);
 
 	it('writes a credential used in two projects of a project package once', async () => {
 		const secondProject = await createTeamProject('Second', owner);

@@ -312,6 +312,27 @@ it.each(['latest', 'published-strict'] as const)(
 	},
 );
 
+it('refuses to write an Agent when a pinned Skill has no exported snapshot', async () => {
+	await setConfig(parent, {});
+	const writer = new CapturingWriter();
+	const selection = await exporter.prepare({ user: owner, writer, agentIds: [parent.id] });
+	const config = selection.agents[0].content.config!;
+	const versionId = '0b5f3c1e-7d2a-4c9b-8e61-2f4a9d3c7b10';
+	config.skills = [{ type: 'skill', id: 'guide', versionId }];
+	await expect(exporter.write(selection, writer, new Map())).rejects.toThrow(
+		'no exported Skill snapshot',
+	);
+	expect(writer.files).toEqual([]);
+
+	const snapshotId = '6a1d8e42-93cf-4b07-a5d2-c8e1f0b49a37';
+	await exporter.write(selection, writer, new Map([[versionId, snapshotId]]));
+	const saved = serializedAgentSchema.parse(
+		JSON.parse(writer.files.find(({ path }) => path.endsWith('/agent.json'))!.content),
+	);
+	expect(saved.config?.skills).toEqual([{ type: 'skill', id: 'guide', versionId: snapshotId }]);
+	expect(config.skills).toEqual([{ type: 'skill', id: 'guide', versionId }]);
+});
+
 it('writes and resolves the prepared snapshot when the draft changes during export', async () => {
 	await setConfig(parent, {
 		tools: [{ type: 'workflow', workflowId: 'selected-workflow', workflow: 'Selected' }],
@@ -528,6 +549,20 @@ it('exports folder ancestors once for Agents that share a folder', async () => {
 			}),
 		]),
 	);
+});
+
+it('exports an archived Agent selected by ID with its folder ancestors', async () => {
+	const folder = await createFolder(project, { name: 'Support', resourceType: 'agent' });
+	await repository.update(parent.id, { parentFolderId: folder.id, isArchived: true });
+
+	const result = await exportSelection({
+		user: owner,
+		writer: new CapturingWriter(),
+		agentIds: [parent.id],
+	});
+
+	expect(result.agentIds).toEqual([parent.id]);
+	expect(result.folderEntries?.map(({ id }) => id)).toEqual([folder.id]);
 });
 
 it.each([undefined, true])(

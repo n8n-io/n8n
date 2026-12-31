@@ -56,7 +56,7 @@ async function records() {
 	]);
 }
 
-it('reports an occupied task ID owned by another Agent', async () => {
+it('reports only the task owned by another Agent when a task shares its Agent ID', async () => {
 	await seedAgent('support_source');
 	await seedAgent('other-agent', otherProject.id);
 	await tasks.save({
@@ -65,7 +65,12 @@ it('reports an occupied task ID owned by another Agent', async () => {
 		...taskBody,
 	});
 	const before = await records();
-	const result = await service.findTaskIdConflicts(sources);
+	const result = await service.findTaskIdConflicts([
+		{
+			sourceAgentId: 'support_source',
+			tasks: { support_source: taskBody, support_source_task: taskBody },
+		},
+	]);
 	expect(result).toEqual([
 		{
 			sourceAgentId: 'support_source',

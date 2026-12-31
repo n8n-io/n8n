@@ -218,6 +218,23 @@ describe('N8nPackageParser.getAgents', () => {
 			'agent.json',
 			changeDescriptor({ inputSchema: [] }),
 		],
+		[
+			'a tool output schema that is not an object',
+			'agent.json',
+			changeDescriptor({ outputSchema: false }),
+		],
+		[
+			'a tool with a non-text instruction',
+			'agent.json',
+			changeDescriptor({ systemInstruction: 42 }),
+		],
+		['a tool with a text suspend flag', 'agent.json', changeDescriptor({ hasSuspend: 'true' })],
+		[
+			'a tool with an array of provider options',
+			'agent.json',
+			changeDescriptor({ providerOptions: [] }),
+		],
+		['runtime state in an Agent', 'agent.json', () => ({ createdAt: '2026-10-01' })],
 		['runtime state in a tool descriptor', 'agent.json', changeDescriptor({ runtimeState: {} })],
 		['a runtime field in a tool', 'agent.json', changeBody('tools', { createdAt: '2026-10-01' })],
 		['an invalid tool ID', 'agent.json', changeBodyId('tools', 'invalid-id')],
@@ -304,6 +321,20 @@ describe('N8nPackageParser.getSkills', () => {
 		['a non-text instruction', { instructions: 42 }],
 		['instructions without text', { instructions: '   ' }],
 		['a reference outside the skill', { references: [{ path: '../guide.md', content: 'Guide' }] }],
+		[
+			'invalid binary content',
+			{ references: [{ path: 'assets/icon.png', content: 'not base64', isBinary: true }] },
+		],
+		['binary data in a text file', { references: [{ path: 'guide.md', content: 'a\0b' }] }],
+		[
+			'duplicate references',
+			{
+				references: [
+					{ path: 'guide.md', content: 'First' },
+					{ path: 'guide.md', content: 'Second' },
+				],
+			},
+		],
 		['allowed tools', { allowedTools: ['lookup'] }],
 		['a runtime field', { createdAt: '2026-10-01' }],
 	])('rejects a skill body with %s', async (_case, fields) => {

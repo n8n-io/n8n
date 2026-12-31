@@ -341,6 +341,8 @@ describe('close', () => {
 		['changes are requested', { reviewState: 'changes_requested' as const }],
 		['the merge request has conflicts', { hasConflicts: true }],
 		['GitLab is unreachable', { remoteError: 'unreachable' as const }],
+		['GitLab cannot find the merge request', { remoteError: 'not_found' as const }],
+		['the GitLab settings fail', { remoteError: 'auth' as const }],
 	])('keeps Close enabled when %s', async (_case, props) => {
 		const { getByTestId } = renderComponent({ props: { item: item(props), onItemChange } });
 
@@ -374,8 +376,11 @@ describe('issues tab', () => {
 		onTestFinished(() => componentRegistry.unregister('promotion-issues'));
 	});
 
-	it('shows no Issues tab when the review has no issues', async () => {
-		shownChanges = { status: 'ready', headCommitSha, issueCount: 0 };
+	it.each([
+		['reports no issue count', { status: 'ready', headCommitSha } as const],
+		['has no issues', { status: 'ready', headCommitSha, issueCount: 0 } as const],
+	])('shows no Issues tab when the review %s', async (_case, state) => {
+		shownChanges = state;
 		const { getByTestId, queryByRole, queryByTestId } = renderComponent({
 			props: { item: item(), onItemChange },
 		});

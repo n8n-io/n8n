@@ -135,37 +135,40 @@ describe('VariableExporter', () => {
 	);
 
 	describe('happy path', () => {
-		it('bundles a resolvable global variable and emits a catalog entry plus a requirement', async () => {
-			const deps = makeExporter();
-			const variable = makeVariable({ id: 'var_url' });
-			wireVariables(deps, {
-				all: [variable],
-				workflowProjects: [['wf-1', 'proj-personal']],
-			});
-			const writer = new CapturingWriter();
+		it.each(['https://api.example.com', ''])(
+			'includes the global variable value %j in the archive',
+			async (value) => {
+				const deps = makeExporter();
+				const variable = makeVariable({ id: 'var_url', value });
+				wireVariables(deps, {
+					all: [variable],
+					workflowProjects: [['wf-1', 'proj-personal']],
+				});
+				const writer = new CapturingWriter();
 
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-1', 'API_URL')],
-				writer,
-				includeVariableValues: true,
-			});
+				const result = await deps.exporter.export({
+					user,
+					requirements: [req('wf-1', 'API_URL')],
+					writer,
+					includeVariableValues: true,
+				});
 
-			expect(result.entries).toEqual([
-				{ id: 'var_url', name: 'API_URL', target: 'variables/apiurl-var_url' },
-			]);
-			expect(result.requirements).toEqual([
-				{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
-			]);
-			expect(writer.directories).toEqual(['variables/apiurl-var_url']);
-			expect(writer.files).toHaveLength(1);
-			expect(writer.files[0].path).toBe('variables/apiurl-var_url/variable.json');
-			expect(jsonParse(writer.files[0].content)).toEqual({
-				name: 'API_URL',
-				type: 'string',
-				value: 'https://api.example.com',
-			});
-		});
+				expect(result.entries).toEqual([
+					{ id: 'var_url', name: 'API_URL', target: 'variables/apiurl-var_url' },
+				]);
+				expect(result.requirements).toEqual([
+					{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
+				]);
+				expect(writer.directories).toEqual(['variables/apiurl-var_url']);
+				expect(writer.files).toHaveLength(1);
+				expect(writer.files[0].path).toBe('variables/apiurl-var_url/variable.json');
+				expect(jsonParse(writer.files[0].content)).toEqual({
+					name: 'API_URL',
+					type: 'string',
+					value,
+				});
+			},
+		);
 
 		it('namespaces a project-scoped variable under its project target directory', async () => {
 			const deps = makeExporter();
@@ -361,36 +364,39 @@ describe('VariableExporter', () => {
 			expect(writer.directories).toEqual([]);
 		});
 
-		it('fails a mixed export when unexported-project variables collide at the top level', async () => {
-			const deps = makeExporter();
-			// proj-1 is exported (namespaced). proj-2 and proj-3 are only reached
-			// via loose workflows, so their same-named vars both funnel into the
-			// shared top-level variables/ dir and would suffix-collide there.
-			const variableB = projectVariable('proj-2', { id: 'var_b', value: 'B' });
-			const variableC = projectVariable('proj-3', { id: 'var_c', value: 'C' });
-			wireVariables(deps, {
-				all: [variableB, variableC],
-				workflowProjects: [
-					['wf-b', 'proj-2'],
-					['wf-c', 'proj-3'],
-				],
-			});
-			const writer = new CapturingWriter();
+		it.each([true, false])(
+			'rejects a variable name collision at the package root (include values %s)',
+			async (includeVariableValues) => {
+				const deps = makeExporter();
+				// proj-1 is exported (namespaced). proj-2 and proj-3 are only reached
+				// via loose workflows, so their same-named vars both funnel into the
+				// shared top-level variables/ dir and would suffix-collide there.
+				const variableB = projectVariable('proj-2', { id: 'var_b', value: 'B' });
+				const variableC = projectVariable('proj-3', { id: 'var_c', value: 'C' });
+				wireVariables(deps, {
+					all: [variableB, variableC],
+					workflowProjects: [
+						['wf-b', 'proj-2'],
+						['wf-c', 'proj-3'],
+					],
+				});
+				const writer = new CapturingWriter();
 
-			await expect(
-				deps.exporter.export({
-					user,
-					requirements: [req('wf-b', 'API_URL'), req('wf-c', 'API_URL')],
-					writer,
-					includeVariableValues: true,
-					// A project target exists, but these workflows are outside it.
-					projectTargetsById: new Map([['proj-1', 'projects/p1']]),
-				}),
-			).rejects.toThrow(/would collide in the package/);
+				await expect(
+					deps.exporter.export({
+						user,
+						requirements: [req('wf-b', 'API_URL'), req('wf-c', 'API_URL')],
+						writer,
+						includeVariableValues,
+						// A project target exists, but these workflows are outside it.
+						projectTargetsById: new Map([['proj-1', 'projects/p1']]),
+					}),
+				).rejects.toThrow(/would collide in the package/);
 
-			expect(writer.files).toEqual([]);
-			expect(writer.directories).toEqual([]);
-		});
+				expect(writer.files).toEqual([]);
+				expect(writer.directories).toEqual([]);
+			},
+		);
 	});
 
 	describe('contract-violating row', () => {

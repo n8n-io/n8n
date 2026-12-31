@@ -1642,6 +1642,12 @@ describe('PromotionsGitService (git operations)', () => {
 		const call = async () =>
 			await gitService.findLocalBranchHead({ paths, branchName: 'main', environmentId });
 
+		it('returns undefined when the checkout has no local branch', async () => {
+			mockGit.raw.mockResolvedValueOnce('');
+
+			await expect(call()).resolves.toBeUndefined();
+		});
+
 		it('returns the commit of the local branch', async () => {
 			mockGit.raw.mockResolvedValueOnce('d'.repeat(40) + '\n');
 

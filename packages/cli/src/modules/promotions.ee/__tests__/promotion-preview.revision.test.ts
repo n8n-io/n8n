@@ -38,11 +38,16 @@ describe('previewRevision', () => {
 	});
 
 	it.each([
+		['a missing dependency leaves the list', { missingDependencies: [] }],
 		[
 			'a missing dependency changes its group',
 			{
 				missingDependencies: [{ ...missing, group: 'outside-access' as const, accessible: false }],
 			},
+		],
+		[
+			'a missing dependency names another project',
+			{ missingDependencies: [{ ...missing, project: { id: 'B', name: 'Beta' } }] },
 		],
 		['a warning leaves the list', { warnings: [] }],
 	])('changes when %s', (_case, change) => {

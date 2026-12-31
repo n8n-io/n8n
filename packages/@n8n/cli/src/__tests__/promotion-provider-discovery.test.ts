@@ -101,6 +101,17 @@ describe('promotion-provider discovery commands', () => {
 			expect(second.trim().split(/\s+/).at(-1)).toBe('-');
 		});
 
+		it('prints the repository IDs for --format=id-only', async () => {
+			const { command, lines } = stubRepositories(
+				{ format: 'id-only' },
+				Promise.resolve(REPOSITORIES),
+			);
+
+			await command.run();
+
+			expect(lines).toEqual(['42\n43']);
+		});
+
 		it('fails with the server message for a provider without a Git host API', async () => {
 			const message =
 				'This provider has no Git host API. Use a GitLab provider to list repositories and branches.';

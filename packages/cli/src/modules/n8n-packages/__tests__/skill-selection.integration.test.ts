@@ -1000,6 +1000,70 @@ it.each(['unchanged', 'skip'] as const)(
 	},
 );
 
+it('reports a consumer name conflict added after planning without consumer details', async () => {
+	const skill = packaged('instance', 'instance');
+	await importSkills(await archive([skill]), { skillParentPolicy: 'global' });
+	skill.skill.name = 'Other guide';
+	const plan = await review(owner, [skill]);
+	expect(plan.issues).toEqual([]);
+	const other = await createSkill({ projectId: destination.id, content: { name: 'Other guide' } });
+	const agent = await createAgent({
+		name: 'Private consumer',
+		projectId: destination.id,
+		schema: agentSchema,
+	});
+	await Container.get(AgentSkillRefsService).replaceDraftRefs(
+		agent,
+		[
+			{ type: 'skill', id: skill.id },
+			{ type: 'skill', id: other.id },
+		],
+		{},
+	);
+	const apply = plan.apply();
+	await expect(apply).rejects.toThrow('changed after planning');
+	await expect(apply).rejects.not.toThrow('Private consumer');
+	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ name: content.name, version: 1 });
+});
+
+it('rechecks the destination scope before applying a reviewed plan', async () => {
+	const skill = packaged();
+	await importSkills(await archive([skill]));
+	skill.skill.instructions = 'New instructions';
+	const plan = await review(owner, [skill]);
+	await Container.get(SkillService).moveTrusted(
+		skill.id,
+		{ projectId: null },
+		undefined,
+		{},
+		{ checkedSource: { projectId: destination.id } },
+	);
+	await expect(plan.apply()).rejects.toThrow('changed after planning');
+	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 1 });
+});
+
+it('reports saved changes if refreshing consumers fails', async () => {
+	await importSkills(await archive([packaged()]));
+	const skill = packaged();
+	const follower = await createAgent({ projectId: destination.id, schema: agentSchema });
+	await Container.get(AgentSkillRefsService).replaceDraftRefs(
+		follower,
+		[{ type: 'skill', id: skill.id }],
+		{},
+	);
+	skill.skill.instructions = 'New instructions';
+	vi.spyOn(Container.get(SkillService), 'refreshFollowingAgents').mockRejectedValue(
+		new Error('Refresh failed'),
+	);
+	await expect(importSkills(await archive([skill]))).rejects.toMatchObject({
+		meta: {
+			counts: { skills: { updated: 1 } },
+			skills: [expect.objectContaining({ status: 'updated' })],
+		},
+	});
+	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 2 });
+});
+
 it('detects edits between planning and applying', async () => {
 	await importSkills(await archive([packaged()]));
 	const skill = packaged();

@@ -38,16 +38,22 @@ describe('ExportPackageRequestDto', () => {
 	it.each([
 		{
 			dependencyPolicy: 'reference-only',
+			includeTags: true,
+			includeVariableValues: false,
 			versionPolicy: 'published-strict',
 			credentialExportPolicy: 'no-values',
 		},
 		{
 			dependencyPolicy: 'include-in-package',
+			includeTags: false,
+			includeVariableValues: true,
 			versionPolicy: 'prefer-published',
 			credentialExportPolicy: 'expressions-and-settings',
 		},
 		{
 			dependencyPolicy: 'fail',
+			includeTags: false,
+			includeVariableValues: false,
 			versionPolicy: 'ignore-unpublished',
 			credentialExportPolicy: 'expression-values-only',
 		},
@@ -56,8 +62,6 @@ describe('ExportPackageRequestDto', () => {
 			projectIds: ['project-1'],
 			...policies,
 			includeArchived: true,
-			includeTags: false,
-			includeVariableValues: false,
 		};
 		expect(ExportPackageRequestDto.parse(request)).toEqual(request);
 	});

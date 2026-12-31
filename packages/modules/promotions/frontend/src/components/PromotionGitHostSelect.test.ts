@@ -149,19 +149,24 @@ describe.each(['repository', 'branch'] as const)('filtered %s discovery', (kind)
 			kind === 'repository' ? 'Search or select a repository' : 'Search or select a branch',
 		);
 		expect(requests()[0]).toEqual({ search: undefined, limit: 25 });
-		await user.type(input, 'team');
+		const search = kind === 'repository' ? 'team'.padEnd(256, 'a') : 'team';
+		await user.click(input);
+		await user.paste(search);
 		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
 		expect(requests()).toHaveLength(2);
-		expect(requests()[1]).toEqual({ search: 'team', limit: 25 });
+		expect(requests()[1]).toEqual({ search, limit: 25 });
+		expect(input).not.toHaveAttribute('aria-invalid');
+		expect(screen.getByRole('alert')).toBeVisible();
 		onClick.mockClear();
 		await user.click(screen.getByRole('button', { name: 'Retry' }));
 		await flushPromises();
 		expect(requests()).toHaveLength(3);
-		expect(requests()[2]).toEqual({ search: 'team', limit: 25 });
+		expect(requests()[2]).toEqual({ search, limit: 25 });
 		expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 		expect(onClick).not.toHaveBeenCalled();
 		expect(screen.getByRole('combobox')).toHaveValue('');
-		expect(screen.getByRole('status')).toHaveTextContent('Results for “team”');
+		const hint = /Results for “team.*”/;
+		expect(screen.getByRole('status')).toHaveTextContent(hint);
 		await user.click(screen.getByRole('combobox'));
 		expect(requests()).toHaveLength(3);
 		expect(
@@ -174,7 +179,7 @@ describe.each(['repository', 'branch'] as const)('filtered %s discovery', (kind)
 			[kind === 'repository' ? otherRepository.remoteUrl : 'team/other'],
 		]);
 		expect(emitted('selected')).toEqual(kind === 'repository' ? [[otherRepository]] : undefined);
-		expect(screen.queryByText('Results for “team”')).not.toBeInTheDocument();
+		expect(screen.queryByText(hint)).not.toBeInTheDocument();
 	});
 });
 

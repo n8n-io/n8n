@@ -57,6 +57,7 @@ describe('PromotionEnvironmentLockService', () => {
 		expect(fn).not.toHaveBeenCalled();
 		holder.release();
 		await holder.done;
+		await expect(service.run(ENVIRONMENT_ID, fn)).resolves.toBe('second');
 	});
 
 	it('runs operations on other environments while one environment is locked', async () => {

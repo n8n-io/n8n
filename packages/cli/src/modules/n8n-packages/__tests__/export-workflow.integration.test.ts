@@ -95,6 +95,7 @@ describe('workflow package export', () => {
 			const workflow = await createWorkflow(
 				{
 					name: 'My Workflow',
+					description: 'Syncs orders',
 					nodes: [
 						{
 							id: 'n1',
@@ -125,7 +126,11 @@ describe('workflow package export', () => {
 
 			const target = manifest.workflows![0].target;
 			const serialized = workflowJson(entries, target);
-			expect(serialized).toMatchObject({ id: workflow.id, isArchived: false });
+			expect(serialized).toMatchObject({
+				id: workflow.id,
+				isArchived: false,
+				description: 'Syncs orders',
+			});
 			expect(serialized.nodes).toHaveLength(1);
 			expect(serialized).not.toHaveProperty('versionId');
 			expect(serialized).not.toHaveProperty('publishedVersionId');
@@ -308,7 +313,7 @@ describe('workflow package export', () => {
 			);
 		});
 
-		it('exports error workflow requirements and blocks when the target workflow is missing', async () => {
+		it('requires selection of the error workflow unless references are allowed', async () => {
 			const owner = await createOwner();
 			const project = await createTeamProject('Project A', owner);
 			const errorHandler = await createWorkflow(
@@ -321,19 +326,23 @@ describe('workflow package export', () => {
 				errorWorkflowId: errorHandler.id,
 			});
 
-			await expect(
-				service.exportPackage({ user: owner, workflowIds: [parent.id] }),
-			).rejects.toThrow(PackageExportBlockedError);
-			await expect(
-				service.exportPackage({ user: owner, workflowIds: [parent.id] }),
-			).rejects.toThrow('workflow dependency not included in the package');
-
+			const request = { user: owner, workflowIds: [parent.id] };
+			const blocked = service.exportPackage(request);
+			await expect(blocked).rejects.toThrow(PackageExportBlockedError);
+			await expect(blocked).rejects.toThrow('workflow dependency not included in the package');
+			const external = await service.exportPackage({
+				...request,
+				dependencyPolicy: 'reference-only',
+			});
+			const reference = await readExport(external.stream);
+			expect(reference.manifest.workflows?.map(({ id }) => id)).toEqual([parent.id]);
 			const { stream } = await service.exportPackage({
 				user: owner,
 				workflowIds: [parent.id, errorHandler.id],
 			});
 			const { manifest } = await readExport(stream);
 
+			expect(reference.manifest.requirements).toEqual(manifest.requirements);
 			expect(manifest.requirements).toEqual({
 				workflows: [
 					{
@@ -502,6 +511,54 @@ describe('workflow package export', () => {
 			expect(manifest.credentials).toBeUndefined();
 			expect(manifest.requirements?.credentials).toBeUndefined();
 			expect(entries.some((e) => e.name.includes('credential'))).toBe(false);
+		});
+
+		it('attributes shared credentials only to selected workflows and retains internal references', async () => {
+			const owner = await createOwner();
+			const project = await createTeamProject('Team', owner);
+			const credential = await saveCredential(
+				{ name: 'Shared API', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 'secret' } },
+				{ project, role: 'credential:owner' },
+			);
+			const child = await buildWorkflowReferencingCredential({
+				name: 'Child',
+				project,
+				credential,
+			});
+			const parent = await createWorkflow(
+				{
+					name: 'Parent',
+					nodes: [executeWorkflowNode(child.id), credentialNode(credential)],
+					connections: {},
+				},
+				project,
+			);
+			const reference = {
+				id: child.id,
+				name: child.name,
+				usedBy: [{ kind: 'workflow', id: parent.id }],
+			};
+			const external = await exportReferenceOnly(owner, [parent.id]);
+			expect(external.manifest.requirements?.credentials).toEqual([
+				{
+					id: credential.id,
+					name: credential.name,
+					type: credential.type,
+					usedBy: [{ kind: 'workflow', id: parent.id }],
+				},
+			]);
+			expect(external.manifest.requirements?.workflows).toEqual([reference]);
+			const included = await exportReferenceOnly(owner, [parent.id, child.id]);
+			expect(included.manifest.workflows?.map(({ id }) => id).sort()).toEqual(
+				[parent.id, child.id].sort(),
+			);
+			expect(included.manifest.requirements?.workflows).toEqual([reference]);
+			expect(included.manifest.requirements?.credentials?.[0].usedBy).toEqual(
+				expect.arrayContaining([
+					{ kind: 'workflow', id: parent.id },
+					{ kind: 'workflow', id: child.id },
+				]),
+			);
 		});
 
 		it('omits the name when the referenced workflow is not accessible to the exporting user', async () => {

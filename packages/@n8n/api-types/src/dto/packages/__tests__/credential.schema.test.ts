@@ -2,7 +2,7 @@ import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '../../../schemas/credential-d
 import { serializedCredentialSchema } from '../credential.schema';
 
 describe('serializedCredentialSchema', () => {
-	it('rejects a description over the length limit', () => {
+	it('accepts an empty description or one at the limit and rejects an extra character', () => {
 		const credential = {
 			id: 'cred-1',
 			name: 'GitHub',
@@ -10,6 +10,10 @@ describe('serializedCredentialSchema', () => {
 			description: 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1),
 		};
 
+		const noDescription = { ...credential, description: null };
+		expect(serializedCredentialSchema.parse(noDescription)).toEqual(noDescription);
+		const atLimit = { ...credential, description: 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH) };
+		expect(serializedCredentialSchema.parse(atLimit)).toEqual(atLimit);
 		expect(() => serializedCredentialSchema.parse(credential)).toThrow();
 	});
 

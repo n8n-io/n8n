@@ -4,7 +4,7 @@ import type { Project, User } from '@n8n/db';
 import { FolderRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
-import { ConflictError, ForbiddenError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, UnprocessableRequestError } from '@n8n/errors';
 import { createFolder } from '@test-integration/db/folders';
 import { createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
@@ -15,6 +15,8 @@ import { importPackageRequest } from './fixtures/import-request';
 import type { FolderConflictPolicy } from '../n8n-packages.types';
 import {
 	buildEntityPackageBuffer,
+	credentialRequirementsFromWorkflows,
+	serializedWorkflowWithCredential,
 	serializedFolder,
 	serializedWorkflow,
 } from './fixtures/package-fixtures';
@@ -450,6 +452,33 @@ describe('folder shell import', () => {
 		await expect(
 			importFolders({ user: owner, projectId: project.id, packageBuffer }),
 		).rejects.toThrow(/declares id "real-id" but the manifest lists it as "manifest-id"/);
+	});
+
+	it('leaves no folder or workflow when its required credential is missing', async () => {
+		const nestedWorkflow = serializedWorkflowWithCredential({
+			id: 'WF',
+			name: 'triage',
+			credentialId: 'missing-cred',
+			credentialName: 'Linear',
+		});
+		const packageBuffer = await buildEntityPackageBuffer({
+			folders: [
+				{
+					target: 'folders/in_progress',
+					folder: serializedFolder({ id: 'F1', name: 'in_progress' }),
+				},
+			],
+			workflows: [{ target: 'folders/in_progress/workflows/triage', workflow: nestedWorkflow }],
+			manifestExtras: {
+				requirements: { credentials: credentialRequirementsFromWorkflows([nestedWorkflow]) },
+			},
+		});
+
+		await expect(
+			importFolders({ user: owner, projectId: project.id, packageBuffer }),
+		).rejects.toBeInstanceOf(UnprocessableRequestError);
+		expect(await findFolder('F1')).toBeNull();
+		expect(await findWorkflow('WF')).toBeNull();
 	});
 
 	it('blocks re-importing a matched workflow into a different folder and never re-parents it', async () => {

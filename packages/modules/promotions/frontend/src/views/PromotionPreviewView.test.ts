@@ -1435,6 +1435,7 @@ describe('PromotionPreviewView', () => {
 			expect(tab).toHaveTextContent(/^Issues\s*3$/);
 			await userEvent.click(tab);
 
+			expect(getByTestId('promotion-preview-blockers')).not.toHaveTextContent('Billing');
 			expect(getByTestId('promotion-preview-blockers')).toHaveTextContent(
 				'Issues may stop you from promoting some changes.',
 			);
@@ -1979,6 +1980,7 @@ describe('PromotionPreviewView', () => {
 				});
 
 			// The tab counts the two sections of issues. It does not count the warnings.
+			expect(getByTestId('promotion-preview-blockers')).not.toHaveTextContent('Billing');
 			expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*3$/);
 			expect(headings(getAllByRole)).toEqual([
 				'Needs your action (1)',
@@ -2721,6 +2723,74 @@ describe('PromotionPreviewView', () => {
 				);
 			});
 
+			it('should group both credentials that need sharing under Needs your action', async () => {
+				const access = {
+					...credential,
+					code: 'access-required' as const,
+					sourceId: 'c2',
+					name: 'Currency API',
+					consumers: consumers('w3'),
+				};
+				const { getAllByRole, getAllByTestId, getByRole, getByTestId } = await renderIssues(
+					{
+						accessRequirements: [access],
+						missingDependencies: [
+							{ ...repeatedBinding(access), reason: 'not-shared' },
+							unsharedCredential,
+							{ ...unreachableWorkflow, consumers: consumers('w4') },
+						],
+					},
+					'workflow:w4',
+				);
+
+				// Each row of "Needs your action" stops the Apply. No row of "Outside your access" does.
+				expect(getByRole('tab', { name: /Issues/ })).toHaveTextContent(/^Issues\s*3$/);
+				expect(headings(getAllByRole)).toEqual([
+					'Needs your action (2)',
+					'Outside your access (1)',
+				]);
+				const needsAction = section(getAllByTestId, 'Needs your action (2)');
+				expect(cells(needsAction.getByRole('row', { name: /Currency API/ }))[3]).toBe('No access');
+				expect(cells(needsAction.getByRole('row', { name: /Stripe/ }))[3]).toBe('No access');
+				expect(needsAction.queryByRole('button', { name: /Add/ })).not.toBeInTheDocument();
+				expect(
+					needsAction.queryByText(
+						'Create these dependencies or use a placeholder before you apply.',
+					),
+				).not.toBeInTheDocument();
+				const outside = section(getAllByTestId, 'Outside your access (1)');
+				expect(outside.queryByRole('row', { name: /Stripe/ })).not.toBeInTheDocument();
+				expect(
+					outside.getByText(
+						'You do not have access to these dependencies. You can apply without them.',
+					),
+				).toBeVisible();
+				expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
+					/^2 issues to resolve$/,
+				);
+			});
+
+			it('should keep Apply disabled while the credential stops every selected change', async () => {
+				vi.mocked(api.getPromotionPreview).mockResolvedValue(
+					previewWithCheck(
+						check({
+							missingDependencies: [
+								{ ...unsharedCredential, consumers: consumers('w1', 'w2', 'w3', 'w4') },
+							],
+						}),
+					),
+				);
+
+				const { getAllByTestId, getByTestId, queryByTestId } = await renderApply();
+
+				expect(getAllByTestId('promotion-preview-tree-checkbox')).not.toHaveLength(0);
+				for (const key of ['workflow:w1', 'workflow:w2', 'workflow:w3', 'workflow:w4']) {
+					expect(treeRow(getAllByTestId, key).getByRole('checkbox')).toBeDisabled();
+				}
+				expect(getByTestId('promotion-preview-submit')).toHaveAttribute('aria-disabled', 'true');
+				expect(queryByTestId('apply-unresolved-dialog')).not.toBeInTheDocument();
+			});
+
 			it('should stop only for the credential, and ask the user to accept the dependencies that do not stop the Apply', async () => {
 				const missingDependencies = [
 					// "Invoice reconciliation" (w1) uses these two credentials. Only the first stops it.
@@ -2880,6 +2950,35 @@ describe('PromotionPreviewView', () => {
 			expect(api.continueApplyProjectSelection).not.toHaveBeenCalled();
 		});
 
+		it.each(['Cancel', 'Escape'])(
+			'should leave Apply available without sending a request after %s',
+			async (close) => {
+				vi.mocked(api.getPromotionPreview).mockResolvedValue(
+					previewWithCheck(check({ missingDependencies: [unreachableWorkflow] })),
+				);
+				const { getByTestId, queryByTestId } = await renderApply();
+				await userEvent.click(getByTestId('promotion-preview-submit'));
+				expect(getByTestId('apply-unresolved-dialog')).toBeVisible();
+
+				if (close === 'Escape') {
+					await userEvent.keyboard('{Escape}');
+				} else {
+					await userEvent.click(getByTestId('apply-unresolved-cancel'));
+				}
+
+				await waitFor(() =>
+					expect(queryByTestId('apply-unresolved-dialog')).not.toBeInTheDocument(),
+				);
+				expect(confirm).not.toHaveBeenCalled();
+				expect(api.applyProjectSelection).not.toHaveBeenCalled();
+				expect(api.continueApplyProjectSelection).not.toHaveBeenCalled();
+				expect(getByTestId('promotion-preview-submit')).not.toHaveAttribute(
+					'aria-disabled',
+					'true',
+				);
+			},
+		);
+
 		it('should open the Issues tab after an Apply that found dependencies that the user did not accept', async () => {
 			const missingDependencies = [unreachableCredential];
 			vi.mocked(api.getPromotionPreview)
@@ -2910,23 +3009,29 @@ describe('PromotionPreviewView', () => {
 		});
 	});
 
-	it('should open the card of a workflow from its name in the Issues tab of Apply', async () => {
-		vi.mocked(api.getPromotionPreview).mockResolvedValue(
-			previewWithCheck(check({ missingDependencies: [unreachableWorkflow] })),
-		);
-		const { getByRole, getByTestId } = await renderApply();
-		await userEvent.click(getByRole('tab', { name: /Issues/ }));
+	it.each([
+		['Promote', 'promote', billingPreview({ missingDependencies: [outsideAccessWorkflow] })],
+		['Apply', 'apply', previewWithCheck(check({ missingDependencies: [unreachableWorkflow] }))],
+	] as const)(
+		'should open the card of a workflow from its name in the Issues tab of %s',
+		async (_page, direction, preview) => {
+			vi.mocked(api.getPromotionPreview).mockResolvedValue(preview);
+			const { getByRole, getByTestId } = await render(
+				`/projects/p1/promotions/${direction}`,
+				direction,
+			);
+			await userEvent.click(getByRole('tab', { name: /Issues/ }));
 
-		await userEvent.click(
-			within(getByTestId('promotion-preview-blocker-row')).getByRole('button', {
+			const usedBy = within(getByTestId('promotion-preview-blocker-row')).getByRole('button', {
 				name: 'Weekly KPI report',
-			}),
-		);
-		await waitAllPromises();
+			});
+			await userEvent.click(usedBy);
+			await waitAllPromises();
 
-		expect(getByRole('tab', { name: /Changes/ })).toHaveAttribute('aria-selected', 'true');
-		expect(router.currentRoute.value.query.resource).toBe('workflow:w3');
-	});
+			expect(getByRole('tab', { name: /Changes/ })).toHaveAttribute('aria-selected', 'true');
+			expect(router.currentRoute.value.query.resource).toBe('workflow:w3');
+		},
+	);
 
 	describe('whole-instance Apply', () => {
 		// The branch no longer holds the "Sales" project, so Apply deletes it and its workflow.

@@ -710,15 +710,19 @@ describe('promotion-environment apply-continue with missing dependencies', () =>
 		expect(exit).toHaveBeenCalledWith(4);
 	});
 
-	it('does not ask for a confirmation when every entry stops the Apply', async () => {
-		const { stderr } = await run({
-			...BLOCKED,
-			check: { ...EMPTY_CHECK, missingDependencies: [NEEDS_ACTION] },
-		});
+	it.each([NEEDS_ACTION, { ...OUTSIDE_ACCESS, reason: 'not-shared' as const, blocking: true }])(
+		'does not offer confirmation when a $group dependency blocks Apply',
+		async (dependency) => {
+			const { stderr, exit } = await run({
+				...BLOCKED,
+				check: { ...EMPTY_CHECK, missingDependencies: [dependency] },
+			});
 
-		expect(stderr[0]).toContain('Apply is blocked. Nothing was imported.');
-		expect(stderr[0]).not.toContain('--confirm-missing-dependencies');
-	});
+			expect(stderr[0]).toContain('Apply is blocked. Nothing was imported.');
+			expect(exit).toHaveBeenCalledWith(4);
+			expect(stderr[0]).not.toContain('--confirm-missing-dependencies');
+		},
+	);
 
 	it('lists on stderr the dependencies that are still missing after a confirmed Apply, and exits 0', async () => {
 		const { stdout, stderr, exit } = await run(APPLIED_WITHOUT_DEPENDENCIES, {

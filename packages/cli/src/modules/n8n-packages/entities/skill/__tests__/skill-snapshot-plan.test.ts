@@ -360,6 +360,30 @@ it('allows an unchanged legacy Agent name clash but rejects a newly clashing pin
 	expect((await planner.plan(user, request)).issues).toHaveLength(1);
 });
 
+it('keeps the reviewed destination and snapshot contents when the request changes', async () => {
+	request = structuredClone(request);
+	request.skills[0].current = { originVersionId: currentId };
+	const plan = await planner.plan(user, request);
+	request.skills[0].target.projectId = 'changed';
+	request.skills[0].current.originVersionId = oldId;
+	request.skills[0].skill.snapshots[0].skill.name = 'Changed';
+	expect(plan.items[0].input).toMatchObject({
+		target: { projectId: 'project' },
+		current: { originVersionId: currentId },
+		snapshots: [
+			{ originVersionId: oldId, skill: { name: 'Old guide' } },
+			{ originVersionId: currentId, skill: { name: 'Guide' } },
+		],
+	});
+	await expect(planner.recheck(user, plan, {})).resolves.toBeUndefined();
+	plan.issues.push({
+		type: 'skill-conflict',
+		skillId: 'skill_guide',
+		message: 'Choose content',
+	});
+	await expect(planner.recheck(user, plan, {})).rejects.toThrow('Resolve the Skill conflicts');
+});
+
 it.each(['version', 'scope', 'permission', 'sync', 'follower', 'agent refs'] as const)(
 	'rejects a stale plan after a change to %s',
 	async (change) => {

@@ -19,7 +19,10 @@ import { createMember, createOwner } from '@test-integration/db/users';
 
 import { N8nPackagesService } from '../n8n-packages.service';
 import { readExport } from './utils/tar-support';
-import { buildWorkflowReferencingDataTables } from './utils/test-builders';
+import {
+	buildWorkflowCallingSubWorkflow,
+	buildWorkflowReferencingDataTables,
+} from './utils/test-builders';
 
 let service: N8nPackagesService;
 let dataTableService: DataTableService;
@@ -56,7 +59,7 @@ describe('workflow package export — with data tables', () => {
 		project = await createTeamProject('Project A', owner);
 	});
 
-	it('exports the schema of a referenced table without its rows', async () => {
+	it('exports the table schema without rows for both selected and included workflows', async () => {
 		const dataTable = await dataTableService.createDataTable(project.id, {
 			name: 'Customers',
 			columns: [
@@ -117,6 +120,20 @@ describe('workflow package export — with data tables', () => {
 			'n8n-package-exported',
 			expect.objectContaining({ counts: expect.objectContaining({ dataTables: 1 }) }),
 		);
+
+		const parent = await buildWorkflowCallingSubWorkflow({
+			name: 'Parent',
+			project,
+			subWorkflowId: workflow.id,
+		});
+		const included = await service.exportPackage({
+			user: owner,
+			workflowIds: [parent.id],
+			dependencyPolicy: 'include-in-package',
+		});
+		const nested = await readExport(included.stream);
+		expect(nested.manifest.requirements?.dataTables).toEqual(manifest.requirements?.dataTables);
+		expect(nested.manifest.dataTables).toEqual(manifest.dataTables);
 	});
 
 	describe('reference resolution', () => {

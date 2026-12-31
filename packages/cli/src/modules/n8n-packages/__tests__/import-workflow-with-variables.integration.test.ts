@@ -499,25 +499,28 @@ describe('workflow package import — with variables', () => {
 			expect(await variablesRepository.count()).toBe(variablesBefore);
 		});
 
-		it('rejects a create-stub import when the API key lacks the variable:create scope', async () => {
-			const owner = await createOwner();
-			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
-			const targetProject = await createTeamProject('Target', owner);
+		it.each(['create-stub', 'create-with-value'] as const)(
+			'rejects %s when the API key lacks the variable:create scope',
+			async (variableMissingMode) => {
+				const owner = await createOwner();
+				const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
+				const targetProject = await createTeamProject('Target', owner);
 
-			const workflowsBefore = await workflowRepository.count();
+				const workflowsBefore = await workflowRepository.count();
 
-			await expect(
-				importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					apiKeyScopes: ['workflow:import'],
-					variableMissingMode: 'create-stub',
-				}),
-			).rejects.toBeInstanceOf(ForbiddenError);
+				await expect(
+					importPackage({
+						user: owner,
+						projectId: targetProject.id,
+						packageBuffer,
+						apiKeyScopes: ['workflow:import'],
+						variableMissingMode,
+					}),
+				).rejects.toBeInstanceOf(ForbiddenError);
 
-			expect(await workflowRepository.count()).toBe(workflowsBefore);
-		});
+				expect(await workflowRepository.count()).toBe(workflowsBefore);
+			},
+		);
 
 		it('blocks the import and writes nothing when creating the stub would exceed the quota', async () => {
 			licenseMocker.setQuota('quota:maxVariables', 0);

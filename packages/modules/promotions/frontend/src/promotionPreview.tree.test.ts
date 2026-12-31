@@ -90,6 +90,9 @@ describe('promotion preview tree', () => {
 	});
 
 	it('should place workflows in their project and folders, and each dependency once under its type', () => {
+		expect(
+			tree.find((item) => item.id === 'group:subWorkflow')?.children?.[0].locked,
+		).toBeUndefined();
 		expect(outline(tree)).toEqual([
 			{
 				'section:workflows': [

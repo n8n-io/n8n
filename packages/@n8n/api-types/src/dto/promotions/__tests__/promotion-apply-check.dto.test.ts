@@ -92,6 +92,18 @@ describe('promotionMissingDependencySchema', () => {
 			consumers,
 		};
 
+		it('preserves both selection conditions and an unconditional dependency', () => {
+			const entries = [
+				workflow,
+				{ ...workflow, condition: 'target-selected' },
+				{ ...workflow, condition: 'target-not-selected' },
+				{ ...workflow, group: 'outside-access', reason: 'not-on-branch', accessible: false },
+			];
+			expect(entries.map((entry) => promotionMissingDependencySchema.parse(entry))).toStrictEqual(
+				entries,
+			);
+		});
+
 		it.each(['selected', '', null, true])('rejects the condition %j', (condition) => {
 			expect(promotionMissingDependencySchema.safeParse({ ...workflow, condition }).success).toBe(
 				false,
@@ -108,6 +120,12 @@ describe('promotionDependencyWarningSchema', () => {
 		name: 'Notify',
 		consumers,
 	};
+
+	it('accepts a warning about a variable, which has no id', () => {
+		const { id: _id, ...variable } = { ...warning, kind: 'variable', name: 'region' };
+
+		expect(promotionDependencyWarningSchema.parse(variable)).toEqual(variable);
+	});
 
 	it.each([
 		['kind', 'tag'],
@@ -153,6 +171,29 @@ describe('promotionApplyCheckSchema', () => {
 		expect(result.missingProjects).toEqual([project]);
 	});
 
+	it('preserves the reasons the caller must act on and variables without IDs', () => {
+		const missingDependencies = [
+			outsideAccess,
+			{
+				kind: 'variable',
+				name: 'region',
+				group: 'needs-action',
+				reason: 'not-on-instance',
+				accessible: true,
+				blocking: true,
+				consumers,
+			},
+			...['archived', 'caller-policy', 'not-shared', 'type-mismatch'].map((reason) => ({
+				...outsideAccess,
+				group: 'needs-action',
+				accessible: true,
+				reason,
+			})),
+		];
+		const result = promotionApplyCheckSchema.parse({ ...check, missingDependencies });
+		expect(result.missingDependencies).toEqual(missingDependencies);
+	});
+
 	it('requires the list of missing dependencies', () => {
 		const { missingDependencies: _omitted, ...withoutList } = check;
 
@@ -179,7 +220,10 @@ describe('promotionBindingConflictSchema', () => {
 		consumers,
 	};
 
-	it('rejects the code of a credential without an owner, which is a missing dependency now', () => {
+	it('accepts an unknown type as a conflict but treats a missing owner as a missing dependency', () => {
+		const conflict = { ...credentialConflict, code: 'unknown-type' };
+		expect(promotionBindingConflictSchema.parse(conflict)).toEqual(conflict);
+
 		expect(
 			promotionBindingConflictSchema.safeParse({ ...credentialConflict, code: 'unknown-owner' })
 				.success,

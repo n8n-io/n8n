@@ -364,6 +364,7 @@ describe('Promotions in Public API', () => {
 			onTestFinished(() => emit.mockRestore());
 			const user = expect.objectContaining({ id: owner.id });
 
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
 			const on = await agent.patch(path).send({ projectEnvironments: true });
 			expect(on.status, JSON.stringify(on.body)).toBe(200);
 			expect(on.body.projectEnvironments).toBe(true);
@@ -2345,6 +2346,9 @@ describe('Promotions in Public API', () => {
 			expect(add.status, JSON.stringify(add.body)).toBe(200);
 			expect(add.body).toEqual({ projectId: project.id, environmentId: id });
 
+			const repeated = await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
+			expect(repeated.status).toBe(200);
+			expect(repeated.body).toEqual(add.body);
 			const list = await agent.get(`/promotions/environments/${id}/projects`);
 			expect(list.status).toBe(200);
 			expect(list.body).toEqual({ projectIds: [project.id] });
@@ -2804,6 +2808,39 @@ describe('Promotions in Public API', () => {
 				.post(`/promotions/projects/${project.id}/promote`)
 				.send({ workflowIds: ['w1', 'w1'] });
 			expect(response.status).toBe(400);
+		});
+
+		it('forwards an unconfirmed instance Promote with no message and returns the missing dependencies', async () => {
+			const environmentId = randomUUID();
+			const refused = {
+				status: 'missing-dependencies' as const,
+				environmentId,
+				missingDependencies: [missingDependency],
+				dependencyWarnings: [],
+			};
+			const promote = vi
+				.spyOn(Container.get(PromotionsService), 'promote')
+				.mockResolvedValueOnce(refused);
+			try {
+				const response = await testServer
+					.publicApiAgentFor(owner)
+					.post(`/promotions/environments/${environmentId}/promote`)
+					.send({ confirmMissingDependencies: false, expectedPreviewRevision: reviewedRevision });
+
+				expect(response.status, JSON.stringify(response.body)).toBe(200);
+				expect(response.body).toEqual(refused);
+				expect(promote.mock.calls[0][2]?.commitMessage).toBeUndefined();
+				expect(promote).toHaveBeenCalledWith(
+					environmentId,
+					expect.objectContaining({ id: owner.id }),
+					expect.objectContaining({
+						confirmMissingDependencies: false,
+						expectedPreviewRevision: reviewedRevision,
+					}),
+				);
+			} finally {
+				promote.mockRestore();
+			}
 		});
 
 		it('forwards the selection, the confirmation and the reviewed revision to the service', async () => {

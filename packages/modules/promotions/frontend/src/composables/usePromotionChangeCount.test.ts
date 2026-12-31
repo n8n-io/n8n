@@ -71,24 +71,27 @@ describe('usePromotionChangeCount', () => {
 		);
 	});
 
-	it('should count a new folder as a change', async () => {
-		const { changeCount, loading } = usePromotionChangeCount(
-			ref('project-a'),
-			'promote',
-			ref(true),
-		);
-		expect(loading.value).toBe(true);
-		const result = preview(1);
-		result.resources.push(
-			resource({ key: 'folder:empty', name: 'Empty folder', change: 'added', selectable: true }),
-		);
+	it.each(['promote', 'apply'] as const)(
+		'should count a new folder as a change for %s',
+		async (direction) => {
+			const { changeCount, loading } = usePromotionChangeCount(
+				ref('project-a'),
+				direction,
+				ref(true),
+			);
+			expect(loading.value).toBe(true);
+			const result = preview(1);
+			result.resources.push(
+				resource({ key: 'folder:empty', name: 'Empty folder', change: 'added', selectable: true }),
+			);
 
-		pending[0].resolve(result);
-		await waitAllPromises();
+			pending[0].resolve(result);
+			await waitAllPromises();
 
-		expect(changeCount.value).toBe(2);
-		expect(loading.value).toBe(false);
-	});
+			expect(changeCount.value).toBe(2);
+			expect(loading.value).toBe(false);
+		},
+	);
 
 	it('should keep the newest result when an older request answers last', async () => {
 		const projectId = ref<string | undefined>('project-a');

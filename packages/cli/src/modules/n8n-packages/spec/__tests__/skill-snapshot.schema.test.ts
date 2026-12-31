@@ -72,6 +72,15 @@ it.each([
 	expect(result.error.issues).toEqual([{ code: 'custom', path, message }]);
 });
 
+it('rejects duplicate references to the same Skill in an Agent', () => {
+	expect(
+		serializedVersionedAgentSchema.safeParse({
+			...agent,
+			config: { ...agent.config, skills: [ref, ref] },
+		}).success,
+	).toBe(false);
+});
+
 it('keeps followers unpinned and normalizes portable pin identities', () => {
 	expect(snapshotSkillReferenceSchema.parse({ type: 'skill', id: skill.id })).toEqual({
 		type: 'skill',

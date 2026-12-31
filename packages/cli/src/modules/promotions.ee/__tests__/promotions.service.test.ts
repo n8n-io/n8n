@@ -984,30 +984,37 @@ describe('PromotionsService', () => {
 				});
 			});
 
-			it('pushes with the confirmation, keeps the requirement rows and lists the entries in the commit message', async () => {
-				const result = await service.promote(ENVIRONMENT_ID, actor, {
-					commitMessage: 'sync projects',
-					confirmMissingDependencies: true,
-				});
+			it.each([
+				{ message: 'sync projects', title: 'sync projects' },
+				{ message: undefined, title: 'Promote instance: 2 projects, 0 workflows' },
+			])(
+				'pushes the reviewed requirements with the commit title $title',
+				async ({ message, title }) => {
+					const result = await service.promote(ENVIRONMENT_ID, actor, {
+						commitMessage: message,
+						expectedPreviewRevision: 'reviewed',
+						confirmMissingDependencies: true,
+					});
 
-				expect(result).toMatchObject({
-					status: 'promoted',
-					missingDependencies: [missingCredential],
-				});
-				expect(JSON.parse(await readPackageManifest()).requirements).toEqual({
-					credentials: [requirementsWithMissing.credentials[0]],
-					workflows: [requirementsWithMissing.workflows[0]],
-				});
-				expect(gitService.commitAndPush).toHaveBeenCalledWith(
-					expect.objectContaining({
-						commitMessage: `sync projects\n\n${missingDependenciesSection}`,
-					}),
-				);
-				expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
-					'promotion-promoted',
-					expect.objectContaining({ outcome: 'success', confirmedMissingDependencyCount: 1 }),
-				);
-			});
+					expect(result).toMatchObject({
+						status: 'promoted',
+						missingDependencies: [missingCredential],
+					});
+					expect(JSON.parse(await readPackageManifest()).requirements).toEqual({
+						credentials: [requirementsWithMissing.credentials[0]],
+						workflows: [requirementsWithMissing.workflows[0]],
+					});
+					expect(gitService.commitAndPush).toHaveBeenCalledWith(
+						expect.objectContaining({
+							commitMessage: `${title}\n\n${missingDependenciesSection}`,
+						}),
+					);
+					expect(eventService.emit).toHaveBeenCalledExactlyOnceWith(
+						'promotion-promoted',
+						expect.objectContaining({ outcome: 'success', confirmedMissingDependencyCount: 1 }),
+					);
+				},
+			);
 
 			it('needs no confirmation when the export has only warnings', async () => {
 				promotePreviewService.checkExport.mockResolvedValue({
@@ -1055,42 +1062,53 @@ describe('PromotionsService', () => {
 			});
 		});
 
-		it('keeps the previous package when the export fails', async () => {
-			const { repositoryFolder } = workingDirectory.paths(ENVIRONMENT_ID);
-			const packageFolder = path.join(repositoryFolder, 'n8n');
-			await mkdir(path.join(repositoryFolder, '.git'), { recursive: true });
-			await writeFile(path.join(repositoryFolder, '.git', 'HEAD'), 'ref: refs/heads/staging');
-			await writeFile(path.join(repositoryFolder, 'README.md'), '# my repo');
-			await mkdir(packageFolder, { recursive: true });
-			await writeFile(path.join(packageFolder, 'manifest.json'), '{"previous":true}');
-			n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(
-				new BadRequestError('A project dependency is missing'),
-			);
+		it.each([false, true])(
+			'keeps the previous package and checkout when export fails (branch %s)',
+			async (createBranchOnPromotion) => {
+				resolver.resolveForEnvironment.mockResolvedValue(
+					operationInput({
+						direction: 'promote',
+						settings: { schemaVersion: 1, baseBranchName: 'staging', createBranchOnPromotion },
+					}),
+				);
+				const { repositoryFolder } = workingDirectory.paths(ENVIRONMENT_ID);
+				const packageFolder = path.join(repositoryFolder, 'n8n');
+				await mkdir(path.join(repositoryFolder, '.git'), { recursive: true });
+				await writeFile(path.join(repositoryFolder, '.git', 'HEAD'), 'ref: refs/heads/staging');
+				await writeFile(path.join(repositoryFolder, 'README.md'), '# my repo');
+				await mkdir(packageFolder, { recursive: true });
+				await writeFile(path.join(packageFolder, 'manifest.json'), '{"previous":true}');
+				n8nPackagesService.exportPackageToDirectory.mockRejectedValueOnce(
+					new BadRequestError('A project dependency is missing'),
+				);
 
-			await expect(
-				service.promote(ENVIRONMENT_ID, actor, {
-					commitMessage: 'm',
-				}),
-			).rejects.toThrow(BadRequestError);
-			const stagingFolder = n8nPackagesService.exportPackageToDirectory.mock.calls[0][1].targetDir;
+				await expect(
+					service.promote(ENVIRONMENT_ID, actor, {
+						commitMessage: 'm',
+					}),
+				).rejects.toThrow(BadRequestError);
+				const stagingFolder =
+					n8nPackagesService.exportPackageToDirectory.mock.calls[0][1].targetDir;
 
-			expect(eventService.emit).toHaveBeenCalledWith('promotion-promoted', {
-				user: actor,
-				environmentId: ENVIRONMENT_ID,
-				scope: 'instance',
-				outcome: 'failed',
-				failureKind: 'user',
-				durationMs: expect.any(Number),
-			});
-			expect(await readFile(path.join(repositoryFolder, '.git', 'HEAD'), 'utf-8')).toBe(
-				'ref: refs/heads/staging',
-			);
-			expect(await readFile(path.join(repositoryFolder, 'README.md'), 'utf-8')).toBe('# my repo');
-			expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
-				'{"previous":true}',
-			);
-			await expect(stat(stagingFolder)).rejects.toThrow();
-		});
+				expect(eventService.emit).toHaveBeenCalledWith('promotion-promoted', {
+					user: actor,
+					environmentId: ENVIRONMENT_ID,
+					scope: 'instance',
+					outcome: 'failed',
+					failureKind: 'user',
+					durationMs: expect.any(Number),
+				});
+				expect(await readFile(path.join(repositoryFolder, '.git', 'HEAD'), 'utf-8')).toBe(
+					'ref: refs/heads/staging',
+				);
+				expect(await readFile(path.join(repositoryFolder, 'README.md'), 'utf-8')).toBe('# my repo');
+				expect(await readFile(path.join(packageFolder, 'manifest.json'), 'utf-8')).toBe(
+					'{"previous":true}',
+				);
+				await expect(workingDirectory.readDescriptor(ENVIRONMENT_ID)).resolves.not.toBeNull();
+				await expect(stat(stagingFolder)).rejects.toThrow();
+			},
+		);
 
 		it('clones on demand before exporting when this main has no checkout', async () => {
 			gitService.hasCheckout.mockResolvedValueOnce(false);
@@ -1536,9 +1554,12 @@ describe('PromotionsService', () => {
 			ownedByP1('w1', 'w2');
 			await service.promoteProjectSelection('p1', actor, {
 				workflowIds: ['w1', 'w2'],
-				commitMessage: 'm',
+				commitMessage: 'Promote checkout flow',
 			});
 
+			expect(gitService.commitAndPush).toHaveBeenCalledWith(
+				expect.objectContaining({ commitMessage: 'Promote checkout flow' }),
+			);
 			expect(eventService.emit).toHaveBeenCalledWith(
 				'promotion-promoted',
 				expect.objectContaining({

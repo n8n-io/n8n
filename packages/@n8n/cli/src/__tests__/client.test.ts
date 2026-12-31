@@ -67,11 +67,19 @@ describe('N8nClient', () => {
 		it('sends the CLI header and omits unset import options', async () => {
 			await client.importPackage(
 				{ buffer: Buffer.from('package-bytes'), filename: 'export.n8np' },
-				{ conflictPolicy: 'fail', missingNodeTypeMode: undefined },
+				{
+					conflictPolicy: 'fail',
+					missingNodeTypeMode: undefined,
+					credentialMissingMode: undefined,
+					credentialConflictPolicy: undefined,
+				},
 			);
 
 			const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-			expect((init.body as FormData).has('missingNodeTypeMode')).toBe(false);
+			const form = init.body as FormData;
+			expect(form.has('missingNodeTypeMode')).toBe(false);
+			expect(form.has('credentialMissingMode')).toBe(false);
+			expect(form.has('credentialConflictPolicy')).toBe(false);
 			expect(fetchMock).toHaveBeenCalledOnce();
 			expect(getHeadersFromMockCall().get('x-n8n-client')).toBe('n8n-cli');
 		});

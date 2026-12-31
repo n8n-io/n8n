@@ -399,6 +399,13 @@ describe('PromotionResourceTree', () => {
 		it('should mark a workflow that uses missing dependencies, and keep its checkbox active', async () => {
 			const { getAllByTestId, emitted } = renderWithMissing();
 
+			expect(
+				row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-dependencies'),
+			).toHaveAccessibleName('3 dependencies are not included in this Promote.');
+			expect(
+				row(getAllByTestId, 'workflow:w2').queryByTestId('promotion-preview-tree-dependencies'),
+			).not.toBeInTheDocument();
+
 			// "Weekly KPI report" (w3) uses only the sub-workflow that the user cannot access.
 			const outside = row(getAllByTestId, 'workflow:w3');
 			const marker = outside.getByTestId('promotion-preview-tree-dependencies');

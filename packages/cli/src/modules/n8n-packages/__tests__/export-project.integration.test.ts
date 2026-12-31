@@ -411,6 +411,14 @@ describe('project package export — with folders / workflows', () => {
 			credential,
 		});
 
+		const external = await exportProject(owner, projectB.id);
+		expect(external.manifest.credentials).toEqual([
+			expect.objectContaining({
+				id: credential.id,
+				target: expect.stringMatching(/^credentials\/[^/]+$/),
+			}),
+		]);
+
 		const { manifest } = await exportProjects(owner, [projectA.id, projectB.id]);
 
 		const projectAEntry = manifest.projects!.find((p) => p.id === projectA.id)!;

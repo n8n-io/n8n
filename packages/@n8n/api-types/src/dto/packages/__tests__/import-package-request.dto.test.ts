@@ -27,6 +27,7 @@ describe('ImportPackageRequestDto', () => {
 
 	it.each([
 		{ name: 'omitted', fields: {} },
+		{ name: 'explicit default', fields: defaults },
 		{
 			name: 'blank',
 			fields: {

@@ -352,7 +352,7 @@ describe('PromoteInstanceDialog', () => {
 			api.fetchPromoteCheck.mockResolvedValue(
 				promoteCheck({
 					missingDependencies: [
-						otherProjectCredential,
+						{ ...otherProjectCredential, project: { id: 'p2', name: 'Finance' } },
 						{
 							...outsideAccessWorkflow,
 							consumers: usedBy(
@@ -369,6 +369,7 @@ describe('PromoteInstanceDialog', () => {
 			const { findByTestId, findByRole, getAllByTestId, getByTestId } = renderComponent();
 
 			const summary = await findByTestId('promotion-unresolved-summary');
+			expect(summary).not.toHaveTextContent(/Billing|Finance|project|owner/i);
 			const dialog = getByTestId('promote-instance-dialog');
 			// The title and the button never mention the dependencies, as in the project dialog.
 			expect(await findByRole('heading', { name: 'Promote changes to Production' })).toBeVisible();
