@@ -3,7 +3,7 @@ import { i18nInstance } from '@n8n/i18n';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import AgentChatGuardrailStopCallout from '../components/AgentChatGuardrailStopCallout.vue';
+import AgentChatGuardrailStopCallout from '@/features/agents/components/AgentChatGuardrailStopCallout.vue';
 
 function renderFailure(checkFailure: GuardrailCheckFailure) {
 	const wrapper = mount(AgentChatGuardrailStopCallout, {
