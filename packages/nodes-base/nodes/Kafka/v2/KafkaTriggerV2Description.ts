@@ -2,15 +2,38 @@
 // The node class lives in KafkaTriggerV2.node.ts; this file only holds its UI
 // description, so the filename cannot match `description.name` as the rule
 // expects. Same exemption Notion, NocoDB and Webflow take for the same split.
-import type { INodeTypeDescription } from 'n8n-workflow';
+import type { IDisplayOptions, INodeProperties, INodeTypeDescription } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
+
+const beforeLeaseSafe: IDisplayOptions = { show: { '@version': [{ _cnd: { lt: 2.1 } }] } };
+const leaseSafe: IDisplayOptions = { show: { '@version': [{ _cnd: { gte: 2.1 } }] } };
+
+const heartbeatIntervalOption: INodeProperties = {
+	displayName: 'Heartbeat Interval',
+	name: 'heartbeatInterval',
+	type: 'number',
+	default: 10000,
+	description:
+		'Controls how often the consumer sends heartbeats to the broker to indicate it is still alive. Must be lower than Session Timeout. Recommended value is approximately one third of the Session Timeout (for example: 10s heartbeat with 30s session timeout).',
+	hint: 'Value in milliseconds. Lowered automatically if it is more than a third of the Session Timeout.',
+};
+
+const sessionTimeoutOption: INodeProperties = {
+	displayName: 'Session Timeout',
+	name: 'sessionTimeout',
+	type: 'number',
+	default: 30000,
+	description:
+		'Timeout in milliseconds used to detect failures. Has to be higher than Heartbeat Interval. During the workflow execution heartbeat will be sent periodically to keep the session alive with configured Heartbeat Interval.',
+	hint: 'Value in milliseconds. Lowering this below three times the Heartbeat Interval will lower the heartbeat to match.',
+};
 
 export const versionDescription: INodeTypeDescription = {
 	displayName: 'Kafka Trigger',
 	name: 'kafkaTrigger',
 	icon: { light: 'file:kafka.svg', dark: 'file:kafka.dark.svg' },
 	group: ['trigger'],
-	version: 2,
+	version: [2, 2.1],
 	description: 'Consume messages from a Kafka topic',
 	defaults: {
 		name: 'Kafka Trigger',
@@ -80,6 +103,15 @@ export const versionDescription: INodeTypeDescription = {
 					value: 'immediately',
 					description:
 						'Resolve offset immediately after message received. This option is not recommended as it can cause messages loss.',
+					displayOptions: beforeLeaseSafe,
+				},
+				// eslint-disable-next-line n8n-nodes-base/node-param-option-name-duplicate, n8n-nodes-base/node-param-option-value-duplicate
+				{
+					name: 'Immediately',
+					value: 'immediately',
+					description:
+						'Resolve offset when the execution starts. A failed execution is not redelivered.',
+					displayOptions: leaseSafe,
 				},
 			],
 		},
@@ -199,15 +231,8 @@ export const versionDescription: INodeTypeDescription = {
 					description:
 						'Minimum amount of data the server should return for a fetch request. In bytes. Server will wait up to fetchMaxWaitTime for this amount to accumulate.',
 				},
-				{
-					displayName: 'Heartbeat Interval',
-					name: 'heartbeatInterval',
-					type: 'number',
-					default: 10000,
-					description:
-						'Controls how often the consumer sends heartbeats to the broker to indicate it is still alive. Must be lower than Session Timeout. Recommended value is approximately one third of the Session Timeout (for example: 10s heartbeat with 30s session timeout).',
-					hint: 'Value in milliseconds. Lowered automatically if it is more than a third of the Session Timeout.',
-				},
+				{ ...heartbeatIntervalOption, displayOptions: beforeLeaseSafe },
+				{ ...heartbeatIntervalOption, default: 3000, displayOptions: leaseSafe },
 				{
 					displayName: 'Max Number of Requests',
 					name: 'maxInFlightRequests',
@@ -292,15 +317,8 @@ export const versionDescription: INodeTypeDescription = {
 						},
 					},
 				},
-				{
-					displayName: 'Session Timeout',
-					name: 'sessionTimeout',
-					type: 'number',
-					default: 30000,
-					description:
-						'Timeout in milliseconds used to detect failures. Has to be higher than Heartbeat Interval. During the workflow execution heartbeat will be sent periodically to keep the session alive with configured Heartbeat Interval.',
-					hint: 'Value in milliseconds. Lowering this below three times the Heartbeat Interval will lower the heartbeat to match.',
-				},
+				{ ...sessionTimeoutOption, displayOptions: beforeLeaseSafe },
+				{ ...sessionTimeoutOption, default: 10000, displayOptions: leaseSafe },
 			],
 		},
 	],

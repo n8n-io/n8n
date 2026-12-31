@@ -2534,9 +2534,9 @@ describe('KafkaTrigger (versioned entry point)', () => {
 	const expectedV1Description = new KafkaTriggerV1(baseDescription).description;
 	const expectedV2Description = new KafkaTriggerV2(baseDescription).description;
 	const v1Versions = [1, 1.1, 1.2, 1.3];
-	const allVersions = [...v1Versions, 2];
+	const allVersions = [...v1Versions, 2, 2.1];
 
-	it('maps exactly versions 1, 1.1, 1.2, 1.3 to KafkaTriggerV1 and 2 to KafkaTriggerV2', () => {
+	it('maps exactly versions 1 to 1.3 to KafkaTriggerV1, and 2 and 2.1 to KafkaTriggerV2', () => {
 		expect(
 			Object.keys(kafkaTrigger.nodeVersions)
 				.map(Number)
@@ -2545,7 +2545,9 @@ describe('KafkaTrigger (versioned entry point)', () => {
 		for (const version of v1Versions) {
 			expect(kafkaTrigger.nodeVersions[version]).toBeInstanceOf(KafkaTriggerV1);
 		}
-		expect(kafkaTrigger.nodeVersions[2]).toBeInstanceOf(KafkaTriggerV2);
+		for (const version of [2, 2.1]) {
+			expect(kafkaTrigger.nodeVersions[version]).toBeInstanceOf(KafkaTriggerV2);
+		}
 	});
 
 	it('resolves each v1.x version to a consistent, correctly-merged description', () => {

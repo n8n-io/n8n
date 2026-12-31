@@ -31,6 +31,7 @@ import { testTriggerNode } from '@test/nodes/TriggerHelpers';
 
 import type { KafkaCredentials } from '../../utils';
 import { KafkaTriggerV1 } from '../../v1/KafkaTriggerV1.node';
+import { KafkaTriggerV2 } from '../../v2/KafkaTriggerV2.node';
 import { consumeTopic, type KafkaConsumerHandle } from '../../v2/consumer/ConsumeTopic';
 import { createMessageParser } from '../../v2/consumer/MessageParser';
 import { assertTopicExists } from '../../v2/transport/admin';
@@ -75,10 +76,10 @@ afterAll(async () => {
 
 const uniqueTopic = (prefix: string) => `n8n-v2-${prefix}-${Date.now()}`;
 
-async function createTopic(topic: string) {
+async function createTopic(topic: string, partitions = 1) {
 	await inBroker(
 		'kafka-topics --bootstrap-server localhost:9092 --create --if-not-exists ' +
-			`--partitions 1 --replication-factor 1 --topic ${topic}`,
+			`--partitions ${partitions} --replication-factor 1 --topic ${topic}`,
 	);
 }
 
@@ -504,4 +505,109 @@ describe('version 1 and version 2 item parity', () => {
 			await v1?.close();
 		}
 	});
+});
+
+describe('hand-over between consumers against a real broker', () => {
+	it('gives a closed consumer partitions to the next one without the session timeout', async () => {
+		const topic = uniqueTopic('handover');
+		const groupId = `${topic}-group`;
+		await createTopic(topic, 2);
+		const producer = new Kafka({ brokers: [credentials.brokers] }).producer();
+		await producer.connect();
+		const produceToBothPartitions = async (value: string) =>
+			await producer.send({
+				topic,
+				messages: [0, 1].map((partition) => ({ partition, value: `${value}-${partition}` })),
+			});
+
+		const join = async () => {
+			const consumer = await createKafkaConsumer(credentials, {
+				groupId,
+				fromBeginning: true,
+				sessionTimeout: 45_000,
+			});
+			const received: string[] = [];
+			const handle = await consumeTopic(consumer, {
+				topic,
+				logger,
+				parseMessage: createMessageParser({}, logger, undefined, prepareBinaryData),
+				emit: async (items) => {
+					received.push(String(items[0]?.json.message));
+					return { mayAdvance: true };
+				},
+			});
+			return { handle, received };
+		};
+
+		const receive = async (received: string[], expected: string[], ms: number) => {
+			const deadline = Date.now() + ms;
+			while (!expected.every((value) => received.includes(value)) && Date.now() < deadline) {
+				await sleep(250);
+			}
+		};
+
+		let second: Awaited<ReturnType<typeof join>> | undefined;
+		try {
+			const first = await join();
+			try {
+				await produceToBothPartitions('before');
+				await receive(first.received, ['before-0', 'before-1'], 60_000);
+				expect(first.received).toEqual(expect.arrayContaining(['before-0', 'before-1']));
+			} finally {
+				await first.handle.close();
+			}
+
+			await produceToBothPartitions('after');
+			const startedAt = Date.now();
+			second = await join();
+			await receive(second.received, ['after-0', 'after-1'], 15_000 - (Date.now() - startedAt));
+
+			expect(second.received).toEqual(expect.arrayContaining(['after-0', 'after-1']));
+		} finally {
+			await second?.handle.close();
+			await producer.disconnect();
+		}
+	}, 120_000);
+});
+
+describe('first start of a version 2.1 trigger against a real broker', () => {
+	const baseDescription: INodeTypeBaseDescription = {
+		displayName: 'Kafka Trigger',
+		name: 'kafkaTrigger',
+		icon: { light: 'file:kafka.svg', dark: 'file:kafka.dark.svg' },
+		group: ['trigger'],
+		defaultVersion: 2,
+		description: 'Consume messages from a Kafka topic',
+	};
+
+	it('delivers a message produced before the new group joined', async () => {
+		const topic = uniqueTopic('first-start');
+		await createTopic(topic);
+		await produce(topic, 'before join');
+
+		const trigger = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
+			mode: 'trigger',
+			credentials: { kafka: { ...credentials } },
+			node: {
+				typeVersion: 2.1,
+				parameters: {
+					topic,
+					groupId: `${topic}-group`,
+					useSchemaRegistry: false,
+					resolveOffset: 'immediately',
+				},
+			},
+		});
+
+		try {
+			const deadline = Date.now() + 30_000;
+			while (!trigger.emit.mock.calls[0] && Date.now() < deadline) await sleep(250);
+
+			expect(trigger.emit.mock.calls[0]?.[0]).toEqual([
+				[{ json: { message: 'before join', topic } }],
+			]);
+		} finally {
+			await trigger.close();
+		}
+	}, 120_000);
 });

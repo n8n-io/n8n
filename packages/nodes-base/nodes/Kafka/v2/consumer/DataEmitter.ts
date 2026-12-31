@@ -36,6 +36,8 @@ export interface DataEmitterOptions {
 	/** Seconds an execution may run before the wait is abandoned. */
 	executionTimeoutSeconds?: number;
 	errorRetryDelay?: number;
+	/** In `immediately` mode, advance only after the execution starts. */
+	waitForStart?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -66,8 +68,9 @@ const HOLD_BACK: OffsetVerdict = Object.freeze({ mayAdvance: false });
  * whether its offsets may advance. `mayAdvance: false` means the caller must not
  * record the chunk as done, so Kafka delivers it again.
  *
- * `immediately` never waits, which is at-most-once. The other three wait for the
- * execution and are at-least-once. This mirrors v1's `configureDataEmitter`,
+ * `immediately` does not wait for the execution to finish, which is at-most-once
+ * after the hand-off, or after the start with `waitForStart`. The other three wait
+ * for the execution and are at-least-once. This mirrors v1's `configureDataEmitter`,
  * with the mode and its inputs resolved by the caller rather than read from node
  * parameters here.
  * @param ctx - Trigger context used to emit and log
@@ -79,13 +82,15 @@ export function createDataEmitter(
 	options: DataEmitterOptions,
 	closeSignal: AbortSignal,
 ): DataEmitter {
-	return options.resolveOffsetMode === 'immediately'
-		? createImmediateEmitter(ctx, closeSignal)
-		: createAwaitingEmitter(ctx, options, closeSignal);
+	return options.resolveOffsetMode !== 'immediately'
+		? createAwaitingEmitter(ctx, options, closeSignal)
+		: options.waitForStart
+			? createStartAwaitingEmitter(ctx, options.errorRetryDelay, closeSignal)
+			: createImmediateEmitter(ctx, closeSignal);
 }
 
 // ---------------------------------------------------------------------------
-// The two emitter shapes
+// The emitter shapes
 // ---------------------------------------------------------------------------
 
 /** Hands the chunk over and advances at once, without waiting for the run. */
@@ -98,6 +103,22 @@ function createImmediateEmitter(ctx: DataEmitterContext, closeSignal: AbortSigna
 	};
 }
 
+/** Waits for the execution to start, and advances only if it does. */
+function createStartAwaitingEmitter(
+	ctx: DataEmitterContext,
+	errorRetryDelay: number | undefined,
+	closeSignal: AbortSignal,
+): DataEmitter {
+	const closedError = () =>
+		new OperationalError('Trigger closed before the execution started, offsets not resolved.');
+
+	return createHoldingEmitter(ctx, errorRetryDelay, closeSignal, async (items) => {
+		const start = ctx.helpers.createDeferredPromise();
+		ctx.emit([items], undefined, undefined, undefined, start);
+		await raceAbort(start.promise, closeSignal, closedError);
+	});
+}
+
 /** Waits for the execution and advances only if its status is allowed. */
 function createAwaitingEmitter(
 	ctx: DataEmitterContext,
@@ -106,24 +127,36 @@ function createAwaitingEmitter(
 ): DataEmitter {
 	const allowedStatuses = resolveAllowedStatuses(ctx, options);
 	const deadlineSeconds = options.executionTimeoutSeconds ?? DEFAULT_EXECUTION_TIMEOUT_SECONDS;
-	const errorRetryDelay = resolveRetryDelay(options.errorRetryDelay, ctx.logger);
 
 	const closedError = () =>
 		new OperationalError('Trigger closed before the execution finished, offsets not resolved.');
+
+	return createHoldingEmitter(ctx, options.errorRetryDelay, closeSignal, async (items) => {
+		const run = await awaitExecution(ctx, items, deadlineSeconds, closeSignal, closedError);
+
+		if (allowedStatuses && !allowedStatuses.includes(run.status)) {
+			throw new NodeOperationError(
+				ctx.getNode(),
+				`Execution status is not allowed for resolving offsets, current status: ${run.status}`,
+			);
+		}
+	});
+}
+
+/** Advances when `handOff` resolves. A rejection pauses, logs and holds the offset back. */
+function createHoldingEmitter(
+	ctx: DataEmitterContext,
+	configuredRetryDelay: number | undefined,
+	closeSignal: AbortSignal,
+	handOff: (items: INodeExecutionData[]) => Promise<void>,
+): DataEmitter {
+	const errorRetryDelay = resolveRetryDelay(configuredRetryDelay, ctx.logger);
 
 	return async (items) => {
 		if (closeSignal.aborted) return HOLD_BACK;
 
 		try {
-			const run = await awaitExecution(ctx, items, deadlineSeconds, closeSignal, closedError);
-
-			if (allowedStatuses && !allowedStatuses.includes(run.status)) {
-				throw new NodeOperationError(
-					ctx.getNode(),
-					`Execution status is not allowed for resolving offsets, current status: ${run.status}`,
-				);
-			}
-
+			await handOff(items);
 			return ADVANCE;
 		} catch (caught) {
 			// The retry backoff must not delay teardown.
