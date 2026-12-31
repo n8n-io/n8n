@@ -7,7 +7,12 @@ import {
 	componentRegistry,
 	type ProjectContext,
 } from '@n8n/frontend-module-sdk';
-import { createComponentRenderer, mockedStore, waitAllPromises } from '@n8n/frontend-test-utils';
+import {
+	createComponentRenderer,
+	mockedStore,
+	useUserEventTimers,
+	waitAllPromises,
+} from '@n8n/frontend-test-utils';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
@@ -766,33 +771,31 @@ describe('PromotionPreviewView', () => {
 			return result;
 		}
 
-		it('should show the blocker with a link to the Inbox and no changes to promote', async () => {
-			const { getByTestId, queryByTestId, getByText } = await renderBlocked(true);
+		it('should explain why Promote is disabled and link to the Inbox', async () => {
+			const { getByTestId, queryByTestId, getByText, getByRole } = await renderBlocked(true);
 
 			expect(getByTestId('promotion-review-blocker')).toHaveTextContent('A review is open');
 			expect(queryByTestId('promotion-preview-tree')).not.toBeInTheDocument();
 			expect(queryByTestId('promotion-preview-empty')).not.toBeInTheDocument();
 
-			const submit = getByTestId('promotion-preview-submit');
+			const user = userEvent.setup(useUserEventTimers());
+			const submit = getByRole('button', { name: 'Promote changes' });
+			expect(submit).toBeVisible();
 			expect(submit).toHaveAttribute('aria-disabled', 'true');
-			await userEvent.click(submit);
-			expect(queryByTestId('promote-selection-dialog')).not.toBeInTheDocument();
 
-			await userEvent.click(getByText('Open the Inbox'));
-			await waitFor(() => expect(router.currentRoute.value.name).toBe(INBOX_VIEW));
-		});
-
-		// LIGO-1697
-		it('should explain why Promote is disabled when the user hovers over it', async () => {
-			const { getByRole, findByRole } = await renderBlocked(true);
-			const promoteButton = getByRole('button', { name: 'Promote changes' });
-			expect(promoteButton).toBeVisible();
-
-			await userEvent.hover(promoteButton);
-
-			expect(await findByRole('tooltip', { hidden: true })).toHaveTextContent(
+			await user.hover(submit);
+			await vi.runOnlyPendingTimersAsync();
+			const tooltip = getByRole('tooltip', { hidden: true });
+			expect(tooltip).toHaveTextContent(
 				'The changes of this project are in an open review. You can promote again when the review is merged or closed.',
 			);
+			expect(submit).toHaveAttribute('aria-describedby', tooltip.id);
+
+			await user.click(submit);
+			expect(queryByTestId('promote-selection-dialog')).not.toBeInTheDocument();
+
+			await user.click(getByText('Open the Inbox'));
+			await vi.waitFor(() => expect(router.currentRoute.value.name).toBe(INBOX_VIEW));
 		});
 
 		it('should ask for an admin when the user cannot read the review', async () => {
