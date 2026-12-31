@@ -178,6 +178,9 @@ const isCanvasLoaded = ref(false);
 const hasShownNodes = ref(false);
 const testRequest = ref(0);
 const isTesting = ref(false);
+// The Test button waits for the save before the test starts. Back and the answers stay locked then.
+const isStartingTest = ref(false);
+const isTestBusy = computed(() => isTesting.value || isStartingTest.value);
 const isTestSuccessful = ref(false);
 const hasTested = ref(false);
 // What went wrong in the last test. The test step shows it.
@@ -578,7 +581,7 @@ onBeforeUnmount(() => {
 
 /** The answers can change while the first workflow is built, but not while the test runs. */
 const areAnswersLocked = computed(
-	() => phase.value !== 'build' || stage.value === 'live' || isTesting.value,
+	() => phase.value !== 'build' || stage.value === 'live' || isTestBusy.value,
 );
 
 // Each update saves the workflow with the version of the one before it, so they run one at a time.
@@ -815,7 +818,7 @@ async function startSlackStep() {
 const isBackAvailable = computed(() => isConnectStage.value || stage.value === 'test');
 
 async function goBackFromStep() {
-	if (!isBackAvailable.value || isTesting.value) return;
+	if (!isBackAvailable.value || isTestBusy.value) return;
 
 	stopWatchingCredentials?.();
 	connectAttempt += 1;
@@ -850,18 +853,25 @@ function publish() {
 }
 
 async function runTest() {
-	// A save can still run, for example when the user adds Slack again. The test waits for it, so
-	// it runs the workflow that the canvas shows.
-	await pendingUpdate;
+	if (isTestBusy.value) return;
 
-	// Each save builds the workflow from all the answers, so a new save makes up for the failed one.
-	if (hasUnsavedAnswers.value) {
-		await syncCanvas();
-		if (hasUnsavedAnswers.value) return;
+	isStartingTest.value = true;
+	try {
+		// A save can still run, for example when the user adds Slack again. The test waits for it, so
+		// it runs the workflow that the canvas shows.
+		await pendingUpdate;
+
+		// Each save builds the workflow from all the answers, so a new save makes up for the failed one.
+		if (hasUnsavedAnswers.value) {
+			await syncCanvas();
+			if (hasUnsavedAnswers.value) return;
+		}
+
+		isTesting.value = true;
+		testRequest.value++;
+	} finally {
+		isStartingTest.value = false;
 	}
-
-	isTesting.value = true;
-	testRequest.value++;
 }
 
 function onTested(succeeded: boolean, message?: string) {
@@ -1009,7 +1019,7 @@ async function onPublished() {
 										size="large"
 										:class="$style.stepAction"
 										:label="i18n.baseText('experiments.forceFirstWorkflow.test.button')"
-										:loading="isTesting"
+										:loading="isTestBusy"
 										data-test-id="first-workflow-test-button"
 										data-attr="first-workflow-test-button"
 										@click="runTest"
@@ -1061,7 +1071,7 @@ async function onPublished() {
 							<N8nButton
 								v-if="isChatSettled && isBackAvailable && phase === 'slack'"
 								variant="ghost"
-								:disabled="isTesting"
+								:disabled="isTestBusy"
 								:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
 								:class="$style.action"
 								data-test-id="first-workflow-back"

@@ -608,7 +608,7 @@ describe('FirstWorkflowView', () => {
 			await waitFor(() => expect(lastSavedNodeTypes(view)).not.toContain('n8n-nodes-base.slack'));
 		});
 
-		it('waits for the save of the Slack nodes before it runs the test, when the user adds Slack again', async () => {
+		it('waits for the save of the Slack nodes before it runs the test, and keeps the user on the step, when the user adds Slack again', async () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
@@ -635,6 +635,10 @@ describe('FirstWorkflowView', () => {
 			await fireEvent.click(view.getByTestId('canvas-test-passed'));
 
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+			// The test starts when the save is done, so the user cannot leave the step before that.
+			expect(view.getByTestId('first-workflow-back')).toBeDisabled();
+			await fireEvent.click(view.getByTestId('first-workflow-back'));
+			expect(view.queryByTestId('first-workflow-published')).not.toBeInTheDocument();
 
 			finishSave();
 			await flushPromises();
