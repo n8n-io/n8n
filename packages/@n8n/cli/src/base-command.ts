@@ -1,14 +1,16 @@
 import { Command, Flags } from '@oclif/core';
 import * as fs from 'node:fs';
 
+import { isSameUrl, resolveApiUrl } from './api-url';
 import { N8nClient, ApiError } from './client';
 import { resolveConnection } from './config';
+import { SavedOAuthSession } from './oauth/session';
 import { formatOutput, applyJqFilter, type OutputFormat, type OutputOptions } from './output';
 
 /** Exit codes following the RFC spec. */
 export const EXIT_SUCCESS = 0;
 export const EXIT_ERROR = 1;
-const EXIT_AUTH = 2;
+export const EXIT_AUTH = 2;
 export const EXIT_SOURCE_CHANGED = 3;
 export const EXIT_BLOCKED = 4;
 
@@ -81,7 +83,7 @@ export abstract class BaseCommand extends Command {
 		apiEndpoint?: string;
 		debug?: boolean;
 	}): N8nClient {
-		const { url, apiKey, apiEndpoint } = resolveConnection(flags);
+		const { url, apiKey, apiEndpoint, oauth } = resolveConnection(flags);
 
 		if (!url) {
 			this.error(
@@ -90,16 +92,32 @@ export abstract class BaseCommand extends Command {
 			);
 		}
 
-		if (!apiKey) {
-			this.error(
-				"No API key configured.\nHint: Run 'n8n-cli config set-api-key <key>' or set N8N_API_KEY.",
-				{ exit: EXIT_AUTH },
-			);
-		}
-
 		const debug = flags.debug
 			? (msg: string) => process.stderr.write(`[debug] ${msg}\n`)
 			: undefined;
+
+		if (oauth) {
+			// The tokens belong to one instance. Never send them to a different one.
+			const { instanceUrl, apiUrl } = resolveApiUrl(url, apiEndpoint);
+			if (!isSameUrl(oauth.resource, apiUrl)) {
+				this.error(
+					`You are not logged in to ${instanceUrl}.\nHint: Run 'n8n-cli login --url=${instanceUrl}' or set N8N_API_KEY.`,
+					{ exit: EXIT_AUTH },
+				);
+			}
+			return new N8nClient({
+				baseUrl: url,
+				accessTokens: new SavedOAuthSession(oauth),
+				apiEndpoint,
+				debug,
+			});
+		}
+
+		if (!apiKey) {
+			this.error("You are not logged in.\nHint: Run 'n8n-cli login' or set N8N_API_KEY.", {
+				exit: EXIT_AUTH,
+			});
+		}
 
 		return new N8nClient({ baseUrl: url, apiKey, apiEndpoint, debug });
 	}

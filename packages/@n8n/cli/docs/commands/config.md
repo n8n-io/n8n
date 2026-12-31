@@ -20,6 +20,7 @@ n8n-cli config set-api-key n8n_api_xxxxx
 ```
 
 The API key is stored in `~/.n8n-cli/config.json` with `0600` file permissions.
+It replaces a browser sign-in and ends that session on the instance.
 
 ## `config set-api-endpoint`
 
@@ -44,4 +45,5 @@ n8n-cli config show
 # API Endpoint: api (default)
 ```
 
-The API key is partially masked for security.
+The API key is partially masked for security. After a browser sign-in, the command shows
+the user, if known, and when the access token expires. The CLI renews the token automatically.

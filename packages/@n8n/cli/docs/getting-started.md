@@ -12,9 +12,26 @@ npm install -g @n8n/cli
 
 ## Configuration
 
-The CLI needs two things: your n8n instance URL and an API key.
+### Option 1: Browser sign-in (recommended)
 
-### Option 1: Config file (recommended)
+```bash
+n8n-cli login
+```
+
+The CLI asks for the URL of your instance and opens the browser. Approve access in
+n8n and select what the CLI can do. The CLI renews the session automatically.
+
+Use `n8n-cli login --no-browser` when the browser is on another machine, for example
+in an SSH session. The CLI prints a URL. After you approve access, the browser goes to
+a page on `127.0.0.1` that does not load. Copy the full URL of that page into the
+terminal.
+
+If the instance does not support browser sign-in, the CLI asks for an API key. In a
+non-interactive shell it stops with an error.
+
+`n8n-cli logout` ends the session on the instance. It keeps the URL for the next login.
+
+### Option 2: API key in the config file
 
 ```bash
 n8n-cli config set-url https://my-n8n.app.n8n.cloud
@@ -24,16 +41,19 @@ n8n-cli config set-api-key n8n_api_xxxxx
 n8n-cli config show
 ```
 
-Configuration is saved to `~/.n8n-cli/config.json` with restricted file permissions (`0600`).
+`n8n-cli login --api-key` asks for the same values and checks them.
 
-### Option 2: Environment variables
+Configuration is saved to `~/.n8n-cli/config.json` with restricted file permissions (`0600`).
+It holds a browser sign-in or an API key, not both.
+
+### Option 3: API key in environment variables
 
 ```bash
 export N8N_URL=https://my-n8n.app.n8n.cloud
 export N8N_API_KEY=n8n_api_xxxxx
 ```
 
-### Option 3: Inline flags
+### Option 4: API key in inline flags
 
 ```bash
 n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
@@ -47,6 +67,8 @@ The CLI resolves configuration in this priority order:
 2. Environment variables (`N8N_URL`, `N8N_API_KEY`, `N8N_PUBLIC_API_ENDPOINT`)
 3. Config file (`~/.n8n-cli/config.json`)
 
+A browser sign-in works only for the instance that you signed in to.
+
 ### Custom public API endpoint
 
 The CLI sends requests to `<url>/api/v1` by default. If the instance sets
@@ -59,8 +81,9 @@ export N8N_PUBLIC_API_ENDPOINT=custom-api
 n8n-cli workflow list --api-endpoint=custom-api
 ```
 
-`n8n-cli login` saves the API endpoint with the URL and API key. It asks for the
-endpoint only when you do not give `--api-endpoint` or `N8N_PUBLIC_API_ENDPOINT`.
+`n8n-cli login` saves the API endpoint with the URL. For a browser sign-in, give a
+custom endpoint with `--api-endpoint` or `N8N_PUBLIC_API_ENDPOINT`. With `--api-key`,
+the CLI asks for the endpoint when you do not give it.
 
 If the URL already ends in the API path, the CLI uses it as is. For example,
 `--url=https://n8n.example.com/custom-api/v1 --api-endpoint=custom-api` sends

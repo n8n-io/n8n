@@ -12,8 +12,8 @@ It auto-detects piped output and switches to JSON, making it composable for scri
 ## Setup
 
 ```bash
-# Interactive login (saves to ~/.n8n-cli/config.json)
-n8n-cli login
+# Browser sign-in: the user must approve access in the browser (saves to ~/.n8n-cli/config.json)
+n8n-cli login --url=https://my-instance.n8n.cloud
 
 # Or configure directly
 n8n-cli config set-url https://my-instance.n8n.cloud

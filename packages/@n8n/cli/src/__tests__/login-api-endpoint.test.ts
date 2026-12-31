@@ -4,12 +4,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ConfigSetApiEndpoint from '../commands/config/set-api-endpoint';
 import Login from '../commands/login';
 import Logout from '../commands/logout';
-import { deleteConfig, readConfig, writeConfig, type CliConfig } from '../config';
+import { readConfig, writeConfig, type CliConfig } from '../config';
 
 vi.mock('../config', () => ({
 	readConfig: vi.fn(),
 	writeConfig: vi.fn(),
-	deleteConfig: vi.fn(),
+}));
+
+vi.mock('../oauth/config-lock', () => ({
+	withConfigLock: async (fn: () => Promise<unknown>) => await fn(),
 }));
 
 const answers: string[] = [];
@@ -21,6 +24,7 @@ vi.mock('node:readline', () => ({
 			questions.push(question);
 			onAnswer(answers.shift() ?? '');
 		},
+		once: vi.fn(),
 		close: vi.fn(),
 	}),
 }));
@@ -41,6 +45,7 @@ describe('login and logout with a public API endpoint', () => {
 
 	beforeEach(() => {
 		delete process.env.N8N_PUBLIC_API_ENDPOINT;
+		delete process.env.N8N_URL;
 		vi.clearAllMocks();
 		answers.length = 0;
 		questions.length = 0;
@@ -68,7 +73,7 @@ describe('login and logout with a public API endpoint', () => {
 		givenConfig({ url: 'https://a.example.com', apiKey: 'old-key', apiEndpoint: 'custom-api' });
 		answers.push('', '', '');
 
-		await Login.run([], PACKAGE_ROOT);
+		await Login.run(['--api-key'], PACKAGE_ROOT);
 
 		expect(questions).toContain('API endpoint (custom-api): ');
 		expect(requestedUrls()[0]).toMatch(/^https:\/\/a\.example\.com\/custom-api\/v1\/users/);
@@ -83,7 +88,7 @@ describe('login and logout with a public API endpoint', () => {
 		givenConfig({ url: 'https://a.example.com', apiKey: 'old-key', apiEndpoint: 'custom-api' });
 		answers.push('https://b.example.com', 'new-key', 'api');
 
-		await Login.run([], PACKAGE_ROOT);
+		await Login.run(['--api-key'], PACKAGE_ROOT);
 
 		expect(requestedUrls()[0]).toMatch(/^https:\/\/b\.example\.com\/api\/v1\/users/);
 		expect(writeConfig).toHaveBeenCalledWith({
@@ -96,7 +101,7 @@ describe('login and logout with a public API endpoint', () => {
 	it('does not ask for the API endpoint when the flag is given', async () => {
 		answers.push('https://b.example.com', 'new-key');
 
-		await Login.run(['--api-endpoint=flag-api'], PACKAGE_ROOT);
+		await Login.run(['--api-key', '--api-endpoint=flag-api'], PACKAGE_ROOT);
 
 		expect(questions).toHaveLength(2);
 		expect(requestedUrls()[0]).toMatch(/^https:\/\/b\.example\.com\/flag-api\/v1\/users/);
@@ -105,7 +110,7 @@ describe('login and logout with a public API endpoint', () => {
 	it('normalizes slashes on the API endpoint before saving in login', async () => {
 		answers.push('https://b.example.com', 'new-key');
 
-		await Login.run(['--api-endpoint=/api/'], PACKAGE_ROOT);
+		await Login.run(['--api-key', '--api-endpoint=/api/'], PACKAGE_ROOT);
 
 		expect(requestedUrls()[0]).toMatch(/^https:\/\/b\.example\.com\/api\/v1\/users/);
 		expect(writeConfig).toHaveBeenCalledWith({
@@ -136,11 +141,14 @@ describe('login and logout with a public API endpoint', () => {
 		});
 	});
 
-	it('removes a config file that holds only the API endpoint on logout', async () => {
-		givenConfig({ apiEndpoint: 'custom-api' });
+	it('keeps the URL and the API endpoint on logout', async () => {
+		givenConfig({ url: 'https://a.example.com', apiKey: 'key', apiEndpoint: 'custom-api' });
 
 		await Logout.run([], PACKAGE_ROOT);
 
-		expect(deleteConfig).toHaveBeenCalledOnce();
+		expect(writeConfig).toHaveBeenCalledWith({
+			url: 'https://a.example.com',
+			apiEndpoint: 'custom-api',
+		});
 	});
 });

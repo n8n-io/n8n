@@ -1,6 +1,6 @@
 import { Args, Command } from '@oclif/core';
 
-import { readConfig, writeConfig } from '../../config';
+import { saveApiKey } from '../../oauth/saved-credentials';
 
 export default class ConfigSetApiKey extends Command {
 	static override description = 'Set the API key for authentication';
@@ -13,9 +13,7 @@ export default class ConfigSetApiKey extends Command {
 
 	async run(): Promise<void> {
 		const { args } = await this.parse(ConfigSetApiKey);
-		const config = readConfig();
-		config.apiKey = args.key;
-		writeConfig(config);
+		await saveApiKey({ apiKey: args.key });
 		this.log('API key saved.');
 	}
 }
