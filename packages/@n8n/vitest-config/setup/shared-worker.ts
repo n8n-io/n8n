@@ -77,6 +77,7 @@ function trackIntervals() {
 const createBaseline = () => ({
 	env: process.env,
 	values: { ...process.env },
+	argv: [...process.argv],
 	intervals: trackIntervals(),
 });
 
@@ -125,7 +126,10 @@ function assertNoLeaks(before: Map<string, unknown>) {
 
 if (inject('sharedWorker')) {
 	// A file that fails to load runs no hooks, so restore the state at the start too.
-	if (worker.n8nTestBaseline) restore(worker.n8nTestBaseline);
+	if (worker.n8nTestBaseline) {
+		restore(worker.n8nTestBaseline);
+		process.argv = [...worker.n8nTestBaseline.argv];
+	}
 	const baseline = (worker.n8nTestBaseline ??= createBaseline());
 	const before = readState();
 

@@ -28,7 +28,15 @@ describe('shared worker setup', () => {
 			setupFiles: [setupFile],
 			projects: sharedWorkerProjects({ cwd: root, include: ['*.test.js'] }),
 		};
-		writeFileSync(join(root, 'vitest.config.mjs'), `export default ${JSON.stringify({ test })}`);
+		writeFileSync(
+			join(root, 'vitest.config.mjs'),
+			`class ByName {
+				shard(specs) { return specs; }
+				sort(specs) { return [...specs].sort((a, b) => a.moduleId.localeCompare(b.moduleId)); }
+			}
+			const test = ${JSON.stringify(test)};
+			export default { test: { ...test, sequence: { sequencer: ByName } } };`,
+		);
 		const vitest = await startVitest('test', [], { root, watch: false });
 		const modules = vitest.state.getTestModules();
 		const results = modules.map((module) => ({
@@ -62,6 +70,8 @@ describe('shared worker setup', () => {
 				setInterval(() => globalThis.ticks++, 1);
 			});`,
 			'b-next.test.js': `it("starts clean", async () => {
+				// Set by the first file, so this file runs second and in the same worker.
+				expect(globalThis.ticks).toBeDefined();
 				expect(process.env.LEAKED).toBeUndefined();
 				expect(process.env.PATH).toBeDefined();
 				const before = globalThis.ticks;
@@ -74,5 +84,23 @@ describe('shared worker setup', () => {
 			{ state: 'passed', errors: [] },
 			{ state: 'passed', errors: [] },
 		]);
+	});
+
+	it('restores the state of a file that fails to load', async () => {
+		const [broken, next] = await run({
+			'a-broken.test.js': `
+				globalThis.brokenFileRan = true;
+				process.argv[2] = 'worker';
+				process.env.LEAKED = 'yes';
+				throw new Error('cannot load');`,
+			'b-next.test.js': `it("starts clean", () => {
+				expect(globalThis.brokenFileRan).toBe(true);
+				expect(process.argv[2]).not.toBe('worker');
+				expect(process.env.LEAKED).toBeUndefined();
+			});`,
+		});
+
+		expect(broken.state).toBe('failed');
+		expect(next).toMatchObject({ state: 'passed', errors: [] });
 	});
 });
