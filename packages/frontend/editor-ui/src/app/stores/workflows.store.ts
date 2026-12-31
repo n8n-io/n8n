@@ -356,6 +356,7 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 				name: keptVersionData?.name ?? null,
 				description: keptVersionData?.description ?? null,
 			});
+			workflowDocumentStore.setSavedContent(updatedWorkflow);
 			workflowDocumentStore.setChecksum(updatedWorkflow.checksum);
 			// The server can change version-scoped settings (a restore sets the engine of the
 			// restored version), so a later settings save must not send the old value back.
