@@ -1,3 +1,4 @@
+import { AGENT_BUDGET_SPENT_DETAIL, AGENT_MODEL_FAILED_DETAIL } from '@n8n/api-types';
 import { describe, it, expect } from 'vitest';
 import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -37,7 +38,8 @@ function variantFor(route: ToolCallRoute, reason: ToolCallReason) {
 
 const REASON_TEXT: Record<ToolCallReason, string> = {
 	served_from_world: 'The simulation answered from its test data and earlier calls in this test.',
-	invented_by_llm: "The simulation made up this reply. It isn't based on any real data.",
+	invented_by_llm:
+		"The agent's model made up this reply, which uses its tokens or credits. It isn't based on any real data.",
 	unsupported_by_simulator:
 		"The simulator can't handle this call yet. This is a gap in the simulator, not an error in your agent.",
 	simulator_unavailable: "The simulator didn't respond, so this call didn't run.",
@@ -228,6 +230,58 @@ describe('AgentToolCallRouteRow', () => {
 			);
 		},
 	);
+
+	it.each([
+		['a failed model', AGENT_MODEL_FAILED_DETAIL],
+		['a spent budget', AGENT_BUDGET_SPENT_DETAIL],
+	])('shows only the detail of %s, not the generic advice to try again', async (_case, text) => {
+		// The first call after a lost world has its message in front of the detail.
+		const detail = `This test world is new. ${text}`;
+		const { container } = renderRow({
+			props: callWith({ route: 'blocked', reason: 'simulator_unavailable', detail }),
+		});
+
+		const details = await expand(container);
+
+		expect(within(details).getByText(detail)).toBeInTheDocument();
+		expect(within(details).queryByText('Send your message again in a moment.')).toBeNull();
+	});
+
+	it('keeps the next step of a failure that only passes with time', async () => {
+		const { container } = renderRow({
+			props: callWith({
+				route: 'blocked',
+				reason: 'simulator_unavailable',
+				detail: 'The test world is full.',
+			}),
+		});
+
+		const details = await expand(container);
+
+		expect(within(details).getByText('Send your message again in a moment.')).toBeInTheDocument();
+	});
+
+	it.each<[string, ToolCallSimulation, boolean]>([
+		[
+			'in place of the test world',
+			{
+				route: 'simulated_made_up',
+				reason: 'invented_by_llm',
+				fallbackReason: 'gym_unsupported_tool',
+			},
+			true,
+		],
+		[
+			'in a chat that announced it',
+			{ route: 'simulated_made_up', reason: 'invented_by_llm' },
+			false,
+		],
+		['never', { route: 'simulated', reason: 'served_from_world' }, false],
+	])('says on the closed row that the model of the agent answered %s', (_, simulation, shown) => {
+		const { queryByText } = renderRow({ props: callWith(simulation) });
+
+		expect(queryByText("Made up by the agent's model") !== null).toBe(shown);
+	});
 
 	it.each(['simulated', 'simulated_made_up'] as const)(
 		'gives no next step for a %s call',

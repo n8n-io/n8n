@@ -65,6 +65,21 @@ describe('AgentTestRunEmptyState', () => {
 		expect(getByTestId('agent-test-run-intro-description').textContent?.trim()).toBe(description);
 	});
 
+	it.each([
+		[true, 1],
+		[false, 0],
+	])('says that replies can use the model of the agent: %s', (mayUseAgentModel, count) => {
+		const { queryAllByText } = renderEmptyState({
+			props: { agentConfig: null, simulationBackend: 'gym', mayUseAgentModel },
+		});
+
+		expect(
+			queryAllByText(
+				"Some app replies can be made up by the agent's model. This uses its tokens or credits.",
+			),
+		).toHaveLength(count);
+	});
+
 	it('generates scenarios on open, shows them as cards, and sends the clicked one', async () => {
 		let resolve!: (value: GenerateAgentTestScenariosResponse) => void;
 		generateAgentTestScenariosMock.mockReturnValueOnce(

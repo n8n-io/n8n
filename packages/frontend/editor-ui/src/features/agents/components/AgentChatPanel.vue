@@ -330,7 +330,11 @@ defineSlots<{
 	 * Replaces the default empty state. `simulationBackend` is the simulator of a
 	 * safe test chat, or `undefined` while the server does not report it.
 	 */
-	'empty-state'?: (props: { simulationBackend: AgentTestSimulationBackend | undefined }) => unknown;
+	'empty-state'?: (props: {
+		simulationBackend: AgentTestSimulationBackend | undefined;
+		/** The model of the agent can make up replies of its tools in a test chat. */
+		mayUseAgentModel: boolean;
+	}) => unknown;
 	/** Content between the transcript and the composer, for example offers. */
 	'inline-offers'?: () => unknown;
 	/** Content docked above the composer, for example a checklist. */
@@ -2100,6 +2104,9 @@ const testRunConfigKey = computed(() => {
 		tools: props.agentConfig.tools ?? [],
 		mcpServers: props.agentConfig.mcpServers ?? [],
 		webSearch: props.agentConfig.config?.webSearch?.enabled ?? false,
+		// A tool that the model of the agent simulates needs a model and a credential.
+		model: props.agentConfig.model,
+		credential: props.agentConfig.credential,
 	});
 });
 const {
@@ -2122,6 +2129,10 @@ watch(
 		testRunResetRequest++;
 		isResettingTestRun.value = false;
 	},
+);
+
+const mayUseAgentModel = computed(() =>
+	testRunTools.value.some((tool) => tool.testability === 'simulated' && tool.mayUseAgentModel),
 );
 
 async function onNewTestRun() {
@@ -2662,7 +2673,11 @@ onBeforeUnmount(() => {
 		</div>
 
 		<template v-if="isCenteredEmpty">
-			<slot name="empty-state" :simulation-backend="testRunBackend">
+			<slot
+				name="empty-state"
+				:simulation-backend="testRunBackend"
+				:may-use-agent-model="mayUseAgentModel"
+			>
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
 			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
@@ -2689,7 +2704,11 @@ onBeforeUnmount(() => {
 				"
 			>
 				<div :class="isSafeTestingEnabled ? $style.testRunEmpty : $style.emptyPassthrough">
-					<slot name="empty-state" :simulation-backend="testRunBackend">
+					<slot
+						name="empty-state"
+						:simulation-backend="testRunBackend"
+						:may-use-agent-model="mayUseAgentModel"
+					>
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
 					<div
