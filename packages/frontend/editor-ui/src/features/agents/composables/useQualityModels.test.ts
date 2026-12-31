@@ -397,7 +397,7 @@ describe('useQualityModels', () => {
 		scope.stop();
 	});
 
-	it('keeps the result of a model with no graded run, and the older rate of now', async () => {
+	it('keeps the result of a model with no graded run, and only the older rate of now', async () => {
 		const otherKey = 'google/gemini@cred-3';
 		const ungraded = (modelKey: string, isBaseline: boolean) => ({
 			...aggregate(modelKey, isBaseline, 0, 0.1),
@@ -421,7 +421,8 @@ describe('useQualityModels', () => {
 			hasResult: true,
 			numbers: { reached: 0, total: 0, costUsd: 0.1, durationMs: 4000 },
 		});
-		expect(nowNumbers.value).toMatchObject({ reached: 3, total: 4 });
+		// The older rate, with the cost of the newest baseline.
+		expect(nowNumbers.value).toMatchObject({ reached: 3, total: 4, costUsd: 0.1 });
 		scope.stop();
 	});
 

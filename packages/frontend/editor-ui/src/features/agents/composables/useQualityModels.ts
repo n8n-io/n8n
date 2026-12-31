@@ -283,14 +283,18 @@ export function useQualityModels(options: {
 	);
 
 	/**
-	 * The model of now, from the baseline of the newest comparison that has a result. A baseline with
-	 * a known success rate wins over a newer one without.
+	 * The model of now, from the baseline of the newest comparison that has a result. When no run of
+	 * that baseline was graded, the goals come from the newest one that has a rate. The cost and the
+	 * time stay those of the newest, because the rows are compared with them.
 	 */
 	const nowNumbers = computed<ModelNumbers | null>(() => {
 		const baselines = [...tried.value]
 			.reverse()
 			.flatMap((row) => (row.hasResult && row.baselineNumbers ? [row.baselineNumbers] : []));
-		return baselines.find(({ total }) => total > 0) ?? baselines[0] ?? null;
+		const newest = baselines.at(0);
+		if (!newest) return null;
+		const { reached, total } = baselines.find((numbers) => numbers.total > 0) ?? newest;
+		return { ...newest, reached, total };
 	});
 
 	/** The models that the picker offers: those with a credential that have no row and are not now. */
