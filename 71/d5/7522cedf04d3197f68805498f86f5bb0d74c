@@ -1,0 +1,25 @@
+packages/@n8n/api-types/src/dto/packages/__tests__/tag.schema.test.ts
+  s_2736508dcf635d::t_8c627f8b5496f7 4-9
+packages/@n8n/cli/src/__tests__/client.test.ts
+  s_2736508dcf635d::t_2b4cd891d74f50 67,70,73-74,532,534-535,706
+packages/@n8n/cli/src/__tests__/package-import.test.ts
+  s_2736508dcf635d::t_9f97adc790dc11 138-161,242,248-252,268,272,277-281
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  s_2736508dcf635d::t_a418f55f0d8fb3 2,75,77-91,93,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "71d57522cedf04d3197f68805498f86f5bb0d74c",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
