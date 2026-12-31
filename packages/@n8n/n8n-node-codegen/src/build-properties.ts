@@ -92,7 +92,7 @@ const optionsOf = (choices: unknown[]) =>
 		.map((value) => ({ name: displayNameOf(String(value)), value: String(value) }))
 		.sort(byName);
 
-function fieldOf({ schema, location }: ApiParameter): Field {
+function fieldOf({ schema, location, required }: ApiParameter): Field {
 	if (isBooleanString(schema)) {
 		return { type: 'boolean', default: schema.default === 'true', value: '={{ String($value) }}' };
 	}
@@ -116,7 +116,14 @@ function fieldOf({ schema, location }: ApiParameter): Field {
 					value: DATE_TIME_WITH_OFFSET,
 				};
 			}
-			return { type: 'string', default: typeof schema.default === 'string' ? schema.default : '' };
+			return {
+				type: 'string',
+				default: typeof schema.default === 'string' ? schema.default : '',
+				value:
+					schema.nullable === true && (required || Number(schema.minLength) >= 1)
+						? '={{ $value || null }}'
+						: undefined,
+			};
 		case 'integer':
 		case 'number':
 			return location === 'path' ? { type: 'string', default: '' } : numberField(schema);

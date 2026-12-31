@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the skill.
+    description: The ID of the skill
     name: skillId
     in: path
 requestBody:
@@ -71,6 +71,7 @@ requestBody:
             minLength: 1
           id:
             type: string
+            readOnly: true
           source:
             type: string
             enum:
@@ -81,12 +82,16 @@ requestBody:
               - import
               - github
               - api
+            readOnly: true
           latestVersion:
             type: number
+            readOnly: true
           createdAt:
             type: string
+            readOnly: true
           updatedAt:
             type: string
+            readOnly: true
         required:
           - name
           - description
