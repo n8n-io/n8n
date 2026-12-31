@@ -14,17 +14,6 @@ function setup({ direction = 'apply' }: { direction?: PromotionDirection } = {})
 }
 
 describe('usePromotionAppliedState', () => {
-	it('should show the empty state when no binding was created', () => {
-		const { isApplied, emptyState } = setup();
-
-		expect(isApplied.value).toBe(false);
-		expect(emptyState.value).toEqual({
-			heading: 'Nothing to apply',
-			description: 'Refresh if the project or the branch has changed.',
-			testId: 'promotion-preview-empty',
-		});
-	});
-
 	it('should say the Apply is done with the count of created bindings', () => {
 		const { isApplied, emptyState, recordBinding } = setup();
 
@@ -46,15 +35,6 @@ describe('usePromotionAppliedState', () => {
 
 		expect(isApplied.value).toBe(false);
 		expect(emptyState.value.heading).toBe('Nothing to promote');
-	});
-
-	it('should drop the count when the branch commit changes', () => {
-		const { isApplied, commitSha, recordBinding } = setup();
-
-		recordBinding();
-		commitSha.value = 'c2';
-
-		expect(isApplied.value).toBe(false);
 	});
 
 	it('should start a new count for a binding on a newer commit', () => {

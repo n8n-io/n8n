@@ -77,31 +77,16 @@ describe('promotion preview groups', () => {
 	});
 
 	describe('toggleGroup', () => {
-		it('should select every workflow, then clear them all when every one is included', () => {
+		it('should select the rest of a partly selected group, then clear it when every workflow is included', () => {
 			const { graph, members } = graphOf();
 			const workflows = members('section:workflows');
 			const toggle = (current: SelectionState) =>
 				toggleGroup(current, graph, resolveInclusion(graph, current.selected), workflows);
 
-			const selected = toggle(state());
+			const selected = toggle(state('workflow:w2'));
 			expect(selected.selected).toEqual(new Set(workflows));
 
 			expect(toggle(selected).selected.size).toBe(0);
-		});
-
-		it('should select the rest of a partly selected group', () => {
-			const { graph, members } = graphOf();
-			const workflows = members('section:workflows');
-			const current = state('workflow:w2');
-
-			const next = toggleGroup(
-				current,
-				graph,
-				resolveInclusion(graph, current.selected),
-				workflows,
-			);
-
-			expect(next.selected).toEqual(new Set(workflows));
 		});
 
 		it('should not add a blocked workflow', () => {
@@ -139,27 +124,19 @@ describe('promotion preview groups', () => {
 		});
 	});
 
-	describe('locked resources', () => {
-		it('should lock a credential that a selected workflow needs, even when the user selected it too', () => {
-			const { graph } = graphOf({ selectableCredentials: true });
-			const selected = new Set(['workflow:w1', 'credential:c1']);
-			const inclusion = resolveInclusion(graph, selected);
-			const stripe = graph.resources.get('credential:c1')!;
-
-			expect(
-				selectionCheck(graph, stripe, { selected, inclusion, disabled: new Set(), locked: false }),
-			).toEqual({ checked: true, indeterminate: false, disabled: true });
-		});
-
-		it('should unlock the credential when no selected workflow needs it any more', () => {
-			const { graph } = graphOf({ selectableCredentials: true });
-			const selected = new Set(['credential:c1']);
-			const inclusion = resolveInclusion(graph, selected);
-			const stripe = graph.resources.get('credential:c1')!;
-
-			expect(
-				selectionCheck(graph, stripe, { selected, inclusion, disabled: new Set(), locked: false }),
-			).toEqual({ checked: true, indeterminate: false, disabled: false });
-		});
+	it('unlocks a selected credential when the last workflow that needs it is deselected', () => {
+		const { graph } = graphOf({ selectableCredentials: true });
+		const selected = new Set(['workflow:w1', 'credential:c1']);
+		const stripe = graph.resources.get('credential:c1')!;
+		const check = () =>
+			selectionCheck(graph, stripe, {
+				selected,
+				inclusion: resolveInclusion(graph, selected),
+				disabled: new Set(),
+				locked: false,
+			});
+		expect(check()).toEqual({ checked: true, indeterminate: false, disabled: true });
+		selected.delete('workflow:w1');
+		expect(check()).toEqual({ checked: true, indeterminate: false, disabled: false });
 	});
 });

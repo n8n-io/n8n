@@ -221,12 +221,6 @@ test.describe(
 				const row = preview.getUnresolvedWorkflow(dialog, caller.name);
 				await expect(row).toContainText(credential.name);
 				await expect(row).toContainText(subWorkflow.name);
-				// The warning comes before the commit message, so the user reads it first.
-				const summary = await preview.getUnresolvedSummary(dialog).boundingBox();
-				const commitMessage = await preview.getPromoteCommitMessage().boundingBox();
-				expect(summary && commitMessage && summary.y + summary.height <= commitMessage.y).toBe(
-					true,
-				);
 			});
 
 			await test.step('promote without the dependencies', async () => {

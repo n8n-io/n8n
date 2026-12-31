@@ -25,46 +25,8 @@ describe('PromoteSelectionDialog', () => {
 		createTestingPinia();
 	});
 
-	// LIGO-1667: selection dialog title and body must use the approved copy without naming the branch.
-	it('names the change count and the destination environment', async () => {
-		const { findByTestId, getByRole, getByTestId, queryByTestId } = renderComponent();
-
-		const dialog = await findByTestId('promote-selection-dialog');
-		expect(getByRole('heading', { name: 'Promote 3 changes to Production?' })).toBeVisible();
-		// The dialog also holds the hidden description, so read the text of the visible body.
-		const body = dialog.querySelector('[data-slot="dialog-body"]');
-		expect(body).toHaveTextContent('This promotes the selected changes to Production.');
-		expect(dialog).toHaveAccessibleDescription('This promotes the selected changes to Production.');
-		expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
-		expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
-	});
-
-	// LIGO-1667: selection dialog title names the destination environment for singular and plural counts.
-	it.each([
-		{
-			changeCount: 1,
-			environmentName: 'Production',
-			expectedTitle: 'Promote 1 change to Production?',
-		},
-		{
-			changeCount: 11,
-			environmentName: 'Production',
-			expectedTitle: 'Promote 11 changes to Production?',
-		},
-	])(
-		'names the destination environment in the dialog title for $changeCount change(s)',
-		async ({ changeCount, environmentName, expectedTitle }) => {
-			const { findByTestId } = renderComponent({
-				props: { changeCount, environmentName },
-			});
-
-			const dialog = await findByTestId('promote-selection-dialog');
-			expect(within(dialog).getByRole('heading').textContent?.trim()).toBe(expectedTitle);
-		},
-	);
-
-	it('warns above the message field about the workflows that the Promote leaves without a dependency', async () => {
-		const { findByTestId, getAllByTestId, getByRole, getByTestId } = renderComponent({
+	it('shows the affected workflows and confirms the promotion with a trimmed message', async () => {
+		const { findByTestId, getAllByTestId, getByRole, getByTestId, emitted } = renderComponent({
 			props: {
 				unresolved: [
 					otherProjectCredential,
@@ -100,16 +62,14 @@ describe('PromoteSelectionDialog', () => {
 		// The warning replaces the body sentence, and comes before the message field.
 		const body = dialog.querySelector('[data-slot="dialog-body"]');
 		expect(body).not.toHaveTextContent('This promotes the selected changes');
-		expect(
-			getByTestId('promotion-unresolved-summary').compareDocumentPosition(
-				getByTestId('promote-commit-message'),
-			) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
 		// The confirm button repeats the label of the button of the page.
 		expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote 3 changes$/);
 		expect(dialog).not.toHaveTextContent(/unresolved/i);
 		// The message field keeps the focus, below the list.
 		await waitFor(() => expect(getByTestId('promote-commit-message')).toHaveFocus());
+		await userEvent.type(getByTestId('promote-commit-message'), '  Route leads by region  ');
+		await userEvent.click(getByTestId('promote-confirm-button'));
+		expect(emitted('confirm')).toEqual([['Route leads by region']]);
 	});
 
 	it('uses the singular for one workflow, and counts the dependencies that its row does not name', async () => {
@@ -153,18 +113,6 @@ describe('PromoteSelectionDialog', () => {
 		).toEqual(['CRM key', 'Send audit log']);
 	});
 
-	it('confirms with the message when the Promote leaves out dependencies', async () => {
-		const { findByTestId, getByTestId, emitted } = renderComponent({
-			props: { unresolved: [otherProjectCredential] },
-		});
-
-		await userEvent.type(await findByTestId('promote-commit-message'), 'Route leads by region');
-		await userEvent.click(getByTestId('promote-confirm-button'));
-
-		expect(emitted('confirm')).toEqual([['Route leads by region']]);
-	});
-
-	// LIGO-1667: selection dialog body uses the approved copy without naming the branch.
 	it.each([
 		{
 			setup: 'Generic Git pushing directly to the base branch',
@@ -210,21 +158,20 @@ describe('PromoteSelectionDialog', () => {
 	);
 
 	it('confirms without a message when the field is empty or blank', async () => {
-		const { findByTestId, getByTestId, emitted } = renderComponent();
+		const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent({
+			props: { changeCount: 1 },
+		});
+		const dialog = await findByTestId('promote-selection-dialog');
+		expect(within(dialog).getByRole('heading')).toHaveTextContent(
+			'Promote 1 change to Production?',
+		);
+		expect(queryByTestId('promotion-unresolved-summary')).not.toBeInTheDocument();
+		expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 
 		await userEvent.type(await findByTestId('promote-commit-message'), '   ');
 		await userEvent.click(getByTestId('promote-confirm-button'));
 
 		expect(emitted('confirm')).toEqual([[undefined]]);
-	});
-
-	it('confirms with the trimmed message', async () => {
-		const { findByTestId, getByTestId, emitted } = renderComponent();
-
-		await userEvent.type(await findByTestId('promote-commit-message'), '  Route leads by region  ');
-		await userEvent.click(getByTestId('promote-confirm-button'));
-
-		expect(emitted('confirm')).toEqual([['Route leads by region']]);
 	});
 
 	it('limits the message to the length that the API accepts and counts it', async () => {

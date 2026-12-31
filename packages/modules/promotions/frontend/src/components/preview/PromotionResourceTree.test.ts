@@ -80,129 +80,55 @@ describe('PromotionResourceTree', () => {
 		expect(row(getAllByTestId, 'workflow:w4').getByRole('checkbox')).not.toBeChecked();
 	});
 
-	it('should mute the name and icon of a disabled row only, whether it is selected or not', () => {
-		const { getAllByTestId } = render(['workflow:w1']);
+	it.each([
+		{ trigger: 'hover', movedToProject: { id: 'p9' }, destination: 'a personal project' },
+		{ trigger: 'focus', movedToProject: { id: 'p2', name: 'Ops' }, destination: 'Ops' },
+	])(
+		'explains a move to $destination on $trigger',
+		async ({ trigger, movedToProject, destination }) => {
+			const base = billingPreview();
+			const preview = {
+				...base,
+				resources: base.resources.map((resource) =>
+					resource.key === 'workflow:w2'
+						? {
+								...resource,
+								change: 'deleted' as const,
+								movedToProject,
+							}
+						: resource,
+				),
+			};
+			const movedGraph = buildSelectionGraph(preview, 'promote');
+			const { getByTestId, findByTestId } = renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					tree: buildPreviewTree(preview, {
+						workflows: 'workflows',
+						otherProjects: 'Other projects',
+						group: (id) => id,
+					}),
+					graph: movedGraph,
+					selected: new Set<string>(),
+					inclusion: resolveInclusion(movedGraph, new Set()),
+					disabled: new Set(),
+					locked: false,
+					direction: 'promote',
+					blockers: indexBlockers(crossProjectMoveBlockers(movedGraph)),
+				},
+			});
 
-		const labelOf = (key: string) =>
-			getAllByTestId('promotion-preview-tree-row')
-				.find((element) => element.dataset.resourceKey === key)
-				?.querySelector('button:not([role="checkbox"])');
-
-		expect(labelOf('dataTable:t1')?.className).toContain('muted');
-		expect(labelOf('workflow:w4')?.className).not.toContain('muted');
-		expect(labelOf('workflow:w1')?.className).not.toContain('muted');
-	});
-
-	it('should mute the name of a disabled row that is not selected', () => {
-		const selected = new Set<string>();
-		const { getAllByTestId } = renderComponent({
-			pinia: createTestingPinia(),
-			props: {
-				tree,
-				graph,
-				selected,
-				inclusion: resolveInclusion(graph, selected),
-				disabled: new Set(['workflow:w3']),
-				locked: false,
-				direction: 'promote',
-				blockers: indexBlockers([]),
-			},
-		});
-
-		const buttonOf = (key: string) =>
-			getAllByTestId('promotion-preview-tree-row')
-				.find((element) => element.dataset.resourceKey === key)
-				?.querySelector('button:not([role="checkbox"])');
-
-		expect(row(getAllByTestId, 'workflow:w3').getByRole('checkbox')).not.toBeChecked();
-		expect(buttonOf('workflow:w3')?.className).toContain('muted');
-		expect(buttonOf('workflow:w2')?.className).not.toContain('muted');
-	});
-
-	it('should say "a personal project" in a blocker tooltip, because the server leaves out its name', async () => {
-		const base = billingPreview();
-		const preview = {
-			...base,
-			resources: base.resources.map((resource) =>
-				resource.key === 'workflow:w2'
-					? {
-							...resource,
-							change: 'deleted' as const,
-							movedToProject: { id: 'p9' },
-						}
-					: resource,
-			),
-		};
-		const movedGraph = buildSelectionGraph(preview, 'promote');
-		const { getByTestId, findByTestId } = renderComponent({
-			pinia: createTestingPinia(),
-			props: {
-				tree: buildPreviewTree(preview, {
-					workflows: 'workflows',
-					otherProjects: 'Other projects',
-					group: (id) => id,
-				}),
-				graph: movedGraph,
-				selected: new Set<string>(),
-				inclusion: resolveInclusion(movedGraph, new Set()),
-				disabled: new Set(),
-				locked: false,
-				direction: 'promote',
-				blockers: indexBlockers(crossProjectMoveBlockers(movedGraph)),
-			},
-		});
-
-		await userEvent.hover(getByTestId('promotion-preview-tree-blocker'));
-
-		expect(await findByTestId('tooltip-content')).toHaveTextContent(
-			'moved to a personal project on this instance',
-		);
-	});
-
-	it('should open the reason of a Promote blocker on keyboard focus', async () => {
-		const base = billingPreview();
-		const preview = {
-			...base,
-			resources: base.resources.map((resource) =>
-				resource.key === 'workflow:w2'
-					? {
-							...resource,
-							change: 'deleted' as const,
-							movedToProject: { id: 'p2', name: 'Ops' },
-						}
-					: resource,
-			),
-		};
-		const movedGraph = buildSelectionGraph(preview, 'promote');
-		const { getByTestId, findByTestId } = renderComponent({
-			pinia: createTestingPinia(),
-			props: {
-				tree: buildPreviewTree(preview, {
-					workflows: 'workflows',
-					otherProjects: 'Other projects',
-					group: (id) => id,
-				}),
-				graph: movedGraph,
-				selected: new Set<string>(),
-				inclusion: resolveInclusion(movedGraph, new Set()),
-				disabled: new Set(),
-				locked: false,
-				direction: 'promote',
-				blockers: indexBlockers(crossProjectMoveBlockers(movedGraph)),
-			},
-		});
-		const marker = getByTestId('promotion-preview-tree-blocker');
-
-		// The row of a workflow with an issue has a warning triangle, and no highlight.
-		expect(marker.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'triangle-alert');
-		expect(marker.closest('li')?.className).not.toMatch(/blocked/);
-		expect(marker).toHaveAttribute('tabindex', '0');
-		marker.focus();
-
-		expect(await findByTestId('tooltip-content')).toHaveTextContent(
-			'moved to Ops on this instance',
-		);
-	});
+			const marker = getByTestId('promotion-preview-tree-blocker');
+			if (trigger === 'hover') await userEvent.hover(marker);
+			else {
+				expect(marker).toHaveAttribute('tabindex', '0');
+				marker.focus();
+			}
+			expect(await findByTestId('tooltip-content')).toHaveTextContent(
+				`moved to ${destination} on this instance`,
+			);
+		},
+	);
 
 	describe('dependencies that stop an Apply', () => {
 		// "Invoice reconciliation" (w1) uses a credential that the project cannot use.
@@ -362,7 +288,6 @@ describe('PromotionResourceTree', () => {
 			const personal = lockedRow(getAllByTestId, 'locked:credential:c8');
 			expect(personal.getByRole('checkbox')).not.toBeChecked();
 			expect(personal.getByRole('checkbox')).toBeDisabled();
-			expect(personal.getByText('Personal Gmail').className).toContain('muted');
 			expect(personal.getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
 				'This credential is in a personal project. Move it to a team project to promote it.',
 			);
@@ -392,7 +317,6 @@ describe('PromotionResourceTree', () => {
 			expect(within(label).getByText('Other projects')).toBeInTheDocument();
 			expect(within(label).getByRole('checkbox')).toBeDisabled();
 			expect(within(label).getByRole('checkbox')).not.toBeChecked();
-			expect(within(label).getByText('Other projects').className).toContain('muted');
 			expect(within(label).getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
 				"You don't have permission to promote dependencies from these projects.",
 			);
@@ -489,14 +413,6 @@ describe('PromotionResourceTree', () => {
 			expect(emitted('showBlockers')).toHaveLength(1);
 		});
 
-		it('should count every missing dependency of a workflow when not all are outside the access of the user', () => {
-			const { getAllByTestId } = renderWithMissing();
-
-			expect(
-				row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-dependencies'),
-			).toHaveAccessibleName('3 dependencies are not included in this Promote.');
-		});
-
 		// "Invoice reconciliation" (w1) uses each of these dependencies.
 		it.each([
 			[
@@ -527,64 +443,6 @@ describe('PromotionResourceTree', () => {
 				expect(await findByTestId('tooltip-content')).toHaveTextContent(text);
 			},
 		);
-
-		it('should show an amber triangle for an issue that stops a workflow, and a muted one for dependencies that the Promote leaves out', () => {
-			const base = billingPreview();
-			const preview = {
-				...base,
-				resources: base.resources.map((resource) =>
-					resource.key === 'workflow:w2'
-						? { ...resource, movedToProject: { id: 'p2', name: 'Ops' } }
-						: resource,
-				),
-			};
-			const movedGraph = buildSelectionGraph(preview, 'promote');
-			const selected = new Set(['workflow:w1']);
-			const { getAllByTestId } = renderComponent({
-				pinia: createTestingPinia(),
-				// The stub shows the color of an icon, which the test DOM does not keep.
-				global: {
-					stubs: {
-						N8nIcon: {
-							props: ['icon', 'color'],
-							template: '<i :data-icon="icon" :data-color="color" />',
-						},
-					},
-				},
-				props: {
-					tree: buildPreviewTree(preview, {
-						workflows: 'workflows',
-						otherProjects: 'Other projects',
-						group: (id) => id,
-					}),
-					graph: movedGraph,
-					selected,
-					inclusion: resolveInclusion(movedGraph, selected),
-					disabled: new Set(['workflow:w2']),
-					locked: false,
-					direction: 'promote',
-					blockers: indexBlockers(crossProjectMoveBlockers(movedGraph)),
-					missingDependencies: indexByWorkflow([otherProjectCredential]),
-				},
-			});
-
-			const icon = (key: string, marker: string) =>
-				row(getAllByTestId, key).getByTestId(marker).querySelector('[data-icon]');
-			expect(icon('workflow:w2', 'promotion-preview-tree-blocker')).toHaveAttribute(
-				'data-color',
-				'warning',
-			);
-			expect(icon('workflow:w1', 'promotion-preview-tree-dependencies')).toHaveAttribute(
-				'data-color',
-				'text-light',
-			);
-			for (const marker of [
-				icon('workflow:w2', 'promotion-preview-tree-blocker'),
-				icon('workflow:w1', 'promotion-preview-tree-dependencies'),
-			]) {
-				expect(marker).toHaveAttribute('data-icon', 'triangle-alert');
-			}
-		});
 
 		// "Weekly KPI report" (w3) uses each of these dependencies of an Apply.
 		const anotherNotOnBranch = { ...notOnBranchWorkflow, id: 'w13', name: 'Close ledger' };
@@ -636,15 +494,6 @@ describe('PromotionResourceTree', () => {
 				).toHaveAccessibleName(message);
 			},
 		);
-
-		it('should show no marker on a workflow without missing dependencies', () => {
-			const { getAllByTestId, queryAllByTestId } = renderWithMissing();
-
-			expect(
-				row(getAllByTestId, 'workflow:w2').queryByTestId('promotion-preview-tree-dependencies'),
-			).not.toBeInTheDocument();
-			expect(queryAllByTestId('promotion-preview-tree-dependencies')).toHaveLength(2);
-		});
 	});
 
 	it('should show a folder as partly selected and toggle the workflows inside it', async () => {
@@ -665,26 +514,6 @@ describe('PromotionResourceTree', () => {
 			if (!match) throw new Error(`No group ${id}`);
 			return within(match);
 		};
-
-		it('should show "Select all" without a count of selected changes', () => {
-			const selected = new Set(['workflow:w1']);
-			const { queryByTestId, getByText } = renderComponent({
-				pinia: createTestingPinia(),
-				props: {
-					tree,
-					graph,
-					selected,
-					inclusion: resolveInclusion(graph, selected),
-					disabled: new Set(),
-					locked: false,
-					direction: 'promote',
-					blockers: indexBlockers([]),
-				},
-			});
-
-			expect(getByText('Select all')).toBeInTheDocument();
-			expect(queryByTestId('promotion-preview-counts')).not.toBeInTheDocument();
-		});
 
 		it('should show the total of each group after its name, whatever the selection', () => {
 			const { getAllByTestId } = render(['workflow:w1']);

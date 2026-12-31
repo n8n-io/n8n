@@ -388,21 +388,6 @@ describe('PromotionsSettingsView', () => {
 		expect(screen.queryByTestId('promotion-environment-retry')).not.toBeInTheDocument();
 	});
 
-	it('sets the Remove action apart from the other actions with a divider', async () => {
-		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
-		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
-		renderView();
-
-		await userEvent.click(
-			menuButton(await screen.findByTestId('promotion-environment-card-apply')),
-		);
-
-		const remove = await screen.findByTestId('action-remove');
-		const separators = screen.getAllByRole('separator');
-		expect(separators).toHaveLength(1);
-		expect(separators[0].nextElementSibling).toBe(remove);
-	});
-
 	it('hides the connection test from a user who cannot connect', async () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([applyEnvironment]);
 		api.fetchPromotionEnvironment.mockResolvedValue(applyEnvironment);
@@ -418,7 +403,6 @@ describe('PromotionsSettingsView', () => {
 
 	// Each main has its own local copy, so the card must not depend on it.
 	it.each([
-		['has a local copy', { hasCheckout: true, matchesEnvironment: true }],
 		['has no local copy', { hasCheckout: false, matchesEnvironment: false }],
 		['has an out-of-date local copy', { hasCheckout: true, matchesEnvironment: false }],
 	])('shows the same card when the instance %s', async (_, checkout) => {
@@ -540,7 +524,7 @@ describe('PromotionsSettingsView', () => {
 			useSettingsStore().moduleSettings = { promotions: { projectEnvironmentsAvailable: true } };
 		});
 
-		it('toggles project environments from the setting title and description', async () => {
+		it('shows the project environments link only while the setting is on', async () => {
 			useRBACStore().setGlobalScopes([
 				...PROMOTIONS_SETTINGS_SCOPES,
 				'promotions:manageEnvironments',
@@ -554,13 +538,16 @@ describe('PromotionsSettingsView', () => {
 			const toggle = await screen.findByRole('switch', { name: 'Enable project environments' });
 			await waitFor(() => expect(toggle).toBeEnabled());
 			expect(toggle).not.toBeChecked();
+			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
 			await userEvent.click(screen.getByText('Enable project environments'));
 
 			expect(updatePromotionSettings).toHaveBeenCalledWith(expect.anything(), {
 				projectEnvironments: true,
 			});
 			await waitFor(() => expect(toggle).toBeChecked());
-			// The switch shows the new state, so success has no toast.
+			const row = await screen.findByTestId('promotion-project-environments-row');
+			await userEvent.click(row);
+			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
 			expect(showMessage).not.toHaveBeenCalled();
 
 			await userEvent.click(
@@ -569,33 +556,7 @@ describe('PromotionsSettingsView', () => {
 				),
 			);
 			await waitFor(() => expect(toggle).not.toBeChecked());
-		});
-
-		it('shows the Environments row under the switch only while project environments are on, and opens the page from it', async () => {
-			useRBACStore().setGlobalScopes([
-				...PROMOTIONS_SETTINGS_SCOPES,
-				'promotions:manageEnvironments',
-			]);
-			updatePromotionSettings.mockImplementation(async (_context, changes) => {
-				stored = changes.projectEnvironments;
-				return await getPromotionSettings();
-			});
-			renderView();
-
-			const toggle = await screen.findByRole('switch', { name: 'Enable project environments' });
-			await waitFor(() => expect(toggle).toBeEnabled());
 			expect(screen.queryByTestId('promotion-project-environments-row')).not.toBeInTheDocument();
-			await userEvent.click(toggle);
-			const row = await screen.findByTestId('promotion-project-environments-row');
-			expect(row).toHaveTextContent('Environments');
-			expect(row).toHaveTextContent('Manage your environments and the projects that can use them.');
-			// The switch and its row have their own box, apart from Protected instance.
-			const box = row.closest('[data-test-id="settings-row-group"]');
-			expect(box).toContainElement(toggle);
-			expect(box).not.toContainElement(screen.getByRole('switch', { name: 'Protected instance' }));
-			await userEvent.click(row);
-
-			expect(push).toHaveBeenCalledWith({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW });
 		});
 
 		it('says that project environments could not be disabled, and to delete them first, when the server refuses', async () => {

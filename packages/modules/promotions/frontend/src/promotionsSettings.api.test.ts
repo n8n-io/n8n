@@ -1,5 +1,7 @@
 import { makePublicApiRequest, ResponseError } from '@n8n/rest-api-client';
+import { applyProjectSelection, continueApplyProjectSelection } from './promotions.api';
 import {
+	applyPromotion,
 	continueApplyPromotion,
 	deleteProviderIfUnused,
 	fetchPromoteCheck,
@@ -9,16 +11,16 @@ import {
 	linkProjectToPromotionEnvironment,
 	unlinkProjectFromPromotionEnvironment,
 } from './promotionsSettings.api';
-import { blocked } from './__tests__/bindings.fixtures';
 
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	makePublicApiRequest: vi.fn(),
 }));
 
+const context = { baseUrl: '/custom/api/v2' };
+
 it('requests repositories with the encoded provider, query, and public API base URL', async () => {
 	const result = { data: [], nextCursor: 'next' };
-	const context = { baseUrl: '/custom/api/v2' };
 	const query = { search: 'team', cursor: 'page', limit: 50 };
 	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
 	expect(await fetchPromotionRepositories(context, 'provider/one', query)).toBe(result);
@@ -32,7 +34,6 @@ it('requests repositories with the encoded provider, query, and public API base 
 
 it('requests branches with the encoded repository path and returns the complete page', async () => {
 	const result = { data: [], nextCursor: 'next' };
-	const context = { baseUrl: '/custom/api/v2' };
 	const query = { search: 'release/', cursor: 'page', limit: 50 };
 	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
 	expect(await fetchPromotionBranches(context, 'provider/one', 'team/workflows', query)).toBe(
@@ -46,24 +47,8 @@ it('requests branches with the encoded repository path and returns the complete 
 	);
 });
 
-it('uses the public API context and returns the complete result', async () => {
-	const result = blocked();
-	const context = { baseUrl: '/custom/api/v2' };
-	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
-
-	const body = { expectedSource: { environmentId: result.environmentId, ...result.git } };
-	expect(await continueApplyPromotion(context, result.environmentId, body)).toBe(result);
-	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
-		context,
-		'POST',
-		'/promotions/environments/environment-id/apply/continue',
-		body,
-	);
-});
-
 it('requests the check of an instance Promote with the encoded environment', async () => {
 	const result = { missingDependencies: [], warnings: [], revision: 'r1' };
-	const context = { baseUrl: '/custom/api/v2' };
 	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
 
 	expect(await fetchPromoteCheck(context, 'environment/one')).toBe(result);
@@ -74,37 +59,34 @@ it('requests the check of an instance Promote with the encoded environment', asy
 	);
 });
 
-it('links a project through the public API with encoded IDs', async () => {
-	const result = { projectId: 'project/one', environmentId: 'environment/one' };
-	const context = { baseUrl: '/custom/api/v2' };
-	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
-
-	expect(await linkProjectToPromotionEnvironment(context, 'environment/one', 'project/one')).toBe(
-		result,
-	);
+it.each([
+	{ method: 'POST', change: linkProjectToPromotionEnvironment },
+	{ method: 'DELETE', change: unlinkProjectFromPromotionEnvironment },
+])('encodes both IDs for a $method request to the project link', async ({ method, change }) => {
+	await change(context, 'environment/one', 'project/one');
 	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
 		context,
-		'POST',
+		method,
 		'/promotions/environments/environment%2Fone/projects/project%2Fone',
 	);
 });
 
-it('unlinks a project through the public API with encoded IDs', async () => {
-	const context = { baseUrl: '/custom/api/v2' };
-	vi.mocked(makePublicApiRequest).mockResolvedValue(undefined);
-
-	await unlinkProjectFromPromotionEnvironment(context, 'environment/one', 'project/one');
-
-	expect(makePublicApiRequest).toHaveBeenLastCalledWith(
-		context,
-		'DELETE',
-		'/promotions/environments/environment%2Fone/projects/project%2Fone',
-	);
+// The view tests replace these functions, so only this test sees a wrong path.
+it.each([
+	{ send: applyProjectSelection, path: '/promotions/projects/id-1/apply' },
+	{ send: continueApplyProjectSelection, path: '/promotions/projects/id-1/apply/continue' },
+	{ send: applyPromotion, path: '/promotions/environments/id-1/apply' },
+	{ send: continueApplyPromotion, path: '/promotions/environments/id-1/apply/continue' },
+])('posts an Apply to $path', async ({ send, path }) => {
+	const body = {
+		expectedSource: { environmentId: 'env-1', branchName: 'main', commitSha: 'a'.repeat(40) },
+	};
+	await send(context, 'id-1', body);
+	expect(makePublicApiRequest).toHaveBeenLastCalledWith(context, 'POST', path, body);
 });
 
 it('lists the package projects through the public API with an encoded ID', async () => {
 	const result = { environmentId: 'environment/one', git: null, data: [] };
-	const context = { baseUrl: '/custom/api/v2' };
 	vi.mocked(makePublicApiRequest).mockResolvedValue(result);
 
 	expect(await fetchPromotionApplyPackageProjects(context, 'environment/one')).toBe(result);
@@ -116,7 +98,6 @@ it('lists the package projects through the public API with an encoded ID', async
 });
 
 it('treats a provider that is gone or still in use as handled', async () => {
-	const context = { baseUrl: '/custom/api/v2' };
 	const failWith = (httpStatusCode: number) =>
 		vi
 			.mocked(makePublicApiRequest)

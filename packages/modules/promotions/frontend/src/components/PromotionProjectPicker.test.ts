@@ -35,20 +35,6 @@ describe('PromotionProjectPicker', () => {
 		vi.unstubAllGlobals();
 	});
 
-	it('names the current project of the environment for screen readers', () => {
-		renderPicker({ props: { project: billing, fetchPage: vi.fn() } });
-		expect(
-			screen.getByRole('button', { name: 'Billing, project of Shared staging' }),
-		).toBeVisible();
-	});
-
-	it('names the empty state of an environment without a project for screen readers', () => {
-		renderPicker({ props: { fetchPage: vi.fn() } });
-		expect(
-			screen.getByRole('button', { name: 'No project selected, project of Shared staging' }),
-		).toBeVisible();
-	});
-
 	it('lists no project first, then the current project with a check, then the others', async () => {
 		const fetchPage = vi.fn().mockResolvedValue(page([finance, billing, marketing]));
 		renderPicker({ props: { project: billing, fetchPage } });

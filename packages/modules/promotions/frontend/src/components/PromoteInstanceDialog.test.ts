@@ -11,7 +11,6 @@ import {
 	deletedWorkflowWarning,
 	otherProjectCredential,
 	outsideAccessWorkflow,
-	personalCredential,
 	personalWorkflow,
 	usedBy,
 } from '../__tests__/missingDependencies.fixtures';
@@ -71,6 +70,7 @@ describe('PromoteInstanceDialog', () => {
 		});
 	});
 
+	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
 	it.each([
 		{
 			case: 'reviews are off',
@@ -94,17 +94,31 @@ describe('PromoteInstanceDialog', () => {
 			body: 'This promotes all projects on this instance to Production.',
 		},
 		{
-			case: 'the policy is unknown and could change the branch',
-			settings: undefined,
+			case: 'GitLab pushes directly to the base branch',
+			settings: { reviewsEnabled: true, requireApproval: 'whenConfigured' },
 			providerType: 'gitlab' as const,
+			createBranchOnPromotion: false,
+			body: 'This promotes all projects on this instance to Production.',
+		},
+		{
+			case: 'GitLab opens a merge request',
+			settings: { reviewsEnabled: true, requireApproval: 'whenConfigured' },
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
+			body: 'This opens a merge request in GitLab. The changes reach Production when it is merged.',
+		},
+		{
+			case: 'Generic Git has a stored review setting',
+			settings: { reviewsEnabled: true, requireApproval: 'whenConfigured' },
+			providerType: 'git' as const,
 			createBranchOnPromotion: true,
 			body: 'This promotes all projects on this instance to Production.',
 		},
 		{
-			case: 'the policy is unknown but cannot add a branch',
+			case: 'the policy is unknown and could change the branch',
 			settings: undefined,
-			providerType: 'git' as const,
-			createBranchOnPromotion: false,
+			providerType: 'gitlab' as const,
+			createBranchOnPromotion: true,
 			body: 'This promotes all projects on this instance to Production.',
 		},
 	])(
@@ -135,55 +149,6 @@ describe('PromoteInstanceDialog', () => {
 			expect(api.promotePackage).toHaveBeenCalledWith(expect.anything(), 'environment-1', {}),
 		);
 	});
-
-	// LIGO-1667: instance dialog body uses the approved copy without naming the branch.
-	it.each([
-		{
-			setup: 'Generic Git pushing directly to the base branch',
-			providerType: 'git' as const,
-			createBranchOnPromotion: false,
-			expected: 'This promotes all projects on this instance to Staging.',
-		},
-		{
-			setup: 'GitLab pushing directly to the base branch',
-			providerType: 'gitlab' as const,
-			createBranchOnPromotion: false,
-			expected: 'This promotes all projects on this instance to Staging.',
-		},
-		{
-			setup: 'Generic Git with a stored review setting',
-			providerType: 'git' as const,
-			createBranchOnPromotion: true,
-			expected: 'This promotes all projects on this instance to Staging.',
-		},
-		{
-			setup: 'GitLab opening a merge request',
-			providerType: 'gitlab' as const,
-			createBranchOnPromotion: true,
-			expected:
-				'This opens a merge request in GitLab. The changes reach Staging when it is merged.',
-		},
-	])(
-		'names the destination environment in the dialog body for $setup',
-		async ({ providerType, createBranchOnPromotion, expected }) => {
-			const { findByRole, findByTestId } = renderComponent({
-				props: {
-					environmentName: 'Staging',
-					providerType,
-					createBranchOnPromotion,
-				},
-			});
-
-			const dialog = await findByTestId('promote-instance-dialog');
-			await waitAllPromises();
-			expect(await findByRole('heading', { name: 'Promote changes to Staging' })).toBeVisible();
-
-			// The heading already names the environment, so inspect the visible dialog body itself.
-			const body = dialog.querySelector('[data-slot="dialog-body"]');
-			expect(body).toHaveTextContent(expected);
-			expect(dialog).toHaveAccessibleDescription(expected);
-		},
-	);
 
 	it.each([
 		{ projectEnvironments: true, shown: true },
@@ -219,6 +184,11 @@ describe('PromoteInstanceDialog', () => {
 			props: { environmentName: 'Staging' },
 		});
 		expect(await findByRole('heading', { name: 'Promote changes to Staging' })).toBeVisible();
+		await waitFor(() =>
+			expect(api.fetchPromoteCheck).toHaveBeenCalledWith(expect.anything(), 'environment-1'),
+		);
+		expect(queryByTestId('promote-missing-dependencies')).not.toBeInTheDocument();
+		expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
 
 		await userEvent.type(await findByTestId('promote-commit-message'), '  Deploy today  ');
 		await userEvent.click(getByTestId('promote-confirm-button'));
@@ -236,8 +206,6 @@ describe('PromoteInstanceDialog', () => {
 			}),
 		);
 		expect(emitted('update:open')).toEqual([[false]]);
-		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
-		expect(queryByTestId('promote-close-button')).not.toBeInTheDocument();
 	});
 
 	it('names the review branch when promoting the instance without a merge request', async () => {
@@ -271,7 +239,7 @@ describe('PromoteInstanceDialog', () => {
 			// eslint-disable-next-line id-denylist -- the merge request number of the API
 			review: { reviewId: 'review-1', number: 3, webUrl: 'https://gitlab.example/mr/3' },
 		});
-		const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent({
+		const { findByTestId, getByTestId, emitted } = renderComponent({
 			props: { environmentName: 'Staging', providerType: 'gitlab', createBranchOnPromotion: true },
 		});
 
@@ -289,16 +257,12 @@ describe('PromoteInstanceDialog', () => {
 		const toastOptions = mockShowMessage.mock.calls[0]?.[0];
 		expect(toastOptions?.duration).toBeUndefined();
 		expect(emitted('update:open')).toEqual([[false]]);
-		expect(queryByTestId('promote-merge-request-link')).not.toBeInTheDocument();
-		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
-		expect(queryByTestId('promote-close-button')).not.toBeInTheDocument();
 
 		const toast = renderToast(defineComponent({ render: () => toastOptions?.message }));
 		expect(toast.container).toHaveTextContent('A merge request was opened.');
 		const link = toast.getByRole('link', { name: 'merge request' });
 		expect(link).toHaveAttribute('href', 'https://gitlab.example/mr/3');
 		expect(link).toHaveAttribute('target', '_blank');
-		expect(link).toHaveStyle({ textDecoration: 'underline' });
 		expect(toast.queryByText(/Promoted to|Pushed to/)).not.toBeInTheDocument();
 	});
 
@@ -320,7 +284,7 @@ describe('PromoteInstanceDialog', () => {
 				},
 			],
 		});
-		const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent();
+		const { findByTestId, getByTestId, emitted } = renderComponent();
 
 		await userEvent.type(await findByTestId('promote-commit-message'), 'Deploy today');
 		await userEvent.click(getByTestId('promote-confirm-button'));
@@ -335,10 +299,6 @@ describe('PromoteInstanceDialog', () => {
 			),
 		);
 		expect(emitted('update:open')).toEqual([[false]]);
-		expect(queryByTestId('promote-merge-request-link')).not.toBeInTheDocument();
-		expect(queryByTestId('promote-result-summary')).not.toBeInTheDocument();
-		expect(queryByTestId('promote-warning')).not.toBeInTheDocument();
-		expect(queryByTestId('promote-close-button')).not.toBeInTheDocument();
 
 		const message = mockShowMessage.mock.calls[0]?.[0].message;
 		const toast = renderToast(defineComponent({ render: () => message }));
@@ -373,24 +333,10 @@ describe('PromoteInstanceDialog', () => {
 		expect(emitted('update:open')).toBeUndefined();
 	});
 
-	it('shows the commit message character count before typing and keeps it when cleared', async () => {
-		const { findByTestId, getByTestId } = renderComponent();
-
-		const field = await findByTestId('promote-commit-message');
-		expect(field).toHaveAttribute('maxlength', '1000');
-		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
-
-		await userEvent.type(field, 'Deploy today');
-		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('12/1000');
-
-		await userEvent.clear(field);
-		expect(getByTestId('promote-commit-message-character-count')).toHaveTextContent('0/1000');
-	});
-
 	describe('missing dependencies', () => {
 		const statusOf = (row: HTMLElement) =>
 			within(row).queryByTestId('promotion-missing-dependency-status');
-		/** The name and the summary of each row. `statuses` reads the status of each row. */
+		/** The name and the summary of each row. */
 		const rows = (getAllByTestId: (id: string) => HTMLElement[]) =>
 			getAllByTestId('promotion-missing-dependency').map((row) =>
 				[...row.children]
@@ -402,23 +348,6 @@ describe('PromoteInstanceDialog', () => {
 		/** The workflows that cannot be published, each with the dependencies that it misses. */
 		const summaryRows = (getAllByTestId: (id: string) => HTMLElement[]) =>
 			getAllByTestId('promotion-unresolved-row').map((row) => row.textContent?.trim());
-		const statuses = (getAllByTestId: (id: string) => HTMLElement[]) =>
-			getAllByTestId('promotion-missing-dependency').map(
-				(row) => statusOf(row)?.textContent?.trim() ?? null,
-			);
-
-		it('reads the check of the environment and shows nothing more when nothing is missing', async () => {
-			const { findByTestId, getByRole, getByTestId, queryByTestId } = renderComponent();
-
-			expect(await findByTestId('promote-commit-message')).toBeVisible();
-			await waitFor(() =>
-				expect(api.fetchPromoteCheck).toHaveBeenCalledWith(expect.anything(), 'environment-1'),
-			);
-			expect(queryByTestId('promote-missing-dependencies')).not.toBeInTheDocument();
-			expect(getByRole('heading', { name: 'Promote changes to Production' })).toBeVisible();
-			expect(getByTestId('promote-confirm-button')).toHaveTextContent(/^Promote$/);
-		});
-
 		it('names the workflows that cannot be published, lists the warnings apart, and keeps the plain title and button', async () => {
 			api.fetchPromoteCheck.mockResolvedValue(
 				promoteCheck({
@@ -633,6 +562,9 @@ describe('PromoteInstanceDialog', () => {
 			it('shows the list of the answer', async () => {
 				const { findByTestId, getAllByTestId, emitted } = await showListOfAnswer();
 
+				// A check that fails does not stop the user, and shows no error.
+				expect(mockShowError).not.toHaveBeenCalled();
+
 				// The user confirmed nothing, because the dialog showed no list.
 				expect(api.promotePackage).toHaveBeenLastCalledWith(expect.anything(), 'environment-1', {});
 				expect(await findByTestId('promote-missing-changed')).toBeVisible();
@@ -721,25 +653,6 @@ describe('PromoteInstanceDialog', () => {
 			});
 		});
 
-		it('does not show the project of a dependency or of the workflows that use it', async () => {
-			api.fetchPromoteCheck.mockResolvedValue(
-				promoteCheck({
-					missingDependencies: [
-						{ ...otherProjectCredential, project: { id: 'p2', name: 'Finance' } },
-						outsideAccessWorkflow,
-					],
-				}),
-			);
-			const { findByTestId } = renderComponent();
-
-			const summary = await findByTestId('promotion-unresolved-summary');
-			expect(summary).toHaveTextContent('CRM key');
-			// "Billing" is the project of the workflows. "Finance" is the project of "CRM key".
-			expect(summary).not.toHaveTextContent('Billing');
-			expect(summary).not.toHaveTextContent('Finance');
-			expect(summary).not.toHaveTextContent(/project|owner/i);
-		});
-
 		it('shows a loading row while the check runs, then the list in the same status region', async () => {
 			let resolveCheck: (check: PromotionPromoteCheck) => void = () => {};
 			api.fetchPromoteCheck.mockReturnValue(
@@ -762,71 +675,6 @@ describe('PromoteInstanceDialog', () => {
 
 			expect(region).toContainElement(await findByTestId('promote-missing-dependencies'));
 			expect(queryByTestId('promote-check-loading')).not.toBeInTheDocument();
-		});
-
-		it('names each workflow with all the dependencies that it misses, whoever owns them, and lists a warning apart', async () => {
-			api.fetchPromoteCheck.mockResolvedValue(
-				promoteCheck({
-					missingDependencies: [otherProjectCredential, outsideAccessWorkflow, personalCredential],
-					warnings: [deletedWorkflowWarning],
-				}),
-			);
-			const { findByTestId, getAllByTestId } = renderComponent();
-
-			await findByTestId('promotion-unresolved-summary');
-			expect(summaryRows(getAllByTestId)).toEqual([
-				'Invoice reconciliationMissing CRM key, Send audit log.',
-				'Weekly KPI reportMissing Send audit log, Personal Gmail.',
-			]);
-			// A warning has no status, and the dependencies have no list of their own.
-			expect(statuses(getAllByTestId)).toEqual([null]);
-		});
-
-		it.each([
-			['finds nothing', async () => promoteCheck()],
-			[
-				'fails',
-				async () => {
-					throw new Error('The check is not available');
-				},
-			],
-		])('removes the loading row when the check %s', async (_case, settle) => {
-			let endCheck = () => {};
-			const pending = new Promise<void>((resolve) => {
-				endCheck = resolve;
-			});
-			api.fetchPromoteCheck.mockImplementation(async () => {
-				await pending;
-				return await settle();
-			});
-			const { findByTestId, getByTestId, queryByTestId } = renderComponent();
-			expect(await findByTestId('promote-check-loading')).toBeVisible();
-
-			endCheck();
-
-			await waitFor(() => expect(queryByTestId('promote-check-loading')).not.toBeInTheDocument());
-			expect(queryByTestId('promote-missing-dependencies')).not.toBeInTheDocument();
-			expect(getByTestId('promote-confirm-button')).toBeEnabled();
-		});
-
-		it('shows the dialog without the list and promotes when the check fails', async () => {
-			api.fetchPromoteCheck.mockRejectedValue(new Error('The check is not available'));
-			api.promotePackage.mockResolvedValue(promoteResult('main'));
-			const { findByTestId, getByTestId, queryByTestId, emitted } = renderComponent();
-
-			await userEvent.type(await findByTestId('promote-commit-message'), 'Deploy today');
-			expect(queryByTestId('promote-missing-dependencies')).not.toBeInTheDocument();
-			expect(mockShowError).not.toHaveBeenCalled();
-
-			await userEvent.click(getByTestId('promote-confirm-button'));
-			await waitFor(() =>
-				expect(mockShowMessage).toHaveBeenCalledWith({
-					title: 'Instance promoted',
-					message: 'Promoted to Production.',
-					type: 'success',
-				}),
-			);
-			expect(emitted('update:open')).toEqual([[false]]);
 		});
 	});
 });

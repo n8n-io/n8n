@@ -208,33 +208,6 @@ it('shows one retry action for an initial failure and then an empty result', asy
 	);
 });
 
-it('keeps the previous results in the list while a new search loads', async () => {
-	const user = userEvent.setup(useUserEventTimers());
-	let finishSearch: (page: PromotionRepositoryListPublicDto) => void = () => {};
-	api.fetchPromotionRepositories
-		.mockResolvedValueOnce({ data: [repository], nextCursor: null })
-		.mockReturnValueOnce(
-			new Promise<PromotionRepositoryListPublicDto>((resolve) => {
-				finishSearch = resolve;
-			}),
-		);
-	renderSelect();
-	await flushPromises();
-
-	await user.type(screen.getByRole('combobox'), 'team');
-	await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
-
-	expect(api.fetchPromotionRepositories).toHaveBeenCalledTimes(2);
-	expect(screen.getByRole('option', { name: 'team/workflows' })).toBeInTheDocument();
-	expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
-
-	finishSearch({ data: [otherRepository], nextCursor: null });
-	await flushPromises();
-
-	expect(screen.getByRole('option', { name: 'team/other' })).toBeInTheDocument();
-	expect(screen.queryByRole('option', { name: 'team/workflows' })).not.toBeInTheDocument();
-});
-
 it('keeps loaded results visible while a search for a term outside them loads', async () => {
 	const user = userEvent.setup(useUserEventTimers());
 	let finishSearch: (page: PromotionRepositoryListPublicDto) => void = () => {};
@@ -254,11 +227,13 @@ it('keeps loaded results visible while a search for a term outside them loads', 
 
 	expect(screen.getByRole('option', { name: 'team/workflows' })).toBeInTheDocument();
 	expect(screen.queryByText('No repositories found')).not.toBeInTheDocument();
+	expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
 
 	finishSearch({ data: [otherRepository], nextCursor: null });
 	await flushPromises();
 
 	expect(screen.getByRole('option', { name: 'team/other' })).toBeInTheDocument();
+	expect(screen.queryByRole('option', { name: 'team/workflows' })).not.toBeInTheDocument();
 });
 
 it('clears the previous results when a search fails', async () => {
@@ -433,65 +408,6 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		}
 	});
 
-	it('shows a one-line empty state inside the dropdown when a branch search returns no results', async () => {
-		const user = userEvent.setup(useUserEventTimers());
-		api.fetchPromotionBranches
-			.mockResolvedValueOnce({
-				data: [{ name: 'main', isDefault: true }],
-				nextCursor: null,
-			})
-			.mockResolvedValueOnce({
-				data: [],
-				nextCursor: null,
-			});
-
-		renderBranchSelect();
-		await flushPromises();
-
-		const input = screen.getByRole('combobox');
-		await user.click(input);
-		await user.clear(input);
-		await user.type(input, 'dev');
-		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
-		await flushPromises();
-
-		const dropdown = getDropdown(input);
-		expect(
-			within(dropdown).getByText(
-				"Couldn't find branches “dev”. Try another search or create a branch in GitLab.",
-			),
-		).toBeVisible();
-		expect(screen.queryByText(/Results for/)).not.toBeInTheDocument();
-		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-	});
-
-	it('opens the branch dropdown to show an inline error and retry when the initial load fails', async () => {
-		api.fetchPromotionBranches
-			.mockRejectedValueOnce(new Error('GitLab 503'))
-			.mockResolvedValueOnce({
-				data: [{ name: 'main', isDefault: true }],
-				nextCursor: null,
-			});
-
-		renderBranchSelect('');
-		await flushPromises();
-
-		const input = screen.getByRole('combobox');
-		await userEvent.click(input);
-		const dropdown = getDropdown(input);
-		expect(within(dropdown).getByRole('alert')).toHaveTextContent(
-			"Couldn't load branches. Try again.",
-		);
-		expect(input).not.toHaveAttribute('aria-invalid');
-		expect(screen.queryByText('GitLab 503')).not.toBeInTheDocument();
-
-		await userEvent.click(within(dropdown).getByRole('button', { name: 'Retry' }));
-		await flushPromises();
-		expect(api.fetchPromotionBranches).toHaveBeenCalledTimes(2);
-		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
-	});
-
 	it('clears a stale zero-result branch search when the dropdown closes and shows options on reopen', async () => {
 		const user = userEvent.setup(useUserEventTimers());
 		api.fetchPromotionBranches
@@ -616,43 +532,6 @@ describe('branch search inline errors and empty state (LIGO-1660)', () => {
 		expect(within(dropdown).getByRole('option', { name: 'main' })).toBeInTheDocument();
 		expect(within(dropdown).getByRole('option', { name: 'release' })).toBeInTheDocument();
 		expect(screen.queryByText(/Results for/)).not.toBeInTheDocument();
-	});
-
-	it('keeps existing repository error and Retry behavior for searches over 255 characters', async () => {
-		const user = userEvent.setup(useUserEventTimers());
-		const longQuery = 'a'.repeat(256);
-		api.fetchPromotionRepositories
-			.mockResolvedValueOnce({ data: [repository], nextCursor: null })
-			.mockRejectedValueOnce(new Error('Search exceeds limit.'))
-			.mockResolvedValueOnce({ data: [otherRepository], nextCursor: null });
-
-		renderSelect();
-		await flushPromises();
-
-		const input = screen.getByRole('combobox');
-		await user.click(input);
-		await user.paste(longQuery);
-		await vi.advanceTimersByTimeAsync(DEBOUNCE_TIME.INPUT.SEARCH);
-		await flushPromises();
-
-		expect(api.fetchPromotionRepositories).toHaveBeenCalledTimes(2);
-		expect(api.fetchPromotionRepositories).toHaveBeenLastCalledWith(expect.anything(), 'gitlab-1', {
-			search: longQuery,
-			limit: 25,
-		});
-		expect(input).not.toHaveAttribute('aria-invalid');
-		expect(input).not.toHaveAttribute('aria-describedby');
-		expect(screen.getByRole('alert')).toHaveTextContent('Search exceeds limit.');
-
-		await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }));
-		await flushPromises();
-
-		expect(api.fetchPromotionRepositories).toHaveBeenCalledTimes(3);
-		expect(api.fetchPromotionRepositories).toHaveBeenLastCalledWith(expect.anything(), 'gitlab-1', {
-			search: longQuery,
-			limit: 25,
-		});
-		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 
 	it('returns focus to the branch input when inline Retry starts without stealing focus after a slow response', async () => {

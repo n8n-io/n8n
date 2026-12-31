@@ -101,7 +101,7 @@ it('lists the dependencies that the promotion leaves out, in one section for eac
 		reviewChanges([otherProjectCredential, outsideAccessWorkflow, personalCredential]),
 	);
 
-	const { getAllByRole, getAllByTestId, getByTestId } = render();
+	const { getAllByRole, getAllByTestId, getByTestId, queryByTestId } = render();
 	await waitAllPromises();
 
 	const issues = getByTestId('promotion-review-issues');
@@ -125,8 +125,9 @@ it('lists the dependencies that the promotion leaves out, in one section for eac
 			'The promotion does not carry them. Where it is applied, they must exist before the workflows that use them can be published.',
 		),
 	).toBeVisible();
+	const row = outside.getByRole('row', { name: /Send audit log/ });
 	expect(
-		within(outside.getByRole('row', { name: /Send audit log/ }))
+		within(row)
 			.getAllByRole('cell')
 			.map((cell) => cell.textContent?.trim()),
 	).toEqual([
@@ -136,18 +137,9 @@ it('lists the dependencies that the promotion leaves out, in one section for eac
 		'No access',
 		'Include',
 	]);
-});
-
-it('keeps the Include action disabled, because the reviewer cannot include a dependency', async () => {
-	vi.mocked(api.getPromotionReviewChanges).mockResolvedValue(
-		reviewChanges([outsideAccessWorkflow]),
-	);
-
-	const { getByRole, getByTestId, queryByTestId } = render();
-	await waitAllPromises();
-
-	expect(getByRole('button', { name: 'Include' })).toBeDisabled();
-	expect(getByTestId('promotion-preview-blocker-disabled-action')).toHaveAccessibleName(
+	// The reviewer cannot include a dependency.
+	expect(within(row).getByRole('button', { name: 'Include' })).toBeDisabled();
+	expect(within(row).getByTestId('promotion-preview-blocker-disabled-action')).toHaveAccessibleName(
 		'Include. This workflow is in a project that you do not have access to, so you cannot include it.',
 	);
 	expect(queryByTestId('promotion-preview-blocker-create')).not.toBeInTheDocument();

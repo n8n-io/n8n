@@ -96,37 +96,19 @@ describe('PromotionProviderDialog', () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([]);
 	});
 
-	// LIGO-1657: Validate provider name length while typing against the 128-character API limit.
-	it('allows saving a provider name at the 128-character limit', async () => {
-		const maxLengthName = 'a'.repeat(MAX_PROVIDER_NAME_LENGTH);
-		api.createPromotionProvider.mockResolvedValue({
-			provider: sshProvider({ name: maxLengthName }),
-			publicKey: 'ssh-ed25519 NEW-KEY',
-		});
-		await renderAddDialog('git');
-
-		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH - 1));
-		await userEvent.type(nameInput, 'a');
-
-		expect(nameInput).toHaveValue(maxLengthName);
-		expect(nameInput).not.toHaveAttribute('aria-invalid');
-		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
-		expect(saveButton()).toBeEnabled();
-
-		await userEvent.click(saveButton());
-
-		await waitFor(() =>
-			expect(api.createPromotionProvider).toHaveBeenCalledWith(expect.anything(), {
-				name: maxLengthName,
-				type: 'git',
-				auth: { authType: 'ssh-key', keyType: 'ed25519' },
-			}),
-		);
-	});
-
-	it('shows a length error while typing and blocks submit with focus when a provider name is longer than 128 characters', async () => {
-		await renderAddDialog('git');
-
+	it.each([
+		{
+			action: 'create',
+			open: async () => await renderAddDialog('git'),
+			save: api.createPromotionProvider,
+		},
+		{
+			action: 'edit',
+			open: async () => await renderEditDialog(gitlabProvider()),
+			save: api.updatePromotionProvider,
+		},
+	])('blocks $action until the provider name fits the limit', async ({ open, save }) => {
+		await open();
 		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH));
 		expect(saveButton()).toBeEnabled();
 		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
@@ -142,42 +124,11 @@ describe('PromotionProviderDialog', () => {
 		expect(saveButton()).toBeEnabled();
 
 		await userEvent.click(saveButton());
-		expect(api.createPromotionProvider).not.toHaveBeenCalled();
+		expect(save).not.toHaveBeenCalled();
 		expect(nameInput).toHaveFocus();
 
 		await userEvent.type(nameInput, '{Enter}');
-		expect(api.createPromotionProvider).not.toHaveBeenCalled();
-		expect(nameInput).toHaveFocus();
-
-		await userEvent.type(nameInput, '{Backspace}');
-		expect(nameInput).not.toHaveAttribute('aria-invalid');
-		expect(nameInput).not.toHaveAttribute('aria-describedby');
-		expect(screen.queryByTestId('promotion-provider-name-error')).not.toBeInTheDocument();
-		expect(saveButton()).toBeEnabled();
-	});
-
-	it('shows a length error while typing and blocks submit with focus when editing a provider', async () => {
-		await renderEditDialog(gitlabProvider());
-
-		const nameInput = await enterName('a'.repeat(MAX_PROVIDER_NAME_LENGTH));
-		expect(saveButton()).toBeEnabled();
-
-		await userEvent.type(nameInput, 'a');
-
-		expect(nameInput).toHaveValue('a'.repeat(MAX_PROVIDER_NAME_LENGTH + 1));
-		expect(nameInput).toHaveAttribute('aria-invalid', 'true');
-		expect(nameInput).toHaveAccessibleDescription('Use 128 characters or fewer.');
-		expect(screen.getByTestId('promotion-provider-name-error')).toHaveTextContent(
-			'Use 128 characters or fewer.',
-		);
-		expect(saveButton()).toBeEnabled();
-
-		await userEvent.click(saveButton());
-		expect(api.updatePromotionProvider).not.toHaveBeenCalled();
-		expect(nameInput).toHaveFocus();
-
-		await userEvent.type(nameInput, '{Enter}');
-		expect(api.updatePromotionProvider).not.toHaveBeenCalled();
+		expect(save).not.toHaveBeenCalled();
 		expect(nameInput).toHaveFocus();
 
 		await userEvent.type(nameInput, '{Backspace}');
@@ -383,7 +334,7 @@ describe('PromotionProviderDialog', () => {
 		expect(screen.queryByText(/will also affect/)).not.toBeInTheDocument();
 	});
 
-	it('shows a fixed-length mask for the saved token and no extra guidance when editing', async () => {
+	it('shows a fixed-length mask for the saved token when editing', async () => {
 		await renderEditDialog(gitlabProvider());
 
 		expect(screen.getByTestId('promotion-provider-password-input')).toHaveAttribute(
@@ -391,8 +342,6 @@ describe('PromotionProviderDialog', () => {
 			'••••••••••••',
 		);
 		expect(screen.getByTestId('promotion-provider-password-input')).toHaveValue('');
-		expect(screen.queryByText(/Leave blank to keep/)).not.toBeInTheDocument();
-		expect(screen.queryByText(/api and write_repository scopes/)).not.toBeInTheDocument();
 	});
 
 	it('keeps the token scope hint when adding a GitLab provider', async () => {

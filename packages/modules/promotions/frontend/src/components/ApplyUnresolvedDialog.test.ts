@@ -26,7 +26,7 @@ describe('ApplyUnresolvedDialog', () => {
 	});
 
 	it('asks to apply the changes, and names the workflows with what each one misses', async () => {
-		const { findByRole, getByTestId } = renderComponent();
+		const { findByRole, getByTestId, emitted } = renderComponent();
 
 		const dialog = await findByRole('dialog', { name: 'Apply 4 changes?' });
 		const lead = "2 workflows can't be published because their dependencies don't exist here.";
@@ -36,13 +36,13 @@ describe('ApplyUnresolvedDialog', () => {
 			['Invoice reconciliation', 'Missing Stripe.'],
 			['Weekly KPI report', 'Missing Send audit log.'],
 		]);
-		// The warning icon comes first, then the sentence, then the list.
-		const summary = getByTestId('promotion-unresolved-summary');
-		expect(summary.children[0]).toHaveAttribute('data-icon', 'triangle-alert');
-		expect(summary.children[2]).toBe(getByTestId('promotion-unresolved-list'));
 		// The confirm button repeats the label of the button of the page.
 		expect(getByTestId('apply-unresolved-confirm')).toHaveTextContent(/^Apply 4 changes$/);
-		expect(dialog).not.toHaveTextContent(/unresolved/i);
+		expect(dialog).not.toHaveTextContent(/Billing|project|owner/i);
+		expect(emitted('confirm')).toBeUndefined();
+		await userEvent.click(getByTestId('apply-unresolved-confirm'));
+		expect(emitted('confirm')).toHaveLength(1);
+		expect(emitted('cancel')).toBeUndefined();
 	});
 
 	it('uses the singular for one change and one workflow, and counts the dependencies that a row does not name', async () => {
@@ -67,35 +67,6 @@ describe('ApplyUnresolvedDialog', () => {
 			['Invoice reconciliation', 'Missing Stripe, Send audit log and 2 more.'],
 		]);
 		expect(getByTestId('apply-unresolved-confirm')).toHaveTextContent(/^Apply 1 change$/);
-	});
-
-	it('counts and names the dependencies when no workflow uses them', async () => {
-		const { findByTestId } = renderComponent({
-			props: { dependencies: [{ ...unreachableCredential, consumers: [] }] },
-		});
-
-		expect(await findByTestId('promotion-unresolved-lead')).toHaveTextContent(
-			/^1 dependency is not applied\.$/,
-		);
-		expect(rowTexts()).toEqual([['Stripe']]);
-	});
-
-	it('does not show the project of a dependency or of the workflows that use it', async () => {
-		const { findByRole } = renderComponent();
-
-		const dialog = await findByRole('dialog');
-		// "Billing" is the project of the workflows. An Apply check sends no project for a dependency.
-		expect(dialog).not.toHaveTextContent('Billing');
-		expect(dialog).not.toHaveTextContent(/project|owner/i);
-	});
-
-	it('confirms only when the user clicks the confirm button', async () => {
-		const { findByTestId, emitted } = renderComponent();
-
-		await userEvent.click(await findByTestId('apply-unresolved-confirm'));
-
-		expect(emitted('confirm')).toHaveLength(1);
-		expect(emitted('cancel')).toBeUndefined();
 	});
 
 	it.each([

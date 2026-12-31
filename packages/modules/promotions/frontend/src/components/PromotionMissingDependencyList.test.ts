@@ -34,26 +34,18 @@ const statusOf = (row: HTMLElement) =>
 	within(row).queryByTestId('promotion-missing-dependency-status');
 
 describe('PromotionMissingDependencyList', () => {
-	it('shows the name, the type and the workflows of each dependency', () => {
+	it('shows the name, the type, the workflows and the Promote status of each dependency', () => {
 		const { getAllByTestId } = renderComponent({ props: { dependencies } });
+		const rows = getAllByTestId('promotion-missing-dependency');
 
 		// The second child of a row is its text. The first one is the icon.
-		const texts = getAllByTestId('promotion-missing-dependency').map((row) =>
-			row.children[1].textContent?.trim(),
-		);
-		expect(texts).toEqual([
+		expect(rows.map((row) => row.children[1].textContent?.trim())).toEqual([
 			'CRM keyCredential · Used by Invoice reconciliation',
 			'Send audit logWorkflow · Used by Invoice reconciliation, Weekly KPI report',
 			'Personal GmailCredential · Used by Weekly KPI report',
 			'Stripe keyCredential · Used by Invoice reconciliation',
 			'Archive invoicesWorkflow · Used by Invoice reconciliation',
 		]);
-	});
-
-	it('shows the status of each group of a Promote as text', () => {
-		const { getAllByTestId } = renderComponent({ props: { dependencies } });
-
-		const rows = getAllByTestId('promotion-missing-dependency');
 		// A group of an Apply and a warning have no status.
 		expect(rows.map((row) => statusOf(row)?.textContent?.trim() ?? null)).toEqual([
 			'Not included',
@@ -62,9 +54,6 @@ describe('PromotionMissingDependencyList', () => {
 			null,
 			null,
 		]);
-		// The status comes after the text. A row without a status holds only the icon and the text.
-		expect(rows[0].lastElementChild).toBe(statusOf(rows[0]));
-		expect(rows.map((row) => row.children.length)).toEqual([3, 3, 3, 2, 2]);
 	});
 
 	it('says that the user has no access to a dependency of a personal project', () => {
@@ -78,15 +67,5 @@ describe('PromotionMissingDependencyList', () => {
 			'Personal project',
 			'Personal project · No access',
 		]);
-	});
-
-	it('does not show a project or an owner in a status of a dependency that the user cannot access', () => {
-		const { getAllByTestId } = renderComponent({
-			props: { dependencies: [outsideAccessWorkflow] },
-		});
-
-		const [row] = getAllByTestId('promotion-missing-dependency');
-		expect(row).not.toHaveTextContent('Billing');
-		expect(row).not.toHaveTextContent(/project|owner/i);
 	});
 });

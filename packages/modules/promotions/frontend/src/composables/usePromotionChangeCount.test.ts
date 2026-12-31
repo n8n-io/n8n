@@ -71,13 +71,10 @@ describe('usePromotionChangeCount', () => {
 		);
 	});
 
-	it.each([
-		{ direction: 'promote' as const, expected: 2 },
-		{ direction: 'apply' as const, expected: 2 },
-	])('should count changes included by $direction', async ({ direction, expected }) => {
+	it('should count a new folder as a change', async () => {
 		const { changeCount, loading } = usePromotionChangeCount(
 			ref('project-a'),
-			direction,
+			'promote',
 			ref(true),
 		);
 		expect(loading.value).toBe(true);
@@ -89,7 +86,7 @@ describe('usePromotionChangeCount', () => {
 		pending[0].resolve(result);
 		await waitAllPromises();
 
-		expect(changeCount.value).toBe(expected);
+		expect(changeCount.value).toBe(2);
 		expect(loading.value).toBe(false);
 	});
 

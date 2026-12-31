@@ -146,7 +146,9 @@ describe('promotion operation', () => {
 			kind: 'missing',
 			workflowKeys: ['workflow:w1'],
 		});
-		expect(index.byResource.get('variable:global:API_URL')?.[0].kind).toBe('warning');
+		expect(index.byResource.get('variable:global:API_URL')).toEqual([
+			{ kind: 'warning', resourceKey: 'variable:global:API_URL', workflowKeys: ['workflow:w3'] },
+		]);
 		// A data table change that removes values needs a confirmation, but does not block.
 		expect(touchesDestructiveChange(index, ['workflow:w2'])).toBe(true);
 		expect(touchesDestructiveChange(index, ['workflow:w1', 'workflow:w3'])).toBe(false);
@@ -344,27 +346,6 @@ describe('promotion operation', () => {
 
 		expect(blocked(['workflow:w3'])).toEqual(['workflow:w1']);
 		expect(blocked([])).toEqual([]);
-	});
-
-	it('should mark a shadowed variable as a warning', () => {
-		const blockers = listBlockers(
-			check({
-				warnings: [
-					{
-						kind: 'variable',
-						code: 'variable-shadowed',
-						name: 'API_URL',
-						scope: { kind: 'global' },
-						consumers: consumer('w3'),
-					},
-				],
-			}),
-			[],
-		);
-
-		expect(blockers).toEqual([
-			{ kind: 'warning', resourceKey: 'variable:global:API_URL', workflowKeys: ['workflow:w3'] },
-		]);
 	});
 
 	it('should not count a credential or a variable twice when the check also details it', () => {
