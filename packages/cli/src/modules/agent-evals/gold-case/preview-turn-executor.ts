@@ -72,6 +72,7 @@ export function createPreviewTurnExecutor(
 				newSession,
 				previewChat: true,
 				source: GOLD_CASE_REPLAY_SOURCE,
+				evaluationTurn: true,
 				credentialProvider: createAgentCredentialProvider(deps.credentialsService, projectId, user),
 				...(abortSignal ? { abortSignal } : {}),
 				...(modelOverride ? { modelOverride } : {}),

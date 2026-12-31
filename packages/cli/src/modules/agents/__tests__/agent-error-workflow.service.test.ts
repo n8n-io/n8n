@@ -30,6 +30,7 @@ describe('AgentErrorWorkflowService', () => {
 		error: 'boom',
 		source: 'chat',
 		runType: 'production' as const,
+		errorHandling: { enabled: true, workflowId: 'wf-published' },
 	};
 
 	const draftSchema = {
@@ -110,12 +111,22 @@ describe('AgentErrorWorkflowService', () => {
 		expect(workflowExecutionService.executeErrorWorkflowFromAgent).not.toHaveBeenCalled();
 	});
 
+	it('skips an evaluation turn before the thread is marked as a replay', async () => {
+		await service.maybeStart({ ...params, evaluationTurn: true });
+
+		expect(workflowExecutionService.executeErrorWorkflowFromAgent).not.toHaveBeenCalled();
+	});
+
 	it('uses the draft schema for test chat', async () => {
 		threadRepository.findOneBy.mockResolvedValue(
 			mock<AgentExecutionThread>({ id: 'thread-1', isReplay: false, testChat: true }),
 		);
 
-		await service.maybeStart({ ...params, runType: 'test' });
+		await service.maybeStart({
+			...params,
+			runType: 'test',
+			errorHandling: { enabled: true, workflowId: 'wf-draft' },
+		});
 
 		expect(workflowExecutionService.executeErrorWorkflowFromAgent).toHaveBeenCalledWith(
 			'wf-draft',
@@ -126,15 +137,54 @@ describe('AgentErrorWorkflowService', () => {
 		);
 	});
 
-	it('uses the published schema for a production sub-agent', async () => {
+	it('does not start the published error workflow when a test sub-agent draft has error handling off', async () => {
 		threadRepository.findOneBy.mockResolvedValue(
 			mock<AgentExecutionThread>({ id: 'thread-1', isReplay: false, testChat: true }),
 		);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			mock<ProjectAgent>({
+				id: 'agent-1',
+				name: 'Support',
+				schema: {
+					...draftSchema,
+					config: { errorHandling: { enabled: false } },
+				},
+				activeVersion: { schema: publishedSchema },
+			}),
+		);
 
-		await service.maybeStart({ ...params, source: 'subagent', runType: 'test' });
+		await service.maybeStart({
+			...params,
+			source: 'subagent',
+			runType: 'test',
+			errorHandling: { enabled: false },
+		});
+
+		expect(workflowExecutionService.executeErrorWorkflowFromAgent).not.toHaveBeenCalled();
+	});
+
+	it('starts the error workflow captured for the turn after a later publication', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			mock<ProjectAgent>({
+				id: 'agent-1',
+				name: 'Support',
+				schema: draftSchema,
+				activeVersion: {
+					schema: {
+						...publishedSchema,
+						config: { errorHandling: { enabled: true, workflowId: 'wf-later' } },
+					},
+				},
+			}),
+		);
+
+		await service.maybeStart({
+			...params,
+			errorHandling: { enabled: true, workflowId: 'wf-turn' },
+		});
 
 		expect(workflowExecutionService.executeErrorWorkflowFromAgent).toHaveBeenCalledWith(
-			'wf-published',
+			'wf-turn',
 			expect.anything(),
 			expect.anything(),
 		);

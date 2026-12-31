@@ -1122,7 +1122,7 @@ export class WorkflowExecutionService {
 			const { errorTriggerType } = this.globalConfig.nodes;
 			for (const nodeName of Object.keys(workflowInstance.nodes)) {
 				node = workflowInstance.nodes[nodeName];
-				if (node.type === errorTriggerType) {
+				if (node.type === errorTriggerType && !node.disabled) {
 					workflowStartNode = node;
 				}
 			}
@@ -1130,6 +1130,11 @@ export class WorkflowExecutionService {
 			if (workflowStartNode === undefined) {
 				this.logger.error(
 					`Calling Error Workflow for "${callerLabel}". Could not find "${errorTriggerType}" in workflow "${workflowId}"`,
+				);
+				return;
+			} else if (workflowStartNode.disabled) {
+				this.logger.error(
+					`Calling Error Workflow for "${callerLabel}". "${errorTriggerType}" node "${workflowStartNode.name}" is disabled in workflow "${workflowId}"`,
 				);
 				return;
 			}

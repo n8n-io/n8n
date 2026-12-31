@@ -188,6 +188,12 @@ export class AgentConfigPreparationService {
 			entity.projectId,
 			user,
 		);
+		await this.validateErrorHandlingWorkflow(
+			replacement.nextSchema,
+			previousConfig,
+			entity.projectId,
+			user,
+		);
 		await this.agentPolicyService.enforceSave(
 			entity.projectId,
 			isNew ? null : entity.id,
@@ -293,7 +299,13 @@ export class AgentConfigPreparationService {
 				findVectorStoreToolNameError(prepared.config);
 			if (toolNameError) throw new UserError(toolNameError);
 			await this.validateWorkflowDestinations(prepared.config, projectId, user, planned);
-			await this.validateErrorHandlingWorkflow(prepared.config, previousConfig, projectId, user);
+			await this.validateErrorHandlingWorkflow(
+				prepared.config,
+				previousConfig,
+				projectId,
+				user,
+				planned,
+			);
 		}
 		return { definition: prepared, credentialProvider };
 	}
@@ -414,17 +426,21 @@ export class AgentConfigPreparationService {
 	/**
 	 * A newly selected error workflow must be published and contain an enabled
 	 * Error Trigger. An unchanged id stays saveable even if the target later
-	 * becomes stale.
+	 * becomes stale. A workflow that the import plan still creates is not
+	 * published yet; destination checks still apply, and publish validates the
+	 * published target.
 	 */
 	private async validateErrorHandlingWorkflow(
 		config: AgentJsonConfig,
 		previousConfig: AgentJsonConfig | null,
 		projectId: string,
 		user: User,
+		planned: PlannedAgentDestinations = {},
 	): Promise<void> {
 		const workflowId = extractErrorHandlingWorkflowId(config);
 		if (!workflowId) return;
 		if (workflowId === extractErrorHandlingWorkflowId(previousConfig)) return;
+		if (planned.workflows?.has(workflowId)) return;
 
 		const problem = await Container.get(ErrorWorkflowValidationService).findProblemForAgent({
 			errorWorkflowId: workflowId,

@@ -91,6 +91,7 @@ import { createWorkflowContextTool } from './tools/workflow-context-tool';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 import { createAgentExecutionCounter } from './utils/agent-execution-counter';
 import { resolveAgentRunSource, type AgentRunSource } from './utils/agent-published-snapshot';
+import { snapshotErrorHandling } from './utils/extract-agent-workflow-refs';
 import { streamAgentChunks } from './utils/agent-stream';
 import { validateNodeToolConfigs, validateNodeToolExpressions } from './utils/node-tool-validation';
 import { describeStructuredOutputError } from './utils/structured-output-error';
@@ -1198,6 +1199,7 @@ export class AgentWorkflowExecutionService {
 			sessionMode,
 			source: AGENT_WORKFLOW_TRIGGER_TYPE,
 			telemetry: { userId: telemetryUserId, runType, configuration: telemetryConfiguration },
+			errorHandling: snapshotErrorHandling(agentData.schema),
 		};
 
 		const extraTools = this.buildWorkflowExtraTools(workflowContext);

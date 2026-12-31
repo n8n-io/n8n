@@ -47,3 +47,14 @@ export function extractErrorHandlingWorkflowId(
 	const workflowId = config?.config?.errorHandling?.workflowId?.trim();
 	return workflowId ? workflowId : undefined;
 }
+
+/** Error handling of the version selected for this turn. */
+export type AgentErrorHandlingSnapshot = NonNullable<
+	NonNullable<AgentJsonConfig['config']>['errorHandling']
+>;
+
+export function snapshotErrorHandling(
+	config: Pick<AgentJsonConfig, 'config'> | null | undefined,
+): AgentErrorHandlingSnapshot | undefined {
+	return config?.config?.errorHandling;
+}

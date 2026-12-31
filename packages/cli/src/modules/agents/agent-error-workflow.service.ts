@@ -10,7 +10,10 @@ import { WorkflowExecutionService } from '@/workflows/workflow-execution.service
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentRepository } from './repositories/agent.repository';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
-import { extractErrorHandlingWorkflowId } from './utils/extract-agent-workflow-refs';
+import {
+	extractErrorHandlingWorkflowId,
+	type AgentErrorHandlingSnapshot,
+} from './utils/extract-agent-workflow-refs';
 
 export interface MaybeStartAgentErrorWorkflowParams {
 	agentId: string;
@@ -22,6 +25,10 @@ export interface MaybeStartAgentErrorWorkflowParams {
 	error: string | null;
 	source: string | null;
 	runType?: AgentRunTelemetryType;
+	/** Set on evaluation and replay turns before they start. Nested turns inherit it. */
+	evaluationTurn?: boolean;
+	/** Error handling of the version that the runner selected for this turn. */
+	errorHandling?: AgentErrorHandlingSnapshot;
 }
 
 /**
@@ -41,6 +48,7 @@ export class AgentErrorWorkflowService {
 
 	async maybeStart(params: MaybeStartAgentErrorWorkflowParams): Promise<void> {
 		if (params.status !== 'error') return;
+		if (params.evaluationTurn) return;
 
 		try {
 			const thread = await this.threadRepository.findOneBy({ id: params.threadId });
@@ -53,12 +61,10 @@ export class AgentErrorWorkflowService {
 			if (!agent) return;
 
 			const isTestChat = thread.testChat || params.runType === 'test';
-			const isSubAgent = params.source === 'subagent';
-			const schema = isTestChat && !isSubAgent ? agent.schema : agent.activeVersion?.schema;
-			const handling = schema?.config?.errorHandling;
+			const handling = params.errorHandling;
 			if (handling?.enabled !== true) return;
 
-			const workflowId = extractErrorHandlingWorkflowId(schema);
+			const workflowId = extractErrorHandlingWorkflowId({ config: { errorHandling: handling } });
 			if (!workflowId) return;
 
 			const project = await this.projectRepository.findOneBy({ id: params.projectId });

@@ -2655,6 +2655,48 @@ describe('AgentExecutionService', () => {
 			);
 		});
 
+		it('passes the evaluation-turn flag to error workflow dispatch', async () => {
+			await service.finalizeExecution('execution-1', {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				source: 'chat',
+				evaluationTurn: true,
+				record: makeMessageRecord({ finishReason: 'error', error: 'boom' }),
+			});
+
+			expect(agentErrorWorkflowService.maybeStart).toHaveBeenCalledWith(
+				expect.objectContaining({
+					executionId: 'execution-1',
+					status: 'error',
+					evaluationTurn: true,
+				}),
+			);
+		});
+
+		it('passes the error handling captured for the turn to dispatch', async () => {
+			await service.finalizeExecution('execution-1', {
+				threadId: 'thread-1',
+				agentId: 'agent-1',
+				agentName: 'Agent',
+				projectId: 'project-1',
+				userMessage: 'Run',
+				source: 'chat',
+				errorHandling: { enabled: true, workflowId: 'wf-turn' },
+				record: makeMessageRecord({ finishReason: 'error', error: 'boom' }),
+			});
+
+			expect(agentErrorWorkflowService.maybeStart).toHaveBeenCalledWith(
+				expect.objectContaining({
+					executionId: 'execution-1',
+					status: 'error',
+					errorHandling: { enabled: true, workflowId: 'wf-turn' },
+				}),
+			);
+		});
+
 		it('does not start the error workflow when the terminal write fails', async () => {
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(false);
 

@@ -298,6 +298,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	 * in the preview chat. When it is absent, the reconstruction reads the flag.
 	 */
 	safeTestingEnabled?: boolean;
+	/**
+	 * Set on evaluation and replay turns before they start. Nested turns inherit
+	 * it. Error workflow dispatch skips these turns.
+	 */
+	evaluationTurn?: boolean;
 }
 
 interface RuntimeReconstructionOptions extends ReconstructAgentRuntimeParams {
@@ -541,6 +546,7 @@ export class AgentRuntimeReconstructionService {
 			abortSignal,
 			ctx,
 			safeTestingEnabled,
+			evaluationTurn,
 		}: {
 			/** Pass false when the caller cannot resume a suspended run (workflow executions). */
 			supportsHitl?: boolean;
@@ -556,6 +562,8 @@ export class AgentRuntimeReconstructionService {
 			ctx?: OperationContext;
 			/** Pre-resolved safe testing flag from the runtime loader. */
 			safeTestingEnabled?: boolean;
+			/** Set on evaluation and replay turns. Nested turns inherit it. */
+			evaluationTurn?: boolean;
 		} = {},
 	): Promise<ReconstructedAgentRuntime> {
 		if (!agentEntity.schema) {
@@ -631,6 +639,7 @@ export class AgentRuntimeReconstructionService {
 			allowPlanTools,
 			...(goalBasedFlags !== undefined ? { goalBasedFlags } : {}),
 			...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
+			...(evaluationTurn ? { evaluationTurn: true } : {}),
 			previewChat,
 		});
 	}
@@ -1966,6 +1975,7 @@ export class AgentRuntimeReconstructionService {
 			publishedById,
 			instrumentation,
 			abortSignal: params.abortSignal,
+			...(params.evaluationTurn ? { evaluationTurn: true } : {}),
 		};
 		let runBackgroundSubAgent: CreateDelegateSubAgentToolOptions['runBackgroundSubAgent'];
 
@@ -2065,6 +2075,7 @@ export class AgentRuntimeReconstructionService {
 		budgetForwarded?: boolean;
 		runBackgroundSubAgent?: CreateDelegateSubAgentToolOptions['runBackgroundSubAgent'];
 		abortSignal?: AbortSignal;
+		evaluationTurn?: boolean;
 	}): Promise<void> {
 		const {
 			agent,
@@ -2085,6 +2096,7 @@ export class AgentRuntimeReconstructionService {
 			budgetForwarded,
 			runBackgroundSubAgent,
 			abortSignal,
+			evaluationTurn,
 		} = params;
 		const inlineSubAgentModelsByDifficulty = await this.resolveInlineSubAgentModelsByDifficulty(
 			config,
@@ -2108,6 +2120,7 @@ export class AgentRuntimeReconstructionService {
 				instrumentation,
 				parentBudget: config.config?.guardrails?.budget,
 				runBackgroundSubAgent,
+				...(evaluationTurn ? { evaluationTurn: true } : {}),
 				...(budgetForwarded ? { rootSessionId, rootSessionCapUsd, budgetForwarded: true } : {}),
 				policy: this.buildSubAgentPolicy(config),
 				...(inlineSubAgentModelsByDifficulty !== undefined
@@ -2173,6 +2186,7 @@ export class AgentRuntimeReconstructionService {
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		rootSessionCapUsd?: number;
 		abortSignal?: AbortSignal;
+		evaluationTurn?: boolean;
 	}): Promise<NonNullable<CreateDelegateSubAgentToolOptions['runBackgroundSubAgent']>> {
 		const {
 			agent,

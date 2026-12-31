@@ -31,6 +31,7 @@ import type {
 	AgentRunTelemetryType,
 	IAgentConfigurationTelemetryProperties,
 } from './agent-telemetry.types';
+import type { AgentErrorHandlingSnapshot } from './utils/extract-agent-workflow-refs';
 import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
@@ -145,6 +146,13 @@ export interface RecordMessageParams {
 		runType: AgentRunTelemetryType;
 		configuration: IAgentConfigurationTelemetryProperties;
 	};
+	/**
+	 * Set on evaluation and replay turns before they start. Nested turns inherit
+	 * it. Error workflow dispatch skips these turns.
+	 */
+	evaluationTurn?: boolean;
+	/** Error handling of the version that the runner selected for this turn. */
+	errorHandling?: AgentErrorHandlingSnapshot;
 }
 
 export interface StartExecutionParams extends Omit<RecordMessageParams, 'record' | 'hitlStatus'> {
@@ -682,6 +690,8 @@ export class AgentExecutionService {
 					error: record.error,
 					source: params.source ?? null,
 					runType: params.telemetry?.runType,
+					evaluationTurn: params.evaluationTurn,
+					errorHandling: params.errorHandling,
 				});
 			}
 
