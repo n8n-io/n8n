@@ -307,6 +307,10 @@ Every run produces:
   `harnessUsagePerRun` gives the tokens of the eval's own model calls for each iteration of a case:
   judges, simulated user, mocks, pin data and hints. Each entry is one agent on one model.
   `uncachedInputTokens` excludes cache reads and writes. `null` means the iteration was not measured.
+  `judges` lists the model judges that graded the run: name, model, effort and `promptHash`, which
+  changes with the system prompt. `effort` is the one that the request uses, not the one that was
+  asked for. It is absent when no effort changes the request, for example for `openai/gpt-4.1`.
+  Compare two runs only when their judges are the same.
 - **`.data/workflow-eval-report.html`** — self-contained debugging view with a green/red stage review for prompt, planner, builder, and verifier behavior, generalized prompt-improvement suggestions for failures, per-node execution traces, intercepted requests, mock responses, Phase 1 hints, verifier reasoning, and the per-built-workflow check rubric (see below).
 - **LangSmith experiment** — only when `LANGSMITH_API_KEY` is set. See the caveat in [Environment variables](#environment-variables).
 

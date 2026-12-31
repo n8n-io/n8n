@@ -9,6 +9,7 @@ import { writeRoutingEvalResults } from '../../routing/eval-results';
 import { aggregateResults } from '../../run/aggregator';
 import { writeEvalResults } from '../../run/persist';
 import type { ExecutionScenario, WorkflowTestCase, WorkflowTestCaseResult } from '../../types';
+import { recordJudge, resetUsedJudges } from '../judges';
 import { evalResultsSchema, workflowEvalResultsSchema } from '../schema';
 
 vi.mock('../n8n-commit', () => ({ N8N_COMMIT: '0123456789abcdef0123456789abcdef01234567' }));
@@ -289,7 +290,15 @@ const agentIteration: WorkflowTestCaseResult = {
 	],
 };
 
+const JUDGE = {
+	model: 'anthropic/claude-sonnet-4-6',
+	effort: 'high',
+	prompt: 'Judge the result.',
+};
+
 function writeWorkflowResults(dir: string, iterations: WorkflowTestCaseResult[]): string {
+	recordJudge({ name: 'eval-build-expectations-verifier', ...JUDGE });
+	recordJudge({ name: 'eval-checklist-verifier', ...JUDGE });
 	return writeEvalResults(
 		aggregateResults(
 			iterations.map((iteration) => [iteration]),
@@ -310,6 +319,7 @@ function writeWorkflowResults(dir: string, iterations: WorkflowTestCaseResult[])
 }
 
 function writeRoutingResults(dir: string): string {
+	recordJudge({ name: 'eval-routing-judge', model: JUDGE.model, prompt: JUDGE.prompt });
 	return writeRoutingEvalResults(
 		dir,
 		[
@@ -463,6 +473,9 @@ const WORKFLOW_FIELDS = [
 
 /** Not in every file, so the schema only checks their type. */
 const OPTIONAL_FIELDS = [
+	...['judges', 'judges.0.name', 'judges.0.model', 'judges.0.effort', 'judges.0.promptHash'].map(
+		(field) => ['workflow-multi-run.json', field] as const,
+	),
 	...[
 		'testCaseFile',
 		'workflowJson',
@@ -501,10 +514,13 @@ describe('eval-results.json format', () => {
 	const written = new Map<string, string>();
 	const read = (file: string) => jsonParse<Record<string, unknown>>(written.get(file)!);
 
+	afterAll(resetUsedJudges);
+
 	beforeAll(() => {
 		vi.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
 		const root = mkdtempSync(path.join(tmpdir(), 'eval-results-examples-'));
 		for (const { file, write } of EXAMPLES) {
+			resetUsedJudges();
 			written.set(file, readFileSync(write(path.join(root, file)), 'utf8'));
 		}
 		rmSync(root, { recursive: true, force: true });

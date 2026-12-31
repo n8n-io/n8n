@@ -10,6 +10,8 @@ vi.mock('../../src/utils/eval-agents', () => ({
 		apiKey: 'test-key',
 	})),
 	resolveJudgeModel: vi.fn(() => 'anthropic/test-model'),
+	resolveJudgeEffort: vi.fn(() => 'high'),
+	resolveEvalModelUrl: vi.fn(),
 	EPHEMERAL_CACHE: {},
 }));
 
