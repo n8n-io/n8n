@@ -1,0 +1,43 @@
+packages/@n8n/cli/docs/commands/promotions.md
+  s_50d82628558d7e::t_25c39c77eac070 347,444
+  s_50d82628558d7e::t_9f9d31eb1062af 734-736,740-742
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_50d82628558d7e::t_3cf926ae4e13a7 26
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_50d82628558d7e::t_9f9d31eb1062af 694
+  s_50d82628558d7e::t_3cf926ae4e13a7 106,949
+packages/@n8n/cli/src/__tests__/promotion-missing-dependencies.test.ts
+  s_50d82628558d7e::t_25c39c77eac070 81,93
+packages/@n8n/cli/src/commands/package/import-selection.ts
+  s_50d82628558d7e::t_9f9d31eb1062af 12
+packages/@n8n/cli/docs/commands/package.md
+  s_50d82628558d7e::t_67143327306740 185-189
+  s_50d82628558d7e::t_1066be9f4ed6ae 182-183
+  s_50d82628558d7e::t_9f9d31eb1062af 184
+packages/@n8n/cli/src/commands/promotion-environment/missing-dependencies.ts
+  s_50d82628558d7e::t_25c39c77eac070 117
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  s_50d82628558d7e::t_57eb123fd520f0 8
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackageSelection.generated.yml
+  s_50d82628558d7e::t_dd32d360852ab8 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promotePackage.generated.yml
+  s_50d82628558d7e::t_5e6b915f468f94 12-14
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/promoteProjectSelection.generated.yml
+  s_50d82628558d7e::t_7cc2b7e18f68c4 14-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf9eb5277e0f22b929dccbceabf2ecba052ef7d0",
+  "prompts": {},
+  "sessions": {
+    "s_50d82628558d7e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c722-888d-7e83-9877-ae78ad07727b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
