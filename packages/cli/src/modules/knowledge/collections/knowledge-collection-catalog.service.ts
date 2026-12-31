@@ -437,6 +437,11 @@ export class KnowledgeCollectionCatalogService {
 	 * Returns true if the project has at least one shared collection.
 	 * Shared collections move with the project.
 	 */
+	/** Counts the shared collections of a project, also when collections are off. */
+	async countSharedCollections(projectId: string): Promise<number> {
+		return await this.collectionRepository.countSharedByProjectId(projectId, {});
+	}
+
 	async hasSharedCollections(projectId: string): Promise<boolean> {
 		return await this.collectionRepository.existsSharedByProjectId(projectId, {});
 	}

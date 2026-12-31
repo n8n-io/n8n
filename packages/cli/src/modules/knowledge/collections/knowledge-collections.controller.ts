@@ -49,6 +49,19 @@ export class KnowledgeCollectionsController {
 		return await this.catalogService.listForAgent(req.user, projectId);
 	}
 
+	/** For the delete dialog of the project. Answers also when collections are off. */
+	@Get('/count')
+	@ProjectScope('agent:read')
+	async count(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Param('projectId') projectId: string,
+	): Promise<{ count: number }> {
+		const count = await this.catalogService.countSharedCollections(projectId);
+
+		return { count };
+	}
+
 	@Post('/')
 	@ProjectScope('agent:update')
 	async create(

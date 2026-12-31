@@ -22,6 +22,7 @@ import type { IWorkflowDb } from '@/Interface';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { STORES } from '@n8n/stores';
 import { ResponseError } from '@n8n/rest-api-client/utils';
+import { isAxiosError } from 'axios';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { getResourcePermissions } from '@n8n/permissions';
 import type {
@@ -37,7 +38,7 @@ import type {
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { hasRole } from '@/app/utils/rbac/checks';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
+import { fetchProjectCollectionCount } from '@/features/shared/knowledge/collections.api';
 import {
 	getProjectWorkflowReviewSettings,
 	updateProjectWorkflowReviewSettings,
@@ -49,10 +50,22 @@ export type ResourceCounts = {
 	dataTables: number;
 	/**
 	 * The number of shared knowledge collections.
-	 * It is only set when the collections feature is on.
+	 * It is missing when the collections can't be read, for example when the agents module is off.
 	 */
 	collections?: number;
 };
+
+function getHttpStatus(error: unknown): number | undefined {
+	if (error instanceof ResponseError) {
+		return error.httpStatusCode;
+	}
+
+	if (isAxiosError(error)) {
+		return error.response?.status;
+	}
+
+	return undefined;
+}
 
 export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	const route = useRoute();
@@ -366,24 +379,35 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		return undefined;
 	};
 
-	const getResourceCounts = async (
-		projectId: string,
-		options: { includeCollections?: boolean } = {},
-	): Promise<ResourceCounts> => {
+	const countProjectCollections = async (projectId: string): Promise<number | undefined> => {
+		try {
+			return await fetchProjectCollectionCount(rootStore.restApiContext, projectId);
+		} catch (error) {
+			// Make sure that an unexpected error stops the dialog, so a project never looks empty by mistake.
+			// A 404 without a JSON body comes when the knowledge module is off.
+			const httpStatus = getHttpStatus(error);
+			const isCountUnavailable = httpStatus === 403 || httpStatus === 404;
+			if (!isCountUnavailable) {
+				throw error;
+			}
+
+			return undefined;
+		}
+	};
+
+	const getResourceCounts = async (projectId: string): Promise<ResourceCounts> => {
 		const [credentials, workflows, dataTables, collections] = await Promise.all([
 			credentialsApi.getAllCredentials(rootStore.restApiContext, { filter: { projectId } }),
 			workflowsApi.getWorkflows(rootStore.restApiContext, { projectId }),
 			dataTableApi.fetchDataTablesApi(rootStore.restApiContext, projectId),
-			options.includeCollections
-				? fetchProjectCollections(rootStore.restApiContext, projectId)
-				: undefined,
+			countProjectCollections(projectId),
 		]);
 
 		return {
 			credentials: credentials.length,
 			workflows: workflows.count,
 			dataTables: dataTables.count,
-			...(collections ? { collections: collections.length } : {}),
+			...(collections === undefined ? {} : { collections }),
 		};
 	};
 

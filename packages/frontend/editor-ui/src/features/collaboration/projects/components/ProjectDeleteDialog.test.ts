@@ -150,6 +150,28 @@ describe('ProjectDeleteDialog', () => {
 		},
 	);
 
+	it('should list collections in the texts when the project has collections and collections are off', async () => {
+		const { findByText, getByText } = renderComponent({
+			props: {
+				currentProject,
+				modelValue: true,
+				resourceCounts: { credentials: 0, workflows: 0, dataTables: 0, collections: 1 },
+			},
+		});
+
+		expect(
+			await findByText(
+				'What should we do with its workflows, credentials, data tables and collections?',
+				{ exact: false },
+			),
+		).toBeInTheDocument();
+		expect(
+			getByText(
+				'Transfer its workflows, credentials, data tables and collections to another project or user',
+			),
+		).toBeInTheDocument();
+	});
+
 	it('should offer the transfer when the project has only collections', async () => {
 		collections.enabled = true;
 

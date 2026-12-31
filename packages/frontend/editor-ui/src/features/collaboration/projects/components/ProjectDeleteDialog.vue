@@ -41,13 +41,16 @@ const isCollectionsEnabled = useIsCollectionsEnabled();
 
 // The message for an empty project joins the resources with "or", not "and".
 // So it needs its own texts.
+const showsCollections = computed(
+	() => isCollectionsEnabled.value || (props.resourceCounts.collections ?? 0) > 0,
+);
 const resources = computed(() =>
-	isCollectionsEnabled.value
+	showsCollections.value
 		? locale.baseText('generic.ownedResources.withCollections')
 		: locale.baseText('generic.ownedResources.withoutCollections'),
 );
 const emptyMessageResources = computed(() =>
-	isCollectionsEnabled.value
+	showsCollections.value
 		? locale.baseText('projects.settings.delete.message.empty.resources.withCollections')
 		: locale.baseText('projects.settings.delete.message.empty.resources.withoutCollections'),
 );

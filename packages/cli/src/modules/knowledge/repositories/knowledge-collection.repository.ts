@@ -138,6 +138,14 @@ export class KnowledgeCollectionRepository {
 		});
 	}
 
+	/** The number of shared collections that the project owns. */
+	async countSharedByProjectId(projectId: string, ctx: OperationContext): Promise<number> {
+		return await this.table.managerFor(ctx).countBy(KnowledgeCollection, {
+			projectId,
+			kind: 'shared',
+		});
+	}
+
 	/** The shared collections that the project owns. */
 	async findSharedByProjectId(
 		projectId: string,
