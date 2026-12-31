@@ -1,7 +1,7 @@
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { UrlService } from '@n8n/backend-services';
 import type { Project, ProjectRepository } from '@n8n/db';
-import { mock } from 'vitest-mock-extended';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import type { WorkflowExecutionService } from '@/workflows/workflow-execution.service';
 
@@ -13,11 +13,11 @@ import type { AgentRepository } from '../repositories/agent.repository';
 
 describe('AgentErrorWorkflowService', () => {
 	const logger = mockLogger();
-	let agentRepository: AgentRepository;
-	let threadRepository: AgentExecutionThreadRepository;
-	let projectRepository: ProjectRepository;
-	let urlService: UrlService;
-	let workflowExecutionService: WorkflowExecutionService;
+	let agentRepository: MockProxy<AgentRepository>;
+	let threadRepository: MockProxy<AgentExecutionThreadRepository>;
+	let projectRepository: MockProxy<ProjectRepository>;
+	let urlService: MockProxy<UrlService>;
+	let workflowExecutionService: MockProxy<WorkflowExecutionService>;
 	let service: AgentErrorWorkflowService;
 
 	const params = {

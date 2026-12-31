@@ -1808,6 +1808,10 @@ export class AgentExecutionOrchestratorService {
 			}
 			abortSignal?.throwIfAborted();
 			if (agent && selected) {
+				// Production must not start a draft-only handler when the published
+				// version is gone. Keep the draft fallback only to record the failure.
+				const publishedSchemaMissing =
+					params.usePublishedVersion === true && !agent.activeVersion?.schema;
 				const failed = {
 					...recording,
 					agentId,
@@ -1818,7 +1822,9 @@ export class AgentExecutionOrchestratorService {
 						runType: params.usePublishedVersion ? ('production' as const) : ('test' as const),
 						configuration: buildAgentConfigurationTelemetry(selected),
 					},
-					errorHandling: snapshotErrorHandling(selected.agent.schema),
+					...(publishedSchemaMissing
+						? {}
+						: { errorHandling: snapshotErrorHandling(selected.agent.schema) }),
 				};
 				if (admittedExecution) {
 					await this.turnExecutionService.recordFailedAdmission(admittedExecution, failed, error);

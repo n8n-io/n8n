@@ -3796,6 +3796,51 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
+	it('does not record draft error handling when a production runtime fails without a published version', async () => {
+		const { service, runtimeLoader, executionService, agentRepository } = makeService();
+		const buildError = new UserError('Credential "OpenAI" not found');
+		runtimeLoader.loadRuntime.mockRejectedValue(buildError);
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: agentId,
+			name: 'Support Agent',
+			schema: {
+				...schema,
+				config: { errorHandling: { enabled: true, workflowId: 'wf-draft' } },
+			},
+			activeVersion: null,
+			integrations: [],
+		} as unknown as ProjectAgent);
+
+		await expect(
+			collect(
+				service.executeForChatPublished({
+					agentId,
+					projectId,
+					message: 'from slack',
+					memory: { threadId: 'thread-1', resourceId: 'platform-user-1' },
+					integrationType: 'slack',
+					sandboxPrincipalHash: integrationPrincipalHash,
+				}),
+			),
+		).rejects.toBe(buildError);
+
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				agentId,
+				telemetry: expect.objectContaining({ runType: 'production' }),
+			}),
+			expect.any(Date),
+		);
+		expect(executionService.startExecutionRecording.mock.calls[0][0].errorHandling).toBeUndefined();
+		expect(executionService.finalizeExecution).toHaveBeenCalledWith(
+			'execution-1',
+			expect.objectContaining({
+				record: expect.objectContaining({ finishReason: 'error' }),
+			}),
+		);
+		expect(executionService.finalizeExecution.mock.calls[0][1].errorHandling).toBeUndefined();
+	});
+
 	it('records a failed runtime build for an archived agent and rethrows the build error', async () => {
 		const { service, runtimeLoader, executionService, agentRepository } = makeService();
 		const buildError = new UserError('Agent is archived. Restore the agent before running it.');
