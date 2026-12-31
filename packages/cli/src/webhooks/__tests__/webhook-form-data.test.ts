@@ -75,7 +75,7 @@ class TestServer {
 		});
 
 		this.server = createServer(this.app);
-		this.agent = request.agent(this.app);
+		this.agent = request.agent(this.server);
 	}
 
 	assertHasBeenCalled() {
@@ -95,8 +95,9 @@ class TestServer {
 		return this.agent.post('/');
 	}
 
-	start() {
-		this.server.listen(0);
+	async start() {
+		// On the wildcard address, another process can hold the same port on 127.0.0.1.
+		await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', resolve));
 	}
 
 	async stop() {
@@ -118,10 +119,10 @@ describe('webhook-form-data', () => {
 			return body;
 		};
 
-		beforeAll(() => {
+		beforeAll(async () => {
 			nock.enableNetConnect('127.0.0.1');
 
-			testServer.start();
+			await testServer.start();
 		});
 
 		afterEach(async () => {
