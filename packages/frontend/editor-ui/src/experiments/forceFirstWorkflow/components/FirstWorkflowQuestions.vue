@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { N8nBadge, N8nButton, N8nIcon } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -56,7 +56,7 @@ const nodeTypesStore = useNodeTypesStore();
 // The number keys work in the whole card, so they also work while the heading has the focus.
 const card = ref<HTMLElement>();
 const repeatGroup = ref<HTMLElement>();
-const heading = ref<HTMLElement>();
+const heading = ref<InstanceType<typeof N8nText>>();
 
 // The answer that the user just picked, until the next question replaces this one.
 const chosen = ref<QuestionAnswer>();
@@ -185,16 +185,25 @@ useNumberKeyChoice(
 
 // The heading takes the focus, so a screen reader announces the new question.
 onMounted(() => {
-	if (props.active) heading.value?.focus({ preventScroll: true });
+	const element: unknown = heading.value?.$el;
+	if (props.active && element instanceof HTMLElement) element.focus({ preventScroll: true });
 });
 onBeforeUnmount(() => clearTimeout(advanceTimer));
 </script>
 
 <template>
 	<section ref="card" :class="$style.card" data-test-id="first-workflow-question">
-		<h2 ref="heading" :class="$style.title" tabindex="-1">
+		<N8nText
+			ref="heading"
+			tag="h2"
+			step="sm"
+			bold
+			color="text-dark"
+			:class="$style.title"
+			tabindex="-1"
+		>
 			{{ i18n.baseText(questionTitleKeys[questionId]) }}
-		</h2>
+		</N8nText>
 
 		<div
 			v-if="questionId === 'schedule'"
@@ -281,11 +290,6 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 
 .card {
 	@include step.step;
-}
-
-// The question reads like a chat message, a little heavier.
-.title {
-	@include step.title;
 }
 
 // The heading takes the focus to announce the question. It needs no ring for that.

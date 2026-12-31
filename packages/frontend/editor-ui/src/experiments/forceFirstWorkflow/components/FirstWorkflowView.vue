@@ -987,7 +987,9 @@ async function onPublished() {
 							<template v-if="isChatSettled && stage === 'test'">
 								<!-- Test and Publish are two steps. After a passed test, the Test button stays as its status. -->
 								<section :class="$style.step" data-test-id="first-workflow-test-step">
-									<h2 v-if="!testError" :class="$style.stepTitle">{{ testStepTitle }}</h2>
+									<N8nText v-if="!testError" tag="h2" step="sm" bold color="text-dark">
+										{{ testStepTitle }}
+									</N8nText>
 									<N8nButton
 										v-if="isTestSuccessful"
 										variant="outline"
@@ -1036,7 +1038,9 @@ async function onPublished() {
 									:class="$style.step"
 									data-test-id="first-workflow-publish-step"
 								>
-									<h2 :class="$style.stepTitle">{{ publishStepTitle }}</h2>
+									<N8nText tag="h2" step="sm" bold color="text-dark">
+										{{ publishStepTitle }}
+									</N8nText>
 									<N8nButton
 										size="large"
 										:class="$style.stepAction"
@@ -1313,13 +1317,9 @@ async function onPublished() {
 	align-self: flex-start;
 }
 
-// The same space and title as the question and connect steps.
+// The same space as the question and connect steps.
 .step {
 	@include step.step;
-}
-
-.stepTitle {
-	@include step.title;
 }
 
 .stepAction {

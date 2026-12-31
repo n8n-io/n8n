@@ -21,14 +21,6 @@
 	}
 }
 
-@mixin title {
-	margin: 0;
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--lg);
-	color: var(--text-color);
-}
-
 // One style for every choice: a border shows that it is clickable.
 @mixin option {
 	display: flex;

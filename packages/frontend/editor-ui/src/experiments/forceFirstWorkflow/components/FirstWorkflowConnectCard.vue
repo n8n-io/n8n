@@ -52,7 +52,7 @@ const buttonKey = computed(() => {
 
 <template>
 	<section :class="$style.card" data-test-id="first-workflow-connect">
-		<h2 :class="$style.prompt">{{ prompt }}</h2>
+		<N8nText tag="h2" step="sm" bold color="text-dark">{{ prompt }}</N8nText>
 
 		<!-- The button stays in place and turns into the status, so the step keeps its height. -->
 		<N8nButton
@@ -111,10 +111,6 @@ const buttonKey = computed(() => {
 
 .card {
 	@include step.step;
-}
-
-.prompt {
-	@include step.title;
 }
 
 .connect {
