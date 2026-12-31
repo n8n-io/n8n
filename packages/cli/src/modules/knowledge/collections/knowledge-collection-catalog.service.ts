@@ -482,22 +482,28 @@ export class KnowledgeCollectionCatalogService {
 		ctx: OperationContext,
 		{ sourceIsBeingDeleted }: TransferAllInProjectOptions,
 	): Promise<AfterCommitCallback> {
-		const collections = await this.collectionRepository.findSharedByProjectId(fromProjectId, ctx);
-		if (collections.length === 0) {
-			return async () => {};
-		}
-
 		let removedAgents: RemovedAgents[];
 		try {
 			// Lock both projects: no one can delete them while the collections move.
+			// Read the collections after the lock, so a collection created before the
+			// lock still moves.
 			removedAgents = await this.withSourceProjectLocked(
 				fromProjectId,
 				sourceIsBeingDeleted,
 				async (sourceCtx) =>
 					await this.projectDeletionRepository.withWritableProject(
 						toProjectId,
-						async (moveCtx) =>
-							await this.moveCollections(collections, fromProjectId, toProjectId, moveCtx),
+						async (moveCtx) => {
+							const collections = await this.collectionRepository.findSharedByProjectId(
+								fromProjectId,
+								moveCtx,
+							);
+							if (collections.length === 0) {
+								return [];
+							}
+
+							return await this.moveCollections(collections, fromProjectId, toProjectId, moveCtx);
+						},
 						sourceCtx,
 					),
 				ctx,

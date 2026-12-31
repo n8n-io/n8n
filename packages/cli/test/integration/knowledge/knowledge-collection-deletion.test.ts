@@ -299,6 +299,29 @@ describe('stored content of collection files when a project or a user is deleted
 			).toBe(true);
 			expect(await findCollection(notes.id)).toMatchObject({ projectId: personalProject.id });
 			expect(await readStoredContent(file)).not.toBeNull();
+			await createCollection(personalProject.id, 'Later');
+		});
+
+		it('refuses a new collection after the transfer and before the account delete', async () => {
+			const personalProject = await getPersonalProject(editor);
+			const notes = await createCollection(personalProject.id, 'Notes');
+			vi.spyOn(Container.get(UserRepository), 'deleteAccount').mockRejectedValueOnce(
+				new Error('Database is down'),
+			);
+
+			await expect(
+				Container.get(UserService).deleteUser(owner, editor.id, project.id),
+			).rejects.toThrow('Database is down');
+
+			expect(await findCollection(notes.id)).toMatchObject({ projectId: project.id });
+			const response = await server
+				.authAgentFor(editor)
+				.post(`/projects/${personalProject.id}/knowledge/collections`)
+				.send({ name: 'Late', description: 'Late documents' });
+			expect(response.status).toBe(400);
+			expect(response.body.message).toBe(
+				"This project is being deleted. Knowledge collections can't be created in it.",
+			);
 		});
 
 		it('keeps the files and accepts uploads when the account delete fails', async () => {

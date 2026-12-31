@@ -41,8 +41,8 @@ export class KnowledgeProjectDeletionRepository {
 		this.table = new ProjectTable(dataSource, transactions);
 	}
 
-	async beginDeletion(projectId: string): Promise<void> {
-		await this.transactions.run({}, async (ctx) => {
+	async beginDeletion(projectId: string, ctx: OperationContext = {}): Promise<void> {
+		await this.transactions.run(ctx, async (ctx) => {
 			const manager = this.table.managerFor(ctx);
 			// The write lock waits for the uploads that already hold the read lock.
 			const project = await manager.findOne(Project, {
