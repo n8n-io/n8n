@@ -224,6 +224,41 @@ describe('AssistantUsageService', () => {
 				{},
 			);
 		});
+
+		it.each<[string, string[]]>([
+			['America/Santiago', ['2026-09-05', '2026-09-06', '2026-09-07', '2026-09-08']],
+			['America/Santiago', ['2026-09-06', '2026-09-07']],
+			['America/Santiago', ['2026-09-05', '2026-09-06']],
+			['Africa/Cairo', ['2026-04-23', '2026-04-24', '2026-04-25']],
+			['America/Havana', ['2026-10-31', '2026-11-01', '2026-11-02']],
+		])(
+			'returns all local dates and keeps usage for the last day in %s for %j',
+			async (timeZone, dates) => {
+				const { repository, service } = setup();
+				const lastDate = dates[dates.length - 1];
+				repository.countByDay.mockResolvedValue([
+					{
+						date: lastDate,
+						conversations: 0,
+						messages: 0,
+						workflowsCreated: 0,
+						agentsCreated: 0,
+						dataTablesCreated: 0,
+						inputTokens: 1200,
+						outputTokens: 80,
+					},
+				]);
+
+				const usage = await service.getUsage({
+					startDate: new Date(`${dates[0]}T12:00:00.000Z`),
+					endDate: new Date(`${lastDate}T12:00:00.000Z`),
+					timeZone,
+				});
+
+				expect(usage.byDay.map((day) => day.date)).toEqual(dates);
+				expect(usage.byDay.at(-1)).toMatchObject({ inputTokens: 1200, outputTokens: 80 });
+			},
+		);
 	});
 
 	describe('getUsers', () => {

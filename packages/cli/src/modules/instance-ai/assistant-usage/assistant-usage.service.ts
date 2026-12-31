@@ -220,10 +220,11 @@ function fillDays(
 	const result: AssistantUsageDay[] = [];
 	const last = DateTime.fromJSDate(endDate).setZone(timeZone).startOf('day');
 	// The controller caps the range, so this loop is short.
+	// If clocks move forward at midnight, the day starts later. Find the start of each day again.
 	for (
 		let current = DateTime.fromJSDate(startDate).setZone(timeZone).startOf('day');
 		current <= last;
-		current = current.plus({ days: 1 })
+		current = current.plus({ days: 1 }).startOf('day')
 	) {
 		const date = current.toISODate();
 		if (!date) continue;
