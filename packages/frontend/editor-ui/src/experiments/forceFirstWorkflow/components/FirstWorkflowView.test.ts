@@ -607,6 +607,41 @@ describe('FirstWorkflowView', () => {
 			expect(view.getByTestId('first-workflow-add-slack')).toBeInTheDocument();
 			await waitFor(() => expect(lastSavedNodeTypes(view)).not.toContain('n8n-nodes-base.slack'));
 		});
+
+		it('waits for the save of the Slack nodes before it runs the test, when the user adds Slack again', async () => {
+			const view = renderView();
+			await reachTheLivePage(view);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+			await view.findByTestId('first-workflow-connect-button');
+			await connect(view, 'first-workflow-test-button');
+			await fireEvent.click(await view.findByTestId('first-workflow-back'));
+			await view.findByTestId('first-workflow-add-slack');
+			await flushPromises();
+
+			// The save of the Slack nodes is still running when the user presses Test.
+			const updateWorkflow = vi.mocked(view.workflowsStore.updateWorkflow);
+			let finishSave = () => {};
+			updateWorkflow.mockImplementationOnce(
+				async () =>
+					await new Promise((resolve) => {
+						finishSave = () =>
+							resolve({ versionId: 'v3', nodes: [], connections: {} } as unknown as Awaited<
+								ReturnType<typeof updateWorkflow>
+							>);
+					}),
+			);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+			await fireEvent.click(await view.findByTestId('first-workflow-test-button'));
+			await fireEvent.click(view.getByTestId('canvas-test-passed'));
+
+			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+
+			finishSave();
+			await flushPromises();
+			await fireEvent.click(view.getByTestId('canvas-test-passed'));
+
+			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
+		});
 	});
 
 	describe('the project of the draft', () => {

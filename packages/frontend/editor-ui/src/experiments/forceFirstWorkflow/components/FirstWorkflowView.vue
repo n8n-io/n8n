@@ -850,6 +850,10 @@ function publish() {
 }
 
 async function runTest() {
+	// A save can still run, for example when the user adds Slack again. The test waits for it, so
+	// it runs the workflow that the canvas shows.
+	await pendingUpdate;
+
 	// Each save builds the workflow from all the answers, so a new save makes up for the failed one.
 	if (hasUnsavedAnswers.value) {
 		await syncCanvas();
