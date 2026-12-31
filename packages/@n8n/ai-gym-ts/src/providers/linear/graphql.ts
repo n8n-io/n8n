@@ -43,39 +43,95 @@ const MAX_QUERY_BYTES = 2048;
 const MAX_PAGE = 50;
 
 /**
- * Root fields that this Gym does not serve, and the reference Gym or a list of the node reads. They
- * get a 501.
+ * Root fields from the Linear node and the reference Gym that have no handler here.
+ * A field can be valid on one root type but not the other.
  */
-const UNSERVED_FIELDS = new Set([
-	'organization',
-	'user',
-	'team',
-	'workflowState',
-	'issueLabel',
-	'comment',
-	'comments',
-	'attachment',
-	'attachments',
-	'customers',
-	'customerNeeds',
-	'initiatives',
-	'issueArchive',
-	'issueUnarchive',
-	'project',
-	'projects',
-	'webhook',
-	'webhooks',
-	'cycles',
-	'webhookCreate',
-	'webhookUpdate',
-	'webhookDelete',
-	'issueLabelCreate',
-	'issueRelations',
-	'projectCreate',
-	'fileUpload',
-	'commentUpdate',
-	'commentDelete',
-]);
+const UNSERVED_FIELDS = {
+	query: new Set([
+		'attachment',
+		'attachments',
+		'comment',
+		'comments',
+		'customView',
+		'customViews',
+		'customer',
+		'customerNeed',
+		'customerNeeds',
+		'customers',
+		'cycle',
+		'cycles',
+		'document',
+		'documents',
+		'initiative',
+		'initiatives',
+		'issueLabel',
+		'issueRelations',
+		'organization',
+		'project',
+		'projectMilestone',
+		'projectStatuses',
+		'projectUpdate',
+		'projects',
+		'release',
+		'releasePipelines',
+		'releases',
+		'searchIssues',
+		'team',
+		'user',
+		'webhook',
+		'webhooks',
+		'workflowState',
+	]),
+	mutation: new Set([
+		'attachmentCreate',
+		'attachmentDelete',
+		'commentDelete',
+		'commentUpdate',
+		'customViewCreate',
+		'customViewDelete',
+		'customViewUpdate',
+		'customerCreate',
+		'customerDelete',
+		'customerNeedCreate',
+		'customerNeedDelete',
+		'customerNeedUpdate',
+		'customerUpdate',
+		'cycleArchive',
+		'cycleUpdate',
+		'documentCreate',
+		'documentDelete',
+		'documentUpdate',
+		'fileUpload',
+		'initiativeArchive',
+		'initiativeCreate',
+		'initiativeDelete',
+		'initiativeUpdate',
+		'issueArchive',
+		'issueLabelCreate',
+		'issueLabelDelete',
+		'issueLabelUpdate',
+		'issueRelationCreate',
+		'issueRelationDelete',
+		'issueUnarchive',
+		'projectCreate',
+		'projectDelete',
+		'projectMilestoneCreate',
+		'projectMilestoneDelete',
+		'projectMilestoneUpdate',
+		'projectUpdate',
+		'projectUpdateArchive',
+		'projectUpdateCreate',
+		'projectUpdateUpdate',
+		'releaseCreate',
+		'releaseDelete',
+		'releaseUpdate',
+		'teamMembershipCreate',
+		'teamMembershipDelete',
+		'webhookCreate',
+		'webhookDelete',
+		'webhookUpdate',
+	]),
+};
 
 export function handleGraphql(context: ServiceContext, request: ParsedRequest): ServiceReply {
 	const body = request.fields;
@@ -118,14 +174,14 @@ export function handleGraphql(context: ServiceContext, request: ParsedRequest): 
 			'Failed to parse GraphQL document',
 		);
 	}
-	if (UNSERVED_FIELDS.has(doc.field)) {
+	const reply = doc.op === 'query' ? runQuery(context, doc) : runMutation(context, doc);
+	if (reply) return reply;
+	if (UNSERVED_FIELDS[doc.op].has(doc.field)) {
 		return notImplemented(
 			'Linear',
 			`does not support the GraphQL field ${doc.field} yet. It supports the issues, teams, users and comments of the Linear node`,
 		);
 	}
-	const reply = doc.op === 'query' ? runQuery(context, doc) : runMutation(context, doc);
-	if (reply) return reply;
 	return gqlError(
 		400,
 		'GRAPHQL_VALIDATION_FAILED',
