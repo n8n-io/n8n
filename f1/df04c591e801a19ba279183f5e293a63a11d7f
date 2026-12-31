@@ -1,0 +1,20 @@
+packages/@n8n/cli/src/__tests__/package-export.test.ts
+  s_2736508dcf635d::t_c3a1fdf4a02b98 118-147
+  s_2736508dcf635d::t_50a404779e3255 103,114-117,148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1df04c591e801a19ba279183f5e293a63a11d7f",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
