@@ -170,6 +170,27 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(routeRows[1]).toHaveAttribute('data-route', 'simulated_made_up');
 	});
 
+	// TRUST-1659: The provider's tool search has no chip in a test run.
+	it('counts only tool calls with a chip in the test run header', () => {
+		const toolCalls: ToolCall[] = [
+			{ tool: 'anthropic.tool_search', toolCallId: 'call-search', state: TOOL_CALL_STATE.DONE },
+			{
+				tool: 'gmail_send',
+				toolCallId: 'call-email',
+				state: TOOL_CALL_STATE.DONE,
+				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+			},
+		];
+
+		const { getByRole, getByTestId } = renderToolSteps({
+			props: { toolCalls, testRun: true },
+			pinia: createTestingPinia(),
+		});
+
+		expect(getByTestId('agent-tool-call-route-row')).toHaveAttribute('data-route', 'simulated');
+		expect(getByRole('button', { name: /tool call/i })).toHaveAccessibleName('1 tool call');
+	});
+
 	it('collapses even a single simulated raw tool call under the tool calls toggle', () => {
 		const singleSimulatedCall: ToolCall = {
 			tool: 'gmail_send',
