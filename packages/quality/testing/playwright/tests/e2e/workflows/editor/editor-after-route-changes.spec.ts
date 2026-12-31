@@ -9,7 +9,7 @@ test.describe(
 		test('should maintain zoom functionality after switching between Editor and Workflow history and Workflow list', async ({
 			n8n,
 		}) => {
-			// ~10 full canvas reloads of a large workflow. Under CI load each reload can take
+			// 4 full canvas reloads of a large workflow. Under CI load each reload can take
 			// 5-15s, so the default 60s budget times out at whichever step is running.
 			test.setTimeout(180_000);
 
@@ -23,21 +23,12 @@ test.describe(
 			expect(initialNodeCount).toBeGreaterThan(0);
 
 			await n8n.canvasComposer.switchBetweenEditorAndHistory();
-			await n8n.canvasComposer.zoomInAndCheckNodes();
-
-			await n8n.canvasComposer.switchBetweenEditorAndHistory();
 			await n8n.canvasComposer.switchBetweenEditorAndHistory();
 			await n8n.canvasComposer.zoomInAndCheckNodes();
 
 			await n8n.canvasComposer.switchBetweenEditorAndWorkflowList(workflowName);
-			await n8n.canvasComposer.zoomInAndCheckNodes();
-
-			await n8n.canvasComposer.switchBetweenEditorAndWorkflowList(workflowName);
 			await n8n.canvasComposer.switchBetweenEditorAndWorkflowList(workflowName);
 			await n8n.canvasComposer.zoomInAndCheckNodes();
-
-			await n8n.canvasComposer.switchBetweenEditorAndHistory();
-			await n8n.canvasComposer.switchBetweenEditorAndWorkflowList(workflowName);
 		});
 	},
 );

@@ -18,7 +18,7 @@ properties:
     enum:
       - archive
       - unarchive
-    description: The step the import needs to bring the workflow to the package's state.
+    description: Action needed to match the workflow's archive status to the package.
 required:
   - type
   - sourceWorkflowId
@@ -26,4 +26,4 @@ required:
   - name
   - projectId
   - transition
-description: A matched workflow whose archived state differs from the package, so the import must archive or unarchive it, but the caller lacks `workflow:delete` on it. Reported at plan time so nothing is written.
+description: You need `workflow:delete` to archive or restore the matching workflow.

@@ -25,9 +25,11 @@ permissions:
   contents: read
 
 env:
-  # Labels for the pin PRs, comma-separated. For example, add `Backport to Beta`
-  # to send a fix to the release branches. The PRs merge only on master today.
-  PR_LABELS: ''
+  # The backport labels of the PRs, comma-separated. After the merge, backport.yml
+  # copies the PR to the release branch of each label. The chain and the rebuild PR
+  # get them only when the Dockerfiles of their images did not change (see
+  # rebuiltFromOther in base-image-chain-pr.mjs).
+  PR_LABELS: 'Backport to v2,Backport to Beta,Backport to Stable'
   # The minimum age in hours of an upstream digest before a pin PR takes it.
   # A whole number, 0 or more. 0 turns the gate off. Any other value fails the run.
   UPSTREAM_GATE_HOURS: '24'
@@ -60,10 +62,11 @@ jobs:
     timeout-minutes: 30
     outputs:
       preview: ${{ steps.mode.outputs.preview }}
-    # The alerts read the state artifact, the refresh PRs and their checks.
+    # The alerts read the state artifact, the refresh PRs, their backports (issues API) and their checks.
     permissions:
       contents: read
       actions: read
+      issues: read
       pull-requests: read
       checks: read
       statuses: read
@@ -111,7 +114,7 @@ jobs:
             fi
           done
 
-      # A manual run skips the upstream gate (UPSTREAM_GATE_HOURS). These exceptions require review.
+      # A manual run skips the upstream gate (UPSTREAM_GATE_HOURS). These digests require a review.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
@@ -169,7 +172,7 @@ jobs:
       - name: Reset the bake file
         run: git checkout -- docker/docker-bake.hcl
 
-      # Digests that add a package get their own PR without auto-merge.
+      # Digests that skipped the upstream gate get their own PR without auto-merge.
       - name: Prepare the review PR
         id: review
         run: |
@@ -472,6 +475,19 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
+      # Remove them before the update: if this fails, the PR does not get the new pins.
+      - name: Remove the backport labels of the open rebuild PR
+        if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false' && steps.rebuild.outputs.labels == ''
+        shell: bash # Sets pipefail.
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: base-image-refresh/rebuild
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[] | "\(.number)/labels/" + (.labels[].name | select(startswith("Backport to ")) | @uri)' |
+            while read -r label; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$label" > /dev/null; done
+
       - name: Open the rebuild PR
         if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -483,7 +499,7 @@ jobs:
           body-path: rebuild-pr.md
           branch: base-image-refresh/rebuild
           base: master
-          labels: ${{ env.PR_LABELS }}
+          labels: ${{ steps.rebuild.outputs.labels }}
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
@@ -540,6 +556,8 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # No backport labels: the lists of n8nio/base exist only on master. The release
+      # branches get the fix with the chain PR that pins the new base.
       - name: Open the upgrades PR
         if: steps.upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -551,7 +569,6 @@ jobs:
           body-path: upgrades-pr.md
           branch: base-image-refresh/upgrades
           base: master
-          labels: ${{ env.PR_LABELS }}
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
@@ -659,6 +676,19 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
+      # Remove them before the update: if this fails, the PR does not get the new pins.
+      - name: Remove the backport labels of the open chain PR
+        if: steps.chain.outputs.changed == 'true' && steps.chain.outputs.labels == ''
+        shell: bash # Sets pipefail.
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ steps.chain.outputs.branch }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[] | "\(.number)/labels/" + (.labels[].name | select(startswith("Backport to ")) | @uri)' |
+            while read -r label; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$label" > /dev/null; done
+
       - name: Open the chain PR
         if: steps.chain.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -670,7 +700,7 @@ jobs:
           body-path: chain-pr.md
           branch: ${{ steps.chain.outputs.branch }}
           base: master
-          labels: ${{ env.PR_LABELS }}
+          labels: ${{ steps.chain.outputs.labels }}
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>

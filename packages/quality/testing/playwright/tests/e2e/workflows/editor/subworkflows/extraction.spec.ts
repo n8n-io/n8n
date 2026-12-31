@@ -1,13 +1,8 @@
 import { test, expect } from '../../../../../fixtures/base';
+import type { n8nPage } from '../../../../../pages/n8nPage';
 
-const EDIT_FIELDS_NAMES = [
-	'Edit Fields0',
-	'Edit Fields1',
-	'Edit Fields2',
-	'Edit Fields3',
-	'Edit Fields4',
-	'Edit Fields5',
-];
+const FIRST_NODE = 'Edit Fields0';
+const SUBWORKFLOW_NODE = 'Call My Sub-workflow';
 
 test.describe(
 	'Subworkflow Extraction',
@@ -15,62 +10,53 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Application' }],
 	},
 	() => {
-		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('Subworkflow-extraction-workflow.json');
+		async function executeSuccessfully(n8n: n8nPage) {
+			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
+				'Workflow executed successfully',
+			);
+		}
 
+		async function submitExtraction(n8n: n8nPage) {
+			await n8n.canvas.clickContextMenuAction('extract_sub_workflow');
+			await n8n.canvas.convertToSubworkflowModal.waitForModal();
+			await n8n.canvas.convertToSubworkflowModal.clickSubmitButton();
+			await n8n.canvas.convertToSubworkflowModal.waitForClose();
+			await expect(n8n.canvas.nodeByName(SUBWORKFLOW_NODE)).toBeVisible();
+		}
+
+		test('should extract nodes, succeed execution, and undo successfully', async ({ n8n }) => {
+			await n8n.start.fromImportedWorkflow('Subworkflow-extraction-workflow.json');
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(7);
 			await n8n.canvas.clickZoomToFitButton();
-
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
-				'Workflow executed successfully',
-			);
-
+			await executeSuccessfully(n8n);
 			await n8n.canvas.deselectAll();
-		});
 
-		test('should extract a single node, succeed execution, and undo successfully', async ({
-			n8n,
-		}) => {
-			await n8n.canvas.rightClickNode(EDIT_FIELDS_NAMES[0]);
+			await test.step('should extract a single node', async () => {
+				await n8n.canvas.rightClickNode(FIRST_NODE);
+				await expect(n8n.canvas.getContextMenuItem('extract_sub_workflow')).toBeVisible();
+				await submitExtraction(n8n);
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(7);
+				await expect(n8n.canvas.nodeByName(FIRST_NODE)).toBeHidden();
+				await executeSuccessfully(n8n);
 
-			await expect(n8n.canvas.getContextMenuItem('extract_sub_workflow')).toBeVisible();
-			await n8n.canvas.clickContextMenuAction('extract_sub_workflow');
-			await n8n.canvas.convertToSubworkflowModal.waitForModal();
-			await n8n.canvas.convertToSubworkflowModal.clickSubmitButton();
-			await n8n.canvas.convertToSubworkflowModal.waitForClose();
+				await n8n.canvas.hitUndo();
+				await expect(n8n.canvas.nodeByName(FIRST_NODE)).toBeVisible();
+				await expect(n8n.canvas.nodeByName(SUBWORKFLOW_NODE)).toBeHidden();
+				await executeSuccessfully(n8n);
+			});
 
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
-				'Workflow executed successfully',
-			);
+			await test.step('should extract all nodes besides trigger', async () => {
+				await n8n.canvas.nodeByName(FIRST_NODE).click();
+				await n8n.canvas.extendSelectionWithArrows('right');
+				await n8n.canvas.rightClickNode(FIRST_NODE);
+				await submitExtraction(n8n);
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
+				await executeSuccessfully(n8n);
 
-			await n8n.canvas.hitUndo();
-
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
-				'Workflow executed successfully',
-			);
-		});
-
-		test('should extract all nodes besides trigger, succeed execution, and undo successfully', async ({
-			n8n,
-		}) => {
-			await n8n.canvas.nodeByName(EDIT_FIELDS_NAMES[0]).click();
-
-			await n8n.canvas.extendSelectionWithArrows('right');
-			await n8n.canvas.rightClickNode(EDIT_FIELDS_NAMES[0]);
-			await n8n.canvas.clickContextMenuAction('extract_sub_workflow');
-			await n8n.canvas.convertToSubworkflowModal.waitForModal();
-			await n8n.canvas.convertToSubworkflowModal.clickSubmitButton();
-			await n8n.canvas.convertToSubworkflowModal.waitForClose();
-
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
-				'Workflow executed successfully',
-			);
-
-			await n8n.canvas.hitUndo();
-
-			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
-				'Workflow executed successfully',
-			);
+				await n8n.canvas.hitUndo();
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(7);
+				await executeSuccessfully(n8n);
+			});
 		});
 
 		test.describe('disconnected branch extraction (ADO-4679)', () => {

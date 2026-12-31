@@ -29,10 +29,6 @@ export class ProjectSettingsPage extends BasePage {
 		]);
 	}
 
-	async clickCancelButton() {
-		await this.page.getByTestId('project-settings-cancel-button').click();
-	}
-
 	getSaveButton() {
 		return this.page.getByTestId('project-settings-save-button');
 	}
@@ -41,17 +37,13 @@ export class ProjectSettingsPage extends BasePage {
 		return this.page.getByTestId('project-settings-cancel-button');
 	}
 
-	getDeleteButton() {
-		return this.page.getByTestId('project-settings-delete-button');
-	}
-
 	getMembersSearchInput() {
 		return this.page.getByPlaceholder('Add users...');
 	}
 
 	async searchForMember(query: string) {
 		await this.getMembersSearchInput().click();
-		await this.page.keyboard.type(query, { delay: 50 });
+		await this.page.keyboard.insertText(query);
 	}
 
 	getRoleDropdownFor(email: string) {
@@ -94,22 +86,8 @@ export class ProjectSettingsPage extends BasePage {
 		await expect(row.locator('.action-dropdown-container')).toHaveCount(0);
 	}
 
-	getMembersTableHeader(name: string): Locator {
-		return this.getMembersTable().getByText(name);
-	}
-
 	getMemberRoleDropdownForRow(row: Locator): Locator {
 		return row.getByTestId('project-member-role-dropdown');
-	}
-
-	getDangerZoneTitle(): Locator {
-		return this.page.getByText('Danger zone');
-	}
-
-	getDangerZoneDescription(): Locator {
-		return this.page.getByText(
-			'When deleting a project, you can also choose to move all workflows and credentials to another project.',
-		);
 	}
 
 	getTitle() {
@@ -131,16 +109,6 @@ export class ProjectSettingsPage extends BasePage {
 
 	async expectProjectDescriptionValue(value: string) {
 		await expect(this.getDescriptionTextarea()).toHaveValue(value);
-	}
-
-	async expectTableIsVisible() {
-		const table = this.getMembersTable();
-		await expect(table).toBeVisible();
-	}
-
-	async expectMembersSelectIsVisible() {
-		const select = this.page.getByTestId('project-members-select');
-		await expect(select).toBeVisible();
 	}
 
 	// Icon picker methods

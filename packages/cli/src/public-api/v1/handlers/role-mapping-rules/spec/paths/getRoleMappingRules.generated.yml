@@ -15,7 +15,9 @@ parameters:
       enum:
         - instance
         - project
+      description: Return only the rules of this type
     required: false
+    description: Return only the rules of this type
     name: type
     in: query
 responses:

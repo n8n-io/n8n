@@ -655,10 +655,12 @@ function onOpenAutoFocus(event: Event) {
 
 	.footerLeft,
 	.footerActions {
+		align-items: stretch;
+		flex-direction: column;
 		width: 100%;
 
 		button:not([role='checkbox']) {
-			flex: 1;
+			flex: none;
 		}
 	}
 }

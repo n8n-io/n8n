@@ -21,18 +21,6 @@ export class DataTableDetails extends BasePage {
 		return this.page.getByTestId('data-table-header-name-input');
 	}
 
-	async renameDataTable(newName: string) {
-		const nameInput = this.getDataTableBreadcrumb();
-		await nameInput.click();
-
-		const input = nameInput.locator('input');
-		await input.fill('');
-
-		await input.fill(newName);
-
-		await input.press('Enter');
-	}
-
 	getVisibleColumns() {
 		return this.page.getByTestId('data-table-column-header');
 	}
@@ -421,6 +409,10 @@ export class DataTableDetails extends BasePage {
 		}
 	}
 
+	getCellCheckbox(rowIndex: number, columnId: string) {
+		return this.getCell(rowIndex, columnId).locator('input[type="checkbox"]');
+	}
+
 	async setCellValue(
 		rowIndex: number,
 		columnId: string,
@@ -443,7 +435,7 @@ export class DataTableDetails extends BasePage {
 			await input.fill(value);
 			await input.press('Enter');
 		} else if (type === 'boolean') {
-			const checkbox = cell.locator('input[type="checkbox"]');
+			const checkbox = this.getCellCheckbox(rowIndex, columnId);
 			const shouldBeChecked = value === 'true' || value === '1';
 
 			if (shouldBeChecked) {

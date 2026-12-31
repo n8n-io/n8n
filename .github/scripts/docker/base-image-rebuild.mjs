@@ -18,11 +18,10 @@
  * Usage: node base-image-rebuild.mjs --candidates <json> --state-out <json>
  *   --body <file> --text <file> [--state <json>] [--dispatch] [--skip-gate]
  * Needs docker and trivy. Writes changed=true|false,
- * alert=true|false, auto-merge=true|false and auto-merge-reason=<reasons> to
- * $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
- * skipped the rebuild gate or adds a package makes the PR not ready for
- * auto-merge. Reads the hours of the rebuild gate from REBUILD_GATE_HOURS (see
- * gateHoursFromEnv).
+ * alert=true|false, auto-merge=true|false, auto-merge-reason=<reasons> and
+ * labels=<the backport labels, see rebuiltFromOther> to $GITHUB_OUTPUT, and the plan to $GITHUB_STEP_SUMMARY. A rebuilt image that
+ * skipped the rebuild gate makes the PR not ready for auto-merge. Reads the
+ * hours of the rebuild gate from REBUILD_GATE_HOURS (see gateHoursFromEnv).
  */
 
 import { execFileSync } from 'node:child_process';
@@ -60,15 +59,21 @@ import {
 	commitOf,
 	fetchWithRetry,
 	github,
+	imageDirsAt,
+	labelsOutput,
+	rebuiltFromOther,
+	renderNoBackport,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
 import {
 	addedFindings,
+	addedPackages,
 	autoMergeOf,
 	autoMergeOutput,
 	removedFindings,
 	renderAutoMerge,
 	renderFindings,
+	renderNewPackages,
 	updatePins,
 } from './base-image-pin-pr.mjs';
 
@@ -315,7 +320,7 @@ export async function planTarget(
 }
 
 /** The Markdown body of the rebuild PR. */
-export function renderBody(pins, { runUrl }) {
+export function renderBody(pins, { runUrl, otherBuild = [] }) {
 	// Each change from planTarget tells the hours of its gate.
 	const changes = pins.map((change) => ({ gateHours: DEFAULT_REBUILD_GATE_HOURS, ...change }));
 	const lines = [
@@ -323,6 +328,7 @@ export function renderBody(pins, { runUrl }) {
 		'',
 		renderAutoMerge(autoMergeOf(changes)),
 		'',
+		...renderNoBackport(otherBuild),
 	];
 	for (const change of changes) {
 		lines.push(
@@ -338,6 +344,7 @@ export function renderBody(pins, { runUrl }) {
 				`A manual run skipped the ${change.gateHours}-hour gate: this image is less than ${change.gateHours} hours old.`,
 				'',
 			);
+		lines.push(...renderNewPackages(addedPackages(change)));
 		lines.push(...renderFindings('Removed findings', removedFindings(change)));
 		const added = addedFindings(change);
 		if (added.length > 0) lines.push(...renderFindings('Added findings', added));
@@ -497,9 +504,10 @@ async function main() {
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const summary = ['## Base rebuild', '', ...notes, ''];
+	const otherBuild = await rebuiltFromOther(changes, imageDirsAt);
 	if (changes.length > 0) {
 		writeFileSync(BAKE_FILE, updatePins(hcl, changes));
-		const body = renderBody(changes, { runUrl });
+		const body = renderBody(changes, { runUrl, otherBuild });
 		writeFileSync(values.body, body);
 		summary.push('### The rebuild PR', '', body);
 	}
@@ -509,7 +517,7 @@ async function main() {
 	if (process.env.GITHUB_OUTPUT) {
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}${labelsOutput(otherBuild)}`,
 		);
 	}
 }

@@ -15,8 +15,8 @@ export class DurableLeasesModule implements ModuleInterface {
 	}
 
 	async prometheusMetrics() {
-		const { PrometheusLeaseMetricsService } = await import('./lease-metrics.service.js');
-		return [PrometheusLeaseMetricsService];
+		const { LeaseMetricsCollector } = await import('./lease-metrics.collector.js');
+		return [LeaseMetricsCollector];
 	}
 
 	async systemTasks(): Promise<SystemTaskClass[]> {

@@ -1,5 +1,6 @@
 import { assignableGlobalRoleSchema } from '@n8n/permissions';
 
+import { roleQueryFieldDocs } from './role-public.openapi';
 import { Z } from '../../zod-class';
 
 /**
@@ -10,5 +11,5 @@ import { Z } from '../../zod-class';
  * assignable global role — the owner role is never a valid target.
  */
 export class RoleDeleteQueryDto extends Z.class({
-	reassignRoleSlug: assignableGlobalRoleSchema.optional(),
+	reassignRoleSlug: assignableGlobalRoleSchema.optional().meta(roleQueryFieldDocs.reassignRoleSlug),
 }) {}

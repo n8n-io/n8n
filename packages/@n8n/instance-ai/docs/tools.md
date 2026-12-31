@@ -164,15 +164,30 @@ during synchronous work.
 
 #### `workflow_builder_task_control(action="cancel-task")`
 
-Cancel a running background task by its ID.
+Cancel a running background task of the current thread by its ID. A cancel of a
+browser task also closes its browser.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `taskId` | string | yes | Background task ID (from `<running-tasks>` context) |
+| `taskId` | string | yes | Background task ID (from the latest `<running-tasks>` block) |
 
-**Returns**: `{ result: "Background task {taskId} cancelled." }`
+**Returns**: `{ result }`, a sentence that says what the cancel did:
 
-**Cancellation flow** (three surfaces converge):
+| Outcome | Meaning |
+|---------|---------|
+| `cancelled` | The task was cancelled. |
+| `already-settled` | The task ended before the cancel. Nothing was cancelled. |
+| `not-found` | The thread has no such task. Nothing was cancelled. |
+
+**Cancellation flow on the Agents runtime**: the tool calls
+`turn.cancelBackgroundJob()`, which cancels the job without a wake, because the
+tool result already gives the outcome. It waits for the release of the browser,
+so a `cancelled` result also has the lines about the saved logins of the task.
+The stop button calls the chat controller of the system agent, and that cancel
+wakes the Assistant.
+
+**Cancellation flow on the current runtime**: the result of a cancelled task
+still arrives as a follow-up message. Three surfaces converge:
 ```
 User clicks stop button  -> POST /chat/:threadId/tasks/:taskId/cancel ---+
 User says "stop that"    -> orchestrator calls workflow_builder_task_control -------------+

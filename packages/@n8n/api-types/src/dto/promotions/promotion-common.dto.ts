@@ -27,9 +27,7 @@ export const promotionCommitMessageSchema = z
 	.trim()
 	.min(1)
 	.max(PROMOTION_COMMIT_MESSAGE_MAX_LENGTH)
-	.describe(
-		'Message for the promotion commit. If you omit it, the commit uses a generated message.',
-	)
+	.describe('Git commit message. By default, n8n generates one.')
 	.optional();
 
 /** A selection is a set, so a repeated id is a malformed request. Omitted means none. */
@@ -46,16 +44,10 @@ export const expectedPreviewRevisionSchema = z
 	.optional()
 	.meta({
 		description:
-			'The `revision` of the reviewed preview. The operation builds the preview again. ' +
-			'When it differs, the operation returns status `preview-changed` and changes nothing.',
+			'Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.',
 	});
 
-export const confirmPromoteMissingDependenciesSchema = z
-	.boolean()
-	.optional()
-	.meta({
-		description:
-			'Promotes without the dependencies in `missingDependencies`. ' +
-			'Without it, a Promote that has missing dependencies returns status `missing-dependencies` and pushes nothing. ' +
-			'Without `expectedPreviewRevision`, it covers every missing dependency when the Promote runs, including those that are not in the reviewed result.',
-	});
+export const confirmPromoteMissingDependenciesSchema = z.boolean().optional().meta({
+	description:
+		'Push without missing dependencies. Otherwise, n8n returns `missing-dependencies` and pushes nothing. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.',
+});

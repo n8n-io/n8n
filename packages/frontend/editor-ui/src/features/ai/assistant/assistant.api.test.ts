@@ -2,6 +2,7 @@ import {
 	chatWithAssistant,
 	chatWithBuilder,
 	getBuilderCredits,
+	getGatewayModelPrices,
 	truncateBuilderMessages,
 } from './assistant.api';
 import * as apiUtils from '@n8n/rest-api-client';
@@ -518,6 +519,21 @@ describe('API: ai', () => {
 					versionCardId: undefined,
 					codeBuilder: true,
 				},
+			);
+		});
+	});
+
+	describe('getGatewayModelPrices', () => {
+		it('sends the encoded model ids as one query parameter', async () => {
+			const context = { baseUrl: 'http://test-base-url' } as IRestApiContext;
+			const prices = { 'openai/gpt-4.1': { input: 2, output: 8 }, 'openai/x': null };
+			const request = vi.spyOn(apiUtils, 'makeRestApiRequest').mockResolvedValue(prices);
+
+			expect(await getGatewayModelPrices(context, ['openai/gpt-4.1', 'openai/x'])).toEqual(prices);
+			expect(request).toHaveBeenCalledWith(
+				context,
+				'GET',
+				'/ai/gateway/model-prices?models=openai%2Fgpt-4.1%2Copenai%2Fx',
 			);
 		});
 	});

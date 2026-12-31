@@ -1,5 +1,6 @@
 import type {
 	AiGatewayConfigDto,
+	AiGatewayModelPricesResponse,
 	AiGatewayUsageResponse,
 	AiGatewayWalletResponse,
 } from '@n8n/api-types';
@@ -14,6 +15,7 @@ import {
 	AiTruncateMessagesRequestDto,
 	AiClearSessionRequestDto,
 	AiGatewayUsageQueryDto,
+	AiGatewayModelPricesQueryDto,
 } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -34,6 +36,7 @@ import {
 	TooManyRequestsError,
 } from '@n8n/errors';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { AiModelPricesService } from '@/services/ai-model-prices.service';
 import { AiUsageService } from '@/services/ai-usage.service';
 import { WorkflowBuilderService } from '@/services/ai-workflow-builder.service';
 import { AiService } from '@/services/ai.service';
@@ -49,6 +52,7 @@ export class AiController {
 		private readonly freeAiCreditsService: FreeAiCreditsService,
 		private readonly aiUsageService: AiUsageService,
 		private readonly aiGatewayService: AiGatewayService,
+		private readonly aiModelPricesService: AiModelPricesService,
 		private readonly globalConfig: GlobalConfig,
 	) {}
 
@@ -281,6 +285,18 @@ export class AiController {
 		} catch (e) {
 			throw this.toResponseError(e);
 		}
+	}
+
+	/** List prices of models, so the editor can suggest a model that costs less. */
+	@Licensed('feat:aiGateway')
+	@Get('/gateway/model-prices')
+	async getGatewayModelPrices(
+		_req: AuthenticatedRequest,
+		_: Response,
+		@Query query: AiGatewayModelPricesQueryDto,
+	): Promise<AiGatewayModelPricesResponse> {
+		this.aiGatewayService.assertEnabled();
+		return await this.aiModelPricesService.getPrices(query.models);
 	}
 
 	@Licensed('feat:aiBuilder')

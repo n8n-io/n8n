@@ -73,6 +73,9 @@ describe('Push WebSocket server', () => {
 
 		const app = express();
 		app.use('/rest/push', (req, _res) => {
+			Object.assign(req, {
+				authSession: { token: 'session-token', expiresAt: new Date('2099-01-01') },
+			});
 			if (isWebSocketPushRequest(req)) {
 				onServerConnection?.(req.ws);
 			}
@@ -89,6 +92,7 @@ describe('Push WebSocket server', () => {
 			mock<PushConfig>({ backend: 'websocket' }),
 			mock(),
 			logger,
+			mock(),
 			mock(),
 			mock(),
 		);

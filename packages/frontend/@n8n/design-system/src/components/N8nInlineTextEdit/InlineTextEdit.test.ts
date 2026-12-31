@@ -116,6 +116,22 @@ describe('N8nInlineTextEdit', () => {
 		expect(preview).toHaveTextContent('Test Value');
 	});
 
+	it('should update the value on a click outside', async () => {
+		const wrapper = renderComponent({
+			props: {
+				modelValue: 'Test Value',
+			},
+		});
+
+		await userEvent.click(wrapper.getByTestId('inline-edit-preview'));
+		const input = wrapper.getByTestId('inline-edit-input');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'Updated Value');
+		await userEvent.click(document.body);
+
+		expect(wrapper.emitted('update:model-value')).toEqual([['Updated Value']]);
+	});
+
 	it('should not emit update:model-value on blur when value unchanged', async () => {
 		const wrapper = renderComponent({
 			props: {

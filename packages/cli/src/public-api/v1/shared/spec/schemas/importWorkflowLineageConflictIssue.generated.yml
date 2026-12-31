@@ -28,4 +28,4 @@ required:
   - sourceWorkflowId
   - projectId
   - existingWorkflows
-description: A package workflow whose source id matches multiple workflows in the target project. The import cannot choose a workflow safely.
+description: Multiple workflows in the destination project have the same source ID.

@@ -18,12 +18,17 @@ vi.mock('@/app/composables/useWorkflowId', async () => {
 	};
 });
 
+const resolveExpression = vi.hoisted(() => vi.fn());
 vi.mock('@/app/composables/useWorkflowHelpers', () => {
-	return { useWorkflowHelpers: vi.fn(() => ({ resolveExpression: vi.fn(() => 'topSecret') })) };
+	return { useWorkflowHelpers: vi.fn(() => ({ resolveExpression })) };
 });
 
 describe('ParameterInputWrapper.vue', () => {
-	test('should resolve expression', async () => {
+	test.each([
+		{ modelValue: '={{ $secrets.infisical.password }}', resolved: 'topSecret', hint: 'topSecret' },
+		{ modelValue: '=', resolved: '', hint: '[empty]' },
+	])('should show $hint for the expression $modelValue', async ({ modelValue, resolved, hint }) => {
+		resolveExpression.mockReturnValue(resolved);
 		const { getByTestId } = renderComponent(ParameterInputWrapper, {
 			pinia: createTestingPinia({
 				initialState: {
@@ -40,7 +45,7 @@ describe('ParameterInputWrapper.vue', () => {
 					type: 'string',
 				}),
 				path: 'params.test',
-				modelValue: '={{ $secrets.infisical.password }}',
+				modelValue,
 				isForCredential: true,
 			},
 			global: {
@@ -52,6 +57,6 @@ describe('ParameterInputWrapper.vue', () => {
 			},
 		});
 
-		await waitFor(() => expect(getByTestId('parameter-input-hint')).toHaveTextContent('topSecret'));
+		await waitFor(() => expect(getByTestId('parameter-input-hint')).toHaveTextContent(hint));
 	});
 });

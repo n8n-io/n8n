@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
 import { ActionDropdown } from './components/action-dropdown';
@@ -32,7 +32,7 @@ export class SettingsUsersPage extends BasePage {
 		await searchInput.fill(email);
 	}
 
-	async transferData(emailOrName: string) {
+	async transferData(email: string) {
 		await this.page
 			.getByRole('radio', {
 				name: 'Transfer their workflows, credentials and data tables to another user or project',
@@ -41,20 +41,18 @@ export class SettingsUsersPage extends BasePage {
 			// eslint-disable-next-line playwright/no-force-option
 			.click({ force: true });
 
-		await this.page.getByPlaceholder('Select project or user').click();
-		const projectSharingInfo = this.page.getByTestId('project-sharing-info');
-		// Try to find by email or name (personal projects now show "Personal space" instead of email)
-		const byEmail = projectSharingInfo.filter({ hasText: emailOrName });
-		if ((await byEmail.count()) > 0) {
-			await byEmail.click();
-		} else {
-			// For personal projects, try matching by name part of email
-			const namePart = emailOrName.split('@')[0].replace(/[.-]/g, ' ');
-			await projectSharingInfo
-				.filter({ hasText: new RegExp(namePart, 'i') })
-				.first()
-				.click();
-		}
+		const projectSelect = this.page.getByPlaceholder('Select project or user');
+		await projectSelect.click();
+		// The list shows only the first page of projects, so search for the user
+		const searchResponse = this.page.waitForResponse(
+			(response) => new URL(response.url()).searchParams.get('search') === email,
+		);
+		await projectSelect.fill(email);
+		await searchResponse;
+		// The option shows the name of the user, not the email
+		const option = this.page.getByTestId('project-sharing-info');
+		await expect(option).toHaveCount(1);
+		await option.click();
 		await this.page.getByRole('button', { name: 'Delete' }).click();
 	}
 
