@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { AGENT_MODEL_FAILED_DETAIL, AGENT_MODEL_UNUSABLE_DETAIL } from '@n8n/api-types';
+import {
+	AGENT_BUDGET_SPENT_DETAIL,
+	AGENT_MODEL_FAILED_DETAIL,
+	AGENT_MODEL_UNUSABLE_DETAIL,
+} from '@n8n/api-types';
 import {
 	N8nAiActivityStepButton,
 	N8nAiActivityStepChevron,
@@ -42,7 +46,7 @@ const display = computed(() =>
 const canExpand = computed(() => display.value !== undefined);
 /** These details say what to check. The generic next step is only to try again. */
 const detailSaysNextStep = computed(() =>
-	[AGENT_MODEL_FAILED_DETAIL, AGENT_MODEL_UNUSABLE_DETAIL].some((text) =>
+	[AGENT_BUDGET_SPENT_DETAIL, AGENT_MODEL_FAILED_DETAIL, AGENT_MODEL_UNUSABLE_DETAIL].some((text) =>
 		simulation.value?.detail?.includes(text),
 	),
 );

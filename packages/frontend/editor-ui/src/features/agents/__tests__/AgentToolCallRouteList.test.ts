@@ -1,4 +1,4 @@
-import { AGENT_MODEL_FAILED_DETAIL } from '@n8n/api-types';
+import { AGENT_BUDGET_SPENT_DETAIL, AGENT_MODEL_FAILED_DETAIL } from '@n8n/api-types';
 import { describe, it, expect } from 'vitest';
 import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -231,9 +231,12 @@ describe('AgentToolCallRouteRow', () => {
 		},
 	);
 
-	it('shows only the detail of a failed simulation, not the generic advice to try again', async () => {
+	it.each([
+		['a failed model', AGENT_MODEL_FAILED_DETAIL],
+		['a spent budget', AGENT_BUDGET_SPENT_DETAIL],
+	])('shows only the detail of %s, not the generic advice to try again', async (_case, text) => {
 		// The first call after a lost world has its message in front of the detail.
-		const detail = `This test world is new. ${AGENT_MODEL_FAILED_DETAIL}`;
+		const detail = `This test world is new. ${text}`;
 		const { container } = renderRow({
 			props: callWith({ route: 'blocked', reason: 'simulator_unavailable', detail }),
 		});
