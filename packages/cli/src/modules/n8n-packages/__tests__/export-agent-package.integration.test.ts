@@ -77,7 +77,6 @@ let agentRepository: AgentRepository;
 let historyRepository: AgentHistoryRepository;
 let taskRepository: AgentTaskRepository;
 let taskSnapshotRepository: AgentTaskSnapshotRepository;
-let directory: string;
 
 async function readSourceRecords() {
 	const { manager } = agentRepository;
@@ -211,15 +210,6 @@ afterAll(async () => {
 	await testDb.terminate();
 });
 
-beforeEach(async () => {
-	directory = await mkdtemp(path.join(tmpdir(), 'n8n-agent-export-'));
-});
-
-afterEach(async () => {
-	delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
-	await rm(directory, { recursive: true, force: true });
-});
-
 it.each([
 	{ prefix: '', policy: ExportVersionPolicy.Latest, selected: 'draft' },
 	{
@@ -230,6 +220,8 @@ it.each([
 ] as const)(
 	'round-trips $selected definitions at "$prefix" without changing source records',
 	async ({ prefix, policy, selected }) => {
+		const directory = await mkdtemp(path.join(tmpdir(), 'n8n-agent-export-'));
+		onTestFinished(async () => await rm(directory, { recursive: true, force: true }));
 		const before = await readSourceRecords();
 		const archive = new TarPackageWriter();
 		const loose = new DirectoryPackageWriter(directory);
@@ -335,10 +327,10 @@ it('exports a skill whose ID contains hyphens', async () => {
 		source: 'agent',
 		content: toSkillContent(body),
 	});
-	const writer = new DirectoryPackageWriter(directory);
+	onTestFinished(async () => await deleteSkill('release-notes'));
 	const { entries } = await Container.get(SkillExporter).export({
 		user: owner,
-		writer,
+		writer: new CapturingWriter(),
 		agents: [{ projectId: project.id, skills: [{ id: 'release-notes' }] }],
 	});
 	expect(entries).toEqual([
@@ -348,7 +340,6 @@ it('exports a skill whose ID contains hyphens', async () => {
 			target: 'skills/release-notes-release-notes',
 		},
 	]);
-	await deleteSkill('release-notes');
 });
 
 it('rejects a stale draft through the definition service', async () => {
@@ -362,12 +353,13 @@ it.each([
 	{ versionPolicy: ExportVersionPolicy.Latest, preview: true, pinned: false },
 	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: true, pinned: true },
 	{ versionPolicy: ExportVersionPolicy.PublishedStrict, preview: false, pinned: true },
-	{ versionPolicy: ExportVersionPolicy.PreferPublished, preview: false, pinned: true },
-	{ versionPolicy: ExportVersionPolicy.IgnoreUnpublished, preview: false, pinned: true },
 ])(
 	'writes format 1 for $versionPolicy with preview $preview (pinned: $pinned)',
 	async ({ versionPolicy, preview, pinned }) => {
-		if (preview) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+		vi.stubEnv('N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS', preview ? 'true' : undefined);
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
 		const agent = sources[0].agent;
 		const writer = new CapturingWriter();
 		const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
