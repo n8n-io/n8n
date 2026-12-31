@@ -1,3 +1,12 @@
+## [2.50.23](https://github.com/n8n-io/n8n/compare/n8n@2.50.22...n8n@2.50.23) (2026-12-31)
+
+
+### Bug Fixes
+
+* **API, core:** Handle executions whose stored data is missing ([#49030](https://github.com/n8n-io/n8n/issues/49030)) ([e11365c](https://github.com/n8n-io/n8n/commit/e11365c7681064c94b7fff66413e4257c9c6e155))
+* **core:** Limit error size in `job-finished` message in queue mode ([#49004](https://github.com/n8n-io/n8n/issues/49004)) ([1e5ca3d](https://github.com/n8n-io/n8n/commit/1e5ca3dfc386e64e4368e11df3512be41af31b7c))
+
+
 ## [2.50.22](https://github.com/n8n-io/n8n/compare/n8n@2.50.21...n8n@2.50.22) (2026-12-30)
 
 
