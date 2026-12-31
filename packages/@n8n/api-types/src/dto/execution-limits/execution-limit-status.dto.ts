@@ -15,8 +15,6 @@ import {
 } from './project-execution-limit.dto';
 
 const statusShape = {
-	periodUnit: executionLimitPeriodUnitSchema,
-	maxExecutions: executionLimitMaxExecutionsSchema.nullable(),
 	remaining: z.number().int().min(0).nullable(),
 	resetsAt: isoDateTime(),
 };
@@ -45,11 +43,11 @@ const statusPolicySchema = limitPolicySchema.extend({
 
 /** The execution limit of the instance and its status in the current period. */
 export class InstanceExecutionLimitStatusDto extends Z.class({
-	periodUnit: statusShape.periodUnit.meta({
+	periodUnit: executionLimitPeriodUnitSchema.meta({
 		description: 'The period over which the instance counts its executions.',
 		example: 'month',
 	}),
-	maxExecutions: statusShape.maxExecutions.meta({
+	maxExecutions: executionLimitMaxExecutionsSchema.nullable().meta({
 		description:
 			'Maximum executions of the instance per period, or null when the instance has no limit.',
 		example: 100_000,

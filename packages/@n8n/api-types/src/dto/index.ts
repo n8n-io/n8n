@@ -239,7 +239,6 @@ export {
 	toInstanceExecutionLimitStatus,
 	toProjectExecutionLimitStatus,
 	toProjectExecutionLimitStatusListItem,
-	type ExecutionUsageSource,
 	type ProjectExecutionLimitStatusPage,
 	type ProjectUsageSource,
 	type ProjectUsageWithPolicySource,
