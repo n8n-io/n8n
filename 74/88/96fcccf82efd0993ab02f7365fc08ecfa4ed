@@ -1,0 +1,57 @@
+packages/modules/inbox/frontend/src/promotions/PromotionReviewDetail.test.ts
+  s_2736508dcf635d::t_aeef9e294d6d88 79,92-93,119,299-303,330-334,377-378,389,391,406-409
+packages/modules/promotions/frontend/src/components/ApplyUnresolvedDialog.test.ts
+  s_2736508dcf635d::t_7a8d29e078e075 29,41-45
+packages/modules/promotions/frontend/src/components/PromoteInstanceDialog.test.ts
+  s_2736508dcf635d::t_1fabe307ef074d 73,97-105,108-114,118,120-121,187-191,242,287,339,565-567
+packages/modules/promotions/frontend/src/components/PromoteSelectionDialog.test.ts
+  s_2736508dcf635d::t_7e7b8585e39c62 28-29,70-72,161-169
+packages/modules/promotions/frontend/src/components/PromotionGitHostSelect.test.ts
+  s_2736508dcf635d::t_46467148a6d0f6 230,236
+packages/modules/promotions/frontend/src/components/PromotionMissingDependencyList.test.ts
+  s_2736508dcf635d::t_7d1b889e45c016 37,39,42
+packages/modules/promotions/frontend/src/components/PromotionProjectChangeDialog.test.ts
+  s_2736508dcf635d::t_689b703647ad8e 99-103,107,109,115-117
+packages/modules/promotions/frontend/src/components/PromotionProviderDialog.test.ts
+  s_2736508dcf635d::t_46fe1dc022e0ba 99-111,127,131,337
+packages/modules/promotions/frontend/src/components/preview/PromotionResourceTree.test.ts
+  s_2736508dcf635d::t_16ae5c749bafc5 83-119,121-131
+packages/modules/promotions/frontend/src/components/review/PromotionReviewIssues.test.ts
+  s_2736508dcf635d::t_0039327ddebc4a 104,128,130,140-142
+packages/modules/promotions/frontend/src/composables/usePromotionChangeCount.test.ts
+  s_2736508dcf635d::t_bcd67f76f3622f 74,77,89
+packages/modules/promotions/frontend/src/composables/usePromotionGitHostDiscovery.test.ts
+  s_2736508dcf635d::t_13dc25a32c9afb 5,22,31
+packages/modules/promotions/frontend/src/composables/usePromotionOperation.test.ts
+  s_2736508dcf635d::t_9b3d5fc439d9dc 1,6,22,30,32,56,59,65-66,69-71,73-74,77-81
+packages/modules/promotions/frontend/src/promotionOperation.test.ts
+  s_2736508dcf635d::t_2979f86e1f52f3 149-151
+packages/modules/promotions/frontend/src/promotionPreview.selection.groups.test.ts
+  s_2736508dcf635d::t_ffacea123aec3b 80,86,127-140
+packages/modules/promotions/frontend/src/promotionsSettings.api.test.ts
+  s_2736508dcf635d::t_a827c4e6c7a8b7 2,4,20-21,62-66,69,74-85
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  s_2736508dcf635d::t_eb0a7cc7c787aa 9,200-202,222-225,562,565-573,575-580,582-584
+packages/modules/promotions/frontend/src/views/PromotionPreviewView.test.ts
+  s_2736508dcf635d::t_463d0f30a26c59 16,419-425,562,575-580,681-685,687-698,700-701,703-706,788-790,797-801,805,812,929-935,938,945-950,964,1363-1387,1390-1396,1398-1401,1404-1407,1772,1777-1788,2045,2869,2913-2918,2920-2921,2923-2925,2927-2929,2969,2975-2977,2979-2981,2983-2985
+packages/modules/promotions/frontend/src/views/PromotionProjectEnvironmentsView.test.ts
+  s_2736508dcf635d::t_96fae108fccfa4 248-251,405-406,408-410,412-420,818,829-834,838,845-847
+packages/modules/promotions/frontend/src/views/PromotionsSettingsView.test.ts
+  s_2736508dcf635d::t_8bc68b0c58fcad 527,541,548-550
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "748896fcccf82efd0993ab02f7365fc08ecfa4ed",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

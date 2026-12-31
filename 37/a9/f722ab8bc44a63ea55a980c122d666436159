@@ -1,0 +1,166 @@
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-credentials.integration.test.ts
+  s_2736508dcf635d::t_35b0ff2b04e372 249,251,256-264,294-299,301-304
+  s_436d9f6bbf08ff::t_211a029facc6ec 10,22,102,115,122-123,126,130,132,141,152,156-160,162-166,169,185-199,201,203,212-214,216,220,222-223,226
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow.integration.test.ts
+  s_2736508dcf635d::t_35b0ff2b04e372 127-131,249-251,371-374,376,388,390-396,467,474-475,478,480-481,486-487,489,492,495,498,500,502-504,721-723,725,728-729,731-732,734-739,774-782
+  s_2736508dcf635d::t_9c01a8fde0235f 292
+  s_436d9f6bbf08ff::t_dd241bb00855ba 783-784
+packages/cli/src/modules/n8n-packages/__tests__/export-folder.integration.test.ts
+  s_2736508dcf635d::t_9c01a8fde0235f 74-76,84,93,103-120,210,231-234,256,313,318-319,329-343,382,385
+  s_436d9f6bbf08ff::t_def8fac8b515c5 346,354-355,361-366,375-381,383-384,392,395-396,400,402,404-406
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-data-tables.integration.test.ts
+  s_2736508dcf635d::t_35b0ff2b04e372 59-67,69-75,78-80,82-84,90,93-96,98-112,114-119
+  s_436d9f6bbf08ff::t_88b37b3d7e7a66 22,120,122
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-variables.integration.test.ts
+  s_2736508dcf635d::t_35b0ff2b04e372 204,207,215-217,223-227
+  s_436d9f6bbf08ff::t_b74b2ef5fd9d66 192,228-229,394,409-415
+packages/cli/src/modules/n8n-packages/__tests__/export-project.integration.test.ts
+  s_2736508dcf635d::t_9c01a8fde0235f 113,115-121,123,126-136,138-142,145,149-150,153,159-165,189,195,198-205,207-215,322,330-331,337-342,344,347-368,389
+  s_436d9f6bbf08ff::t_94b1d0d61e5d8f 369,371,375,377,383,386,392,567-569
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-application.integration.test.ts
+  s_436d9f6bbf08ff::t_d1c2bc69aa6d24 1545,2149,2170,2468-2487
+packages/cli/src/modules/n8n-packages/__tests__/agent-import-planning.integration.test.ts
+  s_436d9f6bbf08ff::t_f74b7d39174043 104,608-620,763-770
+packages/cli/src/modules/n8n-packages/__tests__/blocking-issue-schema-contract.test.ts
+  s_436d9f6bbf08ff::t_542d314e60f697 5-6,8-14
+packages/cli/src/modules/n8n-packages/__tests__/export-agent-selection.integration.test.ts
+  s_436d9f6bbf08ff::t_d9832b464a8105 348,351,358,362,372-378,533,576,591,614-616,618,645
+packages/cli/src/modules/n8n-packages/__tests__/export-project-to-directory.integration.test.ts
+  s_436d9f6bbf08ff::t_582b6c3baba886 5,49,52,70
+packages/cli/src/modules/n8n-packages/__tests__/export-stable-targets.integration.test.ts
+  s_436d9f6bbf08ff::t_8b9d5b35b02598 244-247,255-257
+packages/cli/src/modules/n8n-packages/__tests__/export-workflow-with-tags.integration.test.ts
+  s_436d9f6bbf08ff::t_a719c4581cd7dc 69-89,91-95
+packages/cli/src/modules/n8n-packages/__tests__/import-credential-conflict.integration.test.ts
+  s_436d9f6bbf08ff::t_1fc17c64f9a7a3 190-194,259-263,265-268,271,279-282,322-329,335,338-339,342,344,351,732,763-764,767,769-777,780,787,797,1014-1016,1018-1020,1023,1025,1028-1029,1031-1032,1074-1082,1093,1096-1097,1100-1106,1111-1120,1123-1124,1126
+packages/cli/src/modules/n8n-packages/__tests__/import-data-tables.integration.test.ts
+  s_436d9f6bbf08ff::t_a4feae3243581e 618,763,765-766,768-769,771
+packages/cli/src/modules/n8n-packages/__tests__/import-folders.integration.test.ts
+  s_436d9f6bbf08ff::t_4ffd3ee52b0c0e 7,369-375,377,380-382
+packages/cli/src/modules/n8n-packages/__tests__/import-package-selection.integration.test.ts
+  s_436d9f6bbf08ff::t_b466c91c0b88eb 263,286,288,457-459,461-462,464-467
+packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
+  s_436d9f6bbf08ff::t_ce736ea2f06919 111-143,203,219-220,223,234-235,237-238,254-294,373,376,381,402,405,410-413,416-420,430-443,509,533,554,562,572-578,581,583,585,587-597,616-618,631,674,676-677,746,749,761,787,848,855-863,865-872,959-985,987-988,990-1038,1050,1053-1054,1056,1059-1060,1062-1065,1067-1073,1278,1327-1333,1459,1484-1489,1491-1498,1764,1939-1953,1957,1959-1962,1966,1969-1971,1975,1979-1985,1988-2024,2026-2053,2055-2065,2131-2132,2242,2247-2251,2290,2296-2299,2303-2310,2312-2316,2323-2325,2328-2333,2355,2357
+packages/cli/src/modules/n8n-packages/__tests__/import-project-from-directory.integration.test.ts
+  s_436d9f6bbf08ff::t_94e672f0299df4 276,312,319-321,323
+packages/cli/src/modules/n8n-packages/__tests__/import-projects.integration.test.ts
+  s_436d9f6bbf08ff::t_8557b7ae19751a 361-362,372-392,394-395,399-400,414-420,437-438,501,503,509-510,1379,1420-1424,1970-1972,1974-1987,2018,2063-2073
+packages/cli/src/modules/n8n-packages/__tests__/import-subworkflows.integration.test.ts
+  s_436d9f6bbf08ff::t_1ecd332317ebae 88,110,113-114,124,151-152
+packages/cli/src/modules/n8n-packages/__tests__/import-workflow-with-tags.integration.test.ts
+  s_436d9f6bbf08ff::t_6e9d79a7b834d5 293,307,317-323,325,463,470,472,479,490-493
+packages/cli/src/modules/n8n-packages/__tests__/import-workflow-with-variables.integration.test.ts
+  s_436d9f6bbf08ff::t_65211316479f29 119-142,148-152,251,253,262,284,307,309-313,316-317,321-322,326-330,334,340-343,345-349,351,353,355-356,358,362,367-372,374-375,378,380-382,384,389-390,396-397,402,404-406,411,419-420,423-424,431,456,480,492-499,502,504,506-507,513,515,518-519,522-523,525-528,531-554,557-558,561,563,565-570,576-577,579-582,586,592-597,599-615,620,626-627,638-640,646-648,650-656,679,689,835-849,851-861,864-867,873,878-880,882-884,887-889,895,900-901,903
+packages/cli/src/modules/n8n-packages/__tests__/preferences.integration.test.ts
+  s_436d9f6bbf08ff::t_90764816332272 23,420,425,704,706-709,711,713-717,768,787-790,815-831,855-870,940-951,969-986,1003-1007,1009-1020
+packages/cli/src/modules/n8n-packages/__tests__/skill-selection.integration.test.ts
+  s_436d9f6bbf08ff::t_047f7d6b9c1e64 691-717,954-955,1278-1292,1294-1323
+packages/cli/src/modules/n8n-packages/__tests__/skill-snapshot-plan.integration.test.ts
+  s_436d9f6bbf08ff::t_38b6a6ae501526 32
+packages/cli/src/modules/n8n-packages/__tests__/skill-transfer-rules.integration.test.ts
+  s_436d9f6bbf08ff::t_a3f16f34bbd358 38,124,181
+packages/cli/src/modules/n8n-packages/__tests__/workflow-node-groups.integration.test.ts
+  s_436d9f6bbf08ff::t_96f6e532d04874 6,16,83,120,131-139,148-155
+packages/cli/src/modules/n8n-packages/engine/__tests__/content-import-policy.test.ts
+  s_436d9f6bbf08ff::t_e51d070645e589 78,84,86,92-109
+packages/cli/src/modules/n8n-packages/engine/__tests__/credential-save-policy.test.ts
+  s_436d9f6bbf08ff::t_9d93aa27a82fff 130,137,143-144
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-blocked.error.test.ts
+  s_2736508dcf635d::t_4a96cc8148c463 128-141,153-161
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-result.test.ts
+  s_436d9f6bbf08ff::t_73f9ab63065d32 109,139,145,147,149-150,152
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-telemetry.test.ts
+  s_436d9f6bbf08ff::t_a49df99cf77154 41-49,57,111
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.agent.test.ts
+  s_436d9f6bbf08ff::t_5bbcc882ca37bc 185-215,217,219,221-230,232
+packages/cli/src/modules/n8n-packages/engine/__tests__/package-layout.test.ts
+  s_436d9f6bbf08ff::t_f0d9ed2ea4c2ef 148-156
+packages/cli/src/modules/n8n-packages/entities/__tests__/requirements.types.test.ts
+  s_2736508dcf635d::t_339bc10e3f74c6 34,43
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent-import-bindings.test.ts
+  s_436d9f6bbf08ff::t_4090f8e4b6da3e 12-43,45-46,49-73,75,77-82,87,89,91
+packages/cli/src/modules/n8n-packages/entities/agent/__tests__/agent-requirements.extractor.test.ts
+  s_436d9f6bbf08ff::t_0580b84612b9a0 25,39,110-130,153-154
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-conflict-policy.test.ts
+  s_436d9f6bbf08ff::t_f625a6e0921e5f 27,69,146-167
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_436d9f6bbf08ff::t_769427e86fe890 16
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-matcher.test.ts
+  s_436d9f6bbf08ff::t_0d07693ef6c2e4 494-495,508,510-514,516,518-519,522-523,534,536-540,542,544-545
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-missing-mode.test.ts
+  s_436d9f6bbf08ff::t_1aefd9c30cd91c 117,121,128,130
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-shareable-values.test.ts
+  s_436d9f6bbf08ff::t_b1f8be23d92c5b 105
+packages/cli/src/modules/n8n-packages/entities/data-table/__tests__/data-table-importer.test.ts
+  s_436d9f6bbf08ff::t_fd8fe2d6712732 5
+packages/cli/src/modules/n8n-packages/entities/data-table/__tests__/data-table-requirements.extractor.test.ts
+  s_436d9f6bbf08ff::t_c0d6aa3e0d9d98 45-52,55-63
+packages/cli/src/modules/n8n-packages/entities/data-table/__tests__/data-table-schema-conflict-policy.test.ts
+  s_436d9f6bbf08ff::t_d4ef841354b82d 8
+packages/cli/src/modules/n8n-packages/entities/data-table/__tests__/data-table.exporter.test.ts
+  s_436d9f6bbf08ff::t_fe9a65a1268d7c 186
+packages/cli/src/modules/n8n-packages/entities/folder/__tests__/folder-conflict-policy.test.ts
+  s_436d9f6bbf08ff::t_f587b99456679b 1
+packages/cli/src/modules/n8n-packages/entities/folder/__tests__/folder-remover.test.ts
+  s_436d9f6bbf08ff::t_694feb739e3445 194,196,198-201,203,209
+packages/cli/src/modules/n8n-packages/entities/folder/__tests__/folder.exporter.test.ts
+  s_436d9f6bbf08ff::t_dd54a676ef2cee 39-40
+packages/cli/src/modules/n8n-packages/entities/project/__tests__/project.exporter.test.ts
+  s_436d9f6bbf08ff::t_d39d9d016ce2d1 144,149-151,156-157,159,163-170
+packages/cli/src/modules/n8n-packages/entities/project/__tests__/project.serializer.test.ts
+  s_436d9f6bbf08ff::t_79b46dea62830d 27-28,30,36,41
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill-import.types.test.ts
+  s_436d9f6bbf08ff::t_c5a8e5ecc1169f 3-15,17
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill-snapshot-plan.test.ts
+  s_436d9f6bbf08ff::t_45b3c3996e75eb 5-6,11,13,113-127
+packages/cli/src/modules/n8n-packages/entities/skill/__tests__/skill.exporter.test.ts
+  s_436d9f6bbf08ff::t_f6e684ca767a57 80
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/auto-included-workflow.exporter.test.ts
+  s_436d9f6bbf08ff::t_58d7b7912e64fa 97-100,113-114
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-importer.test.ts
+  s_436d9f6bbf08ff::t_068375fd0f114e 57-83,94,102,134,175,177-189,201-207,234-250,289,322-333,359,366-378,409,413-425,443,445-457,466-472,476,496,511,532,554,574,602
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-publishing-policy.test.ts
+  s_436d9f6bbf08ff::t_20464315cd8d9a 48-54
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow.exporter.test.ts
+  s_436d9f6bbf08ff::t_0961a3d255d53e 38,45-47
+packages/cli/src/modules/n8n-packages/entities/workflow/references/__tests__/error-workflow.reference.test.ts
+  s_436d9f6bbf08ff::t_aaee7dd954acad 22,24
+packages/cli/src/modules/n8n-packages/spec/__tests__/manifest.schema.test.ts
+  s_436d9f6bbf08ff::t_5d8ffe9b1e1bed 45-52,55-58,62-63,67-71,75-77,82
+packages/cli/src/public-api/v1/controllers/__tests__/n8n-packages.public.controller.test.ts
+  s_436d9f6bbf08ff::t_fe9212b8585a98 8,150-154,238-241,243-244,246-254,258,285-322,324,326-329
+packages/cli/test/integration/public-api/n8n-packages-export.test.ts
+  s_436d9f6bbf08ff::t_2fc90a51268329 9,94-113,115-118,120-122,124-125,127-136,152,175,182,190-192
+packages/cli/test/integration/public-api/n8n-packages-import-agents.test.ts
+  s_436d9f6bbf08ff::t_5e6ddf45175704 1126
+packages/cli/test/integration/public-api/n8n-packages-import-selection.test.ts
+  s_436d9f6bbf08ff::t_67a704d02c63d1 491,493,495-496,498,500-501,503-504,506,508-509,514,516-517,520-521,523,525,528-529,531,533-534
+packages/cli/test/integration/public-api/n8n-packages-import.test.ts
+  s_436d9f6bbf08ff::t_f36f11af765000 323,331,343,352
+packages/cli/test/integration/public-api/n8n-packages-preferences.test.ts
+  s_436d9f6bbf08ff::t_15219286249408 304,307-326,329-331
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37a9f722ab8bc44a63ea55a980c122d666436159",
+  "prompts": {},
+  "sessions": {
+    "s_2736508dcf635d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c77c-3d74-7c30-b859-46bf590ad483",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    },
+    "s_436d9f6bbf08ff": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "40d52bfa-d9ea-448b-adc3-e804ac7839a2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

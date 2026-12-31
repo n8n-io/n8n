@@ -1,0 +1,29 @@
+packages/cli/src/credentials/credential-data-merge.ts
+  s_c1d59843bcc667::t_c38c49258609f9 126-127,136-137
+packages/cli/src/modules/source-control.ee/__tests__/source-control-status.service.test.ts
+  s_c1d59843bcc667::t_612e565acd1fbc 1279-1316
+packages/cli/src/modules/source-control.ee/source-control-helper.ee.ts
+  s_c1d59843bcc667::t_c38c49258609f9 80,84,88
+packages/cli/src/modules/source-control.ee/__tests__/source-control-import.service.ee.test.ts
+  s_c1d59843bcc667::t_a9c0ffd8da7521 2529-2543,2547-2551
+  s_c1d59843bcc667::t_9cbda78ba5ab81 2544-2546
+  s_c1d59843bcc667::t_6008662a8ba901 2552-2553
+packages/cli/src/modules/source-control.ee/source-control-import.service.ee.ts
+  s_c1d59843bcc667::t_c38c49258609f9 1408,1410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "943bc52e3cccc79238ec8e7f85b68c343a81f247",
+  "prompts": {},
+  "sessions": {
+    "s_c1d59843bcc667": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c239-0496-72e0-90c8-d492b303b856",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}

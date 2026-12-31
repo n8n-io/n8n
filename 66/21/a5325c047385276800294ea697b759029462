@@ -1,0 +1,52 @@
+packages/@n8n/api-types/src/dto/packages/import-package-request.openapi.ts
+  s_50d82628558d7e::t_68b820e8c9254b 20,43,47,64,66
+  s_50d82628558d7e::t_ada258b1ab6591 65
+packages/cli/src/public-api/v1/controllers/openapi/n8n-packages.openapi.ts
+  s_50d82628558d7e::t_68b820e8c9254b 62-63
+packages/@n8n/cli/src/commands/promotion-environment/create-missing-projects.ts
+  s_50d82628558d7e::t_020b0f887e9daf 53-54
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_50d82628558d7e::t_109af070c1199b 784
+packages/@n8n/api-types/src/dto/packages/import-result.dto.ts
+  s_50d82628558d7e::t_68b820e8c9254b 178
+packages/@n8n/cli/src/commands/package/import.ts
+  s_50d82628558d7e::t_74a5c62d68c1ca 114
+  s_50d82628558d7e::t_020b0f887e9daf 38-39
+  s_50d82628558d7e::t_c40901aea3bf16 67-69,120
+packages/@n8n/cli/src/commands/promotion-environment/apply-continue.ts
+  s_50d82628558d7e::t_ada258b1ab6591 36
+packages/@n8n/cli/docs/commands/package.md
+  s_50d82628558d7e::t_74a5c62d68c1ca 135,140,147-148,160-170,308-310,348
+  s_50d82628558d7e::t_c40901aea3bf16 317
+packages/@n8n/api-types/src/dto/promotions/promotion-operations.dto.ts
+  s_50d82628558d7e::t_c40901aea3bf16 181
+packages/@n8n/cli/docs/commands/promotions.md
+  s_50d82628558d7e::t_109af070c1199b 869-870,1018-1019,1021,1023-1024,1151
+  s_50d82628558d7e::t_c40901aea3bf16 1022,1152-1155
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackage.generated.yml
+  s_50d82628558d7e::t_78f0c47b37cfdf 63,96,105,133,135-137
+packages/cli/src/public-api/v1/handlers/n8n-packages/spec/paths/importPackageSelection.generated.yml
+  s_50d82628558d7e::t_01e033a8f6cd20 14-16
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyPackage.generated.yml
+  s_50d82628558d7e::t_729d618e25a8a8 8,60
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/continueApplyProjectSelection.generated.yml
+  s_50d82628558d7e::t_d3ca99bca8238d 79
+packages/cli/src/public-api/v1/shared/spec/schemas/importResultDto.generated.yml
+  s_50d82628558d7e::t_91b783f12aee14 444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6621a5325c047385276800294ea697b759029462",
+  "prompts": {},
+  "sessions": {
+    "s_50d82628558d7e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c722-888d-7e83-9877-ae78ad07727b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
