@@ -3,7 +3,7 @@ ARG NODE_VERSION=24
 # Debian, not Alpine: Playwright browsers and the agent CLIs need glibc
 FROM node:${NODE_VERSION}-bookworm
 
-ARG PNPM_VERSION=12.4.2
+ARG PNPM_VERSION=12.29.0
 ARG PLAYWRIGHT_VERSION=1.62.1
 ARG OPENCODE_VERSION=1.18.25
 
