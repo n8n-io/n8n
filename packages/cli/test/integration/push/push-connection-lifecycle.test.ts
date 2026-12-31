@@ -23,7 +23,7 @@ vi.unmock('@/push');
 const BROWSER_ID = 'test-browser-id';
 
 describe('Push connection lifecycle', () => {
-	const testServer = utils.setupTestServer({ endpointGroups: ['auth'], reuseServer: true });
+	const testServer = utils.setupTestServer({ endpointGroups: ['auth'] });
 	const clients: WebSocket[] = [];
 	let owner: User;
 	let push: Push;

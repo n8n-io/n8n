@@ -2,7 +2,7 @@ import assert from 'node:assert';
 
 import { setupTestServer } from './test-server';
 
-const server = setupTestServer({ reuseServer: true });
+const server = setupTestServer({});
 server.app.get(['/rest/probe', '/api/v1/probe'], (req, res) => {
 	res.json({ port: req.socket.localPort });
 });
