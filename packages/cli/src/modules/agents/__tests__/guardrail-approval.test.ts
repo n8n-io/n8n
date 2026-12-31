@@ -284,6 +284,47 @@ describe('ToolGuardrailApprovalService.route', () => {
 	});
 });
 
+describe('ToolGuardrailApprovalService with a simulated review', () => {
+	const payload = { stage: 'before' as const, value: {}, matchDetails: {} };
+
+	it('still reports a review that is not set up, and does not say that it was simulated', async () => {
+		const { service, loader } = makeService();
+		loader.loadWorkflow.mockResolvedValue(null);
+		const onSimulated = vi.fn();
+
+		const result = await service.route(
+			{ ...context, simulatedReview: { onSimulated } },
+			approvalGuardrail,
+			toolCtx,
+			payload,
+		);
+
+		expect(result).toEqual({ routed: false, reason: 'workflow_unavailable' });
+		expect(onSimulated).not.toHaveBeenCalled();
+	});
+
+	it('still sends the budget alert, because the model spend of a test chat is real', async () => {
+		const { service, loader } = makeService();
+		loader.loadWorkflow.mockResolvedValue(workflowWithTrigger as never);
+		const onSimulated = vi.fn();
+		const testChat = { ...context, simulatedReview: { onSimulated } };
+
+		const result = await service.routeBudgetAlert(testChat, 'config-1', {
+			agentId: 'agent-1',
+			agentName: 'Agent',
+			monthlyBudgetUsd: 10,
+			monthSpendUsd: 8,
+			alertThresholdPercent: 80,
+		});
+
+		expect(result).toEqual({ routed: true });
+		expect(executeWorkflow).toHaveBeenCalledTimes(1);
+		expect(executeWorkflow.mock.calls[0][0].id).toBe('wf-9');
+		expect(executeWorkflow.mock.calls[0][2]).toMatchObject({ toolName: 'budget.alert' });
+		expect(onSimulated).not.toHaveBeenCalled();
+	});
+});
+
 describe('ToolGuardrailApprovalService.routeBudgetAlert', () => {
 	const summary = {
 		agentId: 'agent-1',

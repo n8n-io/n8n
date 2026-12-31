@@ -6,6 +6,7 @@ import z from 'zod';
 
 import type { AiPreferenceService, TelemetryProxy } from '@n8n/backend-services';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import {
 	MCP_SAVE_USER_PREFERENCE_TOOL_NAME,
 	MCP_UNDO_USER_PREFERENCE_TOOL_NAME,
@@ -85,16 +86,19 @@ export const createUndoUserPreferenceTool = (
 				reason === 'failed' ? 'The preference could not be removed.' : classified.message;
 			telemetryPayload.results = { success: false, error: message, data: { reason } };
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
-			return {
-				content: [
-					{
-						type: 'text',
-						text: `The preference was not removed: ${message}. Do not call this tool again with the same id; the user can remove preferences in n8n settings.`,
-					},
-				],
-				structuredContent: { removed: false, id, error: message, reason },
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [
+						{
+							type: 'text',
+							text: `The preference was not removed: ${message}. Do not call this tool again with the same id; the user can remove preferences in n8n settings.`,
+						},
+					],
+					structuredContent: { removed: false, id, error: message, reason },
+					isError: true,
+				},
+				error,
+			);
 		}
 
 		// The same pair the chat card fires on Undo and the review form fires on remove, so one

@@ -117,9 +117,10 @@ beforeAll(async () => {
 		// A skill of a saved agent is a skill of the skills module: it has its own id, no
 		// `enabled` flag on the ref, and no `allowedTools`.
 		const skillId = `${draft.id}_skill`;
+		const skillEntry = fixture.manifest.skills.find(({ id }) => id === skillId)!;
 		const {
 			snapshots: [{ skill: draftSkill, frontmatter }],
-		} = serializedVersionedSkillSchema.parse(fixture.files[`project/skills/${skillId}/skill.json`]);
+		} = serializedVersionedSkillSchema.parse(fixture.files[`${skillEntry.target}/skill.json`]);
 		draft.config = {
 			...AgentJsonConfigSchema.parse(draft.config),
 			skills: [{ type: 'skill', id: skillId }],
@@ -304,9 +305,7 @@ it.each([
 		const skills = await parser.getSkills(archiveReader);
 		expect(await parser.getSkills(directoryReader)).toEqual(skills);
 		expect(
-			skillExport.entries.every(({ target }) =>
-				target.startsWith(`${prefix || 'project'}/skills/`),
-			),
+			skillExport.entries.every(({ target }) => target.startsWith(`${basePrefix}skills/`)),
 		).toBe(true);
 		expect(skills).toEqual(
 			sources.map(({ agent, published, draftSkillVersionId }) => ({
@@ -348,7 +347,7 @@ it('exports a skill whose ID contains hyphens', async () => {
 		{
 			id: 'release-notes',
 			name: 'Release notes',
-			target: 'project/skills/release-notes-release-notes',
+			target: 'skills/release-notes-release-notes',
 		},
 	]);
 	await deleteSkill('release-notes');

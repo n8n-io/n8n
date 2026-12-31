@@ -4,6 +4,7 @@ import {
 	autoMergeOf,
 	autoMergeOutput,
 	nodeUpdateOf,
+	pythonUpdateOf,
 	removedFindings,
 	renderAutoMerge,
 	renderBody,
@@ -11,6 +12,7 @@ import {
 	titleOf,
 	updateNodeVersion,
 	updatePins,
+	updatePythonVersionFile,
 } from './base-image-pin-pr.mjs';
 
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -129,6 +131,78 @@ describe('titleOf', () => {
 		assert.equal(titleOf('node', results), 'build: Update Node to 26.13.1');
 		assert.equal(titleOf('daily', []), 'build: Update base image digests with fewer OS findings');
 	});
+
+	it('names the new Python version in the Python PR', () => {
+		const results = [{ pythonPatch: { from: '3.13.18', to: '3.15.3' } }];
+		assert.equal(titleOf('python', results), 'build: Update Python to 3.15.3');
+	});
+});
+
+describe('Python PR', () => {
+	const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/1';
+	const pythonPin = (source, kind, to) => ({
+		...ready(source, kind === 'patch', [platform('linux/amd64', [])]),
+		newest: `python:${to}-slim-trixie@${digest('c')}`,
+		group: 'python',
+		pythonPatch: { from: '3.13.18', to, kind },
+	});
+
+	it('takes only the ready pins of the Python update', () => {
+		const pins = [
+			pythonPin('PYTHON_IMAGE', 'patch', '3.13.19'),
+			pythonPin('DEBIAN_PYTHON_IMAGE', 'patch', '3.13.19'),
+		];
+		const results = [...pins, ready('DISTROLESS_BASE_IMAGE', true, [])];
+		assert.deepEqual(selectGroup(results, 'python'), pins);
+		assert.ok(!selectGroup(results, 'daily').some((result) => result.pythonPatch));
+		assert.equal(pythonUpdateOf('python', pins), 'patch');
+		assert.equal(pythonUpdateOf('daily', results), '');
+	});
+
+	it('makes a patch ready for auto-merge without a finding to remove', () => {
+		const pins = [
+			pythonPin('PYTHON_IMAGE', 'patch', '3.13.19'),
+			pythonPin('DEBIAN_PYTHON_IMAGE', 'patch', '3.13.19'),
+		];
+		const body = renderBody(pins, { group: 'python', runUrl });
+		assert.match(
+			body,
+			/^This PR updates Python from `3\.13\.18` to `3\.13\.19` \(a newer patch\): `PYTHON_IMAGE` and `DEBIAN_PYTHON_IMAGE`\./,
+		);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+		assert.doesNotMatch(body, /\.python-version/);
+		assert.deepEqual(autoMergeOf(pins), { ready: true, reasons: [] });
+	});
+
+	it('asks a person to check the Python sandbox for a minor, which also changes .python-version', () => {
+		const pins = [
+			pythonPin('PYTHON_IMAGE', 'minor', '3.15.3'),
+			pythonPin('DEBIAN_PYTHON_IMAGE', 'minor', '3.15.3'),
+		];
+		const body = renderBody(pins, { group: 'python', runUrl });
+		assert.match(body, /\(a newer minor\)/);
+		assert.match(
+			body,
+			/It also updates `packages\/@n8n\/task-runner-python\/\.python-version`, which CI reads\./,
+		);
+		assert.match(
+			body,
+			/\*\*Ready for auto-merge: no\.\*\* A person must review this PR before the merge\. Reasons: a new Python minor: check the Python sandbox\./,
+		);
+	});
+});
+
+describe('updatePythonVersionFile', () => {
+	it('sets the minor of the new version', () => {
+		assert.equal(updatePythonVersionFile('3.13\n', { from: '3.13.18', to: '3.15.3' }), '3.15\n');
+	});
+
+	it('stops when the file does not hold the pinned minor', () => {
+		assert.throws(
+			() => updatePythonVersionFile('3.12\n', { from: '3.13.18', to: '3.15.3' }),
+			/\.python-version is not 3\.13: 3\.12/,
+		);
+	});
 });
 
 describe('updateNodeVersion', () => {
@@ -197,6 +271,36 @@ describe('renderBody', () => {
 		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 	});
 
+	it('lists the findings that a pin adds next to the findings that it removes', () => {
+		const result = ready('DEBIAN_PYTHON_IMAGE', true, [
+			{
+				...platform('linux/amd64', [finding('CVE-1', 'apt')]),
+				added: [finding('CVE-9', 'perl', 'LOW')],
+			},
+			{
+				...platform('linux/arm64', [finding('CVE-1', 'apt')]),
+				added: [finding('CVE-9', 'perl', 'LOW')],
+			},
+		]);
+		const body = renderBody([result], { group: 'daily', runUrl });
+		const removedAt = body.indexOf('Removed findings:');
+		const addedAt = body.indexOf('Added findings:');
+		assert.ok(removedAt > -1 && addedAt > removedAt);
+		assert.match(body.slice(removedAt, addedAt), /\| CVE-1 \| HIGH \| apt \|/);
+		assert.match(
+			body.slice(addedAt),
+			/\| CVE-9 \| LOW \| perl \| 1\.0 \| 1\.1 \| linux\/amd64, linux\/arm64 \|/,
+		);
+		assert.doesNotMatch(body.slice(addedAt), /CVE-1/);
+	});
+
+	it('lists no added findings when a pin adds none', () => {
+		const result = ready('DEBIAN_PYTHON_IMAGE', true, [
+			platform('linux/amd64', [finding('CVE-1', 'apt')]),
+		]);
+		assert.doesNotMatch(renderBody([result], { group: 'daily', runUrl }), /Added findings/);
+	});
+
 	it('explains the review PR and lists the new packages', () => {
 		const result = ready('DISTROLESS_BASE_IMAGE', false, [
 			platform('linux/amd64', [finding('CVE-1', 'libc6')], ['tzdata-legacy']),
@@ -221,6 +325,35 @@ describe('renderBody', () => {
 			/A manual run skipped the 72-hour gate: this digest is less than 72 hours old\./,
 		);
 		assert.doesNotMatch(body, /New packages/);
+	});
+
+	it('names the hours of the gate that the workflow sets', () => {
+		const skipped = {
+			...ready('ALPINE_IMAGE', false, [platform('linux/amd64', [finding('CVE-1', 'zlib')])]),
+			gateSkipped: true,
+			gateHours: 96,
+		};
+		assert.match(
+			renderBody([skipped], { group: 'review', runUrl }),
+			/A manual run skipped the 96-hour gate: this digest is less than 96 hours old\./,
+		);
+		const fallback = {
+			...ready('DISTROLESS_BASE_IMAGE', true, [
+				platform('linux/amd64', [finding('CVE-1', 'zlib')]),
+			]),
+			gateHours: 96,
+			notPinned: {
+				newest: `gcr.io/distroless/cc-debian13:latest@${digest('c')}`,
+				status: 'in-96h-gate',
+				gateHours: 96,
+				publishedAt: '2026-12-01T20:00:00.000Z',
+				error: null,
+			},
+		};
+		const body = renderBody([fallback], { group: 'daily', runUrl });
+		assert.match(body, /is less than 96 hours old \(published 2026-12-01T20:00:00\.000Z\)/);
+		assert.match(body, /passed the publisher check and the 96-hour gate\./);
+		assert.doesNotMatch(body, /72/);
 	});
 
 	it('names the newest digest that is in the gate when an earlier digest takes its place', () => {

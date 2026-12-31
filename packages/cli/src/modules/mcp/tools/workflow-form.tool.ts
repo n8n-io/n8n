@@ -5,6 +5,7 @@ import { mcpAppToolMeta, WORKFLOW_FORM_APP_URI } from '@n8n/mcp-apps/server';
 import { FORM_NODE_TYPE, FORM_TRIGGER_NODE_TYPE, WAIT_NODE_TYPE, type INode } from 'n8n-workflow';
 import z from 'zod';
 
+import { rememberToolError, rememberToolErrorReason } from '../mcp-tool-error-reason';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
 
 export const OPEN_WORKFLOW_FORM_TOOL_NAME = 'open_workflow_form';
@@ -306,7 +307,7 @@ export function createOpenWorkflowFormTool(
 					parameters,
 					results: { success: false, error: error.message },
 				});
-				return errorResult(error.message);
+				return rememberToolError(errorResult(error.message), error);
 			}
 			if (!form) {
 				track({
@@ -487,7 +488,11 @@ export function createSubmitWorkflowFormTool(
 				if ('error' in converted) return fail(converted.error, 'invalid_values');
 
 				const result = await run(form, converted.formData);
-				if (result.error) return fail(result.error, `run_${result.status}`);
+				if (result.error) {
+					return rememberToolErrorReason(fail(result.error, `run_${result.status}`), {
+						errorReason: 'run_error',
+					});
+				}
 				track({
 					tool_name: SUBMIT_WORKFLOW_FORM_TOOL_NAME,
 					parameters: { workflowId },
@@ -497,9 +502,14 @@ export function createSubmitWorkflowFormTool(
 				return { content: [{ type: 'text', text }] };
 			} catch (error) {
 				// Access errors are written for users; anything else stays in the logs.
-				if (error instanceof UserError) return fail(error.message, 'access');
+				if (error instanceof UserError) {
+					return rememberToolError(fail(error.message, 'access'), error);
+				}
 				logger.warn('Could not submit a workflow form over MCP', { workflowId, error });
-				return fail('Something went wrong. The form was not sent.', 'unexpected');
+				return rememberToolError(
+					fail('Something went wrong. The form was not sent.', 'unexpected'),
+					error,
+				);
 			}
 		},
 	};

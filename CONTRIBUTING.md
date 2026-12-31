@@ -251,6 +251,11 @@ does not exist: it prints a notice and exits with code 0.
 Given the size of the code base and the number of modules, we recommend only watching the modules you're
 actively working on.
 
+**Windows:** use [WSL 2](https://learn.microsoft.com/windows/wsl/install) for the
+`dev` and `watch` scripts. They run `tsrs --watch`, which does not support Windows
+yet ([tsrs #1295](https://github.com/oxc-project/tsrs/issues/1295)). Builds and type
+checks work on Windows.
+
 The dev servers default to 5678 (backend) and 8080 (editor). Set `N8N_PORT` and
 `N8N_EDITOR_PORT` to relocate them, for example to run a second instance beside
 your main one. The editor derives its REST base URL from `N8N_PORT`, so pass it

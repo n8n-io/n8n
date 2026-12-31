@@ -19,6 +19,7 @@ import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import {
 	formatKnowledgeFileSize,
 	getKnowledgeFileKind,
+	getKnowledgeFileTypeLabel,
 	type KnowledgeFileKind,
 	type KnowledgeFileListItem,
 	type KnowledgeFileSummary,
@@ -112,24 +113,16 @@ const FILE_ICONS: Record<KnowledgeFileKind, IconName> = {
 	other: 'file',
 };
 
-const FILE_TYPE_KEYS: Record<KnowledgeFileKind, BaseTextKey> = {
-	csv: 'agents.builder.files.type.csv',
-	pdf: 'agents.builder.files.type.pdf',
-	markdown: 'agents.builder.files.type.markdown',
-	txt: 'agents.builder.files.type.txt',
-	other: 'agents.builder.files.type.file',
-};
-
 function getFileIcon(file: T) {
 	return FILE_ICONS[getKnowledgeFileKind(file)];
 }
 
 function getFileType(file: T) {
-	return i18n.baseText(FILE_TYPE_KEYS[getKnowledgeFileKind(file)]);
+	return getKnowledgeFileTypeLabel(file);
 }
 
 function formatFileSize(bytes: number) {
-	return formatKnowledgeFileSize(bytes, i18n);
+	return formatKnowledgeFileSize(bytes);
 }
 
 function formatDate(fullDate: string) {

@@ -20,9 +20,9 @@
   },
   "scripts": {
     "clean": "rimraf dist .turbo",
-    "typecheck": "tsc -p tsconfig.build.json --noEmit",
-    "build": "tsc -p ./tsconfig.build.json",
-    "build:unchecked": "tsc -p ./tsconfig.build.json --noCheck",
+    "typecheck": "tsrs --fast -p tsconfig.build.json --noEmit",
+    "build": "tsrs --fast -p ./tsconfig.build.json",
+    "build:unchecked": "tsrs --fast -p ./tsconfig.build.json --noCheck",
     "prepack": "pnpm build",
     "test": "vitest run",
     "test:unit": "vitest run",
@@ -51,7 +51,7 @@
     "oxlint-tsgolint": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
-    "typescript": "catalog:typescript"
+    "tsrs": "catalog:"
   },
   "dependencies": {
     "ast-types": "^0.16.1",

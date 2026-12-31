@@ -1,7 +1,7 @@
 import type { TaskRunner } from '@n8n/task-runner';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError } from '@n8n/errors';
 
-export class TaskRunnerDisconnectedError extends UnexpectedError {
+export class TaskRunnerDisconnectedError extends OperationalError {
 	description: string;
 
 	constructor(

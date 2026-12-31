@@ -243,7 +243,7 @@ describe('WorkingCopyUpdater', () => {
 	});
 
 	describe('readBranchLayout', () => {
-		it('uses the first snapshot name for a Skill with only pinned versions', async () => {
+		it('uses the last snapshot name for a Skill with only pinned versions', async () => {
 			await writeTree(exportFolder, {
 				'projects/alpha/project.json': projectFile,
 				'projects/alpha/skills/skill_triage/skill-metadata.json': JSON.stringify({
@@ -272,7 +272,7 @@ describe('WorkingCopyUpdater', () => {
 			const branch = await updater.readBranchLayout(exportFolder);
 
 			expect(branch.skills).toEqual([
-				{ id: 'skill_triage', name: 'Triage', target: 'projects/alpha/skills/skill_triage' },
+				{ id: 'skill_triage', name: 'Support', target: 'projects/alpha/skills/skill_triage' },
 			]);
 		});
 

@@ -34,6 +34,11 @@ export class ModelUsageModule implements ModuleInterface {
 		return { enabled, retentionDays };
 	}
 
+	async prometheusMetrics() {
+		const { PrometheusModelUsageMetricsService } = await import('./model-usage-metrics.service.js');
+		return [PrometheusModelUsageMetricsService];
+	}
+
 	async entities() {
 		const { ModelUsageEntity } = await import('./database/entities/model-usage.entity.js');
 		return [ModelUsageEntity];

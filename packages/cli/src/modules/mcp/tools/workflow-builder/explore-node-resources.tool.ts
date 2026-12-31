@@ -5,6 +5,7 @@ import { truncate } from '@n8n/utils/string/truncate';
 import { NodeApiError } from 'n8n-workflow';
 import z from 'zod';
 
+import { rememberToolError } from '../../mcp-tool-error-reason';
 import { MCP_EXPLORE_NODE_RESOURCES_TOOL } from './constants';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../../mcp.constants';
@@ -182,11 +183,14 @@ export const createExploreNodeResourcesTool = (
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
 			const output = toErrorOutput(error);
-			return {
-				content: [{ type: 'text', text: JSON.stringify(output) }],
-				structuredContent: output,
-				isError: true,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: JSON.stringify(output) }],
+					structuredContent: output,
+					isError: true,
+				},
+				error,
+			);
 		}
 	},
 });
