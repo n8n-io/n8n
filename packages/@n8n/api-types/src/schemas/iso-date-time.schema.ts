@@ -9,6 +9,6 @@ export const isoDateTime = ({ offset = false }: { offset?: boolean } = {}) => {
 	const pattern = datetimeRegex({ offset });
 	return z
 		.string()
-		.refine((value) => pattern.test(value), { message: 'Invalid datetime' })
+		.refine((value) => pattern.test(value), { error: 'Invalid datetime' })
 		.meta({ format: 'date-time' });
 };

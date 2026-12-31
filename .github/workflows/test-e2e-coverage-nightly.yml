@@ -64,6 +64,7 @@ jobs:
     needs: [prepare-docker, generate-matrix]
     permissions:
       contents: read
+      packages: read
       id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:
@@ -160,9 +161,10 @@ jobs:
       - name: Install just
         uses: extractions/setup-just@e33e0265a09d6d736e2ee1e0eb685ef1de4669ff # v3.0.0
 
-      - name: Install Python 3.13 (task-runner)
+      # uv reads the version from .python-version of the task runner.
+      - name: Install Python (task-runner)
         working-directory: packages/@n8n/task-runner-python
-        run: uv python install 3.13
+        run: uv python install
 
       - name: Install task-runner dependencies
         working-directory: packages/@n8n/task-runner-python

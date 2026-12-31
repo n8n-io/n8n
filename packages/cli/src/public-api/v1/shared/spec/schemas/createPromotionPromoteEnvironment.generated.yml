@@ -44,6 +44,7 @@ properties:
         maxLength: 255
       createBranchOnPromotion:
         type: boolean
+        description: For GitLab, push to a new branch from `baseBranchName` and open a merge request. Instance review settings take precedence. Generic Git always pushes to `baseBranchName`.
     required:
       - schemaVersion
       - baseBranchName

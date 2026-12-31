@@ -1962,6 +1962,7 @@ async function saveSkill(snapshot: SkillAutosaveSnapshot): Promise<AutosaveResul
 	}
 	agentsEventBus.emit('agentUpdated', { agentId: snapshot.agentId, source: 'agent-builder' });
 	if (agent.value?.id !== snapshot.agentId) return undefined;
+	invalidateConfigValidation();
 	// A save makes a new version only when the content changed, so a new hash means the next
 	// version. A draft that follows the latest version runs it.
 	const versions = agent.value.skillVersions?.[snapshot.skillId];
@@ -2009,15 +2010,21 @@ const configAutosave = useAgentConfigAutosave<ConfigAutosaveSnapshot>({
 	},
 });
 const skillAutosave = useAgentConfigAutosave<SkillAutosaveSnapshot>({
-	save: saveSkill,
+	save: async (snapshot) => {
+		try {
+			return await saveSkill(snapshot);
+		} catch (error) {
+			// The dialog keeps the edit for an explicit retry. A thrown error would queue it
+			// again and a later agent change could save it after the user closes the dialog.
+			showError(error, locale.baseText('agents.builder.skills.saveError'));
+			return 'skipped';
+		}
+	},
 	onSaved: (snapshot) => {
 		telemetry.track(TELEMETRY_EVENT.AGENTS.USER_SAVED_AGENT_SKILL, {
 			agent_id: snapshot.agentId,
 			skill_id: snapshot.skillId,
 		});
-	},
-	onError: (error: unknown) => {
-		showError(error, locale.baseText('agents.builder.skills.saveError'));
 	},
 });
 // The MCP availability flag lives on the agent resource, not the JSON config,
@@ -2476,19 +2483,16 @@ const caps = useAgentCapabilitiesActions({
 	validationIssues: computed(() => configValidation.value?.issues ?? []),
 	canEditAgent: effectiveCanEditAgent,
 	scheduleConfigUpdate: onConfigFieldUpdate,
-	scheduleSkillSave: ({ skillId, skill, availableTo }) => {
+	scheduleSkillSave: ({ skillId, skill, baseSkillHash, availableTo }) => {
 		// Acquire the write lock before persisting any change.
 		agentCollaborationStore.requestWriteAccess();
-		// The persisted validation result no longer reflects the working copy —
-		// mirrors `onConfigFieldUpdate`'s invalidation before scheduling a config autosave.
-		invalidateConfigValidation();
 		skillAutosave.scheduleAutosave({
 			type: 'skill',
 			projectId: projectId.value,
 			agentId: agentId.value,
 			skillId,
 			skill,
-			baseSkillHash: agent.value?.skillHashes?.[skillId],
+			baseSkillHash,
 			...(availableTo ? { availableTo } : {}),
 		});
 	},

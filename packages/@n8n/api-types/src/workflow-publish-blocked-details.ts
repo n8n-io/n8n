@@ -21,13 +21,13 @@ export const workflowPublishBlockedDetailsSchema = z
 			!(OPEN_REVIEW_REASONS as readonly string[]).includes(details.reason) ||
 			details.workflowReviewRequestId !== undefined,
 		{
-			message: 'workflowReviewRequestId is required when a review blocks publication',
+			error: 'workflowReviewRequestId is required when a review blocks publication',
 			path: ['workflowReviewRequestId'],
 		},
 	)
 	// A required review applies to one version, so that reason names it.
 	.refine((details) => details.reason !== 'review_required' || details.versionId !== undefined, {
-		message: 'versionId is required when publication needs an approved review',
+		error: 'versionId is required when publication needs an approved review',
 		path: ['versionId'],
 	});
 

@@ -3,8 +3,7 @@ import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionProviderGet extends BaseCommand {
-	static override description =
-		'Get a promotion provider by ID, including the public key of an SSH provider';
+	static override description = 'Get a promotion provider and its SSH public key, if any';
 
 	static override examples = ['<%= config.bin %> promotion-provider get prov-1'];
 

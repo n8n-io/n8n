@@ -234,6 +234,7 @@ function startTurn(
 		storeWorkflowFile: vi.fn(async () => undefined),
 		startBackgroundJob: vi.fn(),
 		listRunningBackgroundJobs: vi.fn(async () => []),
+		cancelBackgroundJob: vi.fn(),
 		executionId: 'exec-1',
 		message: 'Build a digest',
 		attachments: [],
@@ -1598,16 +1599,65 @@ describe('AssistantAgentProvider', () => {
 		it('gives the turn input the background jobs that still run, named by their title', async () => {
 			const { provider, turnEnvironment } = setup();
 			const turn = startTurn();
+			const cloudBrowserState = {
+				status: 'waitingForSignIn' as const,
+				statusChangedAt: new Date('2026-09-01T10:00:00Z'),
+				hostname: 'example.com',
+			};
 			vi.mocked(turn.listRunningBackgroundJobs).mockResolvedValue([
-				{ id: 'job-1', title: 'Check flight prices' },
+				{ id: 'job-1', title: 'Check flight prices', cloudBrowserState },
 			]);
 
 			await provider.prepareTurn(turn);
 
 			const runtime = turnEnvironment.create.mock.calls[0][1];
 			await expect(runtime.getRunningBackgroundTasks?.()).resolves.toEqual([
-				{ role: 'Check flight prices', taskId: 'job-1' },
+				{ role: 'Check flight prices', taskId: 'job-1', cloudBrowserState },
 			]);
+		});
+
+		it('cancels a background job for the task control tool and gives it the outcome', async () => {
+			const { provider, turnEnvironment } = setup();
+			const turn = startTurn({
+				cancelBackgroundJob: vi.fn(async () => ({ outcome: 'not-found' as const })),
+			});
+
+			await provider.prepareTurn(turn);
+
+			const runtime = turnEnvironment.create.mock.calls[0][1];
+			await expect(runtime.cancelBackgroundTask?.('job-1')).resolves.toEqual({
+				outcome: 'not-found',
+			});
+			expect(turn.cancelBackgroundJob).toHaveBeenCalledWith('job-1');
+		});
+
+		it('gives the login results of a cancelled browser job once', async () => {
+			const { provider, turnEnvironment } = setup();
+			const turn = startTurn({
+				// The browser reports the logins while the cancel waits for its release.
+				cancelBackgroundJob: vi.fn(async () => {
+					provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+						{ domain: 'github.com', status: 'saved' },
+					]);
+					return { outcome: 'cancelled' as const, jobThreadId: 'job-thread-1' };
+				}),
+			});
+			await provider.prepareTurn(turn);
+			const runtime = turnEnvironment.create.mock.calls[0][1];
+
+			await expect(runtime.cancelBackgroundTask?.('job-1')).resolves.toEqual({
+				outcome: 'cancelled',
+				loginMessages: ['Logins saved: github.com.'],
+			});
+
+			vi.mocked(turn.cancelBackgroundJob).mockResolvedValue({
+				outcome: 'cancelled',
+				jobThreadId: 'job-thread-1',
+			});
+			await expect(runtime.cancelBackgroundTask?.('job-1')).resolves.toEqual({
+				outcome: 'cancelled',
+				loginMessages: [],
+			});
 		});
 
 		it('builds a start turn with the runtime state of the Agents turn', async () => {
@@ -1632,7 +1682,6 @@ describe('AssistantAgentProvider', () => {
 			expect(runtime.resourceId).toBe('system-chat:user-1');
 			await expect(runtime.getProjectId()).resolves.toBe('project-1');
 			expect(runtime.sessionGrants).toBe(turn.sessionGrants);
-			expect(runtime.cancelBackgroundTask).toBeUndefined();
 
 			expect(turnInput.buildInput).toHaveBeenCalledWith(
 				expect.anything(),
@@ -1965,6 +2014,7 @@ describe('AssistantAgentProvider', () => {
 				storeWorkflowFile: vi.fn(async () => undefined),
 				startBackgroundJob: vi.fn(),
 				listRunningBackgroundJobs: vi.fn(async () => []),
+				cancelBackgroundJob: vi.fn(),
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2477,6 +2527,7 @@ describe('AssistantAgentProvider', () => {
 					storeWorkflowFile: vi.fn(async () => undefined),
 					startBackgroundJob: vi.fn(),
 					listRunningBackgroundJobs: vi.fn(async () => []),
+					cancelBackgroundJob: vi.fn(),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -2717,6 +2768,7 @@ describe('AssistantAgentProvider', () => {
 					storeWorkflowFile: vi.fn(async () => undefined),
 					startBackgroundJob: vi.fn(),
 					listRunningBackgroundJobs: vi.fn(async () => []),
+					cancelBackgroundJob: vi.fn(),
 					runId: 'agent-run-1',
 					toolCallId: 'tc-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -3095,6 +3147,7 @@ describe('AssistantAgentProvider', () => {
 				storeWorkflowFile: start.storeWorkflowFile,
 				startBackgroundJob: start.startBackgroundJob,
 				listRunningBackgroundJobs: start.listRunningBackgroundJobs,
+				cancelBackgroundJob: start.cancelBackgroundJob,
 				runId: 'agent-run-1',
 				toolCallId: 'tool-call-1',
 				checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -3249,6 +3302,7 @@ describe('AssistantAgentProvider', () => {
 					storeWorkflowFile: start.storeWorkflowFile,
 					startBackgroundJob: start.startBackgroundJob,
 					listRunningBackgroundJobs: start.listRunningBackgroundJobs,
+					cancelBackgroundJob: start.cancelBackgroundJob,
 					runId: 'agent-run-1',
 					toolCallId: 'tool-call-1',
 					checkpointHostMetadata: { assistantTurn: { runId: 'run-1', messageGroupId: 'mg-1' } },
@@ -3368,6 +3422,7 @@ describe('AssistantAgentProvider', () => {
 						storeWorkflowFile: start.storeWorkflowFile,
 						startBackgroundJob: start.startBackgroundJob,
 						listRunningBackgroundJobs: start.listRunningBackgroundJobs,
+						cancelBackgroundJob: start.cancelBackgroundJob,
 						runId: 'agent-run-1',
 						toolCallId: 'tool-call-1',
 						checkpointHostMetadata: {

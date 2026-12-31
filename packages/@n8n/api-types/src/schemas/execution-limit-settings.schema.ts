@@ -22,5 +22,5 @@ export const executionLimitMaxExecutionsSchema = z
 // SQLite compares the stored id as case-sensitive text.
 export const executionLimitPolicyIdSchema = z
 	.string()
-	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
+	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.transform((value) => value.toLowerCase());

@@ -11,6 +11,8 @@ pnpm --filter @n8n/telemetry catalog          # human-readable, grouped by domai
 pnpm --filter @n8n/telemetry catalog --json   # structured, for programmatic use
 ```
 
+`posthogInstanceGroupPropertiesSchema` lists the instance group properties that the PostHog projects accept. n8n core is the only writer of these keys. Parse the properties with `safeParse` before sending them: parsing drops any other key, and fails on a value of the wrong type. In case of failure, log the error.
+
 The registry is being adopted incrementally. Events not yet registered do not appear in the catalog, so search `track()` call sites when the catalog has no match.
 
 See [Agent creation event change](agent-creation.md) for the creation and modification triggers, event versions, and Data rollout note.

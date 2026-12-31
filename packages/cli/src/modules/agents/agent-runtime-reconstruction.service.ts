@@ -52,7 +52,7 @@ import {
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
-import type { OperationContext, User } from '@n8n/db';
+import type { OperationContext, User, WorkflowEntity } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -93,7 +93,10 @@ import {
 } from './agent-sandbox-runtime.service';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentWorkspaceService } from './agent-workspace.service';
-import type { AgentRuntimeInstrumentation } from './evaluation/agent-evaluation.contracts';
+import type {
+	AgentRuntimeInstrumentation,
+	SimulatedReview,
+} from './evaluation/agent-evaluation.contracts';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import {
 	buildChannelToolGroupDescription,
@@ -478,7 +481,16 @@ function buildToolGuardrailApprovalContext(
 		published: options.runType === 'production',
 		integrations: options.credentialIntegrations,
 		configurations: options.config.hitlConfigurations ?? [],
+		...simulatedReviewOf(options),
 	};
+}
+
+/** Only a test chat sets the callback, and its sub-agents inherit it. */
+function simulatedReviewOf({ instrumentation }: RuntimeReconstructionOptions): {
+	simulatedReview?: SimulatedReview;
+} {
+	const onSimulated = instrumentation?.onReviewSimulated;
+	return onSimulated ? { simulatedReview: { onSimulated } } : {};
 }
 
 @Service()
@@ -695,6 +707,18 @@ export class AgentRuntimeReconstructionService {
 		});
 		return new Set(usable.map((credential) => credential.id));
 	}
+	/**
+	 * Whether the workflow is owned by another project and its own caller policy lets
+	 * this project call it.
+	 */
+	private isForeignCallableWorkflow(workflow: WorkflowEntity, projectId: string): boolean {
+		const sameOwner = workflow.shared.some(
+			(share) => share.role === 'workflow:owner' && share.projectId === projectId,
+		);
+		return (
+			!sameOwner && Container.get(SubworkflowPolicyChecker).isCallableByProject(workflow, projectId)
+		);
+	}
 
 	private async checkToolAccess(
 		ref: Exclude<AgentJsonToolConfig, { type: 'custom' }>,
@@ -733,7 +757,7 @@ export class AgentRuntimeReconstructionService {
 			return undefined;
 		}
 
-		const workflow = await findWorkflowToolWorkflow(this.workflowRepository, ref, projectId);
+		const workflow = await findWorkflowToolWorkflow(this.workflowRepository, ref, projectId, true);
 		// Missing workflows stay in the list so the tool factory can return a stub.
 		if (!workflow) return undefined;
 		const accessibleWorkflow = await this.workflowFinderService.findWorkflowForUser(
@@ -741,7 +765,7 @@ export class AgentRuntimeReconstructionService {
 			user,
 			['workflow:execute'],
 		);
-		if (!accessibleWorkflow) {
+		if (!accessibleWorkflow && !this.isForeignCallableWorkflow(workflow, projectId)) {
 			return denied(`The user cannot execute workflow "${workflow.name}"`);
 		}
 		return undefined;
@@ -1229,6 +1253,7 @@ export class AgentRuntimeReconstructionService {
 						options.runType === 'production' &&
 						options.integrationType === N8N_CHAT_INTEGRATION_TYPE &&
 						options.attributionUserId !== undefined,
+					...simulatedReviewOf(options),
 				},
 				options.toolCodeByName,
 			),

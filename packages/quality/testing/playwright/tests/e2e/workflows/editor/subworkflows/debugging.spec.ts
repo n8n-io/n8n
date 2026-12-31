@@ -56,19 +56,15 @@ test.describe(
 		annotation: [{ type: 'owner', description: 'Core Execution' }],
 	},
 	() => {
-		test.beforeEach(async ({ n8n }) => {
+		test('can inspect sub executed workflow', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow(WORKFLOW_FILE);
-
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(11);
 			await n8n.canvas.clickZoomToFitButton();
+			await n8n.workflowComposer.executeWorkflowAndWaitForNotification(
+				'Workflow executed successfully',
+			);
 
-			await n8n.canvas.clickExecuteWorkflowButton();
-		});
-
-		test.describe('can inspect sub executed workflow', () => {
-			test('(Run once with all items/ Wait for Sub-workflow completion) (default behavior)', async ({
-				n8n,
-			}) => {
+			await test.step('(Run once with all items/ Wait for Sub-workflow completion) (default behavior)', async () => {
 				await n8n.canvas.openNode('Execute Workflow with param');
 
 				await expect(n8n.ndv.outputPanel.getItemsCount()).toContainText('2 items, 1 sub-execution');
@@ -79,9 +75,10 @@ test.describe(
 
 				await expect(n8n.ndv.outputPanel.getTableHeaders()).toHaveCount(2);
 				await expect(n8n.ndv.outputPanel.getTbodyCell(0, 0)).toHaveText('world Natalie Moore');
+				await n8n.ndv.close();
 			});
 
-			test('(Run once for each item/ Wait for Sub-workflow completion) param1', async ({ n8n }) => {
+			await test.step('(Run once for each item/ Wait for Sub-workflow completion) param1', async () => {
 				await n8n.canvas.openNode('Execute Workflow with param1');
 
 				await expect(n8n.ndv.outputPanel.getItemsCount()).toContainText('2 items, 2 sub-execution');
@@ -90,11 +87,10 @@ test.describe(
 				await expect(n8n.ndv.outputPanel.getTableHeaders()).toHaveCount(3);
 				await expect(n8n.ndv.outputPanel.getTbodyCellLink(0, 0)).toHaveAttribute('href', /.+/);
 				await expect(n8n.ndv.outputPanel.getTbodyCell(0, 1)).toHaveText('world Natalie Moore');
+				await n8n.ndv.close();
 			});
 
-			test('(Run once with all items/ Wait for Sub-workflow completion) param2', async ({
-				n8n,
-			}) => {
+			await test.step('(Run once with all items/ Wait for Sub-workflow completion) param2', async () => {
 				await n8n.canvas.openNode('Execute Workflow with param2');
 
 				await expect(n8n.ndv.outputPanel.getItemsCount()).not.toBeAttached();
@@ -121,9 +117,10 @@ test.describe(
 				await expect(n8n.ndv.outputPanel.getTbodyCell(0, 1)).toContainText(
 					'Terry.Dach@hotmail.com',
 				);
+				await n8n.ndv.close();
 			});
 
-			test('(Run once for each item/ Wait for Sub-workflow completion) param3', async ({ n8n }) => {
+			await test.step('(Run once for each item/ Wait for Sub-workflow completion) param3', async () => {
 				await n8n.canvas.openNode('Execute Workflow with param3');
 
 				await expect(n8n.ndv.outputPanel.getRunSelectorInput()).toHaveValue(

@@ -154,6 +154,38 @@ describe('CredentialsView', () => {
 		);
 	});
 
+	it('should sort credentials by name', async () => {
+		mockedStore(useCredentialsStore).allCredentials = ['Middle', 'Alpha', 'Zulu'].map(
+			(name, index) => ({
+				id: String(index),
+				name,
+				type: 'test',
+				createdAt: '2021-05-05T00:00:00Z',
+				updatedAt: '2021-05-05T00:00:00Z',
+				isManaged: false,
+			}),
+		);
+		mockedStore(useProjectsStore).isProjectHome = false;
+		const { getByTestId, getAllByTestId } = renderComponent();
+		const sortBy = async (label: string) => {
+			await userEvent.click(getByTestId('resources-list-sort'));
+			const options = getAllByTestId('resources-list-sort-item');
+			await userEvent.click(options.find((option) => option.textContent?.trim() === label)!);
+		};
+		const expectOrder = async (names: string[]) =>
+			await waitFor(() => {
+				const items = getAllByTestId('resources-list-item');
+				expect(items).toHaveLength(names.length);
+				items.forEach((item, index) => expect(item).toHaveTextContent(names[index]));
+			});
+
+		await sortBy('Sort by name (Z-A)');
+		await expectOrder(['Zulu', 'Middle', 'Alpha']);
+
+		await sortBy('Sort by name (A-Z)');
+		await expectOrder(['Alpha', 'Middle', 'Zulu']);
+	});
+
 	it('should disable cards based on permissions', () => {
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.allCredentials = [

@@ -13,12 +13,14 @@ import {
 import { UserRepository, type OperationContext, type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { ForbiddenError, UserError } from '@n8n/errors';
+import type { SpanContext } from '@opentelemetry/api';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { Agent } from '@/modules/agents/entities/agent.entity';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { listenToAgentTrace } from '@/observability/agent-trace-listener';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 const MCP_SERVER_AGENT_INTEGRATION_TYPE = 'mcp_server';
@@ -182,7 +184,7 @@ export class AgentToolAdapter extends AgentToolPort {
 		agentId: string,
 		{ message, sessionId }: AgentToolRunInput,
 		caller: AgentToolCaller,
-		{ waitMs, maxRunMs, onHardStop, draft }: AgentToolRunOptions,
+		{ waitMs, maxRunMs, onHardStop, draft, collectTrace }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
 		const described = await this.describe(projectId, agentId, { allowDraft: draft });
 		if (!described.callable) return { status: 'refused', reason: described.reason };
@@ -221,12 +223,19 @@ export class AgentToolAdapter extends AgentToolPort {
 				});
 			}
 		}, maxRunMs);
-		const outcome = this.readAnswer(stream, async () => {
-			const execution = await services.executions.findLatestSuspendedRun(threadId);
-			if (execution) {
-				await services.chatExecution.cancelSessionSuspension(agentId, threadId, execution.id);
-			}
-		}).finally(() => clearTimeout(hardStop));
+		const readAnswer = async () =>
+			await this.readAnswer(stream, async () => {
+				const execution = await services.executions.findLatestSuspendedRun(threadId);
+				if (execution) {
+					await services.chatExecution.cancelSessionSuspension(agentId, threadId, execution.id);
+				}
+			});
+		let spanContext: SpanContext | undefined;
+		// The agent starts with the first read of its stream.
+		const answer = collectTrace
+			? listenToAgentTrace((agentTrace) => (spanContext = agentTrace), readAnswer)
+			: readAnswer();
+		const outcome = answer.finally(() => clearTimeout(hardStop));
 		const finished = outcome.then(() => undefined);
 		const waitEnd = new AbortController();
 		const settled = await Promise.race([
@@ -234,9 +243,8 @@ export class AgentToolAdapter extends AgentToolPort {
 			sleep(waitMs, 'running' as const, { signal: waitEnd.signal }),
 		]);
 		waitEnd.abort();
-		return settled === 'running'
-			? { status: 'running', sessionId: threadId, finished }
-			: { ...settled, sessionId: threadId, finished };
+		const run = { sessionId: threadId, finished, ...(spanContext && { spanContext }) };
+		return settled === 'running' ? { status: 'running', ...run } : { ...settled, ...run };
 	}
 
 	/** The published agent, in its own memory scope for each server and person. */

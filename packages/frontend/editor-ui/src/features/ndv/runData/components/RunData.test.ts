@@ -55,6 +55,7 @@ import {
 	type ITaskData,
 	type ITaskMetadata,
 	type NodeHint,
+	NodeOperationError,
 } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -879,6 +880,47 @@ describe('RunData', () => {
 		expect(getByTestId('ndv-data-pagination')).toBeInTheDocument();
 	});
 
+	it('goes back to the last page when a new run has fewer pages', async () => {
+		const items = (length: number) =>
+			Array.from({ length }, (_, id) => ({ json: { id: `item-${id}` } }));
+		const { getByTestId, findByText } = render({
+			defaultRunItems: items(100),
+			displayMode: 'json',
+		});
+
+		await userEvent.click(within(getByTestId('ndv-data-pagination')).getByText('4'));
+		expect(await findByText('"item-75"')).toBeInTheDocument();
+
+		const executionStateStore = useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowsStore.workflowId),
+		);
+		executionStateStore.setWorkflowExecutionData(
+			createTestWorkflowExecutionResponse({
+				status: 'success',
+				data: createRunExecutionData({
+					resultData: {
+						runData: {
+							'Test Node': [
+								{
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 1,
+									data: { main: [items(50)] },
+									source: [null],
+								},
+							],
+						},
+					},
+				}),
+			}),
+		);
+
+		expect(await findByText('"item-25"')).toBeInTheDocument();
+		expect(
+			within(getByTestId('ndv-data-pagination')).getAllByTestId('pagination-item'),
+		).toHaveLength(2);
+	});
+
 	describe('automatic built-in display modes', () => {
 		const binaryItem = {
 			json: {},
@@ -1374,6 +1416,44 @@ describe('RunData', () => {
 				expect(parsedData).toEqual([{ currentData: 'should be used' }]);
 				expect(parsedData).not.toEqual([{ previousData: 'should not be used' }]);
 			});
+		});
+
+		it('does not open the edit mode when the panel closes during the wait', async () => {
+			const { getByTitle, unmount } = render({
+				defaultRunItems: [],
+				displayMode: 'table',
+				paneType: 'output',
+			});
+			const { promise, resolve } = Promise.withResolvers<void>();
+			workflowsStore.waitForLastSuccessfulExecution.mockReturnValue(promise);
+
+			await userEvent.click(getByTitle('Edit Output'));
+			unmount();
+			resolve();
+			await flushPromises();
+
+			expect(ndvStore.setOutputPanelEditModeEnabled).not.toHaveBeenCalled();
+		});
+
+		it('opens the edit mode once when the user clicks again during the wait', async () => {
+			const { getByTitle } = render({
+				defaultRunItems: [],
+				displayMode: 'table',
+				paneType: 'output',
+			});
+			const first = Promise.withResolvers<void>();
+			workflowsStore.waitForLastSuccessfulExecution
+				.mockReturnValueOnce(first.promise)
+				.mockResolvedValueOnce(undefined);
+
+			await userEvent.click(getByTitle('Edit Output'));
+			await userEvent.click(getByTitle('Edit Output'));
+			await flushPromises();
+			expect(ndvStore.setOutputPanelEditModeValue).toHaveBeenCalledTimes(1);
+
+			first.resolve();
+			await flushPromises();
+			expect(ndvStore.setOutputPanelEditModeValue).toHaveBeenCalledTimes(1);
 		});
 
 		it('should use DUMMY_PIN_DATA when no input data and no previous execution', async () => {
@@ -2303,6 +2383,34 @@ describe('RunData', () => {
 	});
 
 	describe('node hints', () => {
+		it('should tell next to the error why the Gateway credits backup did not help', () => {
+			const { getByText, getByTestId } = render({
+				displayMode: 'table',
+				paneType: 'output',
+				runs: [
+					{
+						startTime: 0,
+						executionIndex: 0,
+						executionTime: 1,
+						source: [null],
+						executionStatus: 'error',
+						error: new NodeOperationError(nodes[0], 'Authorization failed'),
+						metadata: {
+							gatewayCreditsFallback: {
+								nodes: [],
+								ownFailure: 'noCredits',
+							},
+						},
+					},
+				],
+			});
+
+			expect(
+				getByText(/Gateway credits backup not used. You don't have enough Gateway credits left/),
+			).toBeInTheDocument();
+			expect(getByTestId('node-error-view')).toBeInTheDocument();
+		});
+
 		it("should render a location:'ndv' hint only in the output pane", () => {
 			const hints: NodeHint[] = [{ message: 'NDV hint', location: 'ndv' }];
 

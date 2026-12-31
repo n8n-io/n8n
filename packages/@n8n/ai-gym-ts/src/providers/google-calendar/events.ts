@@ -18,6 +18,8 @@ import {
 	MAX_LOCATION,
 	MAX_PAGE,
 	nowSeconds,
+	type OffsetAt,
+	offsetIn,
 	parseDate,
 	parseTimestamp,
 	put,
@@ -72,12 +74,22 @@ export function events(
 	if (id === undefined) return badRequest('invalid eventId', 'invalid');
 	if (method === 'GET') {
 		const event = findEvent(context, calendar, id);
-		return event ? reply(200, eventJson(event, calendar)) : notFound('event');
+		if (!event) return notFound('event');
+		const offset = responseOffset(request.query, calendar);
+		return offset ? reply(200, eventJson(event, calendar, offset)) : badRequest('invalid timeZone');
 	}
 	if (method === 'PATCH' || method === 'PUT') return patchEvent(context, request, calendar, id);
 	if (method === 'DELETE') return deleteEvent(context, calendar, id);
 	return methodNotAllowed();
 }
+
+/**
+ * How `get` and `list` write the event times: in the zone of the `timeZone` parameter, or else of
+ * the calendar. The `timeZone` of an event is its own zone, so it can differ from the offset.
+ * https://developers.google.com/workspace/calendar/api/concepts/events-calendars#calendar_time_zone
+ */
+const responseOffset = (query: URLSearchParams, calendar: Calendar) =>
+	offsetIn(query.get('timeZone') || calendar.timeZone);
 
 function findEvent(context: ServiceContext, calendar: Calendar, id: string) {
 	return context.store.get(KIND.event, eventKey(calendar.id, id)) as CalendarEvent | undefined;
@@ -209,23 +221,29 @@ function applyTimes(
 		if (typeof time === 'string') return time;
 		event[side] = time;
 	}
-	const start = timeSeconds(event.start);
+	// The same moments as in a list: a `date` starts at midnight in the zone of the calendar.
+	const offset = offsetIn(calendar.timeZone);
+	const start = timeSeconds(event.start, offset);
 	if (start === undefined) return 'invalid start time';
-	const end = timeSeconds(event.end);
+	const end = timeSeconds(event.end, offset);
 	if (end === undefined) return 'invalid end time';
 	return end <= start ? 'timeRangeEmpty: end must be after start' : undefined;
 }
 
-/** A `date` wins over a `dateTime`. A `dateTime` is saved in UTC, with its time zone name. */
+/**
+ * A `date` wins over a `dateTime`. A `dateTime` is saved in UTC, with its time zone name. Without
+ * an offset, it is a local time in that zone.
+ */
 function readTime(value: unknown, calendarZone: string): EventTime | string {
 	const spec = isRecord(value) ? value : {};
 	const date = text(spec.date);
 	if (date) return parseDate(date) === undefined ? 'invalid date' : { date };
 	const dateTime = text(spec.dateTime);
 	if (dateTime) {
-		const seconds = parseTimestamp(dateTime);
+		const timeZone = text(spec.timeZone) || calendarZone;
+		const seconds = parseTimestamp(dateTime, offsetIn(timeZone) ?? offsetIn(calendarZone));
 		if (seconds === undefined) return 'invalid dateTime';
-		return { dateTime: formatTime(seconds), timeZone: text(spec.timeZone) || calendarZone };
+		return { dateTime: formatTime(seconds), timeZone };
 	}
 	return 'start/end needs date or dateTime';
 }
@@ -262,7 +280,15 @@ function applyFields(body: Record<string, unknown>, event: CalendarEvent): strin
 	return undefined;
 }
 
-export function eventJson(event: CalendarEvent, calendar: Calendar): Record<string, unknown> {
+export function eventJson(
+	event: CalendarEvent,
+	calendar: Calendar,
+	offset = offsetIn(calendar.timeZone),
+): Record<string, unknown> {
+	const time = (value: EventTime): EventTime => {
+		const seconds = value.dateTime === undefined ? undefined : timeSeconds(value);
+		return seconds === undefined ? value : { ...value, dateTime: formatTime(seconds, offset) };
+	};
 	const person = (email: string) => ({
 		email,
 		self: email.toLowerCase() === calendar.owner.toLowerCase(),
@@ -281,8 +307,8 @@ export function eventJson(event: CalendarEvent, calendar: Calendar): Record<stri
 		...optional('summary', 'description', 'location'),
 		creator: person(event.creator),
 		organizer: person(event.organizer),
-		start: event.start,
-		end: event.end,
+		start: time(event.start),
+		end: time(event.end),
 		...optional('colorId', 'transparency', 'visibility', 'hangoutLink'),
 		sequence: event.sequence,
 		iCalUID: event.iCalUID,
@@ -339,10 +365,11 @@ function listOptions(query: URLSearchParams) {
 const attendeeText = (attendee: unknown) =>
 	isRecord(attendee) ? [attendee.email, attendee.displayName].map((value) => text(value)) : [];
 
-function matches(event: CalendarEvent, options: ListOptions): boolean {
+/** `offset` is the one of the calendar: an all-day event is on the days of the calendar zone. */
+function matches(event: CalendarEvent, options: ListOptions, offset?: OffsetAt): boolean {
 	if (event.status === 'cancelled' && !options.showDeleted) return false;
-	const start = timeSeconds(event.start);
-	const end = timeSeconds(event.end);
+	const start = timeSeconds(event.start, offset);
+	const end = timeSeconds(event.end, offset);
 	if (start === undefined || end === undefined) return false;
 	if (options.timeMin !== undefined && end <= options.timeMin) return false;
 	if (options.timeMax !== undefined && start >= options.timeMax) return false;
@@ -362,9 +389,15 @@ function listEvents(
 ): ServiceReply {
 	const options = listOptions(request.query);
 	if (typeof options === 'string') return badRequest(options);
-	const found = eventsOf(context, calendar).filter((event) => matches(event, options));
+	const offset = responseOffset(request.query, calendar);
+	if (!offset) return badRequest('invalid timeZone');
+	const calendarOffset = offsetIn(calendar.timeZone);
+	const found = eventsOf(context, calendar).filter((event) =>
+		matches(event, options, calendarOffset),
+	);
 	if (options.orderBy === 'startTime') {
-		found.sort((a, b) => (timeSeconds(a.start) ?? 0) - (timeSeconds(b.start) ?? 0));
+		const startOf = (event: CalendarEvent) => timeSeconds(event.start, calendarOffset) ?? 0;
+		found.sort((a, b) => startOf(a) - startOf(b));
 	} else if (options.orderBy === 'updated') {
 		found.sort((a, b) => a.updated - b.updated);
 	}
@@ -376,7 +409,7 @@ function listEvents(
 		summary: calendar.summary,
 		timeZone: calendar.timeZone,
 		updated: formatTime(nowSeconds(context)),
-		items: page.map((event) => eventJson(event, calendar)),
+		items: page.map((event) => eventJson(event, calendar, offset)),
 		// The sync token is the time of the last page, in the format of a page token. It does
 		// not hold the query, as a Google token does. A change to an earlier page while the
 		// client reads the next pages is older than the token, so a list with it misses it.

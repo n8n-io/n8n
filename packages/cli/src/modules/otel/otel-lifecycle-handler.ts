@@ -15,6 +15,7 @@ import { getChildNodes } from 'n8n-workflow';
 import type { ICustomTelemetryTag, IWorkflowBase, WorkflowExecuteMode } from 'n8n-workflow';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
+import { notifyWorkflowTraceListener } from '@/observability/workflow-trace-listener';
 
 import { toExecutionIdentity } from './execution-identity';
 import { ExecutionLevelTracer } from './execution-level-tracer';
@@ -134,6 +135,8 @@ export class OtelLifecycleHandler {
 				),
 			},
 		});
+
+		notifyWorkflowTraceListener(ctx.executionId, spanContext?.traceparent);
 
 		// Given we have now started a "workflow" we should persist the traceparent - it will change the
 		// "parent-id" part of the traceparent header when we start the `workflow`

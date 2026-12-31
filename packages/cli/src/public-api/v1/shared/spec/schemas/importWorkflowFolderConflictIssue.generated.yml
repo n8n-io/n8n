@@ -11,11 +11,11 @@ properties:
   existingParentFolderId:
     type: string
     nullable: true
-    description: Folder that currently contains the matched workflow, or null when it lives at the project root.
+    description: Current folder, or `null` for the project root.
   targetFolderId:
     type: string
     nullable: true
-    description: Folder the import was requested to land in, or null when a project package puts the workflow at the project root.
+    description: Destination folder, or `null` for the project root.
   name:
     type: string
 required:
@@ -25,4 +25,4 @@ required:
   - existingParentFolderId
   - targetFolderId
   - name
-description: A workflow whose source id already matches one in the target project but lives in a different folder than the import target. An import cannot move a workflow while it updates it in place. For a project package, the project root is a target too.
+description: The matching workflow is in a different folder. The import can't move it during an update.

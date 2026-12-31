@@ -12,7 +12,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the role mapping rule.
+    description: The ID of the role mapping rule
     name: roleMappingRuleId
     in: path
 requestBody:
@@ -25,6 +25,8 @@ requestBody:
           targetIndex:
             type: integer
             minimum: 0
+            description: New position of the rule among the rules of the same type. The first position is 0. A position after the last rule moves the rule to the end.
+            example: 0
         required:
           - targetIndex
 responses:

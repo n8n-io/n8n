@@ -171,12 +171,14 @@ export interface SimulationSessionInit {
 	unavailableDetail?: string;
 	/** Keyed by tool name (MCP: server name). */
 	capabilities: ToolTestCapability[];
-	/** Stores the test chat marker. Runs before each turn starts. */
-	markTestChat?: () => Promise<void>;
+	/** Stores the test chat marker. Runs before each turn starts, with the source of the turn. */
+	markTestChat?: (source?: string) => Promise<void>;
 	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
 	allowReadThrough?: boolean;
 	/** The held actions of a world that another main saved. */
 	heldActions?: HeldActionDescriptor[];
+	/** The tool calls whose simulated review another main saved, before their results came. */
+	simulatedReviews?: string[];
 	/** Saves the world and the held actions for the other mains. Never throws. */
 	saveWorld?: () => Promise<void>;
 	/** Set when the chat lost the world of its earlier turns. The first tool call shows it. */
@@ -193,7 +195,10 @@ export class SimulationSession {
 
 	private readonly world: SimulationWorld | undefined;
 
-	private readonly unavailableDetail: string;
+	private unavailableDetail: string;
+
+	/** Aborts when the turn that uses this session now stops. */
+	private turnSignal: AbortSignal | undefined;
 
 	private readonly allowReadThrough: boolean;
 
@@ -220,6 +225,9 @@ export class SimulationSession {
 	/** Guardrail checks that could not run, until the turn shows them in the chat. */
 	private guardrailCheckFailures: GuardrailCheckFailure[] = [];
 
+	/** Tool calls whose human review this session simulated, dropped oldest first past the limit. */
+	private readonly simulatedReviews = new Set<string>();
+
 	private readonly heldActions = new Map<string, HeldActionDescriptor>();
 
 	private readonly committingActions = new Set<string>();
@@ -238,11 +246,15 @@ export class SimulationSession {
 		this.saveWorldFn = init.saveWorld;
 		this.lostWorldDetail = init.lostWorldDetail;
 		for (const action of init.heldActions ?? []) this.recordHeldAction({ ...action });
+		for (const toolCallId of init.simulatedReviews ?? []) this.recordSimulatedReview(toolCallId);
 	}
 
-	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
-	async markTestChat(): Promise<void> {
-		await this.markTestChatFn?.();
+	/**
+	 * Store that this chat is a test chat before the turn runs, so a later turn never runs live.
+	 * `source` is the run source of the turn, for telemetry only.
+	 */
+	async markTestChat(source?: string): Promise<void> {
+		await this.markTestChatFn?.(source);
 		this.admittedTurnCount++;
 		// A stopped turn can leave failures that nobody took.
 		this.guardrailCheckFailures = [];
@@ -259,6 +271,26 @@ export class SimulationSession {
 	 */
 	async saveWorld(): Promise<void> {
 		await this.saveWorldFn?.();
+	}
+
+	/**
+	 * A chat keeps its session, so each turn sets its own signal. A request that belongs to no tool
+	 * call, for example the tool list of an MCP server, has no other signal to stop it.
+	 */
+	startTurn(signal: AbortSignal | undefined): void {
+		this.turnSignal = signal;
+	}
+
+	/** The controller of an admitted chat turn. Its signal replaces the one from `startTurn`. */
+	newTurnController(): AbortController {
+		const controller = new AbortController();
+		this.turnSignal = controller.signal;
+		return controller;
+	}
+
+	/** A session without a world tries again on each turn, and the reason can change. */
+	updateUnavailableDetail(detail: string | undefined): void {
+		if (detail) this.unavailableDetail = detail;
 	}
 
 	/** For example after the agent's tools changed mid-chat. */
@@ -296,13 +328,31 @@ export class SimulationSession {
 	}
 
 	peekDecision(toolCallId: string): ToolCallSimulation | undefined {
-		return this.decisions.get(toolCallId);
+		const decision = this.decisions.get(toolCallId);
+		if (!decision || !this.simulatedReviews.has(toolCallId)) return decision;
+		const detail = decision.detail
+			? `${decision.detail} ${SIMULATED_REVIEW_DETAIL}`
+			: SIMULATED_REVIEW_DETAIL;
+		return { ...decision, detail };
 	}
 
 	takeDecision(toolCallId: string): ToolCallSimulation | undefined {
-		const decision = this.decisions.get(toolCallId);
+		const decision = this.peekDecision(toolCallId);
+		if (decision) this.simulatedReviews.delete(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	listSimulatedReviews(): string[] {
+		return [...this.simulatedReviews];
+	}
+
+	private recordSimulatedReview(toolCallId: string): void {
+		this.simulatedReviews.add(toolCallId);
+		if (this.simulatedReviews.size > MAX_PENDING_DECISIONS) {
+			const oldest = this.simulatedReviews.values().next().value;
+			if (oldest !== undefined) this.simulatedReviews.delete(oldest);
+		}
 	}
 
 	private recordLocalCall(toolCallId: string): void {
@@ -458,6 +508,7 @@ export class SimulationSession {
 	instrumentation(): AgentRuntimeInstrumentation {
 		return {
 			toolCallInterceptor: this.interceptor,
+			onReviewSimulated: (toolCallId) => this.recordSimulatedReview(toolCallId),
 			mcpFetch: (serverName) => this.mcpFetch(serverName),
 			// Provider tools (native web search included) would run for real where no seam
 			// sees them. The fallback search tool runs through the interceptor instead.
@@ -643,8 +694,10 @@ export class SimulationSession {
 		return undefined;
 	}
 
-	private async ask(request: OutboundRequest, nodeType?: string, signal?: AbortSignal) {
+	private async ask(request: OutboundRequest, nodeType?: string, callSignal?: AbortSignal) {
 		const active = this.activeCalls.getStore();
+		const signals = [callSignal, this.turnSignal].filter((entry) => entry !== undefined);
+		const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
 		let reply: SimulatedReply;
 		if (!this.world) {
 			reply = { outcome: 'unavailable', detail: this.unavailableDetail };
@@ -817,6 +870,10 @@ function isToolCallFallbackReason(value: unknown): value is ToolCallFallbackReas
 /** Shown on a call that the LLM mock answered in place of the AI Gym. */
 export const FALLBACK_DETAIL =
 	'The test world cannot answer this call, so an LLM made up the reply. A later read in this chat may not show what this call wrote.';
+
+/** Shown on a call that a human review covers. The test chat never contacts the reviewer. */
+export const SIMULATED_REVIEW_DETAIL =
+	'This call goes to human review. This test chat simulated the review as approved, and no reviewer got a request.';
 
 export function foldSources(
 	sources: ReplySource[],

@@ -3,69 +3,65 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 export const exportPackageRequestFieldDocs = {
 	preferenceIds: {
 		description:
-			'Preference IDs to export. Personal Preferences must belong to the caller. Project Preferences can belong to team or personal projects and require project access. Requires aiPreference:export.',
+			'IDs of saved AI instructions (Preferences) to export. You can select instance Preferences, your personal Preferences, and project Preferences you can access.',
 	},
 	includePreferences: {
 		description:
-			'Include the Preferences of selected team or personal projects. Requires projectIds. Defaults to false. Instance and user-scoped Preferences require explicit preferenceIds. All packages require format 1 support on the destination.',
+			'Include Preferences from the selected projects. Requires `projectIds`. Use `preferenceIds` for instance and personal Preferences.',
 	},
 	skillIds: {
 		description:
-			'Project or instance Skill IDs to export at their latest saved version. No Agent is required.',
+			'Project or instance Skill IDs to export. Each Skill uses its latest saved version.',
 	},
 	includeSkills: {
 		description:
-			'Include all Skills owned by the selected projects. Requires projectIds and Skill read access.',
-	},
-	includeSkillAvailability: {
-		description:
-			'Preview. Only instances with the preview turned on accept this option. It writes each exported Skill with its n8n Assistant and MCP client availability, without changing the package format. Defaults to false.',
-		example: true,
+			'Include all Skills in the selected projects. Requires `projectIds` and read access to the Skills.',
 	},
 	agentIds: {
-		description: 'IDs of the agents to include. Requires the agents module.',
+		description: 'Agent IDs to export. Requires the Agents module.',
 		example: ['uT9LdQx7rK2MvB4f'],
 	},
 	workflowIds: {
-		description: 'IDs of the workflows to include in the exported package.',
+		description: 'Workflow IDs to export.',
 		example: ['2tUt1wbLX592XDdX'],
 	},
 	folderIds: {
-		description:
-			'IDs of the folders to include in the exported package. Each folder is exported with its nested folders.',
+		description: 'Folder IDs to export, including all subfolders.',
 		example: ['9xKp2mNqRzAbCdEf'],
 	},
 	projectIds: {
 		description:
-			'IDs of the projects to include in the exported package. Includes their agents when the agents module is enabled.',
+			'Project IDs to export. Projects include their Agents when the Agents module is on.',
 		example: ['Ox8O54VQrmBrb4qL'],
 	},
 	includeVariableValues: {
 		description:
-			'Whether values of variables referenced by the exported entities are bundled into the package. When `false`, variables still travel as name/type files and are listed in the package requirements, but no values travel with the package.',
+			'Include the values of referenced variables. Set to `false` to export only their names and types.',
 	},
 	includeTags: {
-		description:
-			'Whether tags assigned to the exported workflows are bundled into the package. When `false`, no tag files, tag references, or tag requirements travel with the package.',
+		description: 'Include workflow tags.',
 	},
 	dependencyPolicy: {
 		description:
-			'Policy for workflow and agent dependencies outside the selected package contents. Includes static workflow references and disabled agent references. `fail` aborts when a required workflow or agent is absent from the package. `include-in-package` adds accessible dependencies recursively. `reference-only` records external requirements without including those definitions. The same policy applies to workflows and agents.',
+			'If a required workflow or Agent is missing, `fail` stops the export. `include-in-package` adds all dependencies you can access, including their dependencies. `reference-only` lists them as requirements without exporting them. This includes static workflow references and disabled Agent references.',
 		example: 'fail' as const,
 	},
 	versionPolicy: {
 		description:
-			'Which version of each workflow and agent travels in the package. `latest` exports the current draft. `published-strict` requires a published version. `prefer-published` uses the published version when available and the draft otherwise. `ignore-unpublished` skips unpublished selections. Dependencies that cannot be included cause the export to fail only when `dependencyPolicy` is `fail` or `include-in-package`. With `reference-only`, the export records them as external requirements. The selected version supplies the definition and its references. Workflow names, settings, and tags always use their current values. Agent IDs, names, and MCP availability always use their current values. Selected Skills use the latest saved version, even under `published-strict`. By default, Agent references follow the latest Skill version. The package includes Skill pins and their exact snapshots only when the Agent Skill promotions preview is enabled.',
+			'`latest` exports drafts. `published-strict` requires published versions. `prefer-published` uses drafts only when no published version exists. `ignore-unpublished` skips unpublished workflows and Agents.\n\n' +
+			'The version determines which dependencies to export. Workflow names, settings, and tags always use their current values, as do Agent names and MCP availability.\n\n' +
+			'Skills selected with `skillIds` or `includeSkills` use their latest saved versions. When the export uses a published Agent version, it keeps the Skill versions recorded at publication. Draft Agents follow the latest saved Skill versions unless the Agent and Skill Promotions preview is on.',
 		example: 'latest' as const,
 	},
 	credentialExportPolicy: {
 		description:
-			'Which credential data travels in the package. `expression-values-only` (the default) includes credential fields whose value is an n8n expression (for example `={{ $secrets.apiKey }}`). A literal value travels only when it decides whether another credential field shows and an exported expression sits in that field. Packages that use it stay readable by older n8n versions. `expressions-and-settings` also includes settings: the values of toggle, dropdown, multi-select and number fields that the credential type declares, that are not password fields, and that hold a valid value for the field. The allowed domains list travels together with its mode. Secrets and other text stay out of the package, and the file lists the names of those fields in `omittedFields`, never their values. Older n8n versions cannot read files with `omittedFields`. `no-values` keeps credential data out of the package entirely, so each credential file carries only its id, name, type and description. The file of a credential that you cannot update carries no values, as with `no-values`.',
+			"`expression-values-only` exports expressions and any values needed to show those fields. Older versions of n8n can read this credential file structure. `expressions-and-settings` also exports switches, dropdowns, multiple selections, numbers, and allowed domain settings. It excludes secrets and lists omitted fields in `omittedFields`, which older versions of n8n can't read.\n\n" +
+			"`no-values` exports only the credential ID, name, type, and description. This also applies to credentials you can't update.",
 		example: 'expression-values-only' as const,
 	},
 	includeArchived: {
 		description:
-			'Whether folder exports include archived workflows and project exports include archived workflows and agents. When `false` (default) they are left out. When `true` they travel with `isArchived: true` and are archived on import. Workflows listed in `workflowIds` and agents listed in `agentIds` always export, also when archived.',
+			'Include archived workflows in folders and archived workflows and Agents in projects. They stay archived on import. n8n always exports items you select by ID.',
 		example: false,
 	},
 } satisfies Record<string, ZodOpenAPIMetadata>;

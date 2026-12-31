@@ -90,6 +90,8 @@ export interface GymLimits {
 	maxLinearTitleBytes: number;
 	/** UTF-8 bytes of the description of a Linear issue. */
 	maxLinearDescriptionBytes: number;
+	/** UTF-8 bytes of the body of a Linear comment. */
+	maxLinearCommentBodyBytes: number;
 }
 
 const MIB = 1_048_576;
@@ -97,8 +99,7 @@ const MIB = 1_048_576;
 /**
  * The reference Gym shares a pool of 131,072 blocks of 256 bytes (32 MiB) between its tenants. This
  * Gym has the same total, and gives each tenant a quarter of it, so one full tenant does not
- * stop the others. The JSON depth and the text sizes are the ones of the reference Gym
- *, so the two Gyms answer the same request in the same way.
+ * stop the others. Linear descriptions and comments can be longer than in the reference Gym.
  */
 export const DEFAULT_LIMITS: Readonly<GymLimits> = Object.freeze({
 	maxRecordsPerTenant: 65_536,
@@ -109,5 +110,6 @@ export const DEFAULT_LIMITS: Readonly<GymLimits> = Object.freeze({
 	maxJsonDepth: 32,
 	maxSlackMessageBytes: 8_192,
 	maxLinearTitleBytes: 512,
-	maxLinearDescriptionBytes: 1_024,
+	maxLinearDescriptionBytes: 16_384,
+	maxLinearCommentBodyBytes: 16_384,
 });

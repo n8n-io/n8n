@@ -15,6 +15,8 @@ export const WebSocketState = {
 	CLOSED: 3,
 } as const;
 
+const STABLE_CONNECTION_MS = 5_000;
+
 export type WebSocketStateType = 0 | 1 | 2 | 3;
 
 /**
@@ -24,6 +26,7 @@ export type WebSocketStateType = 0 | 1 | 2 | 3;
 export const useWebSocketClient = <T>(options: UseWebSocketClientOptions<T>) => {
 	const isConnected = ref(false);
 	const socket = ref<WebSocket | null>(null);
+	let stableConnectionTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/**
 	 * Heartbeat timer to keep the connection alive. This is an additional
@@ -41,7 +44,10 @@ export const useWebSocketClient = <T>(options: UseWebSocketClientOptions<T>) => 
 		socket.value?.removeEventListener('open', onConnected);
 		isConnected.value = true;
 		startHeartbeat();
-		reconnectTimer.resetConnectionAttempts();
+		stableConnectionTimer = setTimeout(
+			reconnectTimer.resetConnectionAttempts,
+			STABLE_CONNECTION_MS,
+		);
 	};
 
 	const onConnectionLost = (event: CloseEvent) => {
@@ -61,6 +67,7 @@ export const useWebSocketClient = <T>(options: UseWebSocketClientOptions<T>) => 
 	const disconnect = () => {
 		if (socket.value) {
 			stopHeartbeat();
+			clearTimeout(stableConnectionTimer);
 			reconnectTimer.stopReconnectTimer();
 			socket.value.removeEventListener('message', onMessage);
 			socket.value.removeEventListener('error', onError);

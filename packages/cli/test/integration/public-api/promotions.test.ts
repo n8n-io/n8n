@@ -61,7 +61,6 @@ import { setupTestServer } from '@test-integration/utils';
 
 describe('Promotions in Public API', () => {
 	const testServer = setupTestServer({
-		reuseServer: true,
 		endpointGroups: ['publicApi', 'apiKeys'],
 		enabledFeatures: ['feat:promotions'],
 		modules: ['promotions'],

@@ -105,9 +105,13 @@ function buildSingleAlwaysAllowKey(
 	confirmationWorkflowId?: string,
 ): string | null {
 	const toolName = resolveBuilderToolName(rawToolName);
-	// Going live is always the user's decision, so publishing an agent asks every time and
-	// never offers a grant that would approve the next card on its own (TRUST-1197).
-	if (toolName === AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT) return null;
+	// Each publish and each new live test needs its own decision.
+	if (
+		toolName === AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT ||
+		toolName === AGENT_BUILDER_TOOL_NAMES.CALL_AGENT
+	) {
+		return null;
+	}
 	// Binding a resource to an app grants "always allow" per app, resource and permissions.
 	if (toolName === SHARED_BUILDER_TOOL_NAMES.BIND_APP_RESOURCE) {
 		const binding = appBindingSchema.safeParse(args.binding);

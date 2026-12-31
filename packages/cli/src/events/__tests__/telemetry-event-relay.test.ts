@@ -1215,8 +1215,8 @@ describe('TelemetryEventRelay', () => {
 		});
 
 		describe('acting_as', () => {
-			const instanceAdmin = mock<User>({ role: GLOBAL_OWNER_ROLE });
-			const projectAdmin = mock<User>({ role: GLOBAL_MEMBER_ROLE });
+			const instanceAdmin = Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE });
+			const projectAdmin = Object.assign(mock<User>(), { role: GLOBAL_MEMBER_ROLE });
 
 			it.each([
 				['an instance admin', 'instance_admin', instanceAdmin],
@@ -1238,7 +1238,7 @@ describe('TelemetryEventRelay', () => {
 			);
 
 			it('should check the manage scope of the kind of the policy', async () => {
-				const nodePolicyAdmin = mock<User>({
+				const nodePolicyAdmin = Object.assign(mock<User>(), {
 					role: {
 						...GLOBAL_MEMBER_ROLE,
 						scopes: GLOBAL_OWNER_ROLE.scopes.filter(({ slug }) => slug === 'nodeTypePolicy:manage'),

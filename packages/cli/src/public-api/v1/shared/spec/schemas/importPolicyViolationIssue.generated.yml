@@ -6,7 +6,7 @@ properties:
       - policy-violation
   sourceWorkflowId:
     type: string
-    description: Workflow id as it appears in the package.
+    description: Workflow ID in the package.
   name:
     type: string
   violations:
@@ -57,4 +57,4 @@ required:
   - sourceWorkflowId
   - name
   - violations
-description: 'A workflow the content-import policy refused. Takes down the whole package rather than skipping the workflow: the import rewrites cross-workflow references to the ids each workflow would get, so dropping one leaves the workflows that call it pointing at a row nothing ever wrote.'
+description: A policy blocks this workflow. The entire import stops because other workflows can refer to it.

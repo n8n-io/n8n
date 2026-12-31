@@ -9,7 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	Workspace,
 } from '@n8n/agents';
-import type { GuardrailCheckFailure, ToolCallSimulation } from '@n8n/api-types';
+import type { AgentSseEvent, GuardrailCheckFailure, ToolCallSimulation } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OperationContext } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
@@ -27,6 +27,7 @@ import { AgentTurnTimeoutError } from '../agent-turn-timeout.error';
 import { SESSION_STOPPED_REASON } from '../agent-session-stop-reason';
 import type { ExecutionRecorder } from '../execution-recorder';
 import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
+import { emitChunkEvents } from '../agent-sse-stream';
 import type { AgentExecutionStreamChunk } from '../types/agent-steering';
 import type { AgentTurnFinalizeOutcome } from '../types/agent-turn-outcome';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
@@ -96,6 +97,7 @@ describe('onBeforeFinalize', () => {
 	async function runTurn(
 		chunks: StreamChunk[],
 		options: {
+			chatSurface?: AgentChatSurface;
 			abortController?: AbortController;
 			onBeforeFinalize?: (outcome: AgentTurnFinalizeOutcome) => Promise<void>;
 			onRecorderCreated?: (recorder: ExecutionRecorder) => void;
@@ -112,6 +114,10 @@ describe('onBeforeFinalize', () => {
 		executions.finalizeExecution.mockResolvedValue('exec-1');
 		executions.getAbortSignal.mockReturnValue(new AbortController().signal);
 		const chatExecutions = mock<AgentChatExecutionService>();
+		chatExecutions.withTurnLock.mockImplementation(
+			async (_threadId, action) => await action(new AbortController().signal),
+		);
+		chatExecutions.settle.mockImplementation(async (_executionId, finalize) => await finalize());
 		const sandboxFiles = mock<AgentSandboxFilesService>();
 		const service = new AgentTurnExecutionService(
 			mock<Logger>(),
@@ -136,7 +142,12 @@ describe('onBeforeFinalize', () => {
 			type: 'start',
 			input: 'hello',
 			options: { abortSignal: abortController.signal },
-			recording: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
+			recording: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'thread-1',
+				access: { accessScope: 'user', ownerId: 'user-1' },
+			},
 		} as unknown as AgentTurnRequest;
 		const onBeforeFinalize = vi.fn(options.onBeforeFinalize ?? (async () => {}));
 		const outputChunks: AgentExecutionStreamChunk[] = [];
@@ -148,6 +159,7 @@ describe('onBeforeFinalize', () => {
 				mcpServerAttributions: new Map(),
 				context: { projectId: 'project-1', agentId: 'agent-1', threadId: 'thread-1' },
 				...(options.fileResourceId ? { fileResourceId: options.fileResourceId } : {}),
+				chatSurface: options.chatSurface,
 				onBeforeFinalize,
 				onRecorderCreated: options.onRecorderCreated,
 				...(options.getToolSimulation ? { getToolSimulation: options.getToolSimulation } : {}),
@@ -161,6 +173,62 @@ describe('onBeforeFinalize', () => {
 		else await collect();
 		return { onBeforeFinalize, executions, chatExecutions, sandboxFiles, chunks: outputChunks };
 	}
+
+	function skillUpdate(change: 'updated' | 'restored'): StreamChunk {
+		return {
+			type: 'message',
+			message: {
+				type: 'custom',
+				data: {
+					type: 'n8n:runtime-skill-update',
+					skillUpdate: {
+						skillId: 'word',
+						name: 'Word',
+						version: 'v2',
+						change,
+						content: 'Return CHEESE.',
+					},
+				},
+			},
+		};
+	}
+
+	it.each([
+		['system', 'updated'],
+		['preview', 'restored'],
+	] as const)(
+		'keeps %s skill notices for %s out of preview activity',
+		async (chatSurface, change) => {
+			const { chunks, executions } = await runTurn(
+				[skillUpdate(change), { type: 'finish', finishReason: 'stop' }],
+				{ chatSurface },
+			);
+			expect(chunks.map((chunk) => chunk.type)).not.toContain('host-event');
+			expect(executions.finalizeExecution.mock.calls[0][1].record.timeline).toEqual([]);
+		},
+	);
+
+	it('shows the refreshed skill before the preview reply in the stream and history', async () => {
+		const { chunks, executions } = await runTurn(
+			[
+				skillUpdate('updated'),
+				{ type: 'text-delta', id: 't-1', delta: 'CHEESE' },
+				{ type: 'finish', finishReason: 'stop' },
+			],
+			{ chatSurface: 'preview' },
+		);
+
+		const events: AgentSseEvent[] = [];
+		for (const chunk of chunks) emitChunkEvents(chunk, (event) => events.push(event));
+		const hint = { type: 'host-event', name: 'skill-updated', key: 'word', payload: 'Word' };
+		expect(events).toEqual([
+			hint,
+			{ type: 'text-delta', id: 't-1', delta: 'CHEESE' },
+			{ type: 'finish', finishReason: 'stop' },
+		]);
+		const { record } = executions.finalizeExecution.mock.calls[0][1];
+		expect(record.timeline).toMatchObject([hint, { type: 'text', content: 'CHEESE' }]);
+	});
 
 	it('records how each tool call ran in a test run on the timeline', async () => {
 		const simulation: ToolCallSimulation = {

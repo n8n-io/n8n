@@ -9,6 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	StreamChunk,
 } from '@n8n/agents';
+import { isRuntimeSkillUpdate } from '@n8n/agents';
 import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import {
 	GUARDRAIL_CHECK_FAILED_EVENT,
@@ -396,6 +397,25 @@ export class AgentTurnExecutionService {
 			for (const payload of config.takeGuardrailCheckFailures?.() ?? []) {
 				recorder.recordHostEvent(GUARDRAIL_CHECK_FAILED_EVENT, payload);
 				yield { type: 'host-event', name: GUARDRAIL_CHECK_FAILED_EVENT, payload };
+			}
+
+			if (
+				config.chatSurface === 'preview' &&
+				chunk.type === 'message' &&
+				isRuntimeSkillUpdate(chunk.message)
+			) {
+				// Keep skill instructions in model memory. The chat only needs the name.
+				const { change, skillId, name } = chunk.message.data.skillUpdate;
+				if (change === 'updated' && name) {
+					const recorded = recorder.recordHostEvent('skill-updated', name, skillId);
+					yield {
+						type: 'host-event',
+						name: 'skill-updated',
+						key: skillId,
+						payload: recorded.payload,
+					};
+				}
+				continue;
 			}
 
 			// The runtime reports an abort mid-stream as a plain abort error chunk. When
