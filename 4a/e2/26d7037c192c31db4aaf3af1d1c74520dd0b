@@ -1,0 +1,52 @@
+packages/nodes-base/nodes/Kafka/v2/KafkaTriggerV2Description.ts
+  s_4c8ab4c984960e::t_bc0534bd7d4c47 5,8-10,12-14,16-20,22-24,26-30,106-107,109-114,235,321
+  s_4c8ab4c984960e::t_092d678f4f2012 11,15,21,25,234,320
+  s_4c8ab4c984960e::t_00e2ba742197f8 36
+  s_4c8ab4c984960e::t_085fea34569653 108
+packages/nodes-base/nodes/Kafka/test/v2/KafkaTriggerV2.node.description.test.ts
+  s_4c8ab4c984960e::t_3a80bf95dcf1ec 114-127
+  s_4c8ab4c984960e::t_b926adc416476d 58,62-79,113,128-140
+  s_4c8ab4c984960e::t_e4f28e45dded14 4
+packages/nodes-base/nodes/Kafka/test/v2/KafkaTriggerV2.node.test.ts
+  s_4c8ab4c984960e::t_391466e0087067 1184,1186-1187,1195-1206
+  s_4c8ab4c984960e::t_b926adc416476d 77,82,542,737,766,903,995,1034,1087,1118-1183,1185,1188-1194,1207-1254
+  s_4c8ab4c984960e::t_3a80bf95dcf1ec 478-479,486
+  s_4c8ab4c984960e::t_0b2851fe2f9017 1255-1256
+packages/nodes-base/nodes/Kafka/test/v2/consumer/DataEmitter.test.ts
+  s_4c8ab4c984960e::t_b926adc416476d 11,73-140
+  s_4c8ab4c984960e::t_6e9c772ecfa211 1,141
+packages/nodes-base/nodes/Kafka/KafkaTrigger.node.ts
+  s_4c8ab4c984960e::t_00e2ba742197f8 24
+packages/nodes-base/nodes/Kafka/v2/consumer/DataEmitter.ts
+  s_4c8ab4c984960e::t_00e2ba742197f8 40
+  s_4c8ab4c984960e::t_bc0534bd7d4c47 39,71-73,93,106-108,110-114,117-121,135-148,150-152,154,159
+  s_4c8ab4c984960e::t_54c540105c4130 85-89,109,115-116,134,149,153
+packages/nodes-base/nodes/Kafka/test/v2/kafka.integration.test.ts
+  s_4c8ab4c984960e::t_391466e0087067 514
+  s_4c8ab4c984960e::t_b926adc416476d 34,509-513,515-613
+  s_4c8ab4c984960e::t_3a80bf95dcf1ec 79,82
+packages/nodes-base/nodes/Kafka/v2/TriggerSettings.ts
+  s_4c8ab4c984960e::t_391466e0087067 53-54,149,151-159,169,203,385,392,399
+  s_4c8ab4c984960e::t_bc0534bd7d4c47 48-49,55,167
+  s_4c8ab4c984960e::t_44eca685b765ea 148
+  s_4c8ab4c984960e::t_54c540105c4130 147,168
+  s_4c8ab4c984960e::t_962097dc280173 150
+packages/nodes-base/nodes/Kafka/test/KafkaTrigger.node.test.ts
+  s_4c8ab4c984960e::t_b926adc416476d 2537,2539,2548-2550
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ae226d7037c192c31db4aaf3af1d1c74520dd0b",
+  "prompts": {},
+  "sessions": {
+    "s_4c8ab4c984960e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b90a364c-de40-4969-b3a5-be8c0c339fa0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
