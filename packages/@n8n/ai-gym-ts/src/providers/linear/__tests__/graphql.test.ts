@@ -319,6 +319,34 @@ describe('Linear GraphQL API', () => {
 		},
 	);
 
+	it('counts the decoded bytes of an inline block string on create', async () => {
+		const text = 'é'.repeat(8189);
+		const created = await gql(
+			`mutation { issueCreate(input: {
+				description: """\r\n  ${text}\r\n    \\"""\r\n  """
+				title: "Discuss", teamId: "${await teamId()}"
+			}) { success } }`,
+		);
+
+		expect(bodyOf(created).data?.issueCreate.success).toBe(true);
+		const read = await gql('{ issue(id: "ENG-1") { description } }');
+		expect(bodyOf(read).data?.issue.description).toBe(`${text}\n  """`);
+	});
+
+	it('rejects an oversized block string without replacing the saved description', async () => {
+		await gql(CREATE, { teamId: await teamId(), title: 'Discuss', description: 'Original' });
+		const updated = await gql(
+			`mutation { issueUpdate(id: "ENG-1", input: { description: """${'x'.repeat(16_385)}""" }) { success } }`,
+		);
+
+		expect(bodyOf(updated).errors?.[0]).toMatchObject({
+			message: 'description is too long (16384 bytes at most)',
+			extensions: { code: 'BAD_USER_INPUT' },
+		});
+		const read = await gql('{ issue(id: "ENG-1") { description } }');
+		expect(bodyOf(read).data?.issue.description).toBe('Original');
+	});
+
 	it('saves an inline comment at the byte limit and rejects one extra byte', async () => {
 		await gql(CREATE, { teamId: await teamId(), title: 'Discuss' });
 		const body = 'é'.repeat(8192);
