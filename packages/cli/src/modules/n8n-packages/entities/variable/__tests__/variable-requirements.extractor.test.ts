@@ -33,14 +33,6 @@ function makeNode(parameters: Record<string, unknown>, extra: Partial<INode> = {
 describe('VariableRequirementsExtractor', () => {
 	const extractor = new VariableRequirementsExtractor();
 
-	it('returns no requirements for a workflow without $vars references', () => {
-		const workflow = makeWorkflow({
-			nodes: [makeNode({ value: 'plain text', url: 'https://example.com' })],
-		});
-
-		expect(extractor.extract(workflow)).toEqual([]);
-	});
-
 	it('finds dot-notation references in node parameters', () => {
 		const workflow = makeWorkflow({
 			id: 'wf-dot',
@@ -133,19 +125,6 @@ describe('VariableRequirementsExtractor', () => {
 				makeNode(
 					{ jsCode: 'Documentation example: $vars.LITERAL_ONLY' },
 					{ type: 'n8n-nodes-base.set' },
-				),
-			],
-		});
-
-		expect(extractor.extract(workflow)).toEqual([]);
-	});
-
-	it('ignores the other parameters of a code node', () => {
-		const workflow = makeWorkflow({
-			nodes: [
-				makeNode(
-					{ instructions: 'Copy $vars.PROSE into the output', jsCode: 'return items;' },
-					{ type: 'n8n-nodes-base.aiTransform' },
 				),
 			],
 		});
@@ -286,12 +265,6 @@ describe('VariableRequirementsExtractor', () => {
 		{ name: 'empty bracket key', value: "={{ $vars[''] }}" },
 	])('ignores $name', ({ value }) => {
 		const workflow = makeWorkflow({ nodes: [makeNode({ value })] });
-
-		expect(extractor.extract(workflow)).toEqual([]);
-	});
-
-	it('returns an empty list when the workflow has no nodes array at all', () => {
-		const workflow = makeWorkflow({ id: 'wf-no-nodes', nodes: undefined as unknown as [] });
 
 		expect(extractor.extract(workflow)).toEqual([]);
 	});

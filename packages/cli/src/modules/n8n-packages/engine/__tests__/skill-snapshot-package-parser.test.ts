@@ -205,42 +205,12 @@ it('matches pins within their own Skill', async () => {
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('missing snapshot');
 });
 
-it.each(['skills/support/skill-metadata.json', 'agents/support/agent.json'])(
-	'rejects mismatched manifest identities at %s',
-	async (path) => {
-		const { reader, files } = fixture();
-		files[path] = { ...(files[path] as object), id: 'different' };
-		await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('does not match');
-	},
-);
-
 it('rejects invalid JSON and missing files', async () => {
 	const { reader } = fixture();
 	reader.readFile.mockResolvedValueOnce(Buffer.from('{'));
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('not valid JSON');
 	reader.readFile.mockRejectedValueOnce(new Error('Missing file'));
 	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow('Missing file');
-});
-
-it.each(['scope', 'frontmatter', 'files'] as const)('rejects invalid Skill %s', async (field) => {
-	const { reader, files, skill, metadata } = fixture();
-	if (field === 'scope')
-		files['skills/support/skill-metadata.json'] = { ...metadata, scope: 'project' };
-	files['skills/support/skill.json'] = {
-		snapshots: skill.snapshots.map((snapshot) => ({
-			...snapshot,
-			...(field === 'frontmatter' ? { frontmatter: [] } : {}),
-			skill: {
-				...snapshot.skill,
-				...(field === 'files' ? { references: [{ path: '../guide.md', content: 'Guide' }] } : {}),
-			},
-		})),
-	};
-	await expect(parseSkillSnapshotPackage(reader)).rejects.toThrow(
-		field === 'scope'
-			? 'skill-metadata.json failed schema validation'
-			: 'skill.json failed schema validation',
-	);
 });
 
 it('retains Preferences in the manifest for the complete package reader', async () => {

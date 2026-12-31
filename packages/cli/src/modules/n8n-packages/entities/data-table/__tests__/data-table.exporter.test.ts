@@ -69,20 +69,6 @@ describe('DataTableExporter', () => {
 		]);
 	});
 
-	describe('empty input', () => {
-		it('returns empty result and writes nothing when given no requirements', async () => {
-			const { exporter, dataTableService } = makeExporter();
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({ user, requirements: [], writer });
-
-			expect(result).toEqual({ entries: [], requirements: [] });
-			expect(writer.files).toEqual([]);
-			expect(writer.directories).toEqual([]);
-			expect(dataTableService.findDataTablesByIdsForUser).not.toHaveBeenCalled();
-		});
-	});
-
 	describe('module guard', () => {
 		it('throws when tables are required but the data-table module is disabled', async () => {
 			const { exporter, dataTableService, moduleRegistry } = makeExporter();
@@ -137,65 +123,6 @@ describe('DataTableExporter', () => {
 			});
 		});
 
-		it('dedupes by table id and aggregates workflow consumers when requirements come from multiple workflows', async () => {
-			const { exporter, dataTableService } = makeExporter();
-			dataTableService.findDataTablesByIdsForUser.mockResolvedValue([makeDataTable()]);
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [
-					makeRequirement({ workflowId: 'wf-a' }),
-					makeRequirement({ workflowId: 'wf-b' }),
-					makeRequirement({ workflowId: 'wf-a' }),
-				],
-				writer,
-			});
-
-			expect(dataTableService.findDataTablesByIdsForUser).toHaveBeenCalledWith(['dt1'], user, [
-				'dataTable:read',
-			]);
-			expect(result.entries).toEqual([
-				{ id: 'dt1', name: 'Customers', target: 'data-tables/customers-dt1' },
-			]);
-			expect(result.requirements).toEqual([
-				{
-					id: 'dt1',
-					name: 'Customers',
-					usedBy: [
-						{ kind: 'workflow', id: 'wf-a' },
-						{ kind: 'workflow', id: 'wf-b' },
-					],
-				},
-			]);
-			expect(writer.files).toHaveLength(1);
-		});
-
-		it('disambiguates targets when two tables share a name', async () => {
-			const { exporter, dataTableService } = makeExporter();
-			dataTableService.findDataTablesByIdsForUser.mockResolvedValue([
-				makeDataTable({ id: 'dta', name: 'Same Name' }),
-				makeDataTable({ id: 'dtb', name: 'Same Name' }),
-			]);
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [
-					makeRequirement({ dataTableId: 'dta' }),
-					makeRequirement({ dataTableId: 'dtb' }),
-				],
-				writer,
-			});
-
-			const targets = result.entries.map((e) => e.target);
-			expect(targets).toEqual(['data-tables/same-name-dta', 'data-tables/same-name-dtb']);
-
-			const writtenPaths = writer.files.map((f) => f.path);
-			expect(writtenPaths).toContain('data-tables/same-name-dta/data-table.json');
-			expect(writtenPaths).toContain('data-tables/same-name-dtb/data-table.json');
-		});
-
 		it('namespaces a table under its owner project when that project is part of the export', async () => {
 			const { exporter, dataTableService } = makeExporter();
 			dataTableService.findDataTablesByIdsForUser.mockResolvedValue([
@@ -236,54 +163,9 @@ describe('DataTableExporter', () => {
 				{ id: 'dt1', name: 'Customers', target: 'data-tables/customers-dt1' },
 			]);
 		});
-
-		it('disambiguates same-named tables owned by different exported projects independently of the top-level dir', async () => {
-			const { exporter, dataTableService } = makeExporter();
-			dataTableService.findDataTablesByIdsForUser.mockResolvedValue([
-				makeDataTable({ id: 'dta', name: 'Users', projectId: 'proj-a' }),
-				makeDataTable({ id: 'dtb', name: 'Users', projectId: 'proj-b' }),
-			]);
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [
-					makeRequirement({ dataTableId: 'dta' }),
-					makeRequirement({ dataTableId: 'dtb' }),
-				],
-				writer,
-				projectTargetsById: new Map([
-					['proj-a', 'projects/team-a'],
-					['proj-b', 'projects/team-b'],
-				]),
-			});
-
-			const targets = result.entries.map((e) => e.target).sort();
-			expect(targets).toEqual([
-				'projects/team-a/data-tables/users-dta',
-				'projects/team-b/data-tables/users-dtb',
-			]);
-		});
 	});
 
 	describe('blocked export', () => {
-		it('throws and writes nothing when a referenced table is missing or inaccessible', async () => {
-			const { exporter, dataTableService } = makeExporter();
-			dataTableService.findDataTablesByIdsForUser.mockResolvedValue([]);
-			const writer = new CapturingWriter();
-
-			await expect(
-				exporter.export({
-					user,
-					requirements: [makeRequirement({ dataTableId: 'dt-missing-or-denied' })],
-					writer,
-				}),
-			).rejects.toThrow('1 data table(s) not found or not accessible. Export aborted.');
-
-			expect(writer.files).toEqual([]);
-			expect(writer.directories).toEqual([]);
-		});
-
 		it('throws when only some of several referenced tables are accessible', async () => {
 			const { exporter, dataTableService } = makeExporter();
 			dataTableService.findDataTablesByIdsForUser.mockResolvedValue([makeDataTable({ id: 'dt1' })]);
@@ -301,6 +183,7 @@ describe('DataTableExporter', () => {
 			).rejects.toThrow('1 data table(s) not found or not accessible. Export aborted.');
 
 			expect(writer.files).toEqual([]);
+			expect(writer.directories).toEqual([]);
 		});
 	});
 

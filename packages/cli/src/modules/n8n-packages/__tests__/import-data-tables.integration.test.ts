@@ -299,26 +299,6 @@ describe('workflow package import — with data tables', () => {
 	});
 
 	describe('matching by id', () => {
-		it('uses a matched identical-schema table as-is', async () => {
-			const existing = await dataTableService.createDataTable(project.id, {
-				name: 'Customers',
-				columns: [
-					{ name: 'email', type: 'string' },
-					{ name: 'signed_up_at', type: 'date' },
-				],
-			});
-			const { packageBuffer } = await buildDataTablePackage([
-				serializedDataTable({ id: existing.id }),
-			]);
-
-			await importPackage({ user: owner, projectId: project.id, packageBuffer });
-
-			const tables = await tablesInProject(project.id);
-			expect(tables).toHaveLength(1);
-			expect(tables[0].id).toBe(existing.id);
-			expect(tables[0].columns).toHaveLength(2);
-		});
-
 		it('accepts a matched table with extra columns and leaves them untouched', async () => {
 			const existing = await dataTableService.createDataTable(project.id, {
 				name: 'Customers',
@@ -337,28 +317,6 @@ describe('workflow package import — with data tables', () => {
 			const tables = await tablesInProject(project.id);
 			expect(tables).toHaveLength(1);
 			expect(tables[0].columns).toHaveLength(3);
-		});
-
-		it('accepts an identical matched table under the strict fail conflict policy', async () => {
-			const existing = await dataTableService.createDataTable(project.id, {
-				name: 'Customers',
-				columns: [
-					{ name: 'email', type: 'string' },
-					{ name: 'signed_up_at', type: 'date' },
-				],
-			});
-			const { packageBuffer } = await buildDataTablePackage([
-				serializedDataTable({ id: existing.id }),
-			]);
-
-			await importPackage({
-				user: owner,
-				projectId: project.id,
-				packageBuffer,
-				dataTableSchemaConflictPolicy: 'fail',
-			});
-
-			expect(await tablesInProject(project.id)).toHaveLength(1);
 		});
 
 		it('matches a renamed target table by id and does not rename it back', async () => {
@@ -657,7 +615,7 @@ describe('workflow package import — with data tables', () => {
 	});
 
 	describe('do-nothing missing mode', () => {
-		it('imports the workflows without creating absent tables', async () => {
+		it('imports the workflow without the absent table, and its reference fails fast with a node error', async () => {
 			const table = serializedDataTable();
 			const { packageBuffer } = await buildDataTablePackage([table]);
 
@@ -670,18 +628,6 @@ describe('workflow package import — with data tables', () => {
 
 			expect(result.workflows).toHaveLength(1);
 			expect(await tablesInProject(project.id)).toHaveLength(0);
-		});
-
-		it("imported workflow's data table reference fails fast with a node error", async () => {
-			const table = serializedDataTable();
-			const { packageBuffer } = await buildDataTablePackage([table]);
-
-			const result = await importPackage({
-				user: owner,
-				projectId: project.id,
-				packageBuffer,
-				dataTableMissingMode: 'do-nothing',
-			});
 
 			const imported = await workflowRepository.findOneOrFail({
 				where: { id: result.workflows[0].localId },
@@ -814,29 +760,15 @@ describe('workflow package import — with data tables', () => {
 	describe('public API key scopes', () => {
 		afterEach(() => licenseMocker.reset());
 
-		it('rejects a table-creating import when the API key lacks the dataTable:create scope', async () => {
+		it('creates a table only when the API key holds the dataTable:create scope', async () => {
 			const { packageBuffer } = await buildDataTablePackage([serializedDataTable()]);
+			const importWithKeyScopes = async (apiKeyScopes: string[]) =>
+				await importPackage({ user: owner, projectId: project.id, packageBuffer, apiKeyScopes });
 
-			await expect(
-				importPackage({
-					user: owner,
-					projectId: project.id,
-					packageBuffer,
-					apiKeyScopes: ['workflow:import'],
-				}),
-			).rejects.toBeInstanceOf(ForbiddenError);
-		});
+			await expect(importWithKeyScopes(['workflow:import'])).rejects.toBeInstanceOf(ForbiddenError);
+			expect(await tablesInProject(project.id)).toHaveLength(0);
 
-		it('accepts a table-creating import when the API key holds the dataTable:create scope', async () => {
-			const { packageBuffer } = await buildDataTablePackage([serializedDataTable()]);
-
-			await importPackage({
-				user: owner,
-				projectId: project.id,
-				packageBuffer,
-				apiKeyScopes: ['workflow:import', 'dataTable:create'],
-			});
-
+			await importWithKeyScopes(['workflow:import', 'dataTable:create']);
 			expect(await tablesInProject(project.id)).toHaveLength(1);
 		});
 

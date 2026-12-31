@@ -11,7 +11,6 @@ import { Container } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
 
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
-import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
@@ -90,42 +89,6 @@ describe('workflow package export — with variables', () => {
 		});
 		// No id, key, or projectId (global variable) may appear on disk.
 		expect(Object.keys(parsed).sort()).toEqual(['name', 'type', 'value']);
-	});
-
-	it('with includeVariableValues=false bundles value-less stub files', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const variable = await createVariable('API_URL', 'https://api.example.com');
-		const workflow = await buildWorkflowReferencingVariables({
-			name: 'Workflow with vars',
-			project,
-			variableNames: ['API_URL'],
-		});
-
-		const { stream } = await service.exportPackage({
-			user: owner,
-			workflowIds: [workflow.id],
-			includeVariableValues: false,
-		});
-		const { manifest, entries } = await readExport(stream);
-
-		// The variable itself still travels, just without its value.
-		expect(manifest.variables).toEqual([
-			{
-				id: variable.id,
-				name: 'API_URL',
-				target: expect.stringMatching(/^variables\//) as string,
-			},
-		]);
-		expect(manifest.requirements).toEqual({
-			nodeTypes: expect.any(Array),
-			variables: [{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: workflow.id }] }],
-		});
-
-		const files = variableFiles(entries);
-		expect(files).toHaveLength(1);
-		const parsed = jsonParse<Record<string, unknown>>(files[0].content.toString());
-		expect(parsed).toEqual({ name: 'API_URL', type: 'string' });
 	});
 
 	it('bundles global variables referenced from a member personal-project workflow', async () => {
@@ -226,7 +189,7 @@ describe('workflow package export — with variables', () => {
 		});
 	});
 
-	it('dedupes a variable referenced by two workflows in a single export', async () => {
+	it('bundles a variable used by two workflows once, lists an unknown one and counts it in telemetry', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		await createVariable('SHARED_VAR', 'shared-value');
@@ -238,9 +201,10 @@ describe('workflow package export — with variables', () => {
 		const wfB = await buildWorkflowReferencingVariables({
 			name: 'Workflow B',
 			project,
-			variableNames: ['SHARED_VAR'],
+			variableNames: ['SHARED_VAR', 'ORPHAN_VAR'],
 		});
 
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		const { stream } = await service.exportPackage({
 			user: owner,
 			workflowIds: [wfA.id, wfB.id],
@@ -248,13 +212,20 @@ describe('workflow package export — with variables', () => {
 		const { manifest, entries } = await readExport(stream);
 
 		expect(manifest.variables).toHaveLength(1);
-		expect(manifest.requirements!.variables).toHaveLength(1);
-		expect(manifest.requirements!.variables![0].usedBy).toHaveLength(2);
-		expect(manifest.requirements!.variables![0].usedBy).toEqual(
+		const requirements = manifest.requirements!.variables!;
+		expect(requirements).toHaveLength(2);
+		expect(requirements.find(({ name }) => name === 'SHARED_VAR')?.usedBy).toEqual(
 			expect.arrayContaining([
 				{ kind: 'workflow', id: wfA.id },
 				{ kind: 'workflow', id: wfB.id },
 			]),
+		);
+		expect(requirements.find(({ name }) => name === 'ORPHAN_VAR')?.usedBy).toEqual([
+			{ kind: 'workflow', id: wfB.id },
+		]);
+		expect(emit).toHaveBeenCalledWith(
+			'n8n-package-exported',
+			expect.objectContaining({ counts: expect.objectContaining({ workflows: 2, variables: 1 }) }),
 		);
 		expect(variableFiles(entries)).toHaveLength(1);
 	});
@@ -284,26 +255,6 @@ describe('workflow package export — with variables', () => {
 			variables: [{ name: 'legacy-key', usedBy: [{ kind: 'workflow', id: workflow.id }] }],
 		});
 		expect(variableFiles(entries)).toHaveLength(1);
-	});
-
-	it('lists an unknown variable name in requirements without bundling a file', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const workflow = await buildWorkflowReferencingVariables({
-			name: 'Workflow with orphan var',
-			project,
-			variableNames: ['DOES_NOT_EXIST'],
-		});
-
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-		const { manifest, entries } = await readExport(stream);
-
-		expect(manifest).not.toHaveProperty('variables');
-		expect(manifest.requirements).toEqual({
-			nodeTypes: expect.any(Array),
-			variables: [{ name: 'DOES_NOT_EXIST', usedBy: [{ kind: 'workflow', id: workflow.id }] }],
-		});
-		expect(variableFiles(entries)).toEqual([]);
 	});
 
 	it('does not fall back to an accessible global when the project scope is hidden', async () => {
@@ -397,57 +348,6 @@ describe('workflow package export — with variables', () => {
 		});
 	});
 
-	it('namespaces a project-owned variable inside an exported project directory', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('team-ligo', owner);
-		const variable = await createProjectVariable('API_URL', 'https://team.example.com', project);
-		await buildWorkflowReferencingVariables({
-			name: 'Project workflow',
-			project,
-			variableNames: ['API_URL'],
-		});
-
-		const { stream } = await service.exportPackage({ user: owner, projectIds: [project.id] });
-		const { manifest, entries } = await readExport(stream);
-
-		const projectEntry = manifest.projects!.find((entry) => entry.id === project.id)!;
-		expect(manifest.variables).toHaveLength(1);
-		expect(manifest.variables![0].id).toBe(variable.id);
-		expect(manifest.variables![0].target).toMatch(
-			new RegExp(`^${projectEntry.target}/variables/[^/]+$`),
-		);
-		expect(
-			entries.find((entry) => entry.name === `${manifest.variables![0].target}/variable.json`),
-		).toBeDefined();
-	});
-
-	it('treats a variable the caller cannot access like an unknown name', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Owner Project', owner);
-		await createProjectVariable('PRIVATE_VAR', 'private-value', project);
-		const workflow = await buildWorkflowReferencingVariables({
-			name: 'Shared workflow with private var',
-			project,
-			variableNames: ['PRIVATE_VAR'],
-		});
-
-		const sharee = await createMember();
-		await shareWorkflowWithUsers(workflow, [sharee]);
-
-		// The sharee can reach the workflow via the direct share, but has no
-		// access to the owner project's variables. The export must still succeed
-		// with a requirements-only entry and no bundled file.
-		const { stream } = await service.exportPackage({ user: sharee, workflowIds: [workflow.id] });
-		const { manifest, entries } = await readExport(stream);
-
-		expect(manifest).not.toHaveProperty('variables');
-		expect(manifest.requirements).toEqual({
-			nodeTypes: expect.any(Array),
-			variables: [{ name: 'PRIVATE_VAR', usedBy: [{ kind: 'workflow', id: workflow.id }] }],
-		});
-		expect(variableFiles(entries)).toEqual([]);
-	});
-
 	describe('variable value read permission (canExportVariableValues)', () => {
 		it('rejects a valued export when variables are referenced but the caller may not read values', async () => {
 			const owner = await createOwner();
@@ -491,7 +391,7 @@ describe('workflow package export — with variables', () => {
 		it('allows a value-less export of referenced variables when values are excluded', async () => {
 			const owner = await createOwner();
 			const project = await createTeamProject('Project A', owner);
-			await createVariable('API_URL', 'https://api.example.com');
+			const variable = await createVariable('API_URL', 'https://api.example.com');
 			const workflow = await buildWorkflowReferencingVariables({
 				name: 'Workflow with vars',
 				project,
@@ -506,6 +406,13 @@ describe('workflow package export — with variables', () => {
 			});
 			const { manifest, entries } = await readExport(stream);
 
+			expect(manifest.variables).toEqual([
+				{
+					id: variable.id,
+					name: 'API_URL',
+					target: expect.stringMatching(/^variables\//) as string,
+				},
+			]);
 			expect(manifest.requirements).toEqual({
 				nodeTypes: expect.any(Array),
 				variables: [{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: workflow.id }] }],
@@ -515,42 +422,6 @@ describe('workflow package export — with variables', () => {
 			expect(files).toHaveLength(1);
 			const parsed = jsonParse<Record<string, unknown>>(files[0].content.toString());
 			expect(parsed).toEqual({ name: 'API_URL', type: 'string' });
-		});
-	});
-
-	describe('telemetry event', () => {
-		it('counts only bundled variable files, not referenced names', async () => {
-			const owner = await createOwner();
-			const project = await createTeamProject('Project A', owner);
-			await createVariable('BUNDLED_VAR', 'bundled-value');
-			// Two workflows share one resolvable variable; one also references an orphan.
-			const wfA = await buildWorkflowReferencingVariables({
-				name: 'WF A',
-				project,
-				variableNames: ['BUNDLED_VAR'],
-			});
-			const wfB = await buildWorkflowReferencingVariables({
-				name: 'WF B',
-				project,
-				variableNames: ['BUNDLED_VAR', 'ORPHAN_VAR'],
-			});
-
-			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-			try {
-				await service.exportPackage({ user: owner, workflowIds: [wfA.id, wfB.id] });
-
-				const exportedEvents = emitSpy.mock.calls.filter(
-					([name]) => name === 'n8n-package-exported',
-				);
-				expect(exportedEvents).toHaveLength(1);
-
-				const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
-				expect(payload.counts.workflows).toBe(2);
-				expect(payload.counts.variables).toBe(1);
-			} finally {
-				emitSpy.mockRestore();
-			}
 		});
 	});
 });

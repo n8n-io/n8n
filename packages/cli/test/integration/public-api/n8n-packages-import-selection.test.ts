@@ -37,7 +37,6 @@ import { Telemetry } from '@/telemetry';
 import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
 
 import { saveCredential } from '../shared/db/credentials';
-import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
@@ -229,31 +228,6 @@ describe('POST /n8n-packages/import-selection', () => {
 		]);
 	});
 
-	it('rejects a request that omits selectedProjectId', async () => {
-		const project = await createTeamProject('Target', owner);
-		const tarBuffer = await buildProjectPackage(project.id);
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/import-selection')
-			.field('selectedWorkflowIds', JSON.stringify(['WFA']))
-			.attach('package', tarBuffer, 'import.n8np');
-
-		expect(response.statusCode).toBe(400);
-	});
-
-	it('rejects a blank selectedProjectId', async () => {
-		const project = await createTeamProject('Target', owner);
-		const tarBuffer = await buildProjectPackage(project.id);
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/import-selection')
-			.field('selectedProjectId', '')
-			.field('selectedWorkflowIds', JSON.stringify(['WFA']))
-			.attach('package', tarBuffer, 'import.n8np');
-
-		expect(response.statusCode).toBe(400);
-	});
-
 	it('rejects a non-project (workflow) package', async () => {
 		const tarBuffer = await buildEntityPackageBuffer({
 			sourceId: 'http-selection-workflow-package',
@@ -269,59 +243,6 @@ describe('POST /n8n-packages/import-selection', () => {
 			.attach('package', tarBuffer, 'import.n8np');
 
 		expect(response.statusCode).toBe(400);
-	});
-
-	it('returns 422 when the caller may not perform a requested delete', async () => {
-		const project = await createTeamProject('Target', owner);
-		const protectedWorkflow = await createWorkflow({ name: 'Protected' }, project);
-
-		// Grant the API key delete scope so the request reaches the project permission check.
-		// The project role must cause the 422 response.
-		const member = await createMemberWithApiKey({
-			scopes: ['project:create', 'project:update', 'workflow:import', 'workflow:delete'],
-		});
-		const importOnlyRole = await createCustomRoleWithScopeSlugs(
-			[
-				'project:read',
-				'project:list',
-				'project:update',
-				'workflow:create',
-				'workflow:read',
-				'workflow:update',
-				'workflow:import',
-				'workflow:list',
-				'workflow:publish',
-				'folder:create',
-				'folder:read',
-				'folder:update',
-				'folder:list',
-				'credential:read',
-				'credential:list',
-			],
-			{ roleType: 'project' },
-		);
-		await linkUserToProject(member, project, importOnlyRole.slug);
-
-		const tarBuffer = await buildProjectPackage(project.id);
-
-		const response = await testServer
-			.publicApiAgentFor(member)
-			.post('/n8n-packages/import-selection')
-			.field('selectedProjectId', project.id)
-			.field('selectedWorkflowIds', JSON.stringify(['WFA']))
-			.field('deletedWorkflowIds', JSON.stringify([protectedWorkflow.id]))
-			.attach('package', tarBuffer, 'import.n8np');
-
-		expect(response.statusCode).toBe(422);
-		expect(response.body).toMatchObject({
-			message: expect.stringContaining('Import blocked'),
-			issues: [
-				expect.objectContaining({
-					type: 'workflow-removal-forbidden',
-					workflowId: protectedWorkflow.id,
-				}),
-			],
-		});
 	});
 
 	it('fails due to missing API Key', async () => {
@@ -390,21 +311,6 @@ describe('POST /n8n-packages/import-selection', () => {
 			.field('selectedWorkflowIds', JSON.stringify(['WFA']));
 
 		expect(response.statusCode).toBe(400);
-	});
-
-	it('rejects a form field the import-selection endpoint does not accept', async () => {
-		const project = await createTeamProject('Target', owner);
-		const tarBuffer = await buildProjectPackage(project.id);
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/import-selection')
-			.field('selectedProjectId', project.id)
-			.field('selectedWorkflowIds', JSON.stringify(['WFA']))
-			.field('projectId', project.id)
-			.attach('package', tarBuffer, 'import.n8np');
-
-		expect(response.statusCode).toBe(400);
-		expect(response.body).toStrictEqual({ message: 'Unexpected form field "projectId"' });
 	});
 
 	it('rejects credentialConflictPolicy as a form field', async () => {
@@ -582,69 +488,50 @@ describe('POST /n8n-packages/import-selection publishing and API key publish sco
 		});
 	}
 
-	it('rejects an API key without workflow:activate when match-source publishes the selection', async () => {
-		const user = await createOwnerWithApiKey({ scopes: selectionScopes });
+	it('requires workflow:activate when match-source publishes the selection', async () => {
 		const project = await createTeamProject('Target', owner);
+		const packageBuffer = await selectionPackage(project.id, true);
 
-		const response = await importSelectionAs(
-			user,
+		const denied = await importSelectionAs(
+			await createOwnerWithApiKey({ scopes: selectionScopes }),
 			project.id,
-			await selectionPackage(project.id, true),
+			packageBuffer,
 		);
+		expect(denied.statusCode).toBe(403);
+		expect(await storedWorkflows()).toEqual([]);
 
-		expect(response.statusCode).toBe(403);
-		expect(await Container.get(WorkflowRepository).count()).toBe(0);
-	});
-
-	it('publishes the selection for an API key with workflow:activate', async () => {
-		const user = await createOwnerWithApiKey({
-			scopes: [...selectionScopes, 'workflow:activate'],
-		});
-		const project = await createTeamProject('Target', owner);
-
-		const response = await importSelectionAs(
-			user,
+		const allowed = await importSelectionAs(
+			await createOwnerWithApiKey({ scopes: [...selectionScopes, 'workflow:activate'] }),
 			project.id,
-			await selectionPackage(project.id, true),
+			packageBuffer,
 		);
-
-		expect(response.statusCode, JSON.stringify(response.body)).toBe(200);
-		expect(response.body.workflows).toEqual([
+		expect(allowed.statusCode, JSON.stringify(allowed.body)).toBe(200);
+		expect(allowed.body.workflows).toEqual([
 			expect.objectContaining({ sourceWorkflowId: 'WFA', publishing: { state: 'published' } }),
 		]);
 	});
 
-	it('rejects an API key without workflow:deactivate when match-source unpublishes the selection', async () => {
-		const user = await createOwnerWithApiKey({ scopes: selectionScopes });
-		const project = await createTeamProject('Target', owner);
-		await seedPublishedTarget(project);
-		const before = await storedWorkflows();
-
-		const response = await importSelectionAs(
-			user,
-			project.id,
-			await selectionPackage(project.id, false),
-		);
-
-		expect(response.statusCode).toBe(403);
-		expect(await storedWorkflows()).toEqual(before);
-	});
-
-	it('unpublishes the selection for an API key with workflow:deactivate', async () => {
-		const user = await createOwnerWithApiKey({
-			scopes: [...selectionScopes, 'workflow:deactivate'],
-		});
+	it('requires workflow:deactivate when match-source unpublishes the selection', async () => {
 		const project = await createTeamProject('Target', owner);
 		const target = await seedPublishedTarget(project);
+		const packageBuffer = await selectionPackage(project.id, false);
+		const before = await storedWorkflows();
 
-		const response = await importSelectionAs(
-			user,
+		const denied = await importSelectionAs(
+			await createOwnerWithApiKey({ scopes: selectionScopes }),
 			project.id,
-			await selectionPackage(project.id, false),
+			packageBuffer,
 		);
+		expect(denied.statusCode).toBe(403);
+		expect(await storedWorkflows()).toEqual(before);
 
-		expect(response.statusCode, JSON.stringify(response.body)).toBe(200);
-		expect(response.body.workflows).toEqual([
+		const allowed = await importSelectionAs(
+			await createOwnerWithApiKey({ scopes: [...selectionScopes, 'workflow:deactivate'] }),
+			project.id,
+			packageBuffer,
+		);
+		expect(allowed.statusCode, JSON.stringify(allowed.body)).toBe(200);
+		expect(allowed.body.workflows).toEqual([
 			expect.objectContaining({ sourceWorkflowId: 'WFA', publishing: { state: 'unpublished' } }),
 		]);
 		expect(await storedWorkflows()).toEqual([

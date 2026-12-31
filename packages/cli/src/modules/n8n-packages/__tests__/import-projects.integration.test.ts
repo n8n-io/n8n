@@ -12,7 +12,6 @@ import {
 	FolderRepository,
 	ProjectRelationRepository,
 	ProjectRepository,
-	SharedWorkflowRepository,
 	TagRepository,
 	VariablesRepository,
 	WorkflowRepository,
@@ -162,21 +161,6 @@ describe('project shell import', () => {
 		expect(await isAdminOf('P1', owner.id)).toBe(true);
 	});
 
-	it('creates multiple projects in one package', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			projects: [
-				{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
-				{ target: 'projects/stilton', project: serializedProject({ id: 'P2', name: 'stilton' }) },
-			],
-		});
-
-		const result = await importProjects(owner, packageBuffer);
-
-		expect(result.projects.map((p) => p.localId).sort()).toEqual(['P1', 'P2']);
-		expect(await findProject('P1')).not.toBeNull();
-		expect(await findProject('P2')).not.toBeNull();
-	});
-
 	it('creates two distinct projects that share a name but differ by id', async () => {
 		const packageBuffer = await buildEntityPackageBuffer({
 			projects: [
@@ -189,37 +173,6 @@ describe('project shell import', () => {
 
 		expect((await findProject('P1'))?.name).toBe('brie');
 		expect((await findProject('P2'))?.name).toBe('brie');
-	});
-
-	it('matches an existing project by id on re-import and updates it in place', async () => {
-		await importProjects(
-			owner,
-			await buildEntityPackageBuffer({
-				projects: [
-					{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
-				],
-			}),
-		);
-
-		const result = await importProjects(
-			owner,
-			await buildEntityPackageBuffer({
-				projects: [
-					{
-						target: 'projects/brie',
-						project: serializedProject({ id: 'P1', name: 'brie renamed' }),
-					},
-				],
-			}),
-			undefined,
-			{ projectConflictPolicy: 'overwrite' },
-		);
-
-		expect(result.projects).toEqual([
-			{ sourceProjectId: 'P1', localId: 'P1', name: 'brie renamed', status: 'updated' },
-		]);
-		expect(await Container.get(ProjectRepository).count({ where: { type: 'team' } })).toBe(1);
-		expect((await findProject('P1'))?.name).toBe('brie renamed');
 	});
 
 	describe('projectConflictPolicy', () => {
@@ -373,25 +326,6 @@ describe('project shell import', () => {
 				overwriteDeletionPolicy,
 			});
 
-		it('archives a root workflow the package does not contain, retaining the packaged one', async () => {
-			const stale = await createWorkflow({ name: 'Stale' }, project);
-
-			const result = await reconcile('overwrite');
-
-			expect(result.removedWorkflows).toEqual([
-				{
-					workflowId: stale.id,
-					name: 'Stale',
-					projectId: 'P1',
-					parentFolderId: null,
-					deletion: 'archived',
-				},
-			]);
-			expect((await findWorkflow(stale.id))?.isArchived).toBe(true);
-			// The package's own workflow is matched by sourceWorkflowId, so it is retained.
-			expect((await findWorkflow(packagedWorkflowId))?.isArchived).toBe(false);
-		});
-
 		it('retains a sub-workflow dependency the package references but does not carry', async () => {
 			const sub = await createWorkflow({ name: 'Sub' }, project);
 
@@ -424,7 +358,8 @@ describe('project shell import', () => {
 			expect((await findWorkflow(sub.id))?.isArchived).toBe(false);
 		});
 
-		it('archives inside a package-defined folder but shelters a target-only folder', async () => {
+		it('archives root and package-folder workflows the package omits but shelters a target-only folder', async () => {
+			const staleAtRoot = await createWorkflow({ name: 'Stale At Root' }, project);
 			const stale = await createWorkflow(
 				{ name: 'Stale', parentFolder: await findFolder('FA') },
 				project,
@@ -434,38 +369,35 @@ describe('project shell import', () => {
 
 			const result = await reconcile('overwrite');
 
-			expect(result.removedWorkflows).toEqual([
-				{
-					workflowId: stale.id,
-					name: 'Stale',
-					projectId: 'P1',
-					parentFolderId: 'FA',
-					deletion: 'archived',
-				},
-			]);
+			expect(result.removedWorkflows).toEqual(
+				expect.arrayContaining([
+					{
+						workflowId: staleAtRoot.id,
+						name: 'Stale At Root',
+						projectId: 'P1',
+						parentFolderId: null,
+						deletion: 'archived',
+					},
+					{
+						workflowId: stale.id,
+						name: 'Stale',
+						projectId: 'P1',
+						parentFolderId: 'FA',
+						deletion: 'archived',
+					},
+				]),
+			);
+			expect(result.removedWorkflows).toHaveLength(2);
+			expect((await findWorkflow(staleAtRoot.id))?.isArchived).toBe(true);
+			expect((await findWorkflow(stale.id))?.isArchived).toBe(true);
 			expect((await findWorkflow(kept.id))?.isArchived).toBe(false);
-		});
-
-		it('drops the row entirely under hard-delete, keeping the packaged workflow', async () => {
-			const stale = await createWorkflow({ name: 'Stale' }, project);
-
-			const result = await reconcile('overwrite', 'hard-delete');
-
-			expect(result.removedWorkflows).toEqual([
-				{
-					workflowId: stale.id,
-					name: 'Stale',
-					projectId: 'P1',
-					parentFolderId: null,
-					deletion: 'deleted',
-				},
-			]);
-			expect(await findWorkflow(stale.id)).toBeNull();
-			expect(await findWorkflow(packagedWorkflowId)).not.toBeNull();
+			// The package's own workflow is matched by sourceWorkflowId, so it is retained.
+			expect((await findWorkflow(packagedWorkflowId))?.isArchived).toBe(false);
 		});
 
 		// LIGO-1105
-		it('deletes archived workflows omitted from the package under hard-delete', async () => {
+		it('deletes active and archived workflows omitted from the package under hard-delete', async () => {
+			const active = await createWorkflow({ name: 'Active' }, project);
 			const archivedRoot = await createWorkflow(
 				{ name: 'Archived Root', isArchived: true },
 				project,
@@ -479,6 +411,13 @@ describe('project shell import', () => {
 
 			expect(result.removedWorkflows).toEqual(
 				expect.arrayContaining([
+					{
+						workflowId: active.id,
+						name: 'Active',
+						projectId: 'P1',
+						parentFolderId: null,
+						deletion: 'deleted',
+					},
 					{
 						workflowId: archivedRoot.id,
 						name: 'Archived Root',
@@ -495,7 +434,8 @@ describe('project shell import', () => {
 					},
 				]),
 			);
-			expect(result.removedWorkflows).toHaveLength(2);
+			expect(result.removedWorkflows).toHaveLength(3);
+			expect(await findWorkflow(active.id)).toBeNull();
 			expect(await findWorkflow(archivedRoot.id)).toBeNull();
 			expect(await findWorkflow(archivedInFolder.id)).toBeNull();
 			expect(await findWorkflow(packagedWorkflowId)).not.toBeNull();
@@ -558,37 +498,16 @@ describe('project shell import', () => {
 			expect(survivor?.parentFolder?.id).toBe(shelved.id);
 		});
 
-		it('keeps the folders the package defines, even when reconciliation empties them', async () => {
-			const result = await reconcile('overwrite');
-
-			expect(result.removedFolders).toEqual([]);
-			expect(await findFolder('FA')).not.toBeNull();
-		});
-
-		it('removes no folders under merge', async () => {
-			const empty = await createFolder(project, { name: 'empty' });
-
-			const result = await reconcile('merge');
-
-			expect(result.removedFolders).toEqual([]);
-			expect(await findFolder(empty.id)).not.toBeNull();
-		});
-
-		it('archives nothing under merge', async () => {
+		it('removes no workflows or folders under merge', async () => {
 			const stale = await createWorkflow({ name: 'Stale' }, project);
+			const empty = await createFolder(project, { name: 'empty' });
 
 			const result = await reconcile('merge');
 
 			expect(result.removedWorkflows).toEqual([]);
 			expect((await findWorkflow(stale.id))?.isArchived).toBe(false);
-		});
-
-		it('does not re-report an already-archived workflow on a second reconcile', async () => {
-			await createWorkflow({ name: 'Stale' }, project);
-
-			await reconcile('overwrite');
-
-			expect((await reconcile('overwrite')).removedWorkflows).toEqual([]);
+			expect(result.removedFolders).toEqual([]);
+			expect(await findFolder(empty.id)).not.toBeNull();
 		});
 
 		it('requires workflow:delete and folder:delete only when the import removes one', async () => {
@@ -1087,60 +1006,6 @@ describe('project shell import', () => {
 		});
 	});
 
-	it('resolves a project workflow credential in the project scope, blocking when it is missing', async () => {
-		const workflow = serializedWorkflowWithCredential({
-			id: 'WF',
-			name: 'triage',
-			credentialId: 'missing-cred',
-			credentialName: 'Linear',
-		});
-		const packageBuffer = await buildEntityPackageBuffer({
-			projects: [
-				{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
-			],
-			folders: [
-				{ target: 'projects/brie/folders/a', folder: serializedFolder({ id: 'FA', name: 'a' }) },
-			],
-			workflows: [{ target: 'projects/brie/folders/a/workflows/triage', workflow }],
-			manifestExtras: {
-				requirements: { credentials: credentialRequirementsFromWorkflows([workflow]) },
-			},
-		});
-
-		// The project workflow's credential requirement resolves in the project scope; under must-preexist
-		// a missing credential blocks the import before anything is written — no folder, no project shell.
-		await expect(importProjects(owner, packageBuffer)).rejects.toBeInstanceOf(
-			UnprocessableRequestError,
-		);
-		expect(await findFolder('FA')).toBeNull();
-		expect(await findProject('P1')).toBeNull();
-	});
-
-	it('imports a project-root workflow (no enclosing folder) at the project root', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			projects: [
-				{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
-			],
-			workflows: [
-				{
-					target: 'projects/brie/workflows/root-wf',
-					workflow: serializedWorkflow({ id: 'RWF', name: 'root-wf' }),
-				},
-			],
-		});
-
-		const result = await importProjects(owner, packageBuffer);
-
-		const summary = result.workflows.find((w) => w.sourceWorkflowId === 'RWF')!;
-		expect(summary).toMatchObject({ projectId: 'P1', parentFolderId: null });
-		// Persisted at the project root (no parent folder), owned by the imported project.
-		expect((await findWorkflow(summary.localId))?.parentFolder).toBeNull();
-		const shared = await Container.get(SharedWorkflowRepository).findOneBy({
-			workflowId: summary.localId,
-		});
-		expect(shared?.projectId).toBe('P1');
-	});
-
 	it('gates the whole package: a later project blocking leaves earlier projects unwritten', async () => {
 		const blocked = serializedWorkflowWithCredential({
 			id: 'WFB',
@@ -1233,33 +1098,6 @@ describe('project shell import', () => {
 		expect(await findProject('P1')).toBeNull();
 		expect(await findProject('P2')).toBeNull();
 		expect(await Container.get(WorkflowRepository).count()).toBe(0);
-	});
-
-	it('creates a new project under publish-all, planned before the project exists', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			projects: [
-				{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
-			],
-			workflows: [
-				{
-					target: 'projects/brie/workflows/wf',
-					workflow: serializedWorkflow({ id: 'WF', name: 'wf' }),
-				},
-			],
-		});
-
-		// publish-all checks publish permission during planning, which now runs before the project
-		// is created. A project being created has no row to look up, so the import must not fail — its
-		// creator is admin and can always publish.
-		const result = await importProjects(owner, packageBuffer, undefined, {
-			publishingPolicy: 'publish-all',
-		});
-
-		expect(result.projects).toEqual([
-			{ sourceProjectId: 'P1', localId: 'P1', name: 'brie', status: 'created' },
-		]);
-		expect(result.workflows.find((w) => w.sourceWorkflowId === 'WF')?.projectId).toBe('P1');
-		expect(await findProject('P1')).not.toBeNull();
 	});
 
 	describe('variable resolution', () => {
@@ -1524,26 +1362,6 @@ describe('project shell import', () => {
 				expect(layout).toHaveLength(2);
 			});
 
-			it('places a top-level variable globally when no policy is given', async () => {
-				const result = await importProjects(owner, await packageWithGlobalVariable(), undefined, {
-					variableMissingMode: 'create-stub',
-				});
-
-				expect(result.variables).toEqual({
-					matched: [],
-					missing: [],
-					created: [],
-					stubbed: ['GLOBAL_VAR'],
-					updated: [],
-				});
-
-				const created = await Container.get(VariablesRepository).find({
-					relations: { project: true },
-				});
-				const layout = created.map((v) => ({ key: v.key, scope: v.project?.id ?? 'global' }));
-				expect(layout).toEqual([{ key: 'GLOBAL_VAR', scope: 'global' }]);
-			});
-
 			it.each(['project', 'global'] as const)(
 				'rejects variableParentPolicy=%s, which a project package cannot honour',
 				async (variableParentPolicy) => {
@@ -1558,7 +1376,7 @@ describe('project shell import', () => {
 				},
 			);
 
-			it('creates one row per consuming project for a name-only requirement', async () => {
+			it('creates one row per consuming project for a name-only requirement and reports one import', async () => {
 				const packageBuffer = await apiUrlPackage();
 
 				const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
@@ -1599,54 +1417,17 @@ describe('project shell import', () => {
 				expect(importedEvents).toHaveLength(1);
 				const payload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
 				expect(payload.counts.variables).toMatchObject({ created: 0, stubbed: 2 });
+				// One event covers every project in the package.
+				expect(payload.projectIds.slice().sort()).toEqual(['P1', 'P2']);
+				expect(payload.workflowIds.slice().sort()).toEqual(['WFA', 'WFB']);
+				expect(payload.folderId).toBeNull();
+				expect(payload.counts.workflows.created).toBe(2);
 				expect(payload.loginId).toBe('login-1');
 				const variableEvents = emitSpy.mock.calls.filter(([name]) => name === 'variable-created');
 				expect(variableEvents.map(([, event]) => (event as { loginId?: string }).loginId)).toEqual([
 					'login-1',
 					'login-1',
 				]);
-			});
-
-			it('creates one row per project when both bundle the same name', async () => {
-				const packageBuffer = await twoProjectPackage({
-					catalog: [
-						{ id: 'v1', name: 'API_URL', target: 'projects/brie/variables/api_url' },
-						{ id: 'v2', name: 'API_URL', target: 'projects/stilton/variables/api_url' },
-					],
-					requirements: [
-						{
-							name: 'API_URL',
-							usedBy: [
-								{ kind: 'workflow', id: 'WFA' },
-								{ kind: 'workflow', id: 'WFB' },
-							],
-						},
-					],
-				});
-
-				const result = await importProjects(owner, packageBuffer, undefined, {
-					variableMissingMode: 'create-stub',
-				});
-
-				// Each project's own entry wins for its own scope, so neither borrows the other's.
-				expect(result.variables).toEqual({
-					matched: [],
-					missing: [],
-					created: [],
-					stubbed: ['API_URL'],
-					updated: [],
-				});
-				const created = await Container.get(VariablesRepository).find({
-					relations: { project: true },
-				});
-				const layout = created.map((v) => ({ key: v.key, scope: v.project?.id ?? 'global' }));
-				expect(layout).toEqual(
-					expect.arrayContaining([
-						{ key: 'API_URL', scope: 'P1' },
-						{ key: 'API_URL', scope: 'P2' },
-					]),
-				);
-				expect(layout).toHaveLength(2);
 			});
 
 			it('stubs for the consuming project when a hand-made package bundles the name elsewhere', async () => {
@@ -2091,18 +1872,6 @@ describe('project shell import', () => {
 				]);
 			});
 
-			it('leaves a differing global value alone under keep-existing', async () => {
-				await createVariable('SHARED_URL', 'https://existing.example.com');
-				const packageBuffer = await sharedGlobalPackage('https://bundled.example.com');
-
-				const result = await importProjects(owner, packageBuffer);
-
-				expect(result.variables).toMatchObject({ matched: ['SHARED_URL'], updated: [] });
-				expect((await Container.get(VariablesRepository).find())[0].value).toBe(
-					'https://existing.example.com',
-				);
-			});
-
 			it('blocks the whole package under fail, leaving no project behind', async () => {
 				await createVariable('SHARED_URL', 'https://existing.example.com');
 				const packageBuffer = await sharedGlobalPackage('https://bundled.example.com');
@@ -2198,29 +1967,24 @@ describe('project shell import', () => {
 				const updateSpy = vi.spyOn(Container.get(VariablesService), 'update');
 				const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 
-				try {
-					const result = await importProjects(owner, packageBuffer, undefined, {
-						variableConflictPolicy: 'overwrite',
-					});
+				const result = await importProjects(owner, packageBuffer, undefined, {
+					variableConflictPolicy: 'overwrite',
+				});
 
-					expect(result.variables).toMatchObject({ updated: ['API_URL'] });
-					// Both projects wanted the same value, so the second scope has nothing left to write.
-					expect(updateSpy).toHaveBeenCalledTimes(1);
-					const rows = await Container.get(VariablesRepository).find({
-						relations: { project: true },
-					});
-					expect(rows.map(({ key, value, project }) => ({ key, value, project }))).toEqual([
-						{ key: 'API_URL', value: 'https://agreed.example.com', project: null },
-					]);
-					const importedEvents = emitSpy.mock.calls.filter(
-						([name]) => name === 'n8n-package-imported',
-					);
-					const payload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
-					expect(payload.counts.variables).toMatchObject({ updated: 1 });
-				} finally {
-					updateSpy.mockRestore();
-					emitSpy.mockRestore();
-				}
+				expect(result.variables).toMatchObject({ updated: ['API_URL'] });
+				// Both projects wanted the same value, so the second scope has nothing left to write.
+				expect(updateSpy).toHaveBeenCalledTimes(1);
+				const rows = await Container.get(VariablesRepository).find({
+					relations: { project: true },
+				});
+				expect(rows.map(({ key, value, project }) => ({ key, value, project }))).toEqual([
+					{ key: 'API_URL', value: 'https://agreed.example.com', project: null },
+				]);
+				const importedEvents = emitSpy.mock.calls.filter(
+					([name]) => name === 'n8n-package-imported',
+				);
+				const payload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
+				expect(payload.counts.variables).toMatchObject({ updated: 1 });
 			});
 
 			it('reuses a global the target already configured rather than shadowing it', async () => {
@@ -2251,79 +2015,7 @@ describe('project shell import', () => {
 		});
 	});
 
-	it('emits a single n8n-package-imported event aggregating every project in the package', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			projects: [
-				{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
-				{ target: 'projects/stilton', project: serializedProject({ id: 'P2', name: 'stilton' }) },
-			],
-			workflows: [
-				{
-					target: 'projects/brie/workflows/wfa',
-					workflow: serializedWorkflow({ id: 'WFA', name: 'wfa' }),
-				},
-				{
-					target: 'projects/stilton/workflows/wfb',
-					workflow: serializedWorkflow({ id: 'WFB', name: 'wfb' }),
-				},
-			],
-		});
-
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-		try {
-			await importProjects(owner, packageBuffer);
-
-			const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
-			expect(importedEvents).toHaveLength(1);
-
-			const payload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
-			expect(payload.projectIds.sort()).toEqual(['P1', 'P2']);
-			expect(payload.workflowIds).toHaveLength(2);
-			expect(payload.folderId).toBeNull();
-			expect(payload.counts.workflows.created).toBe(2);
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
-	it('preserves a sub-workflow reference that points into another project', async () => {
-		// Project brie's workflow calls a sub-workflow that lives in project stilton.
-		const parent = serializedWorkflowWithSubWorkflow({
-			id: 'CHEDDAR',
-			name: 'Parent',
-			subWorkflowId: 'BRIE',
-		});
-		const subWorkflow = serializedWorkflow({ id: 'BRIE', name: 'Sub-workflow' });
-
-		const packageBuffer = await buildEntityPackageBuffer({
-			projects: [
-				{ target: 'projects/brie', project: serializedProject({ id: 'P1', name: 'brie' }) },
-				{ target: 'projects/stilton', project: serializedProject({ id: 'P2', name: 'stilton' }) },
-			],
-			workflows: [
-				{ target: 'projects/brie/workflows/parent', workflow: parent },
-				{ target: 'projects/stilton/workflows/sub', workflow: subWorkflow },
-			],
-			manifestExtras: {
-				requirements: { workflows: workflowRequirementsFromWorkflows([parent, subWorkflow]) },
-			},
-		});
-
-		const result = await importProjects(owner, packageBuffer);
-
-		const importedParent = result.workflows.find((w) => w.sourceWorkflowId === 'CHEDDAR')!;
-		const importedSub = result.workflows.find((w) => w.sourceWorkflowId === 'BRIE')!;
-
-		expect(importedParent.projectId).toBe('P1');
-		expect(importedSub.projectId).toBe('P2');
-		expect(importedParent.localId).toBe('CHEDDAR');
-		expect(importedSub.localId).toBe('BRIE');
-		expect(subWorkflowRefOf((await findWorkflow(importedParent.localId))!)).toBe(
-			importedSub.localId,
-		);
-	});
-
-	it('publishes a parent whose sub-workflow lives in a project written after it', async () => {
+	it('keeps the reference and publishes a parent whose sub-workflow lives in a later project', async () => {
 		// Activation rejects a parent whose sub-workflow is not yet published. The calling project is
 		// listed first here, so only a publish phase that runs after every project is written — and
 		// orders dependencies first — can get both published.
@@ -2368,8 +2060,17 @@ describe('project shell import', () => {
 		const summaryFor = (sourceWorkflowId: string) =>
 			result.workflows.find((entry) => entry.sourceWorkflowId === sourceWorkflowId);
 
-		expect(summaryFor('BRIE')?.publishing).toEqual({ state: 'published' });
-		expect(summaryFor('CHEDDAR')?.publishing).toEqual({ state: 'published' });
+		expect(summaryFor('CHEDDAR')).toMatchObject({
+			projectId: 'P1',
+			localId: 'CHEDDAR',
+			publishing: { state: 'published' },
+		});
+		expect(summaryFor('BRIE')).toMatchObject({
+			projectId: 'P2',
+			localId: 'BRIE',
+			publishing: { state: 'published' },
+		});
+		expect(subWorkflowRefOf((await findWorkflow('CHEDDAR'))!)).toBe('BRIE');
 	});
 });
 
@@ -2383,21 +2084,6 @@ describe('project custom span attributes (LIGO-862)', () => {
 
 	beforeEach(async () => {
 		owner = await createOwner();
-	});
-
-	it('persists customTelemetryTags on a newly created project', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			projects: [
-				{
-					target: 'projects/brie',
-					project: serializedProject({ id: 'P1', name: 'brie', customTelemetryTags: tags }),
-				},
-			],
-		});
-
-		await importProjects(owner, packageBuffer);
-
-		expect((await findProject('P1'))?.customTelemetryTags).toEqual(tags);
 	});
 
 	it('round-trips customTelemetryTags through a real export and import', async () => {

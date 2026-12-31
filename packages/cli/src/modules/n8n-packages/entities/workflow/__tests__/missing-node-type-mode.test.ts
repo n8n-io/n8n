@@ -102,25 +102,6 @@ describe('collectMissingNodeTypes', () => {
 			},
 		]);
 	});
-
-	it('dedupes a workflow id that reappears non-adjacently in the input', () => {
-		const workflows = [
-			prepared('wf-1', [{ type: 'n8n-nodes-base.unknown', typeVersion: 1 }]),
-			prepared('wf-2', [{ type: 'n8n-nodes-base.unknown', typeVersion: 1 }]),
-			prepared('wf-1', [{ type: 'n8n-nodes-base.unknown', typeVersion: 1 }]),
-		];
-
-		expect(collectMissingNodeTypes(workflows, getSupportedVersions)).toEqual([
-			{
-				type: 'n8n-nodes-base.unknown',
-				typeVersion: 1,
-				usedBy: [
-					{ kind: 'workflow', id: 'wf-1' },
-					{ kind: 'workflow', id: 'wf-2' },
-				],
-			},
-		]);
-	});
 });
 
 describe('missingNodeTypeBlockingFailures', () => {

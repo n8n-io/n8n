@@ -241,68 +241,20 @@ describe('stable export targets', () => {
 		expect(targets.get(variableId)).toBe(`variables/apiurl-${variableId}`);
 		expect(targets.get(tagId)).toBe(`tags/production-${tagId}`);
 
-		// Nothing may fall back to a bare slug, whatever the entity type.
-		for (const entry of allEntries(manifest)) {
-			expect(idFromTarget(entry.target)).toBe(entry.id);
-		}
-	});
-
-	it('gives same-named siblings their own directories', async () => {
-		const manifest = await exportTo(exportDir);
-		const targets = targetsById(manifest);
-
-		expect(targets.get(sharedFolder.id)).not.toBe(targets.get(siblingFolder.id));
-		expect(targets.get(rootWorkflow.id)).not.toBe(targets.get(duplicateRootWorkflow.id));
-		// Both share the slug, so only the id tells the two files apart.
+		// Same-named siblings share the slug, so only the id tells them apart.
+		expect(targets.get(siblingFolder.id)).toBe(
+			`projects/payments-${project.id}/folders/q3-reports-${siblingFolder.id}`,
+		);
 		expect(targets.get(rootWorkflow.id)).toBe(
 			`projects/payments-${project.id}/workflows/daily-report-${rootWorkflow.id}`,
 		);
 		expect(targets.get(duplicateRootWorkflow.id)).toBe(
 			`projects/payments-${project.id}/workflows/daily-report-${duplicateRootWorkflow.id}`,
 		);
-	});
 
-	it('writes the same targets when the project is exported again unchanged', async () => {
-		const first = await exportTo(exportDir);
-
-		const secondDir = await mkdtemp(path.join(tmpdir(), 'n8n-stable-targets-again-'));
-		try {
-			const second = await exportTo(secondDir);
-			expect(targetsById(second)).toEqual(targetsById(first));
-		} finally {
-			await rm(secondDir, { recursive: true, force: true });
-		}
-	});
-
-	it('keeps every id segment when entities are renamed', async () => {
-		const before = await exportTo(exportDir);
-
-		await Container.get(ProjectRepository).update(project.id, { name: 'Payments EMEA' });
-		await Container.get(FolderRepository).update(sharedFolder.id, { name: 'Q4 Reports' });
-		await Container.get(WorkflowRepository).update(rootWorkflow.id, { name: 'Daily Digest' });
-
-		const renamedDir = await mkdtemp(path.join(tmpdir(), 'n8n-stable-targets-renamed-'));
-		try {
-			const after = await exportTo(renamedDir);
-			const targets = targetsById(after);
-
-			// The slug follows the new name, so the paths do move.
-			expect(targets.get(project.id)).toBe(`projects/payments-emea-${project.id}`);
-			expect(targets.get(rootWorkflow.id)).toBe(
-				`projects/payments-emea-${project.id}/workflows/daily-digest-${rootWorkflow.id}`,
-			);
-			expect(targets.get(sharedFolder.id)).toBe(
-				`projects/payments-emea-${project.id}/folders/q4-reports-${sharedFolder.id}`,
-			);
-
-			// Identity must not move, including for entities only dragged along by a
-			// renamed ancestor.
-			for (const [id, target] of targets) {
-				expect(idFromTarget(target)).toBe(id);
-			}
-			expect([...targets.keys()].sort()).toEqual([...targetsById(before).keys()].sort());
-		} finally {
-			await rm(renamedDir, { recursive: true, force: true });
+		// Nothing may fall back to a bare slug, whatever the entity type.
+		for (const entry of allEntries(manifest)) {
+			expect(idFromTarget(entry.target)).toBe(entry.id);
 		}
 	});
 

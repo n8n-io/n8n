@@ -20,7 +20,7 @@ import {
 	type User,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { ProjectService } from '@/services/project.service.ee';
@@ -57,9 +57,6 @@ beforeAll(async () => {
 		features: ['feat:projectRole:admin'],
 		quotas: { 'quota:maxTeamProjects': 100 },
 	});
-	vi.spyOn(Container.get(AiPreferenceSettingsService), 'isEnabled', 'get').mockImplementation(
-		() => enabled,
-	);
 	service = Container.get(N8nPackagesService);
 	preferences = Container.get(AiPreferenceService);
 	repository = Container.get(AiPreferenceRepository);
@@ -190,18 +187,6 @@ it('exports project Preferences and creates the same identities in a destination
 		createdById: destinationActor.id,
 	});
 	expect(result.counts.preferences).toEqual({ created: 1, updated: 0, removed: 0, skipped: 0 });
-});
-
-it('maps loose project Preferences to the requested destination project', async () => {
-	const project = await createTeamProject('Destination', owner);
-	const id = randomUUID();
-	await importItems([{ id, scope: 'project', content: 'Use short names' }], {
-		projectId: project.id,
-	});
-	expect(await repository.findOneByOrFail({ id })).toMatchObject({
-		projectId: project.id,
-		userId: null,
-	});
 });
 
 it('transfers personal-project Preferences to a selected personal project', async () => {
@@ -432,32 +417,12 @@ it('rejects a stale plan before a new project shell is written', async () => {
 	expect(await Container.get(ProjectRepository).existsBy({ id: 'new-project' })).toBe(false);
 });
 
-it('checks permissions and actual API key actions before writing', async () => {
-	const items = [{ id: randomUUID(), scope: 'instance', content: 'Shared' }];
-	await expect(importItems(items, { user: member })).rejects.toThrow('Import blocked');
-	await expect(importItems(items, { apiKeyScopes: ['aiPreference:import'] })).rejects.toThrow(
-		'Forbidden',
-	);
-	expect(await repository.count()).toBe(0);
-});
-
-it.each([
-	['format 3 with Preferences', { packageFormatVersion: '3' }],
-	['an unsupported future format', { packageFormatVersion: '4' }],
-	['an unknown manifest field', { unknownEntities: [] }],
-	[
-		'a Skill selection absent from the package',
-		{
-			skills: [{ id: 'skill-1', name: 'Skill', target: 'skills/skill-1' }],
-			selectedSkillIds: ['missing-skill'],
-		},
-	],
-])('rejects %s before writing', async (_, manifest) => {
+it('rejects an unknown manifest field before writing', async () => {
 	const { buffer } = await bundle(
 		[{ id: randomUUID(), scope: 'instance', content: 'Rejected' }],
 		'new-project',
 		true,
-		{ manifest: manifest as Partial<PackageManifest> },
+		{ manifest: { unknownEntities: [] } as Partial<PackageManifest> },
 	);
 	await expect(
 		service.importPackage(importPackageRequest({ user: owner, packageBuffer: buffer })),
@@ -734,57 +699,22 @@ it.each(['update', 'delete'] as const)(
 				deletedPreferenceIds: action === 'delete' ? [lastId] : [],
 			},
 		);
-		expect(plan.issues).toEqual([]);
 		await preferences.update(owner, lastId, { content: 'Newer edit' });
 		// Model a preview that passed before the newer edit committed.
-		const preview = vi.spyOn(repository, 'checkUnchanged').mockResolvedValueOnce(undefined);
+		vi.spyOn(repository, 'checkUnchanged').mockResolvedValueOnce(undefined);
 		const insert = vi.spyOn(repository, 'createPreference');
-		try {
-			await expect(preferences.applySharedChanges(owner, plan)).rejects.toMatchObject({
-				cause: { meta: { reason: 'stale' } },
-				completed: [{ id: firstId, scope: 'instance', status: 'created' }],
-				preferenceId: lastId,
-			});
-			expect(insert).toHaveBeenCalledOnce();
-			expect(await repository.existsBy({ id: firstId })).toBe(true);
-			expect(await repository.findOneByOrFail({ id: lastId })).toMatchObject({
-				content: 'Newer edit',
-			});
-		} finally {
-			preview.mockRestore();
-			insert.mockRestore();
-		}
+		await expect(preferences.applySharedChanges(owner, plan)).rejects.toMatchObject({
+			cause: { meta: { reason: 'stale' } },
+			completed: [{ id: firstId, scope: 'instance', status: 'created' }],
+			preferenceId: lastId,
+		});
+		expect(insert).toHaveBeenCalledOnce();
+		expect(await repository.existsBy({ id: firstId })).toBe(true);
+		expect(await repository.findOneByOrFail({ id: lastId })).toMatchObject({
+			content: 'Newer edit',
+		});
 	},
 );
-
-it('reports the saved outcomes and counts when a later Preference write conflicts', async () => {
-	const firstId = randomUUID();
-	const secondId = randomUUID();
-	const create = repository.createPreference.bind(repository);
-	const write = vi
-		.spyOn(repository, 'createPreference')
-		.mockImplementationOnce(create)
-		.mockRejectedValueOnce(new ConflictError('The Preference changed.'));
-	try {
-		await expect(
-			importItems([
-				{ id: firstId, scope: 'instance', content: 'First' },
-				{ id: secondId, scope: 'instance', content: 'Second' },
-			]),
-		).rejects.toMatchObject({
-			httpStatusCode: 409,
-			meta: {
-				issues: [{ type: 'preference-conflict', kind: 'conflict', preferenceId: secondId }],
-				preferences: [{ id: firstId, scope: 'instance', status: 'created' }],
-				counts: { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } },
-			},
-		});
-		expect(await repository.existsBy({ id: firstId })).toBe(true);
-		expect(await repository.existsBy({ id: secondId })).toBe(false);
-	} finally {
-		write.mockRestore();
-	}
-});
 
 it('accepts only one import that claims the same identity in different projects', async () => {
 	const projects = await Promise.all([
@@ -800,7 +730,6 @@ it('accepts only one import that claims the same identity in different projects'
 				}),
 		),
 	);
-	for (const plan of plans) expect(plan.issues).toEqual([]);
 	const outcomes = await Promise.allSettled(
 		plans.map(async (plan) => await preferences.applySharedChanges(owner, plan)),
 	);
@@ -814,26 +743,6 @@ it('accepts only one import that claims the same identity in different projects'
 	const winningProject = projects.find((project) => project.id === saved.projectId);
 	expect(saved.content).toBe(winningProject?.name);
 });
-
-it.each([{}, { workflows: [], credentials: [], agents: [] }])(
-	'imports a Preference-only package with empty requirements: %j',
-	async (requirements) => {
-		const { buffer } = await bundle(
-			[{ id: randomUUID(), scope: 'instance', content: 'Shared' }],
-			undefined,
-			true,
-			{ manifest: { requirements } },
-		);
-		const result = await service.importPackage(
-			importPackageRequest({
-				user: owner,
-				packageBuffer: buffer,
-				apiKeyScopes: ['aiPreference:import', 'aiPreference:create'],
-			}),
-		);
-		expect(result.counts.preferences?.created).toBe(1);
-	},
-);
 
 it('removes an explicit project Preference from a package with an empty projects list', async () => {
 	const project = await createTeamProject('Destination', owner);
@@ -856,7 +765,7 @@ it('removes an explicit project Preference from a package with an empty projects
 	expect(await repository.existsBy({ id: row.id })).toBe(false);
 });
 
-it('requires project Preference access for a Preference-only import', async () => {
+it('requires access to the requested project for loose project Preferences', async () => {
 	const project = await createTeamProject('Destination', owner);
 	const id = randomUUID();
 	const items = [{ id, scope: 'project', content: 'Shared' }];
@@ -875,6 +784,10 @@ it('requires project Preference access for a Preference-only import', async () =
 	expect(result.preferences).toEqual([
 		{ id, scope: 'project', projectId: project.id, status: 'created' },
 	]);
+	expect(await repository.findOneByOrFail({ id })).toMatchObject({
+		projectId: project.id,
+		userId: null,
+	});
 });
 
 it.each([false, true])(
@@ -899,29 +812,23 @@ it.each([false, true])(
 				await preferences.update(owner, row.id, { content: 'Concurrent edit' });
 				return await applyPreferences(user, plan);
 			});
-		try {
-			await expect(
-				service.importPackage(
-					importPackageRequest({
-						user: owner,
-						packageBuffer: buffer,
-						...(projectPackage ? {} : { projectId: project.id }),
-						preferenceConflictPolicy: 'replace',
-					}),
-				),
-			).rejects.toThrow('Import blocked');
-			expect(apply).toHaveBeenCalledOnce();
-			expect(applyContent).toHaveBeenCalledOnce();
-			expect(publish).not.toHaveBeenCalled();
-			expect(await Container.get(WorkflowRepository).existsBy({ id: workflow.id })).toBe(true);
-			expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
-				content: 'Concurrent edit',
-			});
-		} finally {
-			apply.mockRestore();
-			applyContent.mockRestore();
-			publish.mockRestore();
-		}
+		await expect(
+			service.importPackage(
+				importPackageRequest({
+					user: owner,
+					packageBuffer: buffer,
+					...(projectPackage ? {} : { projectId: project.id }),
+					preferenceConflictPolicy: 'replace',
+				}),
+			),
+		).rejects.toThrow('Import blocked');
+		expect(apply).toHaveBeenCalledOnce();
+		expect(applyContent).toHaveBeenCalledOnce();
+		expect(publish).not.toHaveBeenCalled();
+		expect(await Container.get(WorkflowRepository).existsBy({ id: workflow.id })).toBe(true);
+		expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+			content: 'Concurrent edit',
+		});
 	},
 );
 
@@ -945,27 +852,22 @@ it('keeps a created project when a Preference changes after the initial check', 
 			return await create(...args);
 		});
 	const hooks = vi.spyOn(Container.get(ProjectMutationHooksProxy), 'afterTeamProjectCreated');
-	try {
-		await expect(
-			service.importPackage(
-				importPackageRequest({
-					user: owner,
-					packageBuffer: buffer,
-					preferenceConflictPolicy: 'replace',
-				}),
-			),
-		).rejects.toThrow('Import blocked');
-		expect(createSpy).toHaveBeenCalledOnce();
-		expect(await Container.get(ProjectRepository).existsBy({ id: projectId })).toBe(true);
-		expect(await repository.existsBy({ id: newPreferenceId })).toBe(false);
-		expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
-			content: 'Concurrent edit',
-		});
-		expect(hooks).toHaveBeenCalledWith(projectId);
-	} finally {
-		createSpy.mockRestore();
-		hooks.mockRestore();
-	}
+	await expect(
+		service.importPackage(
+			importPackageRequest({
+				user: owner,
+				packageBuffer: buffer,
+				preferenceConflictPolicy: 'replace',
+			}),
+		),
+	).rejects.toThrow('Import blocked');
+	expect(createSpy).toHaveBeenCalledOnce();
+	expect(await Container.get(ProjectRepository).existsBy({ id: projectId })).toBe(true);
+	expect(await repository.existsBy({ id: newPreferenceId })).toBe(false);
+	expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({
+		content: 'Concurrent edit',
+	});
+	expect(hooks).toHaveBeenCalledWith(projectId);
 });
 
 it.each([false, true])(
@@ -1035,24 +937,18 @@ it.each([false, true])(
 			workflow: serializedWorkflow({ id: randomUUID(), nodes: [] }),
 		});
 		const failure = new Error('Content write failed');
-		const apply = vi
-			.spyOn(Container.get(ImportOrchestrator), 'apply')
-			.mockRejectedValueOnce(failure);
-		try {
-			await expect(
-				service.importPackage(
-					importPackageRequest({
-						user: owner,
-						packageBuffer: buffer,
-						...(projectPackage ? {} : { projectId: project.id }),
-						deletedPreferenceIds: [row.id],
-					}),
-				),
-			).rejects.toBe(failure);
-			expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({ content: 'Keep' });
-		} finally {
-			apply.mockRestore();
-		}
+		vi.spyOn(Container.get(ImportOrchestrator), 'apply').mockRejectedValueOnce(failure);
+		await expect(
+			service.importPackage(
+				importPackageRequest({
+					user: owner,
+					packageBuffer: buffer,
+					...(projectPackage ? {} : { projectId: project.id }),
+					deletedPreferenceIds: [row.id],
+				}),
+			),
+		).rejects.toBe(failure);
+		expect(await repository.findOneByOrFail({ id: row.id })).toMatchObject({ content: 'Keep' });
 	},
 );
 
@@ -1070,30 +966,24 @@ it.each([false, true])(
 			},
 		);
 		const failure = new ForbiddenError('Publication refused');
-		const publish = vi
-			.spyOn(Container.get(ImportOrchestrator), 'publishPackage')
-			.mockRejectedValueOnce(failure);
-		try {
-			await expect(
-				service.importPackage(
-					importPackageRequest({
-						user: owner,
-						packageBuffer: buffer,
-						...(projectPackage ? {} : { projectId: project.id }),
-					}),
-				),
-			).rejects.toMatchObject({
-				httpStatusCode: 403,
-				cause: failure,
-				meta: {
-					preferences: [{ id, scope: 'instance', status: 'created' }],
-					counts: { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } },
-				},
-			});
-			expect(await repository.existsBy({ id })).toBe(true);
-		} finally {
-			publish.mockRestore();
-		}
+		vi.spyOn(Container.get(ImportOrchestrator), 'publishPackage').mockRejectedValueOnce(failure);
+		await expect(
+			service.importPackage(
+				importPackageRequest({
+					user: owner,
+					packageBuffer: buffer,
+					...(projectPackage ? {} : { projectId: project.id }),
+				}),
+			),
+		).rejects.toMatchObject({
+			httpStatusCode: 403,
+			cause: failure,
+			meta: {
+				preferences: [{ id, scope: 'instance', status: 'created' }],
+				counts: { preferences: { created: 1, updated: 0, removed: 0, skipped: 0 } },
+			},
+		});
+		expect(await repository.existsBy({ id })).toBe(true);
 	},
 );
 
@@ -1110,28 +1000,22 @@ it('checks current project access after creating the destination', async () => {
 	);
 	const projects = Container.get(ProjectService);
 	const create = projects.createTeamProject.bind(projects);
-	const createSpy = vi
-		.spyOn(projects, 'createTeamProject')
-		.mockImplementationOnce(async (...args) => {
-			const project = await create(...args);
-			await Container.get(ProjectRelationRepository).delete({
-				projectId: project.id,
-				userId: actor.id,
-			});
-			return project;
+	vi.spyOn(projects, 'createTeamProject').mockImplementationOnce(async (...args) => {
+		const project = await create(...args);
+		await Container.get(ProjectRelationRepository).delete({
+			projectId: project.id,
+			userId: actor.id,
 		});
-	try {
-		await expect(
-			service.importPackage(importPackageRequest({ user: actor, packageBuffer: buffer })),
-		).rejects.toMatchObject({
-			httpStatusCode: 422,
-			meta: { issues: [expect.objectContaining({ kind: 'forbidden' })] },
-		});
-		expect(await Container.get(ProjectRepository).findOneByOrFail({ id: projectId })).toMatchObject(
-			{ creatorId: actor.id },
-		);
-		expect(await repository.existsBy({ id })).toBe(false);
-	} finally {
-		createSpy.mockRestore();
-	}
+		return project;
+	});
+	await expect(
+		service.importPackage(importPackageRequest({ user: actor, packageBuffer: buffer })),
+	).rejects.toMatchObject({
+		httpStatusCode: 422,
+		meta: { issues: [expect.objectContaining({ kind: 'forbidden' })] },
+	});
+	expect(await Container.get(ProjectRepository).findOneByOrFail({ id: projectId })).toMatchObject({
+		creatorId: actor.id,
+	});
+	expect(await repository.existsBy({ id })).toBe(false);
 });

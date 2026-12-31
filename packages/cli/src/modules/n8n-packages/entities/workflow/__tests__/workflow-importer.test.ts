@@ -54,6 +54,33 @@ const allowWrites = (finder = mock<WorkflowFinderService>()) => {
 	return finder;
 };
 
+const makeImporter = (
+	services: {
+		matchService?: WorkflowImportMatchService;
+		workflowCreationService?: WorkflowCreationService;
+		workflowService?: WorkflowService;
+		finder?: WorkflowFinderService;
+		projectService?: ProjectService;
+	} = {},
+) =>
+	new WorkflowImporter(
+		services.matchService ?? mock<WorkflowImportMatchService>(),
+		services.workflowCreationService ?? mock<WorkflowCreationService>(),
+		services.workflowService ?? mock<WorkflowService>(),
+		services.finder ?? mock<WorkflowFinderService>(),
+		services.projectService ?? projectService,
+	);
+
+const planOf = (items: WorkflowPlanItem[]): WorkflowImportPlan => ({
+	items,
+	conflicts: [],
+	lineageConflicts: [],
+	idConflicts: [],
+	folderConflicts: [],
+	archiveForbidden: [],
+	writeForbidden: [],
+});
+
 describe('WorkflowImporter.apply', () => {
 	it('prepares one batch context and passes it only to created workflows', async () => {
 		const prepareBatchContext = vi.fn<WorkflowCreationService['prepareBatchContext']>();
@@ -64,13 +91,7 @@ describe('WorkflowImporter.apply', () => {
 			createWorkflow,
 		});
 		const workflowService = mock<WorkflowService>({ update: updateWorkflow });
-		const importer = new WorkflowImporter(
-			mock<WorkflowImportMatchService>(),
-			workflowCreationService,
-			workflowService,
-			mock<WorkflowFinderService>(),
-			projectService,
-		);
+		const importer = makeImporter({ workflowCreationService, workflowService });
 		const batchContext = mock<WorkflowCreateBatchContext>();
 		const createEntity = makeWorkflow('source-create');
 		const updateEntity = makeWorkflow('source-update');
@@ -78,7 +99,7 @@ describe('WorkflowImporter.apply', () => {
 		const existingSkip = makeWorkflow('existing-skip');
 		const created = makeWorkflow('created');
 		const updated = makeWorkflow('updated');
-		const items = [
+		const plan = planOf([
 			{
 				action: 'create',
 				sourceWorkflowId: 'source-create',
@@ -110,16 +131,7 @@ describe('WorkflowImporter.apply', () => {
 				sourceArchived: false,
 				publishingAction: 'noop',
 			},
-		] satisfies WorkflowPlanItem[];
-		const plan: WorkflowImportPlan = {
-			items,
-			conflicts: [],
-			lineageConflicts: [],
-			idConflicts: [],
-			folderConflicts: [],
-			archiveForbidden: [],
-			writeForbidden: [],
-		};
+		]);
 		prepareBatchContext.mockResolvedValue(batchContext);
 		createWorkflow.mockResolvedValue(created);
 		updateWorkflow.mockResolvedValue(updated);
@@ -160,35 +172,21 @@ describe('WorkflowImporter.apply', () => {
 		const updateWorkflow = vi.fn<WorkflowService['update']>();
 		const workflowCreationService = mock<WorkflowCreationService>({ prepareBatchContext });
 		const workflowService = mock<WorkflowService>({ update: updateWorkflow });
-		const importer = new WorkflowImporter(
-			mock<WorkflowImportMatchService>(),
-			workflowCreationService,
-			workflowService,
-			mock<WorkflowFinderService>(),
-			projectService,
-		);
+		const importer = makeImporter({ workflowCreationService, workflowService });
 		const existing = makeWorkflow('existing');
-		const plan: WorkflowImportPlan = {
-			items: [
-				{
-					action: 'update',
-					archiveTransition: null,
-					sourceWorkflowId: 'source',
-					entity: makeWorkflow('source'),
-					existing,
-					parentFolderId: null,
-					sourcePublished: false,
-					sourceArchived: false,
-					publishingAction: 'noop',
-				},
-			] satisfies WorkflowPlanItem[],
-			conflicts: [],
-			lineageConflicts: [],
-			idConflicts: [],
-			folderConflicts: [],
-			archiveForbidden: [],
-			writeForbidden: [],
-		};
+		const plan = planOf([
+			{
+				action: 'update',
+				archiveTransition: null,
+				sourceWorkflowId: 'source',
+				entity: makeWorkflow('source'),
+				existing,
+				parentFolderId: null,
+				sourcePublished: false,
+				sourceArchived: false,
+				publishingAction: 'noop',
+			},
+		]);
 		updateWorkflow.mockResolvedValue(existing);
 
 		await importer.apply(context, plan, bindings);
@@ -200,13 +198,13 @@ describe('WorkflowImporter.apply', () => {
 		const prepareBatchContext = vi.fn<WorkflowCreationService['prepareBatchContext']>();
 		const createWorkflow = vi.fn<WorkflowCreationService['createWorkflow']>();
 		const updateWorkflow = vi.fn<WorkflowService['update']>();
-		const importer = new WorkflowImporter(
-			mock<WorkflowImportMatchService>(),
-			mock<WorkflowCreationService>({ prepareBatchContext, createWorkflow }),
-			mock<WorkflowService>({ update: updateWorkflow }),
-			mock<WorkflowFinderService>(),
-			projectService,
-		);
+		const importer = makeImporter({
+			workflowCreationService: mock<WorkflowCreationService>({
+				prepareBatchContext,
+				createWorkflow,
+			}),
+			workflowService: mock<WorkflowService>({ update: updateWorkflow }),
+		});
 		const usesCredentials = (id: string) => {
 			const workflow = makeWorkflow(id);
 			workflow.nodes = [
@@ -233,31 +231,23 @@ describe('WorkflowImporter.apply', () => {
 			sourceArchived: false,
 			publishingAction: 'noop',
 		} as const;
-		const plan: WorkflowImportPlan = {
-			items: [
-				{
-					...item,
-					action: 'create',
-					sourceWorkflowId: 'source-create',
-					entity: usesCredentials('source-create'),
-					decidedId: 'source-create',
-				},
-				{
-					...item,
-					action: 'update',
-					archiveTransition: null,
-					sourceWorkflowId: 'source-update',
-					entity: usesCredentials('source-update'),
-					existing,
-				},
-			] satisfies WorkflowPlanItem[],
-			conflicts: [],
-			lineageConflicts: [],
-			idConflicts: [],
-			folderConflicts: [],
-			archiveForbidden: [],
-			writeForbidden: [],
-		};
+		const plan = planOf([
+			{
+				...item,
+				action: 'create',
+				sourceWorkflowId: 'source-create',
+				entity: usesCredentials('source-create'),
+				decidedId: 'source-create',
+			},
+			{
+				...item,
+				action: 'update',
+				archiveTransition: null,
+				sourceWorkflowId: 'source-update',
+				entity: usesCredentials('source-update'),
+				existing,
+			},
+		]);
 		const unresolvedCredentials = new Map([['unresolved', 'Name on the source']]);
 		const unresolvedCredentialIds = new Set(['unresolved']);
 		const credentials = new Map([['matched', 'target']]);
@@ -296,13 +286,7 @@ describe('WorkflowImporter.apply', () => {
 			prepareBatchContext,
 			createWorkflow,
 		});
-		const importer = new WorkflowImporter(
-			mock<WorkflowImportMatchService>(),
-			workflowCreationService,
-			mock<WorkflowService>(),
-			mock<WorkflowFinderService>(),
-			projectService,
-		);
+		const importer = makeImporter({ workflowCreationService });
 		const source = makeWorkflow('source');
 		const deepestWorkflow = JSON.stringify({
 			nodes: [
@@ -335,26 +319,18 @@ describe('WorkflowImporter.apply', () => {
 				},
 			},
 		];
-		const plan: WorkflowImportPlan = {
-			items: [
-				{
-					action: 'create',
-					sourceWorkflowId: 'source',
-					entity: source,
-					decidedId: 'created',
-					parentFolderId: null,
-					sourcePublished: false,
-					sourceArchived: false,
-					publishingAction: 'noop',
-				},
-			],
-			conflicts: [],
-			lineageConflicts: [],
-			idConflicts: [],
-			folderConflicts: [],
-			archiveForbidden: [],
-			writeForbidden: [],
-		};
+		const plan = planOf([
+			{
+				action: 'create',
+				sourceWorkflowId: 'source',
+				entity: source,
+				decidedId: 'created',
+				parentFolderId: null,
+				sourcePublished: false,
+				sourceArchived: false,
+				publishingAction: 'noop',
+			},
+		]);
 		const batchContext = mock<WorkflowCreateBatchContext>();
 		prepareBatchContext.mockResolvedValue(batchContext);
 		createWorkflow.mockResolvedValue(makeWorkflow('created'));
@@ -380,40 +356,26 @@ describe('WorkflowImporter.apply', () => {
 		const archive = vi.fn<WorkflowService['archive']>();
 		const unarchive = vi.fn<WorkflowService['unarchive']>();
 		const workflowService = mock<WorkflowService>({ update, archive, unarchive });
-		const importer = new WorkflowImporter(
-			mock<WorkflowImportMatchService>(),
-			mock<WorkflowCreationService>(),
-			workflowService,
-			mock<WorkflowFinderService>(),
-			projectService,
-		);
+		const importer = makeImporter({ workflowService });
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true, name: 'New name' });
 		const updated = Object.assign(makeWorkflow('existing'), {
 			isArchived: true,
 			name: 'New name',
 		});
-		const plan: WorkflowImportPlan = {
-			items: [
-				{
-					action: 'update',
-					archiveTransition: null,
-					sourceWorkflowId: 'source',
-					entity,
-					existing,
-					parentFolderId: null,
-					sourcePublished: false,
-					sourceArchived: true,
-					publishingAction: 'noop',
-				},
-			],
-			conflicts: [],
-			lineageConflicts: [],
-			idConflicts: [],
-			folderConflicts: [],
-			archiveForbidden: [],
-			writeForbidden: [],
-		};
+		const plan = planOf([
+			{
+				action: 'update',
+				archiveTransition: null,
+				sourceWorkflowId: 'source',
+				entity,
+				existing,
+				parentFolderId: null,
+				sourcePublished: false,
+				sourceArchived: true,
+				publishingAction: 'noop',
+			},
+		]);
 		update.mockResolvedValue(updated);
 
 		const result = await importer.apply(context, plan, bindings);
@@ -444,37 +406,23 @@ describe('WorkflowImporter.apply', () => {
 			const update = vi.fn<WorkflowService['update']>();
 			const transitionArchive = vi.fn<WorkflowService['archive']>();
 			const workflowService = mock<WorkflowService>({ update, [transition]: transitionArchive });
-			const importer = new WorkflowImporter(
-				mock<WorkflowImportMatchService>(),
-				mock<WorkflowCreationService>(),
-				workflowService,
-				mock<WorkflowFinderService>(),
-				projectService,
-			);
+			const importer = makeImporter({ workflowService });
 			const archive = transition === 'archive';
 			const existing = Object.assign(makeWorkflow('existing'), { isArchived: !archive });
 			const transitioned = Object.assign(makeWorkflow('existing'), { isArchived: archive });
-			const plan: WorkflowImportPlan = {
-				items: [
-					{
-						action: 'update',
-						archiveTransition: transition,
-						sourceWorkflowId: 'source',
-						entity: Object.assign(makeWorkflow('source'), { isArchived: archive }),
-						existing,
-						parentFolderId: null,
-						sourcePublished: false,
-						sourceArchived: archive,
-						publishingAction: 'noop',
-					},
-				],
-				conflicts: [],
-				lineageConflicts: [],
-				idConflicts: [],
-				folderConflicts: [],
-				archiveForbidden: [],
-				writeForbidden: [],
-			};
+			const plan = planOf([
+				{
+					action: 'update',
+					archiveTransition: transition,
+					sourceWorkflowId: 'source',
+					entity: Object.assign(makeWorkflow('source'), { isArchived: archive }),
+					existing,
+					parentFolderId: null,
+					sourcePublished: false,
+					sourceArchived: archive,
+					publishingAction: 'noop',
+				},
+			]);
 			update.mockResolvedValue(existing);
 			transitionArchive.mockResolvedValue(transitioned);
 
@@ -492,35 +440,21 @@ describe('WorkflowImporter.apply', () => {
 		const update = vi.fn<WorkflowService['update']>();
 		const unarchive = vi.fn<WorkflowService['unarchive']>();
 		const workflowService = mock<WorkflowService>({ update, unarchive });
-		const importer = new WorkflowImporter(
-			mock<WorkflowImportMatchService>(),
-			mock<WorkflowCreationService>(),
-			workflowService,
-			mock<WorkflowFinderService>(),
-			projectService,
-		);
+		const importer = makeImporter({ workflowService });
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
-		const plan: WorkflowImportPlan = {
-			items: [
-				{
-					action: 'update',
-					archiveTransition: 'unarchive',
-					sourceWorkflowId: 'source',
-					entity: Object.assign(makeWorkflow('source'), { isArchived: false }),
-					existing,
-					parentFolderId: null,
-					sourcePublished: false,
-					sourceArchived: false,
-					publishingAction: 'noop',
-				},
-			],
-			conflicts: [],
-			lineageConflicts: [],
-			idConflicts: [],
-			folderConflicts: [],
-			archiveForbidden: [],
-			writeForbidden: [],
-		};
+		const plan = planOf([
+			{
+				action: 'update',
+				archiveTransition: 'unarchive',
+				sourceWorkflowId: 'source',
+				entity: Object.assign(makeWorkflow('source'), { isArchived: false }),
+				existing,
+				parentFolderId: null,
+				sourcePublished: false,
+				sourceArchived: false,
+				publishingAction: 'noop',
+			},
+		]);
 		update.mockRejectedValue(new Error('Update failed'));
 
 		await expect(importer.apply(context, plan, bindings)).rejects.toThrow('Update failed');
@@ -529,16 +463,17 @@ describe('WorkflowImporter.apply', () => {
 });
 
 describe('WorkflowImporter.plan', () => {
+	const options = {
+		conflictPolicy: 'new-version',
+		idPolicy: 'source',
+		publishingPolicy: 'preserve-published-state',
+		missingNodeTypeMode: 'fail',
+	} as const;
+
 	it('plans a content update when both workflows are archived', async () => {
 		const matchService = mock<WorkflowImportMatchService>();
 		const finder = allowWrites();
-		const importer = new WorkflowImporter(
-			matchService,
-			mock<WorkflowCreationService>(),
-			mock<WorkflowService>(),
-			finder,
-			projectService,
-		);
+		const importer = makeImporter({ matchService, finder });
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: true });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true });
 		matchService.findBySourceWorkflowIds.mockResolvedValue({
@@ -558,12 +493,7 @@ describe('WorkflowImporter.plan', () => {
 					sourceArchived: true,
 				},
 			],
-			{
-				conflictPolicy: 'new-version',
-				idPolicy: 'source',
-				publishingPolicy: 'preserve-published-state',
-				missingNodeTypeMode: 'fail',
-			},
+			options,
 			{ checkRootPlacement: false },
 		);
 
@@ -578,13 +508,7 @@ describe('WorkflowImporter.plan', () => {
 	it('reports an archive transition when the user cannot delete the workflow', async () => {
 		const matchService = mock<WorkflowImportMatchService>();
 		const finder = mock<WorkflowFinderService>();
-		const importer = new WorkflowImporter(
-			matchService,
-			mock<WorkflowCreationService>(),
-			mock<WorkflowService>(),
-			finder,
-			projectService,
-		);
+		const importer = makeImporter({ matchService, finder });
 		const existing = Object.assign(makeWorkflow('existing'), { isArchived: false });
 		const entity = Object.assign(makeWorkflow('source'), { isArchived: true });
 		matchService.findBySourceWorkflowIds.mockResolvedValue({
@@ -605,12 +529,7 @@ describe('WorkflowImporter.plan', () => {
 					sourceArchived: true,
 				},
 			],
-			{
-				conflictPolicy: 'new-version',
-				idPolicy: 'source',
-				publishingPolicy: 'preserve-published-state',
-				missingNodeTypeMode: 'fail',
-			},
+			options,
 			{ checkRootPlacement: false },
 		);
 
@@ -632,13 +551,7 @@ describe('WorkflowImporter.plan', () => {
 		finder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['editable']));
 		const denyingProjectService = mock<ProjectService>();
 		denyingProjectService.getProjectWithScope.mockResolvedValue(null);
-		const importer = new WorkflowImporter(
-			matchService,
-			mock<WorkflowCreationService>(),
-			mock<WorkflowService>(),
-			finder,
-			denyingProjectService,
-		);
+		const importer = makeImporter({ matchService, finder, projectService: denyingProjectService });
 		matchService.findBySourceWorkflowIds.mockResolvedValue({
 			matches: new Map([
 				['changed', makeWorkflow('existing')],
@@ -658,12 +571,7 @@ describe('WorkflowImporter.plan', () => {
 		const plan = await importer.plan(
 			context,
 			[prepared('new'), prepared('changed'), prepared('shared')],
-			{
-				conflictPolicy: 'new-version',
-				idPolicy: 'source',
-				publishingPolicy: 'preserve-published-state',
-				missingNodeTypeMode: 'fail',
-			},
+			options,
 			{ checkRootPlacement: false },
 		);
 
@@ -685,26 +593,13 @@ describe('WorkflowImporter.plan', () => {
 	});
 
 	describe('placement of a matched workflow', () => {
-		const options = {
-			conflictPolicy: 'new-version',
-			idPolicy: 'source',
-			publishingPolicy: 'preserve-published-state',
-			missingNodeTypeMode: 'fail',
-		} as const;
-
 		/** The existing workflow sits in `old-folder`. The package puts it in `new-folder`, or at the root. */
 		const planMovedWorkflow = async (
 			layoutConflictPolicy?: 'fail' | 'follow-package',
 			{ toRoot = false } = {},
 		) => {
 			const matchService = mock<WorkflowImportMatchService>();
-			const importer = new WorkflowImporter(
-				matchService,
-				mock<WorkflowCreationService>(),
-				mock<WorkflowService>(),
-				allowWrites(),
-				projectService,
-			);
+			const importer = makeImporter({ matchService, finder: allowWrites() });
 			const existing = Object.assign(makeWorkflow('existing'), {
 				parentFolder: { id: 'old-folder' },
 			});

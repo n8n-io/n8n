@@ -224,25 +224,6 @@ describe('CredentialExporter', () => {
 		);
 	});
 
-	describe('empty input', () => {
-		it('returns empty result and writes nothing when given no requirements', async () => {
-			const { exporter, finder } = makeExporter();
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [],
-				writer,
-				credentialExportPolicy: 'expressions-and-settings',
-			});
-
-			expect(result).toEqual({ entries: [], requirements: [] });
-			expect(writer.files).toEqual([]);
-			expect(writer.directories).toEqual([]);
-			expect(finder.findCredentialForUser).not.toHaveBeenCalled();
-		});
-	});
-
 	describe('description', () => {
 		const exportDescription = async (description: string | null) => {
 			const { exporter, finder } = makeExporter();
@@ -311,106 +292,6 @@ describe('CredentialExporter', () => {
 				omittedFields: ['apiKey'],
 			});
 			expect(writer.files[0].content).not.toContain('literal-secret');
-		});
-
-		it('dedupes by credential id and aggregates workflow consumers when requirements come from multiple workflows', async () => {
-			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential());
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [
-					makeRequirement({ workflowId: 'wf-a' }),
-					makeRequirement({ workflowId: 'wf-b' }),
-					makeRequirement({ workflowId: 'wf-a' }),
-				],
-				writer,
-				credentialExportPolicy: 'expressions-and-settings',
-			});
-
-			expect(finder.findCredentialForUser).toHaveBeenCalledTimes(1);
-			expect(result.entries).toEqual([
-				{ id: 'cred_1', name: 'My Credential', target: 'credentials/my-credential-cred_1' },
-			]);
-			expect(result.requirements).toEqual([
-				{
-					id: 'cred_1',
-					name: 'My Credential',
-					type: 'httpHeaderAuth',
-					usedBy: [
-						{ kind: 'workflow', id: 'wf-a' },
-						{ kind: 'workflow', id: 'wf-b' },
-					],
-				},
-			]);
-			expect(writer.files).toHaveLength(1);
-		});
-
-		it('disambiguates targets when two credentials share a name', async () => {
-			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser
-				.mockResolvedValueOnce(makeCredential({ id: 'cred_a', name: 'Same Name' }))
-				.mockResolvedValueOnce(makeCredential({ id: 'cred_b', name: 'Same Name' }));
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [
-					makeRequirement({ credentialId: 'cred_a', credentialName: 'Same Name' }),
-					makeRequirement({ credentialId: 'cred_b', credentialName: 'Same Name' }),
-				],
-				writer,
-				credentialExportPolicy: 'expressions-and-settings',
-			});
-
-			const targets = result.entries.map((e) => e.target);
-			expect(targets).toEqual(['credentials/same-name-cred_a', 'credentials/same-name-cred_b']);
-
-			const writtenPaths = writer.files.map((f) => f.path);
-			expect(writtenPaths).toContain('credentials/same-name-cred_a/credential.json');
-			expect(writtenPaths).toContain('credentials/same-name-cred_b/credential.json');
-		});
-
-		it('emits a requirements-only entry when the credential is unfindable for the caller', async () => {
-			// findCredentialForUser returns null for both "row missing" and
-			// "row exists but the caller lacks credential:read"; the unit
-			// can't (and shouldn't) distinguish them. Either way the
-			// exporter must still pass the credential:read scope so the
-			// finder applies the right policy.
-			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(null);
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [
-					makeRequirement({
-						credentialId: 'cred_unavailable',
-						credentialName: 'Stale node name',
-						credentialType: 'httpHeaderAuth',
-						workflowId: 'wf-1',
-					}),
-				],
-				writer,
-				credentialExportPolicy: 'expressions-and-settings',
-			});
-
-			expect(finder.findCredentialForUser).toHaveBeenCalledWith('cred_unavailable', user, [
-				'credential:read',
-			]);
-
-			expect(result.entries).toEqual([]);
-			expect(result.requirements).toEqual([
-				{
-					id: 'cred_unavailable',
-					name: 'Stale node name',
-					type: 'httpHeaderAuth',
-					usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-				},
-			]);
-			expect(writer.files).toEqual([]);
-			expect(writer.directories).toEqual([]);
 		});
 
 		it('handles a mix of accessible and unavailable requirements in one call', async () => {

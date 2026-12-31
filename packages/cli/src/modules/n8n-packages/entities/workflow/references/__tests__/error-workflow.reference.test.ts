@@ -19,8 +19,9 @@ describe('errorWorkflowReference', () => {
 			]);
 		});
 
-		it('ignores DEFAULT and expressions', () => {
+		it('ignores DEFAULT, an empty value and expressions', () => {
 			expect(errorWorkflowReference.extract(workflow('DEFAULT'))).toEqual([]);
+			expect(errorWorkflowReference.extract(workflow(''))).toEqual([]);
 			expect(errorWorkflowReference.extract(workflow('={{ $vars.ERROR_WF }}'))).toEqual([]);
 		});
 

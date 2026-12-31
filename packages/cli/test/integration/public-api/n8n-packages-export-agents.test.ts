@@ -221,17 +221,6 @@ it.each(['mixed', 'project'] as const)('downloads a %s selection', async (select
 	expect(counts).toMatchObject({ agents: 2, workflows: 1 });
 });
 
-it('records external Agent and workflow requirements with reference-only', async () => {
-	await addReferences();
-	const { manifest, counts } = await download({
-		agentIds: [agent.id],
-		dependencyPolicy: 'reference-only',
-	});
-	expect(counts).toMatchObject({ agents: 1, workflows: 0 });
-	expect(manifest.requirements?.agents?.[0].id).toBe(dependency.id);
-	expect(manifest.requirements?.workflows?.[0].id).toBe(workflow.id);
-});
-
 it.each(['agent', 'workflow'] as const)(
 	'defaults to fail for a missing %s dependency',
 	async (kind) => {

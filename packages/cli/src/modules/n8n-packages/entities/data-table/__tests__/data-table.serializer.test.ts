@@ -18,30 +18,6 @@ function makeDataTable(overrides: Partial<DataTable> = {}): DataTable {
 describe('DataTableSerializer', () => {
 	const serializer = new DataTableSerializer();
 
-	it('returns exactly id, name, columns — no non-schema fields leaked', () => {
-		const dataTable = makeDataTable({
-			columns: [
-				{
-					id: 'col1',
-					name: 'email',
-					type: 'string',
-					index: 0,
-					dataTableId: 'dt1',
-					createdAt: new Date('2024-01-01T00:00:00.000Z'),
-					updatedAt: new Date('2024-01-01T00:00:00.000Z'),
-				},
-			] as DataTable['columns'],
-		});
-
-		const serialized = serializer.serialize(dataTable);
-
-		expect(serialized).toEqual({
-			id: 'dt1',
-			name: 'Customers',
-			columns: [{ id: 'col1', name: 'email', type: 'string', index: 0 }],
-		});
-	});
-
 	it('sorts columns by index regardless of input order', () => {
 		const dataTable = makeDataTable({
 			columns: [

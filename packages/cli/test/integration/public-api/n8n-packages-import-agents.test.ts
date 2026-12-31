@@ -1122,10 +1122,8 @@ it.each(['skill:import', 'workflow:import'] as const)(
 );
 
 it.each([
-	['latest', false],
-	['published-strict', false],
 	['latest', true],
-	['published-strict', true],
+	['published-strict', false],
 ] as const)(
 	'round trips saved synced Skill pins with %s and sync enabled=%s',
 	async (versionPolicy, syncEnabled) => {

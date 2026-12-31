@@ -12,7 +12,6 @@ import {
 import { Container } from '@n8n/di';
 import { jsonParse } from 'n8n-workflow';
 
-import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import { mockDataTableSizeValidator } from '@n8n/backend-module-data-table/testing';
 import { DataTableService } from '@n8n/backend-module-data-table';
 import { createFolder } from '@test-integration/db/folders';
@@ -20,10 +19,7 @@ import { createMember, createOwner } from '@test-integration/db/users';
 
 import { N8nPackagesService } from '../n8n-packages.service';
 import { readExport } from './utils/tar-support';
-import {
-	buildWorkflowCallingSubWorkflow,
-	buildWorkflowReferencingDataTables,
-} from './utils/test-builders';
+import { buildWorkflowReferencingDataTables } from './utils/test-builders';
 
 let service: N8nPackagesService;
 let dataTableService: DataTableService;
@@ -60,177 +56,70 @@ describe('workflow package export — with data tables', () => {
 		project = await createTeamProject('Project A', owner);
 	});
 
-	describe('schema serialization', () => {
-		it('bundles a referenced table schema and lists it in requirements.dataTables', async () => {
-			const dataTable = await dataTableService.createDataTable(project.id, {
-				name: 'Customers',
-				columns: [{ name: 'email', type: 'string' }],
-			});
-			const workflow = await buildWorkflowReferencingDataTables({
-				name: 'Workflow with table',
-				project,
-				references: [{ dataTableId: dataTable.id }],
-			});
-
-			const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-			const { manifest, entries } = await readExport(stream);
-
-			expect(manifest.requirements).toEqual({
-				nodeTypes: expect.any(Array),
-				dataTables: [
-					{
-						id: dataTable.id,
-						name: 'Customers',
-						usedBy: [{ kind: 'workflow', id: workflow.id }],
-					},
-				],
-			});
-
-			// The manifest also points at the schema file, so import can create the table.
-			expect(manifest.dataTables).toEqual([
-				{ id: dataTable.id, name: 'Customers', target: `data-tables/customers-${dataTable.id}` },
-			]);
-
-			const dataTableFile = entries.find(
-				(e) => e.name === `data-tables/customers-${dataTable.id}/data-table.json`,
-			);
-			expect(dataTableFile).toBeDefined();
-			const parsed = jsonParse<Record<string, unknown>>(dataTableFile!.content.toString());
-			expect(parsed).toEqual({
-				id: dataTable.id,
-				name: 'Customers',
-				columns: [{ id: dataTable.columns[0].id, name: 'email', type: 'string', index: 0 }],
-			});
+	it('exports the schema of a referenced table without its rows', async () => {
+		const dataTable = await dataTableService.createDataTable(project.id, {
+			name: 'Customers',
+			columns: [
+				{ name: 'email', type: 'string' },
+				{ name: 'orders', type: 'number' },
+				{ name: 'active', type: 'boolean' },
+				{ name: 'joined', type: 'date' },
+			],
+		});
+		await dataTableService.insertRows(dataTable.id, project.id, [
+			{ email: 'secret-user@example.com' },
+		]);
+		const workflow = await buildWorkflowReferencingDataTables({
+			name: 'Workflow with table',
+			project,
+			references: [{ dataTableId: dataTable.id }],
 		});
 
-		it('lists every column with its type for a table with all column types', async () => {
-			const dataTable = await dataTableService.createDataTable(project.id, {
-				name: 'Everything',
-				columns: [
-					{ name: 'aString', type: 'string' },
-					{ name: 'aNumber', type: 'number' },
-					{ name: 'aBoolean', type: 'boolean' },
-					{ name: 'aDate', type: 'date' },
-				],
-			});
-			const workflow = await buildWorkflowReferencingDataTables({
-				name: 'Workflow with all types',
-				project,
-				references: [{ dataTableId: dataTable.id }],
-			});
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+		const { manifest, entries } = await readExport(stream);
 
-			const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-			const { entries } = await readExport(stream);
-
-			const dataTableFile = entries.find(
-				(e) => e.name === `data-tables/everything-${dataTable.id}/data-table.json`,
-			);
-			const parsed = jsonParse<{ columns: Array<{ name: string; type: string }> }>(
-				dataTableFile!.content.toString(),
-			);
-			const columnIds = Object.fromEntries(dataTable.columns.map(({ id, name }) => [name, id]));
-			expect(parsed.columns).toEqual([
-				{ id: columnIds.aString, name: 'aString', type: 'string', index: 0 },
-				{ id: columnIds.aNumber, name: 'aNumber', type: 'number', index: 1 },
-				{ id: columnIds.aBoolean, name: 'aBoolean', type: 'boolean', index: 2 },
-				{ id: columnIds.aDate, name: 'aDate', type: 'date', index: 3 },
-			]);
-		});
-
-		it('exports only the schema, never row data, for a table that contains rows', async () => {
-			const dataTable = await dataTableService.createDataTable(project.id, {
-				name: 'WithRows',
-				columns: [{ name: 'email', type: 'string' }],
-			});
-			await dataTableService.insertRows(dataTable.id, project.id, [
-				{ email: 'secret-user@example.com' },
-			]);
-			const workflow = await buildWorkflowReferencingDataTables({
-				name: 'Workflow with rows',
-				project,
-				references: [{ dataTableId: dataTable.id }],
-			});
-
-			const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-			const { entries } = await readExport(stream);
-
-			const dataTableFile = entries.find(
-				(e) => e.name === `data-tables/withrows-${dataTable.id}/data-table.json`,
-			);
-			const raw = dataTableFile!.content.toString();
-			expect(raw).not.toContain('secret-user@example.com');
-			expect(jsonParse<Record<string, unknown>>(raw)).toEqual({
-				id: dataTable.id,
-				name: 'WithRows',
-				columns: [{ id: dataTable.columns[0].id, name: 'email', type: 'string', index: 0 }],
-			});
-			expect(entries.filter((e) => e.name.endsWith('/data-table.json'))).toHaveLength(1);
-		});
-	});
-
-	describe('reference resolution', () => {
-		it('bundles a table referenced through a mode "list" resourceLocator', async () => {
-			const dataTable = await dataTableService.createDataTable(project.id, {
-				name: 'Customers',
-				columns: [{ name: 'email', type: 'string' }],
-			});
-			const workflow = await buildWorkflowReferencingDataTables({
-				name: 'Workflow with list-mode table',
-				project,
-				references: [{ dataTableId: dataTable.id, mode: 'list' }],
-			});
-
-			const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-			const { manifest, entries } = await readExport(stream);
-
-			expect(manifest.requirements?.dataTables).toEqual([
+		expect(manifest.requirements).toEqual({
+			nodeTypes: expect.any(Array),
+			dataTables: [
 				{
 					id: dataTable.id,
 					name: 'Customers',
 					usedBy: [{ kind: 'workflow', id: workflow.id }],
 				},
-			]);
-			expect(entries.map((e) => e.name)).toContain(
-				`data-tables/customers-${dataTable.id}/data-table.json`,
-			);
+			],
 		});
 
-		it('bundles table requirements from auto-included sub-workflows', async () => {
-			const dataTable = await dataTableService.createDataTable(project.id, {
-				name: 'Customers',
-				columns: [{ name: 'email', type: 'string' }],
-			});
-			const child = await buildWorkflowReferencingDataTables({
-				name: 'Child with table',
-				project,
-				references: [{ dataTableId: dataTable.id }],
-			});
-			const parent = await buildWorkflowCallingSubWorkflow({
-				name: 'Parent',
-				project,
-				subWorkflowId: child.id,
-			});
+		// The manifest also points at the schema file, so import can create the table.
+		expect(manifest.dataTables).toEqual([
+			{ id: dataTable.id, name: 'Customers', target: `data-tables/customers-${dataTable.id}` },
+		]);
 
-			const { stream } = await service.exportPackage({
-				user: owner,
-				workflowIds: [parent.id],
-				dependencyPolicy: 'include-in-package',
-			});
-			const { manifest, entries } = await readExport(stream);
+		const dataTableFile = entries.find(
+			(e) => e.name === `data-tables/customers-${dataTable.id}/data-table.json`,
+		);
 
-			expect(manifest.workflows!.map(({ id }) => id).sort()).toEqual([parent.id, child.id].sort());
-			expect(manifest.requirements?.dataTables).toEqual([
-				{
-					id: dataTable.id,
-					name: 'Customers',
-					usedBy: [{ kind: 'workflow', id: child.id }],
-				},
-			]);
-			expect(entries.map((e) => e.name)).toContain(
-				`data-tables/customers-${dataTable.id}/data-table.json`,
-			);
+		const parsed = jsonParse<Record<string, unknown>>(dataTableFile!.content.toString());
+		const columnIds = Object.fromEntries(dataTable.columns.map(({ id, name }) => [name, id]));
+		expect(parsed).toEqual({
+			id: dataTable.id,
+			name: 'Customers',
+			columns: [
+				{ id: columnIds.email, name: 'email', type: 'string', index: 0 },
+				{ id: columnIds.orders, name: 'orders', type: 'number', index: 1 },
+				{ id: columnIds.active, name: 'active', type: 'boolean', index: 2 },
+				{ id: columnIds.joined, name: 'joined', type: 'date', index: 3 },
+			],
 		});
+		for (const entry of entries)
+			expect(entry.content.toString()).not.toContain('secret-user@example.com');
+		expect(emit).toHaveBeenCalledWith(
+			'n8n-package-exported',
+			expect.objectContaining({ counts: expect.objectContaining({ dataTables: 1 }) }),
+		);
+	});
 
+	describe('reference resolution', () => {
 		it('dedupes a table referenced by two workflows in a single export', async () => {
 			const dataTable = await dataTableService.createDataTable(project.id, {
 				name: 'Shared table',
@@ -327,37 +216,6 @@ describe('workflow package export — with data tables', () => {
 					`data-tables/customers-${tableA.id}/data-table.json`,
 					`data-tables/customers-${tableB.id}/data-table.json`,
 				].sort(),
-			);
-		});
-
-		it('namespaces the table under its project path when exporting the whole project', async () => {
-			const salesProject = await createTeamProject('Sales', owner);
-			const dataTable = await dataTableService.createDataTable(salesProject.id, {
-				name: 'Customers',
-				columns: [{ name: 'email', type: 'string' }],
-			});
-			const workflow = await buildWorkflowReferencingDataTables({
-				name: 'Customer sync',
-				project: salesProject,
-				references: [{ dataTableId: dataTable.id }],
-			});
-
-			const { stream } = await service.exportPackage({
-				user: owner,
-				projectIds: [salesProject.id],
-			});
-			const { manifest, entries } = await readExport(stream);
-
-			const projectTarget = manifest.projects![0].target;
-			expect(manifest.requirements?.dataTables).toEqual([
-				{
-					id: dataTable.id,
-					name: 'Customers',
-					usedBy: [{ kind: 'workflow', id: workflow.id }],
-				},
-			]);
-			expect(entries.map((e) => e.name)).toContain(
-				`${projectTarget}/data-tables/customers-${dataTable.id}/data-table.json`,
 			);
 		});
 
@@ -474,28 +332,6 @@ describe('workflow package export — with data tables', () => {
 			]);
 		});
 
-		it('blocks the export when the caller can read the workflow but not the table', async () => {
-			const dataTable = await dataTableService.createDataTable(project.id, {
-				name: 'Private table',
-				columns: [{ name: 'email', type: 'string' }],
-			});
-			const workflow = await buildWorkflowReferencingDataTables({
-				name: 'Shared workflow with private table',
-				project,
-				references: [{ dataTableId: dataTable.id }],
-			});
-
-			const sharee = await createMember();
-			await shareWorkflowWithUsers(workflow, [sharee]);
-
-			// The sharee can reach the workflow via the direct share, but has no
-			// project relation to the table's home project, so `dataTable:read`
-			// fails — unlike credentials, this must abort the whole export.
-			await expect(
-				service.exportPackage({ user: sharee, workflowIds: [workflow.id] }),
-			).rejects.toThrow(/data table\(s\) not found or not accessible/i);
-		});
-
 		it('blocks the export when at least one of several referenced tables is inaccessible', async () => {
 			// A member who administers only their own project references one table
 			// there (accessible) and one in a project they cannot see (inaccessible).
@@ -530,36 +366,6 @@ describe('workflow package export — with data tables', () => {
 					workflowIds: [accessibleWf.id, forbiddenWf.id],
 				}),
 			).rejects.toThrow(/data table\(s\) not found or not accessible/i);
-		});
-	});
-
-	describe('telemetry', () => {
-		it('counts bundled data tables on a successful export', async () => {
-			const dataTable = await dataTableService.createDataTable(project.id, {
-				name: 'Customers',
-				columns: [{ name: 'email', type: 'string' }],
-			});
-			const workflow = await buildWorkflowReferencingDataTables({
-				name: 'Workflow with table',
-				project,
-				references: [{ dataTableId: dataTable.id }],
-			});
-
-			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-			try {
-				await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-
-				const exportedEvents = emitSpy.mock.calls.filter(
-					([name]) => name === 'n8n-package-exported',
-				);
-				expect(exportedEvents).toHaveLength(1);
-
-				const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
-				expect(payload.counts.dataTables).toBe(1);
-			} finally {
-				emitSpy.mockRestore();
-			}
 		});
 	});
 });

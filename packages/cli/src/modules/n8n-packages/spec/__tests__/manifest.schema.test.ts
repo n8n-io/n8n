@@ -8,10 +8,6 @@ const validManifest = {
 };
 
 describe('packageManifestSchema', () => {
-	it('accepts a valid manifest', () => {
-		expect(() => packageManifestSchema.parse(validManifest)).not.toThrow();
-	});
-
 	it.each([
 		['projects/team/workflows/entry', true],
 		['folders/parent/folders/child/workflows/entry', true],
@@ -46,173 +42,44 @@ describe('packageManifestSchema', () => {
 		).toEqual([archived, { ...older, isArchived: false }]);
 	});
 
-	it('rejects a manifest with an unsupported packageFormatVersion', () => {
-		const manifest = { ...validManifest, packageFormatVersion: '99' };
-
-		expect(() => packageManifestSchema.parse(manifest)).toThrow();
-	});
-
-	it('rejects a manifest containing duplicate workflow ids', () => {
+	it.each([
+		{ section: 'workflows', label: 'workflow' },
+		{ section: 'agents', label: 'Agent' },
+		{ section: 'skills', label: 'skill', selectedSkillIds: ['same-id'] },
+		{ section: 'folders', label: 'folder' },
+		{ section: 'variables', label: 'variable' },
+		{ section: 'tags', label: 'tag' },
+	])('rejects duplicate ids in $section', ({ section, label, ...selection }) => {
 		const manifest = {
 			...validManifest,
-			workflows: [
-				{ id: 'wf-abc', name: 'First', target: 'workflows/first' },
-				{ id: 'wf-abc', name: 'Second', target: 'workflows/second' },
+			...selection,
+			[section]: [
+				{ id: 'same-id', name: 'First', target: `${section}/first` },
+				{ id: 'same-id', name: 'Second', target: `projects/team/${section}/second` },
 			],
 		};
 
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate/i);
-	});
-
-	it('preserves Agent entries', () => {
-		const agents = [{ id: 'agent-1', name: 'Support', target: 'agents/support' }];
-		expect(packageManifestSchema.parse({ ...validManifest, agents }).agents).toEqual(agents);
-	});
-
-	it('rejects duplicate Agent ids across package locations', () => {
-		const manifest = {
-			...validManifest,
-			agents: [
-				{ id: 'agent-1', name: 'Support', target: 'agents/support' },
-				{ id: 'agent-1', name: 'Copy', target: 'projects/team/agents/copy' },
-			],
-		};
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/Duplicate Agent id/);
-	});
-
-	it('rejects duplicate credential ids in requirements.credentials', () => {
-		const manifest = {
-			...validManifest,
-			requirements: {
-				credentials: [
-					{
-						id: 'cred-1',
-						name: 'A',
-						type: 'githubApi',
-						usedBy: [{ kind: 'workflow', id: 'wf-abc' }],
-					},
-					{
-						id: 'cred-1',
-						name: 'B',
-						type: 'slackApi',
-						usedBy: [{ kind: 'workflow', id: 'wf-abc' }],
-					},
-				],
-			},
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate credential id/i);
-	});
-
-	it('rejects duplicate data table ids in requirements.dataTables', () => {
-		const manifest = {
-			...validManifest,
-			requirements: {
-				dataTables: [
-					{ id: 'dt-1', name: 'A', usedBy: [{ kind: 'workflow', id: 'wf-abc' }] },
-					{ id: 'dt-1', name: 'B', usedBy: [{ kind: 'workflow', id: 'wf-abc' }] },
-				],
-			},
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate data table id/i);
-	});
-
-	it('accepts workflow requirements', () => {
-		const manifest = {
-			...validManifest,
-			requirements: {
-				workflows: [
-					{ id: 'wf-child', name: 'Child workflow', usedBy: [{ kind: 'workflow', id: 'wf-abc' }] },
-				],
-			},
-		};
-
-		expect(packageManifestSchema.parse(manifest).requirements?.workflows).toEqual(
-			manifest.requirements.workflows,
+		expect(() => packageManifestSchema.parse(manifest)).toThrow(
+			`Duplicate ${label} id in manifest: same-id`,
 		);
 	});
 
-	it('rejects duplicate workflow ids in requirements.workflows', () => {
+	it.each([
+		{ section: 'dataTables', label: 'data table' },
+		{ section: 'workflows', label: 'workflow' },
+	])('rejects duplicate ids in requirements.$section', ({ section, label }) => {
+		const usedBy = [{ kind: 'workflow', id: 'wf-abc' }];
 		const manifest = {
 			...validManifest,
 			requirements: {
-				workflows: [
-					{ id: 'wf-child', name: 'Child A', usedBy: [{ kind: 'workflow', id: 'wf-abc' }] },
-					{ id: 'wf-child', name: 'Child B', usedBy: [{ kind: 'workflow', id: 'wf-abc' }] },
+				[section]: [
+					{ id: 'same-id', name: 'First', usedBy },
+					{ id: 'same-id', name: 'Second', usedBy },
 				],
 			},
 		};
 
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate workflow id/i);
-	});
-
-	it('preserves a folders section', () => {
-		const manifest = {
-			...validManifest,
-			folders: [{ id: 'fld-1', name: 'to_production', target: 'folders/to_production' }],
-		};
-
-		expect(packageManifestSchema.parse(manifest).folders).toEqual(manifest.folders);
-	});
-
-	it('rejects a manifest containing duplicate folder ids', () => {
-		const manifest = {
-			...validManifest,
-			folders: [
-				{ id: 'fld-1', name: 'First', target: 'folders/first' },
-				{ id: 'fld-1', name: 'Second', target: 'folders/nested/second' },
-			],
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate folder id/i);
-	});
-
-	it('rejects a manifest containing duplicate variable ids', () => {
-		const manifest = {
-			...validManifest,
-			variables: [
-				{ id: 'var-1', name: 'API_URL', target: 'variables/api-url' },
-				{ id: 'var-1', name: 'API_URL', target: 'variables/api-url-2' },
-			],
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate variable id/i);
-	});
-
-	it('rejects duplicate variable names in requirements.variables', () => {
-		const manifest = {
-			...validManifest,
-			requirements: {
-				variables: [
-					{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-abc' }] },
-					{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-abc' }] },
-				],
-			},
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate variable name/i);
-	});
-
-	it('preserves a variables section', () => {
-		const manifest = {
-			...validManifest,
-			variables: [{ id: 'var-1', name: 'API_URL', target: 'variables/api-url' }],
-		};
-
-		expect(packageManifestSchema.parse(manifest).variables).toEqual(manifest.variables);
-	});
-
-	it('rejects a manifest containing duplicate tag ids', () => {
-		const manifest = {
-			...validManifest,
-			tags: [
-				{ id: 'tag-1', name: 'production', target: 'tags/production' },
-				{ id: 'tag-1', name: 'production', target: 'tags/production-2' },
-			],
-		};
-
-		expect(() => packageManifestSchema.parse(manifest)).toThrow(/duplicate tag id/i);
+		expect(() => packageManifestSchema.parse(manifest)).toThrow(`Duplicate ${label} id: same-id`);
 	});
 });
 

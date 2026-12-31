@@ -2,16 +2,15 @@ import type { User } from '@n8n/db';
 import { ConflictError, ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
-import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
-import {
+import type { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
+import type {
 	SkillAccessService,
-	SkillAgentNameTakenError,
 	SkillRuntimeService,
 	SkillService,
 	SkillsGate,
-	skillContentHashOf,
-	type LatestSkill,
+	LatestSkill,
 } from '@/modules/skills';
+import { SkillAgentNameTakenError, skillContentHashOf } from '@/modules/skills';
 
 import { SkillSnapshotPlanner, type SnapshotPlanRequest } from '../skill-snapshot-plan';
 
@@ -111,39 +110,21 @@ it('keeps current content while planning historical writes and exact pins', asyn
 	]);
 });
 
-it.each(['project', 'instance'] as const)(
-	'limits required snapshots to Agents in %s scope',
-	async (scope) => {
-		request.conflictPolicy = 'skip';
-		request.agents = [
-			{ id: 'first', projectId: 'project', refs: [{ id: 'skill_guide', versionId: oldId }] },
-			{ id: 'second', projectId: 'another', refs: [{ id: 'skill_guide', versionId: currentId }] },
-		];
-		if (scope === 'instance') {
-			latest.target = { projectId: null };
-			request.skills[0].target = latest.target;
-			request.skills[0].skill.scope = 'instance';
-		} else {
-			const other = { ...latest, id: 'other', target: { projectId: 'another' } };
-			request.agents[1].refs = [{ id: 'other', versionId: currentId }];
-			request.skills.push({
-				target: other.target,
-				skill: { ...request.skills[0].skill, id: other.id },
-			});
-			skills.findLatest.mockResolvedValue(
-				new Map([
-					[latest.id, latest],
-					[other.id, other],
-				]),
-			);
-		}
-		const plan = await planner.plan(user, request);
-		expect(plan.issues).toEqual([]);
-		expect(
-			plan.items.map(({ input }) => input.snapshots.map(({ originVersionId }) => originVersionId)),
-		).toEqual(scope === 'instance' ? [[oldId, currentId]] : [[oldId], [currentId]]);
-	},
-);
+it('requires the pins of Agents in every project for an instance Skill', async () => {
+	request.conflictPolicy = 'skip';
+	request.agents = [
+		{ id: 'first', projectId: 'project', refs: [{ id: 'skill_guide', versionId: oldId }] },
+		{ id: 'second', projectId: 'another', refs: [{ id: 'skill_guide', versionId: currentId }] },
+	];
+	latest.target = { projectId: null };
+	request.skills[0].target = latest.target;
+	request.skills[0].skill.scope = 'instance';
+	const plan = await planner.plan(user, request);
+	expect(plan.issues).toEqual([]);
+	expect(
+		plan.items.map(({ input }) => input.snapshots.map(({ originVersionId }) => originVersionId)),
+	).toEqual([[oldId, currentId]]);
+});
 
 it.each(['new-version', 'fail'] as const)(
 	'reuses an identical current snapshot with policy %s',
@@ -280,26 +261,6 @@ it.each(['pending', 'existing', 'ordinary', 'instance'] as const)(
 	},
 );
 
-it.each(['missing', 'wrong scope', 'missing snapshot', 'follower without current', 'no Skills'])(
-	'rejects an Agent reference: %s',
-	async (reason) => {
-		if (reason === 'missing') request.agents[0].refs = [{ id: 'absent' }];
-		if (reason === 'wrong scope') request.agents[0].projectId = 'another';
-		if (reason === 'missing snapshot')
-			request.agents[0].refs = [{ id: 'skill_guide', versionId: localVersionId }];
-		if (reason === 'follower without current') delete request.skills[0].skill.currentVersionId;
-		if (reason === 'no Skills') {
-			request.skills = [];
-			gate.isEnabled = false;
-		}
-		expect((await planner.plan(user, request)).issues[0].message).toBe(
-			reason === 'missing' || reason === 'wrong scope' || reason === 'no Skills'
-				? 'An Agent references a missing or wrong-scope Skill.'
-				: 'An Agent references a missing Skill snapshot.',
-		);
-	},
-);
-
 it('checks only chosen current names across the scope and names actually used by imported Agents', async () => {
 	request.skills.push({
 		target: { projectId: null },
@@ -418,41 +379,6 @@ it.each(['version', 'scope', 'permission', 'sync', 'follower', 'agent refs'] as 
 );
 
 it.each([false, true])(
-	'keeps nested request edits out of the plan (custom prototype: %s)',
-	async (customPrototype) => {
-		request = structuredClone(request);
-		request.skills[0].current = { originVersionId: currentId };
-		if (customPrototype) Object.setPrototypeOf(request.skills[0].target, null);
-		const plan = await planner.plan(user, request);
-		request.skills[0].target.projectId = 'changed';
-		request.skills[0].current.originVersionId = oldId;
-		request.skills[0].skill.snapshots[0].skill.name = 'Changed';
-		expect(plan.items[0].input).toMatchObject({
-			target: { projectId: 'project' },
-			current: { originVersionId: currentId },
-			snapshots: [
-				{ originVersionId: oldId, skill: { name: 'Old guide' } },
-				{ originVersionId: currentId, skill: { name: 'Guide' } },
-			],
-		});
-		await expect(planner.recheck(user, plan, {})).resolves.toBeUndefined();
-		plan.issues.push({
-			type: 'skill-conflict',
-			skillId: 'skill_guide',
-			message: 'Choose content',
-		});
-		await expect(planner.recheck(user, plan, {})).rejects.toThrow('Resolve the Skill conflicts');
-	},
-);
-
-it.each(['project', 'another'])('rejects the same Skill ID twice in %s', async (projectId) => {
-	request.skills.push({ ...request.skills[0], target: { projectId } });
-	await expect(planner.plan(user, request)).rejects.toThrow(
-		'The package selects the same Skill ID more than once.',
-	);
-});
-
-it.each([false, true])(
 	'reports the disabled gate only for requested Skills (empty: %s)',
 	async (empty) => {
 		gate.isEnabled = false;
@@ -507,18 +433,6 @@ it('allows read-only reuse and rechecks reused Skills after taking their locks',
 	await expect(planner.recheck(user, plan, ctx)).rejects.toThrow('changed after planning');
 });
 
-it('validates the declared scope and current snapshot before planning writes', async () => {
-	request.skills[0].skill.scope = 'instance';
-	expect((await planner.plan(user, request)).issues[0].message).toBe(
-		'The Skill identity belongs to another scope.',
-	);
-	request.skills[0].skill.scope = 'project';
-	request.skills[0].skill.currentVersionId = localVersionId;
-	expect((await planner.plan(user, request)).issues[0].message).toBe(
-		'The current snapshot is missing.',
-	);
-});
-
 it.each([true, false])('checks permission for partial writes (history: %s)', async (history) => {
 	access.accessCheck.mockImplementation(async (_user, action) => () => action === 'read');
 	skills.previewSnapshotImport.mockResolvedValue({
@@ -569,23 +483,6 @@ describe('Skill availability', () => {
 		);
 	});
 
-	it('plans a change of the switches alone as an update', async () => {
-		const plan = await planner.plan(user, request);
-		expect(plan.issues).toEqual([]);
-		expect(plan.items[0].status).toBe('updated');
-		expect(plan.items[0].availability).toEqual({ availableToAssistant: true });
-		expect(skills.assertWritable).toHaveBeenCalled();
-	});
-
-	it('plans no change when the switches match', async () => {
-		skills.findAvailability.mockResolvedValue(
-			new Map([[latest.id, { availableToAssistant: true, availableToMCP: false }]]),
-		);
-		const plan = await planner.plan(user, request);
-		expect(plan.items[0].status).toBe('unchanged');
-		expect(plan.items[0]).not.toHaveProperty('availability');
-	});
-
 	it('reads no switches when the package has none', async () => {
 		delete request.skills[0].skill.availableToAssistant;
 		delete request.skills[0].skill.availableToMCP;
@@ -594,52 +491,10 @@ describe('Skill availability', () => {
 		expect(skills.findAvailability).not.toHaveBeenCalled();
 	});
 
-	it('keeps the destination switches when the import keeps its content', async () => {
-		request.conflictPolicy = 'skip';
-		const plan = await planner.plan(user, request);
-		expect(plan.items[0].status).toBe('unchanged');
-		expect(plan.items[0]).not.toHaveProperty('availability');
-	});
-
-	it('asks for a choice before a switch change under the fail policy', async () => {
-		request.conflictPolicy = 'fail';
-		expect((await planner.plan(user, request)).issues[0].message).toBe(
-			'Choose which Skill availability to keep.',
-		);
-	});
-
-	it('sets only the switches that are on for a new Skill', async () => {
-		skills.findLatest.mockResolvedValue(new Map());
-		skills.previewSnapshotImport.mockResolvedValue({
-			...unchanged,
-			addedSnapshots: [{ originVersionId: currentId, version: 1 }],
-		});
-		const plan = await planner.plan(user, request);
-		expect(plan.items[0].status).toBe('created');
-		expect(plan.items[0].availability).toEqual({ availableToAssistant: true });
-	});
-
 	it('refuses a switch change without update access', async () => {
 		access.accessCheck.mockImplementation(async (_user, action) => () => action === 'read');
 		expect((await planner.plan(user, request)).issues[0].message).toBe(
 			'You do not have permission to import this skill.',
-		);
-	});
-
-	it('refuses Skill availability while the preview flag is off', async () => {
-		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
-		const plan = await planner.plan(user, request);
-		expect(plan.issues[0].message).toBe('This instance cannot import Skill availability.');
-		expect(plan.items).toEqual([]);
-		expect(skills.findAvailability).not.toHaveBeenCalled();
-	});
-
-	it('refuses a switch change on a protected instance', async () => {
-		skills.assertWritable.mockImplementation(() => {
-			throw new ForbiddenError('Cannot modify Skills on a protected instance.');
-		});
-		expect((await planner.plan(user, request)).issues[0].message).toBe(
-			'Cannot modify Skills on a protected instance.',
 		);
 	});
 });

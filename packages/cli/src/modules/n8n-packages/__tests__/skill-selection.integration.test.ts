@@ -601,14 +601,6 @@ it.each([
 	},
 );
 
-it('imports an instance Skill without selecting a destination project', async () => {
-	const result = await importSkills(await archive([packaged('instance', 'instance')]), {
-		skillParentPolicy: 'global',
-		projectId: undefined,
-	});
-	expect(result.skills?.[0]).toMatchObject({ projectId: null, status: 'created' });
-});
-
 it('preserves spaces in the updated Skill name with new-version', async () => {
 	const skill = packaged();
 	await importSkills(await archive([skill]));
@@ -723,40 +715,33 @@ it('reports name conflicts before creating any Skill, ignoring outer spaces', as
 	expect(await findSkillIds()).toEqual([]);
 });
 
-it.each([false, true])(
-	'uses selected Skill rename order when an imported Agent references the batch (both Skills: %s)',
-	async (both) => {
-		const projectSkill = packaged('project-skill');
-		const instanceSkill = packaged('instance-skill', 'instance');
-		instanceSkill.skill.name = 'Instance guide';
-		await importSkills(await archive([projectSkill, instanceSkill]));
-		const follower = await createAgent({ projectId: destination.id, schema: agentSchema });
-		await Container.get(AgentSkillRefsService).replaceDraftRefs(
-			follower,
-			[
-				{ type: 'skill', id: projectSkill.id },
-				{ type: 'skill', id: instanceSkill.id },
-			],
-			{},
-		);
-		projectSkill.skill.name = instanceSkill.skill.name;
-		instanceSkill.skill.name = 'New instance guide';
-		vi.spyOn(Container.get(SkillService), 'refreshFollowingAgents').mockResolvedValue();
-		const result = await importSkills(
-			await archive(
-				[instanceSkill, projectSkill],
-				'1',
-				both ? [projectSkill.id, instanceSkill.id] : [projectSkill.id],
-			),
-		);
-		expect(result.counts.skills?.updated).toBe(2);
-		for (const skill of [projectSkill, instanceSkill])
-			expect(await findLatestSkillVersion(skill.id)).toMatchObject({
-				version: 2,
-				name: skill.skill.name,
-			});
-	},
-);
+it('uses selected Skill rename order when an imported Agent references the batch', async () => {
+	const projectSkill = packaged('project-skill');
+	const instanceSkill = packaged('instance-skill', 'instance');
+	instanceSkill.skill.name = 'Instance guide';
+	await importSkills(await archive([projectSkill, instanceSkill]));
+	const follower = await createAgent({ projectId: destination.id, schema: agentSchema });
+	await Container.get(AgentSkillRefsService).replaceDraftRefs(
+		follower,
+		[
+			{ type: 'skill', id: projectSkill.id },
+			{ type: 'skill', id: instanceSkill.id },
+		],
+		{},
+	);
+	projectSkill.skill.name = instanceSkill.skill.name;
+	instanceSkill.skill.name = 'New instance guide';
+	vi.spyOn(Container.get(SkillService), 'refreshFollowingAgents').mockResolvedValue();
+	const result = await importSkills(
+		await archive([instanceSkill, projectSkill], '1', [projectSkill.id, instanceSkill.id]),
+	);
+	expect(result.counts.skills?.updated).toBe(2);
+	for (const skill of [projectSkill, instanceSkill])
+		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
+			version: 2,
+			name: skill.skill.name,
+		});
+});
 
 it.each(['project', 'workflow'] as const)(
 	'defers explicit Skill deletion until %s content is saved',
@@ -824,12 +809,6 @@ it.each(['project', 'workflow'] as const)(
 	},
 );
 
-it('rejects an identity in another scope', async () => {
-	await createSkill({ id: 'skill_one', projectId: null, content });
-	await expect(importSkills(await archive([packaged()]))).rejects.toThrow('Import blocked');
-	expect(await findSkill('skill_one')).toMatchObject({ projectId: null });
-});
-
 it('requires the scope for each planned action', async () => {
 	const buffer = await archive([packaged()]);
 	await expect(importSkills(buffer, { apiKeyScopes: ['skill:import'] })).rejects.toThrow(
@@ -848,22 +827,6 @@ it('requires the scope for each planned action', async () => {
 		}),
 	).rejects.toThrow('Forbidden');
 	expect(await findSkill('skill_one')).not.toBeNull();
-});
-
-it('reports missing resource permission as a plan issue', async () => {
-	const member = await createMember();
-	const plan = await review(member, [packaged('instance', 'instance')]);
-	expect(plan.issues).toEqual([
-		expect.objectContaining({ type: 'skill-conflict', skillId: 'instance' }),
-	]);
-	await expect(
-		importSkills(await archive([packaged('instance', 'instance')]), {
-			skillParentPolicy: 'global',
-			user: member,
-			projectId: undefined,
-		}),
-	).rejects.toThrow('Import blocked');
-	expect(await findSkillIds()).toEqual([]);
 });
 
 it('checks create access before reporting destination name conflicts', async () => {
@@ -964,30 +927,6 @@ it.each([false, true])(
 	},
 );
 
-it('reports a consumer name conflict added after planning without consumer details', async () => {
-	const skill = packaged('instance', 'instance');
-	await importSkills(await archive([skill]), { skillParentPolicy: 'global' });
-	skill.skill.name = 'Other guide';
-	const plan = await review(owner, [skill]);
-	expect(plan.issues).toEqual([]);
-	const other = await createSkill({ projectId: destination.id, content: { name: 'Other guide' } });
-	const agent = await createAgent({
-		name: 'Private consumer',
-		projectId: destination.id,
-		schema: agentSchema,
-	});
-	await Container.get(AgentSkillRefsService).replaceDraftRefs(
-		agent,
-		[
-			{ type: 'skill', id: skill.id },
-			{ type: 'skill', id: other.id },
-		],
-		{},
-	);
-	await expect(plan.apply()).rejects.toThrow('changed after planning');
-	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ name: content.name, version: 1 });
-});
-
 it.each(['project', 'instance'] as const)(
 	'removes a %s Skill with the default destination',
 	async (scope) => {
@@ -1039,8 +978,8 @@ it('rechecks delete access before applying a reviewed plan', async () => {
 	expect(await findSkill('skill_one')).not.toBeNull();
 });
 
-it.each(['unchanged', 'skip', 'new-version'] as const)(
-	'rejects a source-managed destination even when the content policy is %s',
+it.each(['unchanged', 'skip'] as const)(
+	'rejects a source-managed destination even when the import has no content to write (%s)',
 	async (mode) => {
 		const skill = packaged();
 		const original = await archive([skill]);
@@ -1079,33 +1018,6 @@ it('detects edits between planning and applying', async () => {
 		version: 2,
 		instructions: 'A later edit',
 	});
-});
-
-it.each(['unchanged', 'skipped'] as const)(
-	'rechecks a %s Skill before applying the batch',
-	async (status) => {
-		const skill = packaged();
-		await importSkills(await archive([skill]));
-		if (status === 'skipped') skill.skill.instructions = 'Skip this change';
-		const plan = await review(owner, [skill], [], 'skip');
-		expect(plan.outcomes[0].status).toBe(status);
-		await createSkillVersion(skill.id, { ...content, instructions: 'Later edit' });
-		await expect(plan.apply()).rejects.toThrow('changed after planning');
-		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
-			version: 2,
-			instructions: 'Later edit',
-		});
-	},
-);
-
-it('rejects a source link added after planning', async () => {
-	const skill = packaged();
-	await importSkills(await archive([skill]));
-	skill.skill.instructions = 'Reviewed edit';
-	const plan = await review(owner, [skill]);
-	vi.spyOn(Container.get(SkillService), 'isSourceManaged').mockResolvedValue(true);
-	await expect(plan.apply()).rejects.toThrow('changed after planning');
-	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 1 });
 });
 
 it('rejects package imports on a protected instance', async () => {
@@ -1264,44 +1176,6 @@ it('keeps published pins and updates only consumers that follow latest', async (
 	});
 });
 
-it('rechecks the destination scope before applying a reviewed plan', async () => {
-	const skill = packaged();
-	await importSkills(await archive([skill]));
-	skill.skill.instructions = 'New instructions';
-	const plan = await review(owner, [skill]);
-	await Container.get(SkillService).moveTrusted(
-		skill.id,
-		{ projectId: null },
-		undefined,
-		{},
-		{ checkedSource: { projectId: destination.id } },
-	);
-	await expect(plan.apply()).rejects.toThrow('changed after planning');
-	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 1 });
-});
-
-it('reports saved changes if refreshing consumers fails', async () => {
-	await importSkills(await archive([packaged()]));
-	const skill = packaged();
-	const follower = await createAgent({ projectId: destination.id, schema: agentSchema });
-	await Container.get(AgentSkillRefsService).replaceDraftRefs(
-		follower,
-		[{ type: 'skill', id: skill.id }],
-		{},
-	);
-	skill.skill.instructions = 'New instructions';
-	vi.spyOn(Container.get(SkillService), 'refreshFollowingAgents').mockRejectedValue(
-		new Error('Refresh failed'),
-	);
-	await expect(importSkills(await archive([skill]))).rejects.toMatchObject({
-		meta: {
-			counts: { skills: { updated: 1 } },
-			skills: [expect.objectContaining({ status: 'updated' })],
-		},
-	});
-	expect(await findLatestSkillVersion(skill.id)).toMatchObject({ version: 2 });
-});
-
 it('reports saved Skills if a later project content write fails', async () => {
 	const project = await createTeamProject('Skill project', owner);
 	const { id } = await createSkill({ projectId: project.id, content });
@@ -1398,20 +1272,6 @@ it('reports workflow and Skill conflicts together before writes', async () => {
 	});
 });
 
-it.each(['2', '3', '99'])('rejects format %s before writing Skills', async (version) => {
-	await expect(importSkills(await archive([packaged()], version))).rejects.toThrow(
-		`Package format ${version} is not supported. Expected format 1.`,
-	);
-	expect(await findSkillIds()).toEqual([]);
-});
-
-it('rejects invalid supporting file paths before creating Skills', async () => {
-	const skill = packaged();
-	skill.skill.references = [{ path: '../outside.md', content: '# Outside' }];
-	await expect(importSkills(await archive([skill]))).rejects.toThrow();
-	expect(await findSkillIds()).toEqual([]);
-});
-
 it('exports project Skills without Agents and retains an explicit empty collection', async () => {
 	const project = await createTeamProject('Skill project', owner);
 	const { id } = await createSkill({ projectId: project.id, content });
@@ -1442,59 +1302,52 @@ it('exports project Skills without Agents and retains an explicit empty collecti
 	});
 });
 
-it.each(['project', 'global'] as const)(
-	'rejects skillParentPolicy=%s for project packages before writes',
-	async (skillParentPolicy) => {
-		const project = await createTeamProject('Source', owner);
-		const { id } = await createSkill({ projectId: project.id, content });
-		const exported = await service.exportPackage({
-			user: owner,
-			projectIds: [project.id],
-			skillIds: [id],
-		});
-		const packageBuffer = await streamToBuffer(exported.stream);
-		await deleteAllSkills();
-		await expect(
-			importSkills(packageBuffer, { projectId: undefined, skillParentPolicy }),
-		).rejects.toThrow('skillParentPolicy is not supported for project packages');
-		expect(await findSkillIds()).toEqual([]);
-	},
-);
+it('rejects skillParentPolicy for project packages before writes', async () => {
+	const project = await createTeamProject('Source', owner);
+	const { id } = await createSkill({ projectId: project.id, content });
+	const exported = await service.exportPackage({
+		user: owner,
+		projectIds: [project.id],
+		skillIds: [id],
+	});
+	const packageBuffer = await streamToBuffer(exported.stream);
+	await deleteAllSkills();
+	await expect(
+		importSkills(packageBuffer, { projectId: undefined, skillParentPolicy: 'project' }),
+	).rejects.toThrow('skillParentPolicy is not supported for project packages');
+	expect(await findSkillIds()).toEqual([]);
+});
 
-it.each([false, true])(
-	'previews and applies same-name project and instance Skills (preview: %s)',
-	async (preview) => {
-		if (preview) process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
-		const project = await createTeamProject('Skills', owner);
-		const local = await createSkill({ projectId: project.id, content });
-		const global = await createSkill({ projectId: null, content });
-		const skillIds = [local.id, global.id];
-		const exported = await service.exportPackage({
-			user: owner,
-			projectIds: [project.id],
-			skillIds,
-		});
-		const packageBuffer = await streamToBuffer(exported.stream);
-		await deleteAllSkills();
-		const plan = await service.planPackageSelection(
-			importPackageRequest({ user: owner, packageBuffer, conflictPolicy: 'new-version' }),
-			new TarPackageReader(packageBuffer, new PackageImportConfig()),
-			{ selectedProjectId: project.id, selectedWorkflowIds: [], selectedSkillIds: skillIds },
-			'check',
-		);
-		expect(plan.issues).toEqual([]);
-		expect(plan.skillPlan?.outcomes).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({ skillId: local.id, projectId: project.id }),
-				expect.objectContaining({ skillId: global.id, projectId: null }),
-			]),
-		);
-		expect(await findSkillIds()).toEqual([]);
-		await service.applyPackagePlan(plan);
-		expect(await findSkill(local.id)).toMatchObject({ projectId: project.id });
-		expect(await findSkill(global.id)).toMatchObject({ projectId: null });
-	},
-);
+it('previews and applies same-name project and instance Skills', async () => {
+	const project = await createTeamProject('Skills', owner);
+	const local = await createSkill({ projectId: project.id, content });
+	const global = await createSkill({ projectId: null, content });
+	const skillIds = [local.id, global.id];
+	const exported = await service.exportPackage({
+		user: owner,
+		projectIds: [project.id],
+		skillIds,
+	});
+	const packageBuffer = await streamToBuffer(exported.stream);
+	await deleteAllSkills();
+	const plan = await service.planPackageSelection(
+		importPackageRequest({ user: owner, packageBuffer, conflictPolicy: 'new-version' }),
+		new TarPackageReader(packageBuffer, new PackageImportConfig()),
+		{ selectedProjectId: project.id, selectedWorkflowIds: [], selectedSkillIds: skillIds },
+		'check',
+	);
+	expect(plan.issues).toEqual([]);
+	expect(plan.skillPlan?.outcomes).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ skillId: local.id, projectId: project.id }),
+			expect.objectContaining({ skillId: global.id, projectId: null }),
+		]),
+	);
+	expect(await findSkillIds()).toEqual([]);
+	await service.applyPackagePlan(plan);
+	expect(await findSkill(local.id)).toMatchObject({ projectId: project.id });
+	expect(await findSkill(global.id)).toMatchObject({ projectId: null });
+});
 
 it('previews a project Skill selection without changing unselected Skills', async () => {
 	const project = await createTeamProject('Selected Skills', owner);

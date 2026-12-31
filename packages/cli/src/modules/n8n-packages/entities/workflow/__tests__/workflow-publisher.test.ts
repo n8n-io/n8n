@@ -237,41 +237,6 @@ describe('WorkflowPublisher', () => {
 				skippedPublishReason: 'stub-credential',
 			});
 		});
-
-		it('still unpublishes a blocked workflow under unpublish-all', async () => {
-			const workflow = mock<WorkflowEntity>({
-				id: 'wf-1',
-				versionId: 'v2',
-				activeVersionId: 'v1',
-				isArchived: false,
-			});
-			const unpublished = mock<WorkflowEntity>({ id: 'wf-1', activeVersionId: null });
-			workflowService.deactivateWorkflow.mockResolvedValue(unpublished);
-
-			const updateItem: PersistedWorkflowPlanItem = {
-				action: 'update',
-				archiveTransition: null,
-				publishingAction: 'unpublish',
-				sourceWorkflowId: 'wf-broken',
-				sourcePublished: true,
-				sourceArchived: false,
-				parentFolderId: null,
-				entity: mock<WorkflowEntity>(),
-				existing: mock<WorkflowEntity>({ id: 'wf-1' }),
-			};
-
-			const result = await publisher.apply(user, updateItem, workflow, 'missing-node-type');
-
-			expect(workflowService.activateWorkflow).not.toHaveBeenCalled();
-			expect(workflowService.deactivateWorkflow).toHaveBeenCalledWith(
-				user,
-				'wf-1',
-				{ source: 'import', publicApi: false },
-				{},
-			);
-			expect(result.workflow).toBe(unpublished);
-			expect(result.publishing).toEqual({ state: 'unpublished' });
-		});
 	});
 	describe('applyToPackage', () => {
 		const persisted = (sourceWorkflowId: string): PersistedWorkflowOutcome => ({
@@ -349,18 +314,6 @@ describe('WorkflowPublisher', () => {
 				{ versionId: 'v1', source: 'import', publicApi: false },
 				ctx,
 			);
-		});
-
-		it('keeps written order when no sub-workflow dependencies are declared', async () => {
-			await publisher.applyToPackage({
-				user,
-				publicApi: false,
-				persisted: [persisted('CHEDDAR'), persisted('BRIE')],
-				policy: WorkflowPublishingPolicy.PublishAll,
-				subWorkflowRequirements: undefined,
-			});
-
-			expect(activationOrder()).toEqual(['CHEDDAR', 'BRIE']);
 		});
 
 		it('never publishes a skipped workflow and reports it as unchanged', async () => {

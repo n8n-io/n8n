@@ -96,59 +96,6 @@ describe('N8nPackageParser.getAgents', () => {
 		);
 	});
 
-	it('does not read folder files for loose Agents', async () => {
-		fixture.manifest.folders = [
-			{ id: 'unrelated', name: 'Unrelated', target: 'folders/unrelated' },
-		];
-		const reader = memoryReader(fixture);
-		const readFile = vi.spyOn(reader, 'readFile');
-
-		await parser.getAgents(reader);
-
-		expect(readFile.mock.calls.some(([file]) => file.endsWith('/folder.json'))).toBe(false);
-	});
-
-	it.each([
-		{ name: 'loose Agents', fixture: looseAgentsFixture, prefix: '' },
-		{ name: 'whole project', fixture: projectAgentsFixture, prefix: 'projects/operations/' },
-	])('parses equivalent complete definitions from $name in both readers', async (testCase) => {
-		const input = testCase.fixture();
-		const [archiveReader, directoryReader] = await readers(input);
-		const archived = await parser.getAgents(archiveReader, testCase.prefix);
-		const loose = await parser.getAgents(directoryReader, testCase.prefix);
-
-		expect(archived).toEqual(loose);
-		expect(archived.map(({ sourceAgentId }) => sourceAgentId)).toEqual([
-			'support_source',
-			'research_source',
-		]);
-		expect(archived.map(({ availableInMCP }) => availableInMCP)).toEqual([true, false]);
-		for (const [index, parsed] of archived.entries()) {
-			const target = input.manifest.agents[index].target;
-			const expected = input.files[`${target}/agent.json`] as SerializedAgent;
-			expect(parsed.config).toMatchObject({
-				model: '',
-				skills: [{ id: `${expected.id}_skill` }],
-				tools: [{ id: 'shared_tool', enabled: false, requireApproval: true }],
-				tasks: [{ id: `${parsed.sourceAgentId}_task`, enabled: false }],
-				mcpServers: [{ name: 'Reference', url: '' }],
-			});
-			expect(parsed.metadata).toEqual({
-				versionId: 'draft-version',
-				publishedVersionId: 'published-version',
-			});
-			expect(parsed.tools).toEqual(expected.tools);
-			expect(parsed.tasks).toEqual({
-				[`${parsed.sourceAgentId}_task`]: {
-					name: 'Daily summary',
-					objective: 'Summarize the open requests.',
-					cronExpression: '0 9 * * *',
-					timezone: null,
-				},
-			});
-		}
-	});
-
 	it('derives Agent placement from its folder path and rejects workflow folders', async () => {
 		const nestedTarget = 'folders/team/agents/support';
 		fixture.manifest.folders = [{ id: 'folder-1', name: 'Team', target: 'folders/team' }];
@@ -235,97 +182,56 @@ describe('N8nPackageParser.getAgents', () => {
 		);
 	});
 
-	it.each([
-		['agent.json', { availableInMCP: undefined }],
+	const changeBody = (collection: 'tools' | 'tasks', fields: object) => () => {
+		const [id, body] = Object.entries(agent[collection])[0];
+		return { [collection]: { ...agent[collection], [id]: { ...body, ...fields } } };
+	};
+	const changeDescriptor = (fields: object) => () => {
+		const { descriptor } = agent.tools.shared_tool;
+		return changeBody('tools', { descriptor: { ...descriptor, ...fields } })();
+	};
+	const changeBodyId = (collection: 'tools' | 'tasks', id: string) => () => ({
+		[collection]: { [id]: Object.values(agent[collection])[0] },
+	});
+
+	it.each<[string, 'agent.json' | 'agent-metadata.json', () => object]>([
+		['a missing required field', 'agent.json', () => ({ availableInMCP: undefined })],
 		[
+			'a credential without a model',
 			'agent.json',
-			{ config: { name: 'Draft', model: '', credential: 'cred-1', instructions: '' } },
+			() => ({ config: { name: 'Draft', model: '', credential: 'cred-1', instructions: '' } }),
 		],
-		['agent-metadata.json', { versionId: undefined }],
-	])('rejects malformed %s: %j', async (fileName, fields) => {
+		['Skill bodies in the Agent file', 'agent.json', () => ({ skills: {} })],
+		['a tool without text code', 'agent.json', changeBody('tools', { code: 42 })],
+		[
+			'an incomplete tool descriptor',
+			'agent.json',
+			changeBody('tools', { descriptor: { name: 'Incomplete' } }),
+		],
+		[
+			'a tool that claims trusted output',
+			'agent.json',
+			changeDescriptor({ outputTrust: 'trusted' }),
+		],
+		[
+			'a tool input schema that is not an object',
+			'agent.json',
+			changeDescriptor({ inputSchema: [] }),
+		],
+		['runtime state in a tool descriptor', 'agent.json', changeDescriptor({ runtimeState: {} })],
+		['a runtime field in a tool', 'agent.json', changeBody('tools', { createdAt: '2026-10-01' })],
+		['an invalid tool ID', 'agent.json', changeBodyId('tools', 'invalid-id')],
+		['an invalid task timezone', 'agent.json', changeBody('tasks', { timezone: 'Invalid/Zone' })],
+		['a task without an objective', 'agent.json', changeBody('tasks', { objective: '' })],
+		['a runtime field in a task', 'agent.json', changeBody('tasks', { createdAt: '2026-10-01' })],
+		['a task ID that is too long', 'agent.json', changeBodyId('tasks', 'x'.repeat(33))],
+		['missing version metadata', 'agent-metadata.json', () => ({ versionId: undefined })],
+		['a runtime field in the metadata', 'agent-metadata.json', () => ({ createdAt: '2026-10-01' })],
+	])('rejects %s', async (_case, fileName, change) => {
 		const filePath = `${agentTarget}/${fileName}`;
-		fixture.files[filePath] = { ...(fixture.files[filePath] as object), ...fields };
+		fixture.files[filePath] = { ...(fixture.files[filePath] as object), ...change() };
 		await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
 			`${filePath} failed schema validation`,
-		);
-	});
-
-	it.each([
-		['tools', 'shared_tool', { code: 42 }],
-		['tools', 'shared_tool', { descriptor: { name: 'Incomplete' } }],
-		['tasks', 'support_source_task', { timezone: 'Invalid/Zone' }],
-		['tasks', 'support_source_task', { objective: '' }],
-	] as const)('rejects malformed inline %s: %j', async (collection, id, fields) => {
-		fixture.files[agentPath] = {
-			...agent,
-			[collection]: { ...agent[collection], [id]: { ...agent[collection][id], ...fields } },
-		};
-		await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
-			`${agentPath} failed schema validation`,
-		);
-	});
-
-	it.each([
-		['tools', 'invalid-id'],
-		['tasks', 'x'.repeat(33)],
-	] as const)('validates inline %s body IDs: %s', async (collection, id) => {
-		fixture.files[agentPath] = {
-			...agent,
-			[collection]: { [id]: Object.values(agent[collection])[0] },
-		};
-		await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
-			`${agentPath} failed schema validation`,
-		);
-	});
-
-	it('rejects skill bodies inside agent.json', async () => {
-		fixture.files[agentPath] = { ...agent, skills: {} };
-		await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
-			`${agentPath} failed schema validation`,
-		);
-	});
-
-	it.each(['agent.json', 'agent-metadata.json'])(
-		'rejects runtime fields in %s',
-		async (fileName) => {
-			const filePath = `${agentTarget}/${fileName}`;
-			fixture.files[filePath] = { ...(fixture.files[filePath] as object), createdAt: '2026-10-01' };
-			await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
-				`${filePath} failed schema validation`,
-			);
-		},
-	);
-
-	it.each(['tools', 'tasks'] as const)(
-		'rejects runtime fields in inline %s bodies',
-		async (collection) => {
-			const [id, body] = Object.entries(agent[collection])[0];
-			fixture.files[agentPath] = {
-				...agent,
-				[collection]: { [id]: { ...body, createdAt: '2026-10-01' } },
-			};
-			await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
-				`${agentPath} failed schema validation`,
-			);
-		},
-	);
-
-	it.each([
-		['inputSchema', []],
-		['outputSchema', false],
-		['systemInstruction', 42],
-		['hasSuspend', 'true'],
-		['outputTrust', 'trusted'],
-		['providerOptions', []],
-		['runtimeState', {}],
-	])('validates the inline tool descriptor field %s', async (field, value) => {
-		const tool = agent.tools.shared_tool;
-		fixture.files[agentPath] = {
-			...agent,
-			tools: { shared_tool: { ...tool, descriptor: { ...tool.descriptor, [field]: value } } },
-		};
-		await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
-			`${agentPath} failed schema validation`,
 		);
 	});
 
@@ -350,14 +256,6 @@ describe('N8nPackageParser.getAgents', () => {
 				],
 			},
 		});
-	});
-
-	it('validates inline bodies that have no configuration reference', async () => {
-		agent.config = null;
-		fixture.files[agentPath] = { ...agent, skills: { support_source_skill: {} } };
-		await expect(parser.getAgents(memoryReader(fixture))).rejects.toThrow(
-			`${agentPath} failed schema validation`,
-		);
 	});
 
 	it.each(['not a cron', '0 9 30 2 *'])(

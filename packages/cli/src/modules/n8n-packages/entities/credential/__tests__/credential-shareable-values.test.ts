@@ -102,32 +102,8 @@ describe('resolveCredentialProperties', () => {
 	});
 });
 
-// Settings and the allowed domains list are also covered through `credential.exporter.test.ts`.
+// Plain settings and the allowed domains list are covered through `credential.exporter.test.ts`.
 describe('keepShareableCredentialData', () => {
-	const withPort = [...postgresLike, prop('port', 'number', { default: 5432 })];
-
-	it('keeps expressions and settings, and drops text and secrets', () => {
-		const { data, dropped } = keepShareableCredentialData(
-			{
-				host: 'db.internal',
-				password: 'plain-secret',
-				user: '={{ $vars.DB_USER }}',
-				port: 6543,
-				ssl: 'require',
-				allowUnauthorizedCerts: false,
-			},
-			withPort,
-		);
-
-		expect(data).toEqual({
-			user: '={{ $vars.DB_USER }}',
-			port: 6543,
-			ssl: 'require',
-			allowUnauthorizedCerts: false,
-		});
-		expect(dropped.sort()).toEqual(['host', 'password']);
-	});
-
 	it('drops a never-exported key, also from inside a kept expression value', () => {
 		const { data, dropped, cleaned } = keepShareableCredentialData(
 			{

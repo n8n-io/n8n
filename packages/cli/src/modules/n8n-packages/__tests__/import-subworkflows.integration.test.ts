@@ -85,30 +85,7 @@ describe('Package import of workflows with sub-workflows', () => {
 		return await Container.get(WorkflowRepository).findOneByOrFail({ id: summary.localId });
 	}
 
-	it('keeps the reference pointing at the imported sub-workflow under the `source` policy', async () => {
-		const owner = await createOwner();
-
-		const parent = serializedWorkflowWithSubWorkflow({
-			id: 'CHEDDAR',
-			name: 'Parent',
-			subWorkflowId: 'BRIE',
-		});
-		const subWorkflow = serializedWorkflow({ id: 'BRIE', name: 'Sub-workflow' });
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildSubWorkflowPackage([parent, subWorkflow]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		const importedParent = await findImported(result, 'CHEDDAR');
-		const importedSub = await findImported(result, 'BRIE');
-
-		expect(importedSub.id).toBe('BRIE');
-		expect(subWorkflowRefOf(importedParent)).toBe('BRIE');
-	});
-
-	it('preserves `settings.callerIds` and the caller policy', async () => {
+	it('keeps the sub-workflow reference, `settings.callerIds` and the caller policy', async () => {
 		const owner = await createOwner();
 
 		const parent = serializedWorkflowWithSubWorkflow({
@@ -130,42 +107,21 @@ describe('Package import of workflows with sub-workflows', () => {
 			idPolicy: WorkflowIdPolicy.Source,
 		});
 
+		const importedParent = await findImported(result, 'CHEDDAR');
 		const importedSub = await findImported(result, 'BRIE');
 
+		expect(importedSub.id).toBe('BRIE');
+		expect(subWorkflowRefOf(importedParent)).toBe('BRIE');
 		expect(importedSub.settings?.callerIds).toBe('CHEDDAR,EDAM');
 		// Caller policy is preserved so the allowlist intent survives the import.
 		expect(importedSub.settings?.callerPolicy).toBe('workflowsFromAList');
-	});
-
-	it('preserves `settings.errorWorkflow` when importing its workflow', async () => {
-		const owner = await createOwner();
-
-		// The main workflow runs BRIE as its error workflow.
-		const main = serializedWorkflow({
-			id: 'CHEDDAR',
-			name: 'Main',
-			settings: { errorWorkflow: 'BRIE' },
-		});
-		const errorHandler = serializedWorkflow({ id: 'BRIE', name: 'Error handler' });
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildSubWorkflowPackage([main, errorHandler]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		const importedMain = await findImported(result, 'CHEDDAR');
-		const importedError = await findImported(result, 'BRIE');
-
-		expect(importedError.id).toBe('BRIE');
-		expect(importedMain.settings?.errorWorkflow).toBe(importedError.id);
 	});
 
 	// A later package version can add an error handler for a workflow that is
 	// already imported. The parent is then an update that points at a handler this
 	// same import creates, so the handler is neither present nor published while
 	// the parent is written — publishing is a package-wide sweep that runs after.
-	it('remaps `settings.errorWorkflow` when the parent is an update and the handler is new', async () => {
+	it('keeps `settings.errorWorkflow` when the parent is an update and the handler is new', async () => {
 		const owner = await createOwner();
 
 		const v1 = serializedWorkflow({ id: 'CHEDDAR', name: 'Main' });
@@ -192,7 +148,8 @@ describe('Package import of workflows with sub-workflows', () => {
 		const importedMain = await findImported(result, 'CHEDDAR');
 		const importedError = await findImported(result, 'BRIE');
 
-		expect(importedMain.settings?.errorWorkflow).toBe(importedError.id);
+		expect(importedError.id).toBe('BRIE');
+		expect(importedMain.settings?.errorWorkflow).toBe('BRIE');
 	});
 
 	it('does not crash when a package carries a non-string settings.callerIds', async () => {

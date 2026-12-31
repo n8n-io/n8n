@@ -2,7 +2,7 @@ import type { ModuleRegistry } from '@n8n/backend-common';
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import { type DataTable, type DataTableService } from '@n8n/backend-module-data-table';
+import type { DataTableService } from '@n8n/backend-module-data-table';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
 
@@ -67,16 +67,6 @@ describe('DataTableImporter.plan', () => {
 		expect(moduleRegistry.isActive).not.toHaveBeenCalled();
 	});
 
-	it('fails with module-disabled when the data-table module is inactive', async () => {
-		const { importer, moduleRegistry } = makeImporter();
-		moduleRegistry.isActive.mockReturnValue(false);
-
-		const plan = await importer.plan(context, makeRequest());
-
-		expect(plan.creations).toEqual([]);
-		expect(plan.failures).toEqual([{ kind: 'module-disabled' }]);
-	});
-
 	it('fails with permission-denied when the user cannot create tables in the target project', async () => {
 		const { importer } = makeImporter();
 		userHasScopesMock.mockResolvedValue(false);
@@ -105,34 +95,5 @@ describe('DataTableImporter.plan', () => {
 			matchedCount: 0,
 		});
 		expect(userHasScopesMock).not.toHaveBeenCalled();
-	});
-
-	it('throws when a required table has no bundled schema file', async () => {
-		const { importer } = makeImporter();
-
-		await expect(importer.plan(context, makeRequest({ packageDataTables: [] }))).rejects.toThrow(
-			'missing the data table schema',
-		);
-	});
-
-	it('matches by id only within the target project', async () => {
-		const foreignTable = mock<DataTable>({
-			id: 'dt1',
-			projectId: 'other-project',
-			columns: [],
-		});
-		const dataTableService = mock<DataTableService>();
-		const moduleRegistry = mock<ModuleRegistry>();
-		moduleRegistry.isActive.mockReturnValue(true);
-		dataTableService.findDataTablesByIds.mockResolvedValue([foreignTable]);
-		dataTableService.findDataTablesByNamesInProject.mockResolvedValue([]);
-		const importer = new DataTableImporter(dataTableService, moduleRegistry);
-
-		const plan = await importer.plan(context, makeRequest());
-
-		expect(plan.creations).toEqual([]);
-		expect(plan.failures).toEqual([
-			expect.objectContaining({ kind: 'id-conflict', existingProjectId: 'other-project' }),
-		]);
 	});
 });

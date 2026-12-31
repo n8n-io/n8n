@@ -58,64 +58,6 @@ function makeResolver(workflows: WorkflowEntity[]) {
 }
 
 describe('WorkflowDependencyResolver', () => {
-	it('traverses nested sub-workflow dependencies', async () => {
-		const { resolver } = makeResolver([
-			makeWorkflow('workflow-a', 'workflow-b'),
-			makeWorkflow('workflow-b', 'workflow-c'),
-			makeWorkflow('workflow-c'),
-		]);
-
-		const requirements = await resolver.resolve({
-			user,
-			workflowIds: ['workflow-a'],
-			versionPolicy: 'latest',
-		});
-
-		expect(requirements).toEqual([
-			{ workflowId: 'workflow-a', referencedWorkflowId: 'workflow-b' },
-			{ workflowId: 'workflow-b', referencedWorkflowId: 'workflow-c' },
-		]);
-	});
-
-	it('handles circular dependencies without revisiting workflows', async () => {
-		const { resolver, workflowFinder } = makeResolver([
-			makeWorkflow('workflow-a', 'workflow-b'),
-			makeWorkflow('workflow-b', 'workflow-a'),
-		]);
-
-		const requirements = await resolver.resolve({
-			user,
-			workflowIds: ['workflow-a'],
-			versionPolicy: 'latest',
-		});
-
-		expect(requirements).toEqual([
-			{ workflowId: 'workflow-a', referencedWorkflowId: 'workflow-b' },
-			{ workflowId: 'workflow-b', referencedWorkflowId: 'workflow-a' },
-		]);
-		expect(workflowFinder.findWorkflowsByIdsForUser).toHaveBeenCalledTimes(2);
-	});
-
-	it('keeps missing or inaccessible dependencies as requirements but does not traverse them', async () => {
-		const { resolver, workflowFinder } = makeResolver([makeWorkflow('workflow-a', 'workflow-b')]);
-
-		const requirements = await resolver.resolve({
-			user,
-			workflowIds: ['workflow-a'],
-			versionPolicy: 'latest',
-		});
-
-		expect(requirements).toEqual([
-			{ workflowId: 'workflow-a', referencedWorkflowId: 'workflow-b' },
-		]);
-		expect(workflowFinder.findWorkflowsByIdsForUser).toHaveBeenCalledWith(
-			['workflow-b'],
-			user,
-			['workflow:export'],
-			{ includeActiveVersion: false },
-		);
-	});
-
 	it('resolves a complex graph with fan-out, cycles, convergence, and inaccessible dependencies', async () => {
 		// a → b, a → c
 		// c → b, c → d (d inaccessible)

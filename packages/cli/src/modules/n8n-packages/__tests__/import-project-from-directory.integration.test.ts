@@ -86,27 +86,6 @@ afterEach(async () => {
 });
 
 describe('importPackageFromDirectory', () => {
-	it('imports the projects an exported directory contains', async () => {
-		const project = await createTeamProject('Alpha Project', owner);
-		await createWorkflow({ name: 'WF One', nodes: [], connections: {} }, project);
-		await service.exportPackageToDirectory(
-			{ user: owner, projectIds: [project.id] },
-			{ targetDir: sourceDir },
-		);
-
-		// Force the create path.
-		await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'ProjectRelation', 'Project']);
-
-		const result = await service.importPackageFromDirectory(
-			{ user: owner, ...importPolicy },
-			{ sourceDir },
-		);
-
-		expect(result.projects).toHaveLength(1);
-		expect(result.projects[0]).toMatchObject({ name: 'Alpha Project', status: 'created' });
-		expect(result.workflows.map((w) => w.name)).toEqual(['WF One']);
-	});
-
 	it('overwrites an existing project and removes target-only content', async () => {
 		const project = await createTeamProject('Alpha Project', owner);
 		const workflow = await createWorkflow({ name: 'WF One', nodes: [], connections: {} }, project);
@@ -294,7 +273,7 @@ describe('importPackageFromDirectory', () => {
 		).not.toBeNull();
 	});
 
-	it('round-trips a project with a nested folder hierarchy', async () => {
+	it('round-trips a project with a nested folder hierarchy without the user package-import event', async () => {
 		const project = await createTeamProject('Alpha Project', owner);
 		const parentFolder = await createFolder(project, { name: 'Operations' });
 		const childFolder = await createFolder(project, { name: 'Orders', parentFolder });
@@ -330,14 +309,18 @@ describe('importPackageFromDirectory', () => {
 			'ProjectRelation',
 			'Project',
 		]);
+		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 
 		const result = await service.importPackageFromDirectory(
 			{ user: owner, ...importPolicy },
 			{ sourceDir },
 		);
 
-		expect(result.projects).toHaveLength(1);
+		expect(result.projects).toEqual([
+			expect.objectContaining({ name: 'Alpha Project', status: 'created' }),
+		]);
 		expect(result.workflows.map((w) => w.name)).toEqual(['Process order']);
+		expect(emitSpy).not.toHaveBeenCalledWith('n8n-package-imported', expect.anything());
 
 		const importedParent = await Container.get(FolderRepository).findOneBy({ id: parentFolder.id });
 		const importedChild = await Container.get(FolderRepository).findOneBy({ id: childFolder.id });
@@ -349,23 +332,6 @@ describe('importPackageFromDirectory', () => {
 			relations: { parentFolder: true },
 		});
 		expect(importedWorkflow?.parentFolder?.id).toBe(childFolder.id);
-	});
-
-	it('does not emit the user package-import event', async () => {
-		const project = await createTeamProject('Alpha Project', owner);
-		await createWorkflow({ name: 'WF One', nodes: [], connections: {} }, project);
-		await service.exportPackageToDirectory(
-			{ user: owner, projectIds: [project.id] },
-			{ targetDir: sourceDir },
-		);
-		await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'ProjectRelation', 'Project']);
-
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-		await service.importPackageFromDirectory({ user: owner, ...importPolicy }, { sourceDir });
-
-		expect(emitSpy).not.toHaveBeenCalledWith('n8n-package-imported', expect.anything());
-		emitSpy.mockRestore();
 	});
 
 	it('rejects a working copy that exceeds the package-wide entry limit', async () => {

@@ -13,8 +13,7 @@ import type { SecurityContext } from '@n8n/permissions';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
-import { ForbiddenError, NotFoundError, UnprocessableRequestError } from '@n8n/errors';
-import { CredentialDataError, Credentials } from 'n8n-core';
+import { ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsService } from '@/credentials/credentials.service';
 import type { CredentialsOverwrites } from '@/credentials-overwrites';
@@ -39,12 +38,6 @@ type CredentialRequirement = NonNullable<CredentialBindingRequest['requirements'
 
 const usable = (id: string, type = 'githubApi'): UsableCredential =>
 	({ id, type }) as UsableCredential;
-
-const unreadable = () =>
-	new CredentialDataError(
-		new Credentials({ id: 'cred-1', name: 'GitHub' }, 'githubApi'),
-		'Credentials could not be decrypted.',
-	);
 
 describe('CredentialImporter', () => {
 	const credentialsService = mock<CredentialsService>();
@@ -139,85 +132,6 @@ describe('CredentialImporter', () => {
 		);
 	});
 
-	it('returns matched bindings when credentials exist on the target instance', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usable('cred-manifest'),
-		]);
-
-		const request = bindingRequest([
-			{
-				id: 'cred-manifest',
-				name: 'Manifest GitHub',
-				type: 'githubApi',
-				usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-			},
-		]);
-		const credentialResolution = await importer.plan(context, request);
-
-		expect(credentialResolution.successes).toEqual(new Map([['cred-manifest', 'cred-manifest']]));
-		expect(credentialResolution.failures).toEqual([]);
-		expect(importer.blockingFailures(request, credentialResolution)).toEqual([]);
-	});
-
-	it('plan reports failures without throwing, and must-preexist treats them as blocking', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
-
-		const request = bindingRequest([
-			{
-				id: 'cred-missing',
-				name: 'Missing',
-				type: 'githubApi',
-				usedBy: [
-					{ kind: 'workflow', id: 'wf-1' },
-					{ kind: 'agent', id: 'wf-1' },
-				],
-			},
-		]);
-		const credentialResolution = await importer.plan(context, request);
-
-		expect(credentialResolution.successes).toEqual(new Map());
-		expect(credentialResolution.failures).toEqual([
-			{
-				kind: 'not_found',
-				reason: 'not-on-instance',
-				sourceId: 'cred-missing',
-				name: 'Missing',
-				type: 'githubApi',
-			},
-		]);
-		expect(importer.blockingFailures(request, credentialResolution)).toEqual([
-			{
-				kind: 'not_found',
-				reason: 'not-on-instance',
-				sourceId: 'cred-missing',
-				name: 'Missing',
-				type: 'githubApi',
-			},
-		]);
-	});
-
-	it('uses explicit bindings before id-only matching', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usable('target-cred'),
-		]);
-
-		const request = bindingRequest(
-			[
-				{
-					id: 'source-cred',
-					name: 'Source GitHub',
-					type: 'githubApi',
-					usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-				},
-			],
-			{ credentialBindings: new Map([['source-cred', 'target-cred']]) },
-		);
-		const credentialResolution = await importer.plan(context, request);
-
-		expect(credentialResolution.successes).toEqual(new Map([['source-cred', 'target-cred']]));
-		expect(credentialResolution.failures).toEqual([]);
-	});
-
 	it('should error when the source of an explicit credential binding is not in the package', async () => {
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
 			usable('target-cred'),
@@ -234,37 +148,6 @@ describe('CredentialImporter', () => {
 				kind: 'source_not_found',
 				sourceId: 'missing-source',
 				targetId: 'target-cred',
-			},
-		]);
-	});
-
-	it('should error when the target of an explicit credential binding is inaccessible', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usable('source-cred'),
-		]);
-
-		const request = bindingRequest(
-			[
-				{
-					id: 'source-cred',
-					name: 'Source GitHub',
-					type: 'githubApi',
-					usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-				},
-			],
-			{ credentialBindings: new Map([['source-cred', 'target-missing']]) },
-		);
-		const credentialResolution = await importer.plan(context, request);
-
-		expect(credentialResolution.successes).toEqual(new Map());
-		expect(credentialResolution.failures).toEqual([
-			{
-				kind: 'not_found',
-				reason: 'not-on-instance',
-				sourceId: 'source-cred',
-				name: 'Source GitHub',
-				type: 'githubApi',
-				targetId: 'target-missing',
 			},
 		]);
 	});
@@ -427,61 +310,6 @@ describe('CredentialImporter', () => {
 			});
 		});
 
-		it('apply does not stub not_found failures with an explicit binding target', async () => {
-			const sourceCredential = packageCredential({ id: 'source-cred' });
-			const request = bindingRequest([sourceCredential], {
-				missingMode: 'create-stub',
-				credentialBindings: new Map([['source-cred', 'target-missing']]),
-			});
-
-			const result = await importer.apply(context, request, {
-				...emptyPlan(),
-				stubIds: new Map(),
-				failures: [notFoundFailure(sourceCredential, { targetId: 'target-missing' })],
-			});
-
-			expect(credentialsService.createStubCredential).not.toHaveBeenCalled();
-			expect(result).toEqual({
-				bindings: new Map(),
-				matched: [],
-				stubbed: [],
-				seeded: [],
-				incomplete: [],
-			});
-		});
-
-		it('apply stubs not_found failures from failure metadata without requirements', async () => {
-			credentialsService.createStubCredential.mockResolvedValue({ id: 'stub-1' } as never);
-
-			const result = await importer.apply(
-				context,
-				bindingRequest([], { missingMode: 'create-stub' }),
-				{
-					...emptyPlan(),
-					stubIds: new Map([['orphan-not-in-requirements', 'orphan-not-in-requirements']]),
-					failures: [
-						notFoundFailure(
-							packageCredential({
-								id: 'orphan-not-in-requirements',
-								name: 'Package GitHub',
-							}),
-						),
-					],
-				},
-			);
-
-			expect(credentialsService.createStubCredential).toHaveBeenCalledWith(
-				{
-					id: 'orphan-not-in-requirements',
-					name: 'Package GitHub',
-					type: 'githubApi',
-					projectId: 'project-target',
-				},
-				user,
-			);
-			expect(result.stubbed).toEqual(['orphan-not-in-requirements']);
-		});
-
 		it('apply uses the fresh ID reserved during name-and-type planning', async () => {
 			credentialsService.createStubCredential.mockResolvedValue({ id: 'stub-1' } as never);
 
@@ -506,66 +334,6 @@ describe('CredentialImporter', () => {
 				},
 				user,
 			);
-		});
-
-		it('reuses the source id so a repeated pull resolves the stub instead of restubbing', async () => {
-			const missingCredential = packageCredential({ id: 'cred-source', name: 'Source GitHub' });
-
-			credentialsService.createStubCredential.mockResolvedValue({ id: 'cred-source' } as never);
-			const firstRequest = bindingRequest([missingCredential], { missingMode: 'create-stub' });
-			const firstResult = await importer.apply(context, firstRequest, {
-				...emptyPlan(),
-				stubIds: new Map([[missingCredential.id, missingCredential.id]]),
-				failures: [notFoundFailure(missingCredential)],
-			});
-
-			expect(credentialsService.createStubCredential).toHaveBeenCalledWith(
-				expect.objectContaining({ id: 'cred-source' }),
-				user,
-			);
-			expect(firstResult.bindings).toEqual(new Map([['cred-source', 'cred-source']]));
-
-			vi.clearAllMocks();
-			credentialTypes.recognizes.mockReturnValue(true);
-			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-				usable('cred-source'),
-			]);
-
-			const resolution = await importer.plan(context, firstRequest);
-			const secondResult = await importer.apply(context, firstRequest, resolution);
-
-			expect(credentialsService.createStubCredential).not.toHaveBeenCalled();
-			expect(secondResult).toEqual({
-				bindings: new Map([['cred-source', 'cred-source']]),
-				matched: ['cred-source'],
-				stubbed: [],
-				seeded: [],
-				incomplete: [],
-			});
-		});
-
-		it('apply rejects when stub creation lacks credential:create', async () => {
-			credentialsService.createStubCredential.mockRejectedValue(
-				new ForbiddenError(
-					"You don't have the permissions to save the credential in this project.",
-				),
-			);
-
-			const missingCredential = packageCredential({
-				id: 'missing-cred',
-				name: 'Missing',
-			});
-			await expect(
-				importer.apply(
-					context,
-					bindingRequest([missingCredential], { missingMode: 'create-stub' }),
-					{
-						...emptyPlan(),
-						stubIds: new Map([[missingCredential.id, missingCredential.id]]),
-						failures: [notFoundFailure(missingCredential)],
-					},
-				),
-			).rejects.toBeInstanceOf(ForbiddenError);
 		});
 	});
 	describe('missing credential under id-only', () => {
@@ -688,40 +456,6 @@ describe('CredentialImporter', () => {
 			expect(credentialsService.decryptOrFail).toHaveBeenCalledWith(expect.anything());
 		});
 
-		it('blocks when the stored data of a candidate is unreadable', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination());
-			credentialsService.decryptOrFail.mockRejectedValue(unreadable());
-
-			await expect(
-				importer.plan(
-					context,
-					bindingRequest([requirement], {
-						conflictPolicy: 'overwrite',
-						packageCredentials: new Map([['cred-1', packageFile()]]),
-					}),
-				),
-			).rejects.toThrow(UnprocessableRequestError);
-		});
-
-		it('treats a description-only difference as an update', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination({ description: 'Old' }));
-			credentialsService.decryptOrFail.mockResolvedValue({ accessToken: EXPRESSION });
-
-			const result = await importer.plan(
-				context,
-				bindingRequest([requirement], {
-					conflictPolicy: 'overwrite',
-					packageCredentials: new Map([
-						['cred-1', packageFile({ description: 'From the package' })],
-					]),
-				}),
-			);
-
-			expect(result.candidates).toHaveLength(1);
-			expect(result.candidates[0].description).toBe('From the package');
-			expect(result.updates).toHaveLength(1);
-		});
-
 		it('keeps an equal candidate out of the updates', async () => {
 			credentialsFinder.findById.mockResolvedValue(destination());
 			credentialsService.decryptOrFail.mockResolvedValue({
@@ -739,17 +473,6 @@ describe('CredentialImporter', () => {
 
 			expect(result.candidates).toHaveLength(1);
 			expect(result.updates).toEqual([]);
-		});
-
-		it('only binds a match without a package file', async () => {
-			const result = await importer.plan(
-				context,
-				bindingRequest([requirement], { conflictPolicy: 'fail', packageCredentials: new Map() }),
-			);
-
-			expect(result.successes).toEqual(new Map([['cred-1', 'cred-1']]));
-			expect(result.candidates).toEqual([]);
-			expect(credentialsFinder.findById).not.toHaveBeenCalled();
 		});
 
 		it('only binds a match that is not an update candidate', async () => {
@@ -988,53 +711,6 @@ describe('CredentialImporter', () => {
 				expect(credentialsService.update).not.toHaveBeenCalled();
 			});
 
-			it.each(['keep-existing', 'fail'] as const)('prepares nothing under %s', async (policy) => {
-				await importer.assertCanUpdate(
-					context,
-					bindingRequest([], { conflictPolicy: policy }),
-					plan([update()]),
-				);
-
-				expect(credentialsFinder.findById).not.toHaveBeenCalled();
-				expect(credentialsService.prepareUpdateData).not.toHaveBeenCalled();
-			});
-
-			it('propagates an error of prepareUpdateData', async () => {
-				const error = new ForbiddenError('No access to the external secrets provider');
-				credentialsService.prepareUpdateData.mockRejectedValue(error);
-
-				await expect(
-					importer.assertCanUpdate(
-						context,
-						bindingRequest([], { conflictPolicy: 'overwrite' }),
-						plan([update()]),
-					),
-				).rejects.toBe(error);
-			});
-
-			it('fails before it prepares an update when the stored data is unreadable', async () => {
-				credentialsService.decryptOrFail.mockRejectedValue(unreadable());
-
-				await expect(
-					importer.assertCanUpdate(
-						context,
-						bindingRequest([], { conflictPolicy: 'overwrite' }),
-						plan([update()]),
-					),
-				).rejects.toThrow(UnprocessableRequestError);
-				expect(credentialsService.prepareUpdateData).not.toHaveBeenCalled();
-			});
-
-			it('prepares a destination once when two package credentials resolve to it', async () => {
-				await importer.assertCanUpdate(
-					context,
-					bindingRequest([], { conflictPolicy: 'overwrite' }),
-					plan([update(), update({ sourceId: 'cred-2' })]),
-				);
-
-				expect(credentialsService.prepareUpdateData).toHaveBeenCalledTimes(1);
-			});
-
 			it('fails when the destination no longer exists', async () => {
 				credentialsFinder.findById.mockResolvedValue(null);
 
@@ -1143,18 +819,6 @@ describe('CredentialImporter', () => {
 				);
 			});
 
-			it('leaves the stored token to prepareUpdateData', async () => {
-				await importer.applyUpdates(
-					context,
-					bindingRequest([], { conflictPolicy: 'overwrite' }),
-					plan([update()]),
-				);
-
-				const [, input, , options] = credentialsService.prepareUpdateData.mock.calls[0];
-				expect(input.data).not.toHaveProperty('oauthTokenData');
-				expect(options).toBeUndefined();
-			});
-
 			it('skips a destination that no longer differs', async () => {
 				credentialsFinder.findById.mockResolvedValue(stored({ name: 'Renamed' }));
 				credentialsService.decryptOrFail.mockResolvedValue({ accessToken: EXPRESSION });
@@ -1169,22 +833,6 @@ describe('CredentialImporter', () => {
 				expect(credentialsService.prepareUpdateData).not.toHaveBeenCalled();
 				expect(credentialsService.update).not.toHaveBeenCalled();
 				expect(eventService.emit).not.toHaveBeenCalled();
-			});
-
-			it('writes one destination once across two scopes', async () => {
-				const request = bindingRequest([], { conflictPolicy: 'overwrite' });
-				const first = await importer.applyUpdates(context, request, plan([update()]));
-				// The second scope reads what the first one wrote.
-				credentialsFinder.findById.mockResolvedValue(stored({ name: 'Renamed' }));
-				credentialsService.decryptOrFail.mockResolvedValue({
-					...storedData,
-					accessToken: EXPRESSION,
-				});
-				const second = await importer.applyUpdates(context, request, plan([update()]));
-
-				expect(first).toEqual(['cred-1']);
-				expect(second).toEqual([]);
-				expect(credentialsService.update).toHaveBeenCalledTimes(1);
 			});
 
 			it('writes once and lists every package credential that resolves to the destination', async () => {

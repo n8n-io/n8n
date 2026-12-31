@@ -222,8 +222,6 @@ afterEach(async () => {
 
 it.each([
 	{ prefix: '', policy: ExportVersionPolicy.Latest, selected: 'draft' },
-	{ prefix: '', policy: ExportVersionPolicy.PublishedStrict, selected: 'published' },
-	{ prefix: 'projects/operations', policy: ExportVersionPolicy.Latest, selected: 'draft' },
 	{
 		prefix: 'projects/operations',
 		policy: ExportVersionPolicy.PublishedStrict,

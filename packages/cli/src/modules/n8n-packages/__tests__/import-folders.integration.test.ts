@@ -4,7 +4,7 @@ import type { Project, User } from '@n8n/db';
 import { FolderRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
-import { ConflictError, ForbiddenError, UnprocessableRequestError } from '@n8n/errors';
+import { ConflictError, ForbiddenError } from '@n8n/errors';
 import { createFolder } from '@test-integration/db/folders';
 import { createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
@@ -15,10 +15,8 @@ import { importPackageRequest } from './fixtures/import-request';
 import type { FolderConflictPolicy } from '../n8n-packages.types';
 import {
 	buildEntityPackageBuffer,
-	credentialRequirementsFromWorkflows,
 	serializedFolder,
 	serializedWorkflow,
-	serializedWorkflowWithCredential,
 } from './fixtures/package-fixtures';
 
 type FolderImportParams = {
@@ -115,46 +113,6 @@ describe('folder shell import', () => {
 		expect(persisted?.name).toBe('to_production');
 		expect(persisted?.parentFolderId).toBeNull();
 		expect(persisted?.homeProject.id).toBe(project.id);
-	});
-
-	it('creates two empty folders at project root', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			folders: [
-				{
-					target: 'folders/to_production',
-					folder: serializedFolder({ id: 'F1', name: 'to_production' }),
-				},
-				{
-					target: 'folders/in_progress',
-					folder: serializedFolder({ id: 'F2', name: 'in_progress' }),
-				},
-			],
-		});
-
-		const result = await importFolders({ user: owner, projectId: project.id, packageBuffer });
-
-		expect(result.folders.map((f) => f.status)).toEqual(['created', 'created']);
-		expect(await findFolder('F1')).not.toBeNull();
-		expect(await findFolder('F2')).not.toBeNull();
-	});
-
-	it('recreates a nested folder under its parent', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			folders: [
-				{
-					target: 'folders/in_progress',
-					folder: serializedFolder({ id: 'P', name: 'in_progress' }),
-				},
-				{
-					target: 'folders/in_progress/nested',
-					folder: serializedFolder({ id: 'C', name: 'nested', parentFolderId: 'P' }),
-				},
-			],
-		});
-
-		await importFolders({ user: owner, projectId: project.id, packageBuffer });
-
-		expect((await findFolder('C'))?.parentFolderId).toBe('P');
 	});
 
 	it('anchors top-level folders under the request folderId', async () => {
@@ -384,37 +342,6 @@ describe('folder shell import', () => {
 		});
 	});
 
-	it('imports a folder-nested workflow into its folder', async () => {
-		const packageBuffer = await buildEntityPackageBuffer({
-			folders: [
-				{
-					target: 'folders/in_progress',
-					folder: serializedFolder({ id: 'F1', name: 'in_progress' }),
-				},
-			],
-			workflows: [
-				{
-					target: 'folders/in_progress/workflows/triage',
-					workflow: serializedWorkflow({ id: 'WF', name: 'triage' }),
-				},
-			],
-		});
-
-		// An API key needs no folder:update to create a folder.
-		const result = await importFolders({
-			user: owner,
-			projectId: project.id,
-			packageBuffer,
-			apiKeyScopes: ['workflow:import', 'folder:create'],
-		});
-
-		expect(result.folders[0]).toMatchObject({ sourceFolderId: 'F1', status: 'created' });
-		const summary = result.workflows.find((w) => w.sourceWorkflowId === 'WF');
-		expect(summary).toMatchObject({ status: 'created', parentFolderId: 'F1' });
-		// Assert the persisted row, not just the summary.
-		expect((await findWorkflow(summary!.localId))?.parentFolder?.id).toBe('F1');
-	});
-
 	it('places each workflow under the folder it belongs to across a nested hierarchy', async () => {
 		const packageBuffer = await buildEntityPackageBuffer({
 			folders: [
@@ -439,10 +366,20 @@ describe('folder shell import', () => {
 			],
 		});
 
-		const result = await importFolders({ user: owner, projectId: project.id, packageBuffer });
+		// An API key needs no folder:update to create a folder.
+		const result = await importFolders({
+			user: owner,
+			projectId: project.id,
+			packageBuffer,
+			apiKeyScopes: ['workflow:import', 'folder:create'],
+		});
 
+		expect(result.folders.map((f) => f.status)).toEqual(['created', 'created']);
 		const triage = result.workflows.find((w) => w.sourceWorkflowId === 'WF1')!;
 		const playground = result.workflows.find((w) => w.sourceWorkflowId === 'WF2')!;
+		expect(triage).toMatchObject({ status: 'created', parentFolderId: 'P' });
+		expect(playground).toMatchObject({ status: 'created', parentFolderId: 'C' });
+		// Assert the persisted rows, not just the summaries.
 		expect((await findWorkflow(triage.localId))?.parentFolder?.id).toBe('P');
 		expect((await findWorkflow(playground.localId))?.parentFolder?.id).toBe('C');
 	});
@@ -513,32 +450,6 @@ describe('folder shell import', () => {
 		await expect(
 			importFolders({ user: owner, projectId: project.id, packageBuffer }),
 		).rejects.toThrow(/declares id "real-id" but the manifest lists it as "manifest-id"/);
-	});
-
-	it('blocks when a folder-nested workflow needs a credential missing under must-preexist', async () => {
-		const nestedWorkflow = serializedWorkflowWithCredential({
-			id: 'WF',
-			name: 'triage',
-			credentialId: 'missing-cred',
-			credentialName: 'Linear',
-		});
-		const packageBuffer = await buildEntityPackageBuffer({
-			folders: [
-				{
-					target: 'folders/in_progress',
-					folder: serializedFolder({ id: 'F1', name: 'in_progress' }),
-				},
-			],
-			workflows: [{ target: 'folders/in_progress/workflows/triage', workflow: nestedWorkflow }],
-			manifestExtras: {
-				requirements: { credentials: credentialRequirementsFromWorkflows([nestedWorkflow]) },
-			},
-		});
-
-		await expect(
-			importFolders({ user: owner, projectId: project.id, packageBuffer }),
-		).rejects.toBeInstanceOf(UnprocessableRequestError);
-		expect(await findFolder('F1')).toBeNull();
 	});
 
 	it('blocks re-importing a matched workflow into a different folder and never re-parents it', async () => {

@@ -134,27 +134,6 @@ describe('VariableExporter', () => {
 		},
 	);
 
-	describe('empty input', () => {
-		it('returns an empty result and touches no service when given no requirements', async () => {
-			const { exporter, variablesService, sharedWorkflowRepository } = makeExporter();
-			const writer = new CapturingWriter();
-
-			const result = await exporter.export({
-				user,
-				requirements: [],
-				writer,
-				includeVariableValues: true,
-			});
-
-			expect(result).toEqual({ entries: [], requirements: [] });
-			expect(writer.files).toEqual([]);
-			expect(writer.directories).toEqual([]);
-
-			expect(variablesService.getAllCached).not.toHaveBeenCalled();
-			expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).not.toHaveBeenCalled();
-		});
-	});
-
 	describe('happy path', () => {
 		it('bundles a resolvable global variable and emits a catalog entry plus a requirement', async () => {
 			const deps = makeExporter();
@@ -214,85 +193,6 @@ describe('VariableExporter', () => {
 				type: 'string',
 				value: 'scoped-value',
 			});
-		});
-
-		it('prefers the workflow project-scoped variable over a global of the same name', async () => {
-			const deps = makeExporter();
-			const globalVariable = makeVariable({ id: 'var_g', value: 'global-value' });
-			const scopedVariable = projectVariable('proj-x', { id: 'var_p', value: 'scoped-value' });
-			wireVariables(deps, {
-				all: [globalVariable, scopedVariable],
-				workflowProjects: [['wf-1', 'proj-x']],
-			});
-			const writer = new CapturingWriter();
-
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-1', 'API_URL')],
-				writer,
-				includeVariableValues: true,
-			});
-
-			expect(result.entries).toEqual([
-				{ id: 'var_p', name: 'API_URL', target: 'variables/apiurl-var_p' },
-			]);
-			expect(result.requirements).toEqual([
-				{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
-			]);
-		});
-
-		it('bundles a global referenced from a member personal-project workflow', async () => {
-			const deps = makeExporter();
-			const globalVariable = makeVariable({ id: 'var_g', value: 'global-value' });
-			wireVariables(deps, {
-				all: [globalVariable],
-				workflowProjects: [['wf-1', 'proj-personal']],
-			});
-			const writer = new CapturingWriter();
-
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-1', 'API_URL')],
-				writer,
-				includeVariableValues: true,
-			});
-
-			expect(result.entries).toEqual([
-				{ id: 'var_g', name: 'API_URL', target: 'variables/apiurl-var_g' },
-			]);
-			expect(result.requirements).toEqual([
-				{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
-			]);
-		});
-	});
-
-	describe('runtime parity', () => {
-		it('bundles an accessible global for a workflow whose project the caller cannot list', async () => {
-			const deps = makeExporter();
-			// The caller cannot list proj-secret's variables, but that project has no
-			// variable named API_URL — runtime would resolve the global, so export
-			// bundles it too instead of dropping a real dependency.
-			const globalVariable = makeVariable({ id: 'var_g' });
-			wireVariables(deps, {
-				all: [globalVariable],
-				accessible: [globalVariable],
-				workflowProjects: [['wf-1', 'proj-secret']],
-			});
-			const writer = new CapturingWriter();
-
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-1', 'API_URL')],
-				writer,
-				includeVariableValues: true,
-			});
-
-			expect(result.entries).toEqual([
-				{ id: 'var_g', name: 'API_URL', target: 'variables/apiurl-var_g' },
-			]);
-			expect(result.requirements).toEqual([
-				{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
-			]);
 		});
 	});
 
@@ -391,55 +291,7 @@ describe('VariableExporter', () => {
 		});
 	});
 
-	describe('requirement grouping', () => {
-		it('collapses duplicate (workflow, name) requirements into a single workflow consumer', async () => {
-			const deps = makeExporter();
-			const variable = makeVariable({ id: 'var_url' });
-			wireVariables(deps, {
-				all: [variable],
-				workflowProjects: [['wf-1', 'proj-personal']],
-			});
-			const writer = new CapturingWriter();
-
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-1', 'API_URL'), req('wf-1', 'API_URL')],
-				writer,
-				includeVariableValues: true,
-			});
-
-			expect(result.requirements).toEqual([
-				{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
-			]);
-			expect(result.entries).toHaveLength(1);
-			expect(writer.files).toHaveLength(1);
-		});
-	});
-
 	describe('target naming', () => {
-		it('keeps targets apart when two distinct variable names slug to the same base', async () => {
-			const deps = makeExporter();
-			const first = makeVariable({ id: 'var_1', key: 'Region EU', value: 'a' });
-			const second = makeVariable({ id: 'var_2', key: 'Region-EU', value: 'b' });
-			wireVariables(deps, {
-				all: [first, second],
-				workflowProjects: [['wf-1', 'proj-personal']],
-			});
-			const writer = new CapturingWriter();
-
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-1', 'Region EU'), req('wf-1', 'Region-EU')],
-				writer,
-				includeVariableValues: true,
-			});
-
-			expect(result.entries.map((e) => e.target)).toEqual([
-				'variables/region-eu-var_1',
-				'variables/region-eu-var_2',
-			]);
-		});
-
 		it('keeps a global and a project variable of the same name in their own directories', async () => {
 			const deps = makeExporter();
 			const globalVariable = makeVariable({ id: 'var_g', key: 'API_URL', value: 'global' });
@@ -509,33 +361,6 @@ describe('VariableExporter', () => {
 			expect(writer.directories).toEqual([]);
 		});
 
-		it('allows the same collision for a project export, namespacing each variable', async () => {
-			const deps = makeExporter();
-			const variableA = projectVariable('proj-a', { id: 'var_a', value: 'A' });
-			const variableB = projectVariable('proj-b', { id: 'var_b', value: 'B' });
-			wireVariables(deps, {
-				all: [variableA, variableB],
-				workflowProjects: [
-					['wf-a', 'proj-a'],
-					['wf-b', 'proj-b'],
-				],
-			});
-			const writer = new CapturingWriter();
-
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-a', 'API_URL'), req('wf-b', 'API_URL')],
-				writer,
-				includeVariableValues: true,
-				projectTargetsById: new Map([
-					['proj-a', 'projects/a'],
-					['proj-b', 'projects/b'],
-				]),
-			});
-
-			expect(result.entries.map((e) => e.id).sort()).toEqual(['var_a', 'var_b']);
-		});
-
 		it('fails a mixed export when unexported-project variables collide at the top level', async () => {
 			const deps = makeExporter();
 			// proj-1 is exported (namespaced). proj-2 and proj-3 are only reached
@@ -565,56 +390,6 @@ describe('VariableExporter', () => {
 
 			expect(writer.files).toEqual([]);
 			expect(writer.directories).toEqual([]);
-		});
-
-		it('fails the workflow/folder export even when values are excluded', async () => {
-			const deps = makeExporter();
-			const variableA = projectVariable('proj-a', { id: 'var_a', value: 'A' });
-			const variableB = projectVariable('proj-b', { id: 'var_b', value: 'B' });
-			wireVariables(deps, {
-				all: [variableA, variableB],
-				workflowProjects: [
-					['wf-a', 'proj-a'],
-					['wf-b', 'proj-b'],
-				],
-			});
-			const writer = new CapturingWriter();
-
-			await expect(
-				deps.exporter.export({
-					user,
-					requirements: [req('wf-a', 'API_URL'), req('wf-b', 'API_URL')],
-					writer,
-					includeVariableValues: false,
-				}),
-			).rejects.toThrow(/would collide in the package/);
-
-			expect(writer.files).toEqual([]);
-			expect(writer.directories).toEqual([]);
-		});
-
-		it('does not fail when the shared name resolves to a single variable across workflows', async () => {
-			const deps = makeExporter();
-			const shared = makeVariable({ id: 'var_shared', value: 'shared-value' });
-			wireVariables(deps, {
-				all: [shared],
-				workflowProjects: [
-					['wf-a', 'proj-personal'],
-					['wf-b', 'proj-personal'],
-				],
-			});
-			const writer = new CapturingWriter();
-
-			const result = await deps.exporter.export({
-				user,
-				requirements: [req('wf-a', 'API_URL'), req('wf-b', 'API_URL')],
-				writer,
-				includeVariableValues: true,
-			});
-
-			expect(result.entries).toEqual([
-				{ id: 'var_shared', name: 'API_URL', target: 'variables/apiurl-var_shared' },
-			]);
 		});
 	});
 

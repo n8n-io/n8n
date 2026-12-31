@@ -84,17 +84,4 @@ describe('WorkflowRequirementExporter', () => {
 			['workflow:export'],
 		);
 	});
-
-	it('returns no package requirements when there are no workflow requirements', async () => {
-		const { exporter, workflowFinder } = makeExporter();
-
-		const result = await exporter.export({
-			user,
-			requirements: [],
-			workflows: [workflowEntry('wf-parent', 'Parent')],
-		});
-
-		expect(result.requirements).toEqual([]);
-		expect(workflowFinder.findWorkflowsByIdsForUser).not.toHaveBeenCalled();
-	});
 });

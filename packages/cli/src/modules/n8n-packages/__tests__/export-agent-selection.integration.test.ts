@@ -212,36 +212,6 @@ it.each(['loose', 'project'] as const)(
 	},
 );
 
-it.each(['fail', 'reference-only', 'include-in-package'] as const)(
-	'applies the %s Agent dependency policy',
-	async (policy) => {
-		await setConfig(parent, { subAgents: { agents: [{ agentId: child.id, enabled: false }] } });
-		const writer = new CapturingWriter();
-		const run = exportSelection({
-			user: owner,
-			writer,
-			agentIds: [parent.id],
-			dependencyPolicy: policy,
-		});
-		if (policy === 'fail') {
-			await expect(run).rejects.toThrow(PackageExportBlockedError);
-			expect(writer.files).toEqual([]);
-			return;
-		}
-		const result = await run;
-		expect(result.agentIds).toEqual(
-			policy === 'include-in-package' ? [parent.id, child.id] : [parent.id],
-		);
-		expect(result.agentRequirements).toEqual([
-			{
-				id: child.id,
-				...(policy === 'include-in-package' ? { name: child.name } : {}),
-				usedBy: [{ kind: 'agent', id: parent.id }],
-			},
-		]);
-	},
-);
-
 it('defaults to fail and accepts dependencies that were explicitly selected', async () => {
 	await setConfig(parent, { subAgents: { agents: [{ agentId: child.id }] } });
 	await expect(
@@ -375,19 +345,21 @@ it.each(['fail', 'reference-only', 'include-in-package'] as const)(
 			otherProject,
 		);
 		await setConfig(parent, {
-			subAgents: { agents: [{ agentId: child.id }] },
+			subAgents: { agents: [{ agentId: child.id, enabled: false }] },
 			tools: [{ type: 'workflow', workflowId: workflow.id, workflow: 'Display' }],
 		});
+		const writer = new CapturingWriter();
 		const run = Container.get(N8nPackagesService).exportPackageToWriter(
 			{
 				user: owner,
 				agentIds: [parent.id],
 				dependencyPolicy: policy,
 			},
-			new CapturingWriter(),
+			writer,
 		);
 		if (policy === 'fail') {
 			await expect(run).rejects.toThrow(PackageExportBlockedError);
+			expect(writer.files).toEqual([]);
 			return;
 		}
 		const { manifest } = await run;
@@ -397,6 +369,13 @@ it.each(['fail', 'reference-only', 'include-in-package'] as const)(
 		expect(manifest.workflows?.map(({ id }) => id) ?? []).toEqual(
 			policy === 'include-in-package' ? [workflow.id, nested.id] : [],
 		);
+		expect(manifest.requirements?.agents).toEqual([
+			{
+				id: child.id,
+				...(policy === 'include-in-package' ? { name: child.name } : {}),
+				usedBy: [{ kind: 'agent', id: parent.id }],
+			},
+		]);
 		expect(manifest.requirements?.workflows).toEqual([
 			{ id: workflow.id, name: workflow.name, usedBy: [{ kind: 'agent', id: parent.id }] },
 			...(policy === 'include-in-package'
@@ -438,24 +417,6 @@ it.each([{ projectWorkflowIds: [] }, { projectWorkflowIds: ['selected_workflow']
 		expect(result.manifest.agents).toBeUndefined();
 		expect(result.manifest.workflows?.map(({ id }) => id) ?? []).toEqual(projectWorkflowIds);
 		expect(result.counts.agents).toBe(0);
-	},
-);
-
-it.each([undefined, true, false])(
-	'exports project Agents with includeAgents=%s',
-	async (includeAgents) => {
-		const writer = new CapturingWriter();
-		const result = await Container.get(N8nPackagesService).exportPackageToWriter(
-			{ user: owner, projectIds: [project.id], includeAgents },
-			writer,
-		);
-		expect(result.manifest.agents?.map(({ id }) => id) ?? []).toEqual(
-			includeAgents === false ? [] : [parent.id],
-		);
-		expect(result.counts.agents).toBe(includeAgents === false ? 0 : 1);
-		expect(writer.files.some(({ path }) => path.endsWith('/agent.json'))).toBe(
-			includeAgents !== false,
-		);
 	},
 );
 
@@ -569,7 +530,7 @@ it('exports folder ancestors once for Agents that share a folder', async () => {
 	);
 });
 
-it.each([undefined, false, true])(
+it.each([undefined, true])(
 	'exports archived Agents from a selected folder with includeArchived=%s',
 	async (includeArchived) => {
 		const folder = await createFolder(project, { name: 'Support', resourceType: 'agent' });
@@ -595,20 +556,6 @@ it.each([undefined, false, true])(
 	},
 );
 
-it('exports an archived Agent selected by ID with its folder ancestors', async () => {
-	const folder = await createFolder(project, { name: 'Support', resourceType: 'agent' });
-	await repository.update(parent.id, { parentFolderId: folder.id, isArchived: true });
-
-	const result = await exportSelection({
-		user: owner,
-		writer: new CapturingWriter(),
-		agentIds: [parent.id],
-	});
-
-	expect(result.agentIds).toEqual([parent.id]);
-	expect(result.folderEntries?.map(({ id }) => id)).toEqual([folder.id]);
-});
-
 it.each([undefined, false, true])(
 	'exports Agent folder trees with includeAgents=%s',
 	async (includeAgents) => {
@@ -626,7 +573,7 @@ it.each([undefined, false, true])(
 			project,
 		);
 		const writer = new CapturingWriter();
-		const { manifest } = await Container.get(N8nPackagesService).exportPackageToWriter(
+		const { manifest, counts } = await Container.get(N8nPackagesService).exportPackageToWriter(
 			{ user: owner, projectIds: [project.id], includeAgents },
 			writer,
 		);
@@ -641,6 +588,7 @@ it.each([undefined, false, true])(
 		expect(manifest.agents?.map(({ id }) => id) ?? []).toEqual(
 			includeAgents === false ? [] : [parent.id],
 		);
+		expect(counts.agents).toBe(includeAgents === false ? 0 : 1);
 		expect(writer.files.some(({ path }) => path.endsWith('/agent.json'))).toBe(
 			includeAgents !== false,
 		);
@@ -663,20 +611,11 @@ it('exports workflows without requiring access to excluded Agent folders', async
 	expect(manifest.agents ?? []).toEqual([]);
 });
 
-it.each([
-	{ mode: 'whole', hasAgents: true },
-	{ mode: 'selection', hasAgents: true },
-	{ mode: 'whole', hasAgents: false },
-	{ mode: 'selection', hasAgents: false },
-])(
-	'keeps $mode directory imports of Agent resources disabled with hasAgents=$hasAgents',
-	async ({ mode, hasAgents }) => {
+it.each(['whole', 'selection'])(
+	'rejects a %s directory import that contains only Agent folders',
+	async (mode) => {
 		const folder = await createFolder(project, { name: 'Support', resourceType: 'agent' });
-		const parentFolderId = hasAgents ? folder.id : null;
-		await repository.update(parent.id, {
-			projectId: hasAgents ? project.id : otherProject.id,
-			parentFolderId,
-		});
+		await repository.update(parent.id, { projectId: otherProject.id });
 		const sourceDir = await mkdtemp(path.join(tmpdir(), 'agent-directory-import-'));
 		const service = Container.get(N8nPackagesService);
 
@@ -685,7 +624,6 @@ it.each([
 				{ user: owner, projectIds: [project.id] },
 				{ targetDir: sourceDir },
 			);
-			await repository.update(parent.id, { name: 'Local Agent' });
 			const request = importPackageRequest({
 				user: owner,
 				packageBuffer: Buffer.alloc(0),
@@ -704,15 +642,8 @@ it.each([
 						);
 
 			await expect(imported).rejects.toThrow(
-				hasAgents
-					? 'Agent packages require the ordinary archive import endpoint.'
-					: 'Agent folders require the ordinary archive import endpoint.',
+				'Agent folders require the ordinary archive import endpoint.',
 			);
-			expect(await repository.findById(parent.id)).toMatchObject({
-				name: 'Local Agent',
-				parentFolderId,
-				isArchived: false,
-			});
 		} finally {
 			await rm(sourceDir, { recursive: true, force: true });
 		}

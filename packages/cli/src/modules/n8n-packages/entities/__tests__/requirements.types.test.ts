@@ -31,7 +31,7 @@ function nodeTypeSource(workflowId: string): NodeTypeSource {
 }
 
 describe('mergeRequirements', () => {
-	it('concatenates credential requirements across parts, preserving order', () => {
+	it('merges requirements in order and skips absent export results', () => {
 		const merged = mergeRequirements(
 			{
 				credentials: [cred('c1', 'w1')],
@@ -40,6 +40,7 @@ describe('mergeRequirements', () => {
 				tags: [tagUsage('t1', 'w1')],
 				nodeTypes: [nodeTypeSource('w1')],
 			},
+			undefined,
 			{
 				credentials: [cred('c2', 'w2'), cred('c3', 'w3')],
 				dataTables: [dataTable('dt2', 'w2')],
@@ -54,26 +55,6 @@ describe('mergeRequirements', () => {
 		expect(merged.variables).toEqual([variable('V1', 'w1'), variable('V2', 'w2')]);
 		expect(merged.tags).toEqual([tagUsage('t1', 'w1'), tagUsage('t2', 'w2')]);
 		expect(merged.nodeTypes).toEqual([nodeTypeSource('w1'), nodeTypeSource('w2')]);
-	});
-
-	it('skips undefined parts so optional export results can be passed directly', () => {
-		const merged = mergeRequirements(
-			undefined,
-			{
-				credentials: [cred('c1', 'w1')],
-				dataTables: [dataTable('dt1', 'w1')],
-				variables: [variable('V1', 'w1')],
-				tags: [tagUsage('t1', 'w1')],
-				nodeTypes: [nodeTypeSource('w1')],
-			},
-			undefined,
-		);
-
-		expect(merged.credentials).toEqual([cred('c1', 'w1')]);
-		expect(merged.dataTables).toEqual([dataTable('dt1', 'w1')]);
-		expect(merged.variables).toEqual([variable('V1', 'w1')]);
-		expect(merged.tags).toEqual([tagUsage('t1', 'w1')]);
-		expect(merged.nodeTypes).toEqual([nodeTypeSource('w1')]);
 	});
 
 	it('returns empty requirement lists when given no parts', () => {

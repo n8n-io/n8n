@@ -46,6 +46,13 @@ describe('decideWorkflowPublishingAction', () => {
 			expected: 'unpublish',
 		},
 		{
+			policy: WorkflowPublishingPolicy.MatchSource,
+			status: 'created' as const,
+			sourcePublished: false,
+			currentlyPublished: false,
+			expected: 'noop',
+		},
+		{
 			policy: WorkflowPublishingPolicy.PublishAll,
 			status: 'created' as const,
 			sourcePublished: false,

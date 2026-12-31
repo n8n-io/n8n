@@ -3,7 +3,7 @@ import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/bac
 import type { User } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { GROUP_DESCRIPTION_MAX_LENGTH, jsonParse } from 'n8n-workflow';
+import { GROUP_DESCRIPTION_MAX_LENGTH } from 'n8n-workflow';
 
 import { createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
@@ -13,7 +13,7 @@ import { N8nPackagesService } from '../n8n-packages.service';
 import type { ImportPackageRequest } from '../n8n-packages.types';
 import { importPackageRequest } from './fixtures/import-request';
 import { buildImportPackageBuffer, serializedWorkflow } from './fixtures/package-fixtures';
-import { readExport, streamToBuffer } from './utils/tar-support';
+import { streamToBuffer } from './utils/tar-support';
 
 let service: N8nPackagesService;
 let workflowRepository: WorkflowRepository;
@@ -79,48 +79,8 @@ async function importPackage(params: ImportParams) {
 	);
 }
 
-describe('workflow package export — node groups', () => {
-	it('writes the workflow node groups into workflow.json', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const workflow = await createWorkflow(
-			{ name: 'Grouped workflow', nodes, connections: {}, nodeGroups: groups },
-			project,
-		);
-
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-		const { manifest, entries } = await readExport(stream);
-
-		const file = entries.find(
-			(entry) => entry.name === `${manifest.workflows![0].target}/workflow.json`,
-		);
-		const serialized = jsonParse<Record<string, unknown>>(file!.content.toString());
-
-		expect(serialized.nodeGroups).toEqual(groups);
-	});
-
-	it('omits nodeGroups for a workflow without groups', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const workflow = await createWorkflow(
-			{ name: 'Ungrouped workflow', nodes, connections: {} },
-			project,
-		);
-
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-		const { manifest, entries } = await readExport(stream);
-
-		const file = entries.find(
-			(entry) => entry.name === `${manifest.workflows![0].target}/workflow.json`,
-		);
-		const serialized = jsonParse<Record<string, unknown>>(file!.content.toString());
-
-		expect(serialized).not.toHaveProperty('nodeGroups');
-	});
-});
-
 describe('workflow package import — node groups', () => {
-	it('restores node groups on the imported workflow', async () => {
+	it('restores node groups after a real export and import', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const source = await createWorkflow(
@@ -157,7 +117,7 @@ describe('workflow package import — node groups', () => {
 		expect(imported.nodeGroups).toEqual([]);
 	});
 
-	it('drops only the groups that reference nodes the workflow does not have, keeping the rest', async () => {
+	it('drops only the invalid groups and truncates an over-long description, keeping the import', async () => {
 		const owner = await createOwner();
 
 		const result = await importPackage({
@@ -168,8 +128,15 @@ describe('workflow package import — node groups', () => {
 					name: 'Workflow with broken groups',
 					nodes,
 					nodeGroups: [
-						{ id: 'group-1', name: 'Ingest', nodeIds: ['node-that-is-not-here'] },
-						{ id: 'group-2', name: 'Shape', nodeIds: ['set-node'] },
+						{ id: 'group-1', name: 'Missing node', nodeIds: ['node-that-is-not-here'] },
+						// The canvas does not allow a trigger in a group.
+						{ id: 'group-2', name: 'Trigger', nodeIds: ['manual-trigger'] },
+						{
+							id: 'group-3',
+							name: 'Shape',
+							nodeIds: ['set-node'],
+							description: 'x'.repeat(GROUP_DESCRIPTION_MAX_LENGTH + 1),
+						},
 					],
 				}),
 			]),
@@ -178,50 +145,13 @@ describe('workflow package import — node groups', () => {
 		const imported = await workflowRepository.findOneByOrFail({
 			id: result.workflows[0].localId,
 		});
-		expect(imported.nodeGroups).toEqual([{ id: 'group-2', name: 'Shape', nodeIds: ['set-node'] }]);
-	});
-
-	it('drops groups that break a canvas grouping rule, keeping the import', async () => {
-		const owner = await createOwner();
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({
-					id: 'wf-trigger-group',
-					name: 'Workflow grouping a trigger',
-					nodes,
-					nodeGroups: [{ id: 'group-1', name: 'Ingest', nodeIds: ['manual-trigger'] }],
-				}),
-			]),
-		});
-
-		const imported = await workflowRepository.findOneByOrFail({
-			id: result.workflows[0].localId,
-		});
-		expect(imported.nodeGroups).toEqual([]);
-	});
-
-	it('truncates an over-long group description instead of rejecting the package', async () => {
-		const owner = await createOwner();
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({
-					id: 'wf-long-description',
-					name: 'Workflow with a chatty group',
-					nodes,
-					nodeGroups: [
-						{ id: 'group-1', name: 'Shape', nodeIds: ['set-node'], description: 'x'.repeat(200) },
-					],
-				}),
-			]),
-		});
-
-		const imported = await workflowRepository.findOneByOrFail({
-			id: result.workflows[0].localId,
-		});
-		expect(imported.nodeGroups[0].description).toHaveLength(GROUP_DESCRIPTION_MAX_LENGTH);
+		expect(imported.nodeGroups).toEqual([
+			{
+				id: 'group-3',
+				name: 'Shape',
+				nodeIds: ['set-node'],
+				description: 'x'.repeat(GROUP_DESCRIPTION_MAX_LENGTH),
+			},
+		]);
 	});
 });

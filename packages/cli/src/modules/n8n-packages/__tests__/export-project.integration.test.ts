@@ -110,76 +110,59 @@ describe('project package export', () => {
 		});
 	});
 
-	it('emits n8n-package-exported with the exported projectIds', async () => {
+	it('keeps each project and its workflows under its own path in a multi-project export', async () => {
 		const owner = await createOwner();
-		const firstProject = await createTeamProject('Alpha Project', owner);
-		const secondProject = await createTeamProject('Beta Project', owner);
+		const first = await createTeamProject('Alpha Project', owner);
+		const second = await createTeamProject('Beta Project', owner);
+		const firstFolder = await createFolder(first, { name: 'in_progress' });
+		const secondFolder = await createFolder(second, { name: 'backlog' });
+		const triage = await createWorkflow({ name: 'triage', parentFolder: firstFolder }, first);
+		const sync = await createWorkflow({ name: 'sync', parentFolder: secondFolder }, second);
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-		try {
-			await service.exportPackage({
-				user: owner,
-				projectIds: [firstProject.id, secondProject.id],
-			});
-
-			const exportedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-exported');
-			expect(exportedEvents).toHaveLength(1);
-
-			const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
-			expect([...payload.projectIds!].sort()).toEqual([firstProject.id, secondProject.id].sort());
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
-	it('exports multiple team projects in a single request', async () => {
-		const owner = await createOwner();
-		const firstProject = await createTeamProject('Alpha Project', owner);
-		const secondProject = await createTeamProject('Beta Project', owner);
-
-		const { manifest, entries } = await exportProjects(owner, [secondProject.id, firstProject.id]);
+		const { manifest, entries } = await exportProjects(owner, [second.id, first.id]);
 
 		expect(manifest.projects).toHaveLength(2);
-		expect(manifest.projects).toEqual(
-			expect.arrayContaining([
-				{
-					id: firstProject.id,
-					name: 'Alpha Project',
-					target: `projects/alpha-project-${firstProject.id}`,
-				},
-				{
-					id: secondProject.id,
-					name: 'Beta Project',
-					target: `projects/beta-project-${secondProject.id}`,
-				},
-			]),
-		);
-
-		for (const { id, name, target } of manifest.projects!) {
-			const projectFile = entries.find((entry) => entry.name === `${target}/project.json`);
-			expect(projectFile).toBeDefined();
-			expect(JSON.parse(projectFile!.content.toString())).toEqual({ id, name });
+		expect(manifest.workflows).toHaveLength(2);
+		for (const [project, workflow, target] of [
+			[first, triage, `projects/alpha-project-${first.id}`],
+			[second, sync, `projects/beta-project-${second.id}`],
+		] as const) {
+			const { id, name } = project;
+			expect(manifest.projects).toContainEqual({ id, name, target });
+			const file = entries.find((entry) => entry.name === `${target}/project.json`)!;
+			expect(jsonParse(file.content.toString())).toEqual({ id, name });
+			const workflowEntry = manifest.workflows!.find((w) => w.id === workflow.id)!;
+			expect(workflowEntry.target.startsWith(`${target}/`)).toBe(true);
 		}
+		const events = emit.mock.calls.filter(([name]) => name === 'n8n-package-exported');
+		expect(events).toHaveLength(1);
+		const payload = events[0][1] as RelayEventMap['n8n-package-exported'];
+		expect([...payload.projectIds!].sort()).toEqual([first.id, second.id].sort());
+		expect(payload.counts).toMatchObject({ folders: 2, workflows: 2 });
 	});
 
-	it('blocks project exports when a workflow dependency is outside the package', async () => {
+	it('blocks a project export until the project of its sub-workflow is selected as well', async () => {
 		const owner = await createOwner();
 		const projectA = await createTeamProject('Project A', owner);
 		const projectB = await createTeamProject('Project B', owner);
-		const externalChild = await createWorkflow(
-			{ name: 'External Child', nodes: [], connections: {} },
-			projectB,
-		);
-		await buildWorkflowCallingSubWorkflow({
+		const child = await createWorkflow({ name: 'Child', nodes: [], connections: {} }, projectB);
+		const parent = await buildWorkflowCallingSubWorkflow({
 			name: 'Parent',
 			project: projectA,
-			subWorkflowId: externalChild.id,
+			subWorkflowId: child.id,
 		});
 
 		await expect(service.exportPackage({ user: owner, projectIds: [projectA.id] })).rejects.toThrow(
 			'workflow dependency not included in the package',
 		);
+
+		const { manifest } = await exportProjects(owner, [projectA.id, projectB.id]);
+
+		expect(manifest.workflows!.map(({ id }) => id).sort()).toEqual([parent.id, child.id].sort());
+		expect(manifest.requirements?.workflows).toEqual([
+			{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
+		]);
 	});
 
 	it('auto-includes a static sub-workflow in another project folder under a partial project shell', async () => {
@@ -203,61 +186,33 @@ describe('project package export', () => {
 			subWorkflowId: dependency.id,
 		});
 
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-		try {
-			const { stream } = await service.exportPackage({
-				user: owner,
-				projectIds: [projectA.id],
-				dependencyPolicy: 'include-in-package',
-			});
-			const { manifest, entries } = await readExport(stream);
-
-			const projectBEntry = manifest.projects!.find(({ id }) => id === projectB.id)!;
-			expect(projectBEntry.target).toMatch(/^projects\//);
-			expect(entries.find((e) => e.name === `${projectBEntry.target}/project.json`)).toBeDefined();
-			expect(manifest.folders!.map(({ id }) => id).sort()).toEqual(
-				expect.arrayContaining([dependencyRoot.id, dependencyFolder.id]),
-			);
-			expect(manifest.folders!.some(({ id }) => id === siblingFolder.id)).toBe(false);
-
-			const dependencyFolderEntry = manifest.folders!.find(({ id }) => id === dependencyFolder.id)!;
-			const dependencyEntry = manifest.workflows!.find(({ id }) => id === dependency.id)!;
-			expect(dependencyEntry.target).toMatch(
-				new RegExp(`^${dependencyFolderEntry.target}/workflows/[^/]+$`),
-			);
-
-			const exportedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-exported');
-			expect(exportedEvents).toHaveLength(1);
-			const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
-			expect(payload.projectIds?.sort()).toEqual([projectA.id, projectB.id].sort());
-			expect(payload.folderIds?.sort()).toEqual([dependencyRoot.id, dependencyFolder.id].sort());
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
-	it('auto-includes a static sub-workflow at another project root', async () => {
-		const owner = await createOwner();
-		const projectA = await createTeamProject('Project A', owner);
-		const projectB = await createTeamProject('Project B', owner);
-		const dependency = await createWorkflow({ name: 'External Root' }, projectB);
-		await buildWorkflowCallingSubWorkflow({
-			name: 'Parent',
-			project: projectA,
-			subWorkflowId: dependency.id,
-		});
-
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		const { stream } = await service.exportPackage({
 			user: owner,
 			projectIds: [projectA.id],
 			dependencyPolicy: 'include-in-package',
 		});
-		const { manifest } = await readExport(stream);
+		const { manifest, entries } = await readExport(stream);
 
 		const projectBEntry = manifest.projects!.find(({ id }) => id === projectB.id)!;
+		expect(projectBEntry.target).toMatch(/^projects\//);
+		expect(entries.find((e) => e.name === `${projectBEntry.target}/project.json`)).toBeDefined();
+		expect(manifest.folders!.map(({ id }) => id).sort()).toEqual(
+			expect.arrayContaining([dependencyRoot.id, dependencyFolder.id]),
+		);
+		expect(manifest.folders!.some(({ id }) => id === siblingFolder.id)).toBe(false);
+
+		const dependencyFolderEntry = manifest.folders!.find(({ id }) => id === dependencyFolder.id)!;
 		const dependencyEntry = manifest.workflows!.find(({ id }) => id === dependency.id)!;
-		expect(dependencyEntry.target).toMatch(new RegExp(`^${projectBEntry.target}/workflows/[^/]+$`));
+		expect(dependencyEntry.target).toMatch(
+			new RegExp(`^${dependencyFolderEntry.target}/workflows/[^/]+$`),
+		);
+
+		const events = emit.mock.calls.filter(([name]) => name === 'n8n-package-exported');
+		expect(events).toHaveLength(1);
+		const payload = events[0][1] as RelayEventMap['n8n-package-exported'];
+		expect(payload.projectIds?.sort()).toEqual([projectA.id, projectB.id].sort());
+		expect(payload.folderIds?.sort()).toEqual([dependencyRoot.id, dependencyFolder.id].sort());
 	});
 
 	it('auto-includes a shared workflow under its owner project', async () => {
@@ -282,25 +237,6 @@ describe('project package export', () => {
 		const projectBEntry = manifest.projects!.find(({ id }) => id === projectB.id)!;
 		const dependencyEntry = manifest.workflows!.find(({ id }) => id === dependency.id)!;
 		expect(dependencyEntry.target).toMatch(new RegExp(`^${projectBEntry.target}/workflows/[^/]+$`));
-	});
-
-	it('allows sub-workflow dependencies inside any selected project', async () => {
-		const owner = await createOwner();
-		const projectA = await createTeamProject('Project A', owner);
-		const projectB = await createTeamProject('Project B', owner);
-		const child = await createWorkflow({ name: 'Child', nodes: [], connections: {} }, projectB);
-		const parent = await buildWorkflowCallingSubWorkflow({
-			name: 'Parent',
-			project: projectA,
-			subWorkflowId: child.id,
-		});
-
-		const { manifest } = await exportProjects(owner, [projectA.id, projectB.id]);
-
-		expect(manifest.workflows!.map(({ id }) => id).sort()).toEqual([parent.id, child.id].sort());
-		expect(manifest.requirements?.workflows).toEqual([
-			{ id: child.id, name: child.name, usedBy: [{ kind: 'workflow', id: parent.id }] },
-		]);
 	});
 
 	it('exports the owner personal project', async () => {
@@ -358,25 +294,6 @@ describe('project package export', () => {
 });
 
 describe('project package export — with folders / workflows', () => {
-	it('nests a folder and its workflow inside the project namespace', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('team-ligo', owner);
-		const folder = await createFolder(project, { name: 'in_progress' });
-		const workflow = await createWorkflow({ name: 'triage', parentFolder: folder }, project);
-
-		const { manifest, entries } = await exportProject(owner, project.id);
-
-		const projectEntry = manifest.projects!.find((p) => p.id === project.id)!;
-		expect(entries.find((e) => e.name === `${projectEntry.target}/project.json`)).toBeDefined();
-
-		const folderEntry = manifest.folders!.find((f) => f.id === folder.id)!;
-		expect(folderEntry.target).toMatch(new RegExp(`^${projectEntry.target}/folders/[^/]+$`));
-
-		const workflowEntry = manifest.workflows!.find((w) => w.id === workflow.id)!;
-		expect(workflowEntry.target).toMatch(new RegExp(`^${folderEntry.target}/workflows/[^/]+$`));
-		expect(entries.find((e) => e.name === `${workflowEntry.target}/workflow.json`)).toBeDefined();
-	});
-
 	it('preserves nested folders and exports an empty folder as a shell', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('team-ligo', owner);
@@ -402,21 +319,7 @@ describe('project package export — with folders / workflows', () => {
 		expect(workflowEntry.target).toMatch(new RegExp(`^${nestedEntry.target}/workflows/[^/]+$`));
 	});
 
-	it('nests a project root workflow under the project workflows/ dir', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('team-ligo', owner);
-		const workflow = await createWorkflow({ name: 'standalone' }, project);
-
-		const { manifest, entries } = await exportProject(owner, project.id);
-
-		const projectEntry = manifest.projects!.find((p) => p.id === project.id)!;
-		const workflowEntry = manifest.workflows!.find((w) => w.id === workflow.id)!;
-		expect(workflowEntry.target).toMatch(new RegExp(`^${projectEntry.target}/workflows/[^/]+$`));
-		expect(entries.find((e) => e.name === `${workflowEntry.target}/workflow.json`)).toBeDefined();
-		expect(manifest.folders).toBeUndefined();
-	});
-
-	it('namespaces a project-owned credential inside the project directory', async () => {
+	it('namespaces project-owned credentials and variables inside the project directory and counts them', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('team-ligo', owner);
 		const folder = await createFolder(project, { name: 'in_progress' });
@@ -424,96 +327,69 @@ describe('project package export — with folders / workflows', () => {
 			{ name: 'Linear API', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 'secret' } },
 			{ project, role: 'credential:owner' },
 		);
-		const workflow = await buildWorkflowReferencingCredential({
+		const variable = await createProjectVariable('API_URL', 'https://team.example.com', project);
+		const credentialWorkflow = await buildWorkflowReferencingCredential({
 			name: 'triage',
 			project,
 			credential,
 			parentFolder: folder,
 		});
-
-		const { manifest, entries } = await exportProject(owner, project.id);
-
-		const projectEntry = manifest.projects!.find((p) => p.id === project.id)!;
-		expect(manifest.credentials).toHaveLength(1);
-		const credentialEntry = manifest.credentials![0];
-		expect(credentialEntry.id).toBe(credential.id);
-		expect(credentialEntry.target).toMatch(
-			new RegExp(`^${projectEntry.target}/credentials/[^/]+$`),
-		);
-		expect(
-			entries.find((e) => e.name === `${credentialEntry.target}/credential.json`),
-		).toBeDefined();
-		expect(manifest.requirements).toEqual({
-			nodeTypes: [
-				{
-					type: 'n8n-nodes-base.httpRequest',
-					typeVersion: 1,
-					usedBy: [{ kind: 'workflow', id: workflow.id }],
-				},
-			],
-			credentials: [
-				{
-					id: credential.id,
-					name: credential.name,
-					type: 'httpHeaderAuth',
-					usedBy: [{ kind: 'workflow', id: workflow.id }],
-				},
-			],
-		});
-	});
-
-	it('namespaces a project-owned variable inside the project directory and counts it in telemetry', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('team-ligo', owner);
-		const folder = await createFolder(project, { name: 'in_progress' });
-		const variable = await createProjectVariable('API_URL', 'https://team.example.com', project);
-		const workflow = await buildWorkflowReferencingVariables({
-			name: 'triage',
+		const variableWorkflow = await buildWorkflowReferencingVariables({
+			name: 'sync',
 			project,
 			variableNames: ['API_URL'],
 			parentFolder: folder,
 		});
 
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		const { manifest, entries } = await exportProject(owner, project.id);
 
-		const projectEntry = manifest.projects!.find((p) => p.id === project.id)!;
-		expect(manifest.variables).toHaveLength(1);
-		const variableEntry = manifest.variables![0];
-		expect(variableEntry.id).toBe(variable.id);
-		expect(variableEntry.target).toMatch(new RegExp(`^${projectEntry.target}/variables/[^/]+$`));
-		expect(entries.find((e) => e.name === `${variableEntry.target}/variable.json`)).toBeDefined();
+		const projectTarget = manifest.projects!.find((p) => p.id === project.id)!.target;
+		expect(manifest.credentials).toEqual([
+			{
+				id: credential.id,
+				name: credential.name,
+				target: expect.stringMatching(new RegExp(`^${projectTarget}/credentials/[^/]+$`)) as string,
+			},
+		]);
+		expect(manifest.variables).toEqual([
+			{
+				id: variable.id,
+				name: 'API_URL',
+				target: expect.stringMatching(new RegExp(`^${projectTarget}/variables/[^/]+$`)) as string,
+			},
+		]);
+		const file = entries.find(
+			(entry) => entry.name === `${manifest.credentials![0].target}/credential.json`,
+		)!;
+		expect(jsonParse(file.content.toString())).toMatchObject({
+			id: credential.id,
+			name: credential.name,
+		});
+		expect(entries.map((e) => e.name)).toContain(`${manifest.variables![0].target}/variable.json`);
 		expect(manifest.requirements).toEqual({
-			nodeTypes: expect.any(Array),
-			variables: [{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: workflow.id }] }],
+			nodeTypes: expect.arrayContaining([
+				{
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 1,
+					usedBy: [{ kind: 'workflow', id: credentialWorkflow.id }],
+				},
+			]),
+			credentials: [
+				{
+					id: credential.id,
+					name: credential.name,
+					type: 'httpHeaderAuth',
+					usedBy: [{ kind: 'workflow', id: credentialWorkflow.id }],
+				},
+			],
+			variables: [{ name: 'API_URL', usedBy: [{ kind: 'workflow', id: variableWorkflow.id }] }],
 		});
 
-		const events = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-exported');
+		const events = emit.mock.calls.filter(([name]) => name === 'n8n-package-exported');
 		expect(events).toHaveLength(1);
 		const payload = events[0][1] as RelayEventMap['n8n-package-exported'];
-		expect(payload.counts.variables).toBe(1);
-	});
-
-	it('keeps a credential owned by a non-exported project at the package top level', async () => {
-		const owner = await createOwner();
-		const exportedProject = await createTeamProject('team-ligo', owner);
-		const otherProject = await createTeamProject('team-stilton', owner);
-		const credential = await saveCredential(
-			{ name: 'Shared OpenAI', type: 'httpHeaderAuth', data: { name: 'X', value: 'y' } },
-			{ project: otherProject, role: 'credential:owner' },
-		);
-		await buildWorkflowReferencingCredential({
-			name: 'uses-external',
-			project: exportedProject,
-			credential,
-		});
-
-		const { manifest } = await exportProject(owner, exportedProject.id);
-
-		expect(manifest.credentials).toHaveLength(1);
-		// Owned elsewhere → top-level credentials/, not inside the project namespace.
-		expect(manifest.credentials![0].target).toMatch(/^credentials\/[^/]+$/);
+		expect(payload.counts).toMatchObject({ credentials: 1, variables: 1 });
 	});
 
 	it('writes a credential shared across two exported projects once, under its owner', async () => {
@@ -602,29 +478,6 @@ describe('project package export — with folders / workflows', () => {
 		expect(ownedEntry.target).not.toBe(externalEntry.target);
 	});
 
-	it('exports two projects each with their own nested contents', async () => {
-		const owner = await createOwner();
-		const projectA = await createTeamProject('team-ligo', owner);
-		const folderA = await createFolder(projectA, { name: 'in_progress' });
-		const workflowA = await createWorkflow({ name: 'triage', parentFolder: folderA }, projectA);
-
-		const projectB = await createTeamProject('team-stilton', owner);
-		const folderB = await createFolder(projectB, { name: 'backlog' });
-		const workflowB = await createWorkflow({ name: 'sync', parentFolder: folderB }, projectB);
-
-		const { manifest } = await exportProjects(owner, [projectA.id, projectB.id]);
-
-		expect(manifest.projects).toHaveLength(2);
-		const projectAEntry = manifest.projects!.find((p) => p.id === projectA.id)!;
-		const projectBEntry = manifest.projects!.find((p) => p.id === projectB.id)!;
-
-		const workflowAEntry = manifest.workflows!.find((w) => w.id === workflowA.id)!;
-		const workflowBEntry = manifest.workflows!.find((w) => w.id === workflowB.id)!;
-		expect(workflowAEntry.target.startsWith(`${projectAEntry.target}/`)).toBe(true);
-		expect(workflowBEntry.target.startsWith(`${projectBEntry.target}/`)).toBe(true);
-		expect(projectAEntry.target).not.toBe(projectBEntry.target);
-	});
-
 	it('exports a project folder workflow at its published version, skipping unpublished ones', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('team-ligo', owner);
@@ -652,38 +505,6 @@ describe('project package export — with folders / workflows', () => {
 				.content.toString(),
 		);
 		expect(exported.nodes.map(({ name }) => name)).toEqual(['published-v1']);
-	});
-
-	// Telemetry
-	it('counts project folders, workflows and credentials in the export telemetry', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('team-ligo', owner);
-		const folder = await createFolder(project, { name: 'in_progress' });
-		const credential = await saveCredential(
-			{ name: 'Linear API', type: 'httpHeaderAuth', data: { name: 'X', value: 'y' } },
-			{ project, role: 'credential:owner' },
-		);
-		await buildWorkflowReferencingCredential({
-			name: 'triage',
-			project,
-			credential,
-			parentFolder: folder,
-		});
-		await createWorkflow({ name: 'standalone' }, project);
-
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-		try {
-			await service.exportPackage({ user: owner, projectIds: [project.id] });
-
-			const events = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-exported');
-			expect(events).toHaveLength(1);
-			const payload = events[0][1] as RelayEventMap['n8n-package-exported'];
-			expect(payload.counts.workflows).toBe(2);
-			expect(payload.counts.folders).toBe(1);
-			expect(payload.counts.credentials).toBe(1);
-		} finally {
-			emitSpy.mockRestore();
-		}
 	});
 
 	// Abort propagates through the project → folder → workflow composition
@@ -743,6 +564,9 @@ describe('project package export — workflow selection', () => {
 			parentFolder: archive,
 		});
 		await createWorkflow({ name: 'standalone' }, project);
+		// Unselected workflows in the folders that do travel must stay out as well.
+		await createWorkflow({ name: 'on the path', parentFolder: inProgress }, project);
+		await createWorkflow({ name: 'sibling', parentFolder: nested }, project);
 
 		const { manifest, entries } = await exportSelection(owner, project.id, [selected.id]);
 

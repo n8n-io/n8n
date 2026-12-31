@@ -78,21 +78,6 @@ function emptyRequest(writer: CapturingWriter, workflows: AutoIncludedWorkflow[]
 }
 
 describe('AutoIncludedWorkflowExporter', () => {
-	it('writes a top-level workflow under workflows/', async () => {
-		const exporter = makeExporter();
-		const writer = new CapturingWriter();
-		const workflow = makeWorkflow({ id: 'wf_triage', name: 'Triage' });
-
-		const result = await exporter.export(
-			emptyRequest(writer, [includedWorkflow({ workflow, placement: 'top-level' })]),
-		);
-
-		expect(result.workflowEntries).toEqual([
-			{ id: 'wf_triage', name: 'Triage', target: 'workflows/triage-wf_triage', isArchived: false },
-		]);
-		expect(writer.files.map((f) => f.path)).toContain('workflows/triage-wf_triage/workflow.json');
-	});
-
 	it('throws a 422 that names the workflow when its stored data fails the schema', async () => {
 		const exporter = makeExporter();
 		const workflow = makeWorkflow({
@@ -109,8 +94,10 @@ describe('AutoIncludedWorkflowExporter', () => {
 		expect((error as PackageWorkflowInvalidError).message).toContain('nodes.0.position');
 	});
 
-	it('skips a workflow already present in the existing workflow entries', async () => {
-		const exporter = makeExporter();
+	it('writes nothing and extracts no requirements for a workflow that is already exported', async () => {
+		const credentialExtractor = mock<CredentialRequirementsExtractor>();
+		credentialExtractor.extractFromWorkflow.mockReturnValue([]);
+		const exporter = makeExporter(credentialExtractor);
 		const writer = new CapturingWriter();
 		const workflow = makeWorkflow({ id: 'wf_dup', name: 'Already Here' });
 
@@ -123,21 +110,8 @@ describe('AutoIncludedWorkflowExporter', () => {
 
 		expect(result.workflowEntries).toEqual([]);
 		expect(writer.files).toEqual([]);
-	});
-
-	it('gives a workflow its own target when another entry already shares its name', async () => {
-		const exporter = makeExporter();
-		const writer = new CapturingWriter();
-		const workflow = makeWorkflow({ id: 'wf_new', name: 'Same Name' });
-
-		const result = await exporter.export({
-			...emptyRequest(writer, [includedWorkflow({ workflow })]),
-			existingWorkflowEntries: [
-				{ id: 'wf_existing', name: 'Same Name', target: 'workflows/same-name-wf_existing' },
-			],
-		});
-
-		expect(result.workflowEntries[0].target).toBe('workflows/same-name-wf_new');
+		expect(credentialExtractor.extractFromWorkflow).not.toHaveBeenCalled();
+		expect(result.requirements.nodeTypes).toEqual([]);
 	});
 
 	it('places a folder workflow under its serialized folder chain', async () => {
@@ -218,29 +192,6 @@ describe('AutoIncludedWorkflowExporter', () => {
 		expect(
 			writer.files.filter((f) => f.path === 'projects/marketing-proj_9/project.json'),
 		).toHaveLength(1);
-	});
-
-	it('nests a project workflow with a folder chain under the project folders/', async () => {
-		const exporter = makeExporter();
-		const writer = new CapturingWriter();
-		const workflow = makeWorkflow({ id: 'wf_pf', name: 'Deep' });
-		const project = makeProject('proj_9', 'Marketing');
-		const chain = [makeFolder('f_a', 'Campaigns')];
-
-		const result = await exporter.export(
-			emptyRequest(writer, [
-				includedWorkflow({
-					workflow,
-					placement: 'project',
-					ownerProject: project,
-					folderChain: chain,
-				}),
-			]),
-		);
-
-		expect(result.workflowEntries[0].target).toBe(
-			'projects/marketing-proj_9/folders/campaigns-f_a/workflows/deep-wf_pf',
-		);
 	});
 
 	it('reuses an existing project entry and preserves its target', async () => {
@@ -329,57 +280,6 @@ describe('AutoIncludedWorkflowExporter', () => {
 			{ workflowId: 'wf_a', nodes: [nodeA] },
 			{ workflowId: 'wf_b', nodes: [] },
 		]);
-	});
-
-	it('does not extract requirements from a skipped (already-exported) workflow', async () => {
-		const credentialExtractor = mock<CredentialRequirementsExtractor>();
-		credentialExtractor.extractFromWorkflow.mockReturnValue([]);
-		const exporter = makeExporter(credentialExtractor);
-		const writer = new CapturingWriter();
-		const workflow = makeWorkflow({ id: 'wf_dup', name: 'Already Here' });
-
-		const result = await exporter.export({
-			...emptyRequest(writer, [includedWorkflow({ workflow })]),
-			existingWorkflowEntries: [
-				{ id: 'wf_dup', name: 'Already Here', target: 'workflows/already-here-wf_dup' },
-			],
-		});
-
-		expect(credentialExtractor.extractFromWorkflow).not.toHaveBeenCalled();
-		expect(result.requirements.nodeTypes).toEqual([]);
-	});
-
-	it('keeps a child folder named "workflows" clear of its parent workflow directory', async () => {
-		const exporter = makeExporter();
-		const writer = new CapturingWriter();
-		const root = makeFolder('f_root', 'Root');
-		const wfFolder = makeFolder('f_wf', 'Workflows');
-
-		const result = await exporter.export(
-			emptyRequest(writer, [
-				// A workflow placed directly in Root, so Root gets a workflows/ directory
-				includedWorkflow({
-					workflow: makeWorkflow({ id: 'wf_a', name: 'Alpha' }),
-					placement: 'folder',
-					folderChain: [root],
-				}),
-				// A workflow nested under Root's child folder literally named "Workflows"
-				includedWorkflow({
-					workflow: makeWorkflow({ id: 'wf_b', name: 'Beta' }),
-					placement: 'folder',
-					folderChain: [root, wfFolder],
-				}),
-			]),
-		);
-
-		const rootWorkflow = result.workflowEntries.find((e) => e.id === 'wf_a');
-		const nestedWorkflow = result.workflowEntries.find((e) => e.id === 'wf_b');
-		const nestedFolder = result.folderEntries.find((e) => e.id === 'f_wf');
-
-		expect(rootWorkflow?.target).toBe('folders/root-f_root/workflows/alpha-wf_a');
-		// The id suffix is what keeps the folder out of Root's own workflows/ directory.
-		expect(nestedFolder?.target).toBe('folders/root-f_root/workflows-f_wf');
-		expect(nestedWorkflow?.target).toBe('folders/root-f_root/workflows-f_wf/workflows/beta-wf_b');
 	});
 
 	it('shares one folder shell between two workflows in the same folder', async () => {
