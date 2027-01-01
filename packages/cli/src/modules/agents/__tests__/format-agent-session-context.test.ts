@@ -254,6 +254,26 @@ describe('formatPreviewSessionContext', () => {
 		expect(block).toContain('error=boom');
 	});
 
+	it('leaves out why a guardrail check could not run in a test chat, which is for the user', () => {
+		const block = formatPreviewSessionContext(makeThread(), [
+			makeExecution({
+				timeline: [
+					{
+						type: 'host-event',
+						name: 'guardrail-check-failed',
+						payload: { guardrailName: 'Policy check', stage: 'before', cause: 'Not simulated.' },
+						timestamp: 1,
+					},
+					{ type: 'guardrail', code: 'guardrail.workflow.g1', timestamp: 2 },
+				],
+			}),
+		]);
+
+		expect(block).toContain('[stopped by guardrail guardrail.workflow.g1]');
+		expect(block).not.toContain('Policy check');
+		expect(block).not.toContain('guardrail-check-failed');
+	});
+
 	it('renders a guardrail stop with its code instead of a tool call', () => {
 		const block = formatPreviewSessionContext(makeThread(), [
 			makeExecution({

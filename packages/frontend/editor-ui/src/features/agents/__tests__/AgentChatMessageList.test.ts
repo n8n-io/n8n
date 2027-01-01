@@ -3,6 +3,8 @@ import { AGENT_BUILDER_STANDALONE_KEY } from '../components/agentBuilderInjectio
 import { AGENT_ATTACHMENT_URL_KEY } from '../components/agentChatInjectionKeys';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
+import { createI18n } from 'vue-i18n';
+import en from '@n8n/i18n/locales/en.json';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { computed, h } from 'vue';
@@ -1673,6 +1675,97 @@ describe('AgentChatMessageList', () => {
 
 		const callout = wrapper.get('[data-test-id="agent-chat-guardrail-stop-callout"]');
 		expect(callout.text()).toContain('agents.builder.guardrails.kind.keywords');
+	});
+
+	describe('a guardrail check that could not run in a test chat', () => {
+		const cause = 'Decide: This node can run code that reaches any service.';
+		const failure = { guardrailName: 'Policy check', stage: 'before', cause };
+
+		function callouts(
+			payloads: unknown[],
+			message: Partial<ChatMessage> = { guardrailStopCode: 'guardrail.workflow.g1' },
+		) {
+			const wrapper = mount(AgentChatMessageList, {
+				props: {
+					messages: [
+						{
+							id: 'assistant-1',
+							role: 'assistant',
+							content: '',
+							status: 'success',
+							hostEvents: payloads.map((payload, index) => ({
+								id: `event-${index}`,
+								name: 'guardrail-check-failed',
+								payload,
+							})),
+							...message,
+						} satisfies ChatMessage,
+					],
+					messagingState: 'idle',
+				},
+				// The sentence of a failed check uses `I18nT`, which the `useI18n` mock does not reach.
+				global: {
+					plugins: [createI18n({ legacy: false, locale: 'en', messages: { en } })],
+				},
+			});
+			return wrapper
+				.findAll('[data-test-id="agent-chat-guardrail-stop-callout"]')
+				.map((callout) => callout.text().replace(/\s+/g, ' '));
+		}
+
+		it.each([
+			[{ stage: 'before' }, "the agent didn't answer your message."],
+			[{ stage: 'after' }, "the agent's reply isn't shown."],
+			[{ subAgent: true, toolCallId: 'tc-1' }, 'the sub-agent stopped.'],
+			[
+				{ subAgent: true, toolCallId: 'tc-1', toolName: 'post_message' },
+				"the sub-agent didn't get a result from Post message.",
+			],
+			[{ toolCallId: 'tc-1', toolName: 'post_message' }, "Post message didn't run."],
+			[
+				{ stage: 'after', toolCallId: 'tc-1', toolName: 'post_message' },
+				"the agent didn't get the result of Post message.",
+			],
+		])('says what stopped and why for %o', (overrides, expected) => {
+			const [text, ...others] = callouts(
+				[{ ...failure, ...overrides }],
+				'toolCallId' in overrides
+					? {
+							content: 'I could not do it.',
+							toolCalls: [{ tool: 'post_message', toolCallId: 'tc-1', state: 'error' }],
+						}
+					: undefined,
+			);
+
+			// The reason takes the place of the stop, which reads like a refusal.
+			expect(others).toEqual([]);
+			expect(text).toBe(
+				`The guardrail "Policy check" couldn't run in this test chat, so ${expected} ${cause}`,
+			);
+		});
+
+		it('shows the same failure of several calls once', () => {
+			const call = { ...failure, toolName: 'post_message' };
+
+			expect(
+				callouts(
+					[
+						{ ...call, toolCallId: 'tc-1' },
+						{ ...call, toolCallId: 'tc-2' },
+					],
+					{ content: 'I could not do it.' },
+				),
+			).toHaveLength(1);
+		});
+
+		it('keeps the stop of a guardrail that refused', () => {
+			expect(callouts([])).toEqual([
+				'agents.chat.modelGuardrailStop.label agents.builder.guardrails.kind.workflow',
+			]);
+			expect(callouts([{ stage: 'unknown' }])).toEqual([
+				'agents.chat.modelGuardrailStop.label agents.builder.guardrails.kind.workflow',
+			]);
+		});
 	});
 
 	it('renders the budget stop card when the stopped turn has only tool calls', () => {

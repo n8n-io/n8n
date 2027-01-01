@@ -2,6 +2,7 @@ import {
 	getViolationVerdict,
 	SCOPE_LABEL_KEY,
 } from '@n8n/frontend-module-type-availability-policies';
+import type { GuardrailCheckFailure } from '@n8n/api-types';
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useNow } from '@vueuse/core';
@@ -29,6 +30,7 @@ import type { AgentFixWithAssistantFailure } from '../types';
 import { isRecoverablePlanError } from '../utils/agent-plan';
 import {
 	parseGuardrailStop,
+	guardrailCheckFailureText,
 	guardrailStopLabelKey,
 	guardrailStopType,
 } from '../utils/guardrail-stop';
@@ -188,6 +190,8 @@ export function useAgentActivityItems(options: {
 	projectId: () => string | undefined;
 	/** All tool calls the caller shows, so sub-agent names load only when needed. */
 	toolCalls: () => ToolCall[];
+	/** The guardrail checks of this run that could not run in a test chat. */
+	guardrailCheckFailures?: () => GuardrailCheckFailure[];
 }) {
 	const i18n = useI18n();
 	const hostToolStepLabel = inject(AGENT_TOOL_STEP_LABEL_KEY, undefined);
@@ -276,6 +280,16 @@ export function useAgentActivityItems(options: {
 		};
 	}
 
+	/**
+	 * Set when the call stopped because its guardrail check could not run, not by a refusal. The failure
+	 * of a sub-agent has the ID of the parent call, but it did not stop that call.
+	 */
+	function guardrailCheckFailure(tc: ToolCall): GuardrailCheckFailure | undefined {
+		return options
+			.guardrailCheckFailures?.()
+			.find(({ toolCallId, subAgent }) => toolCallId === tc.toolCallId && !subAgent);
+	}
+
 	function toolStepError(tc: ToolCall): string | undefined {
 		if (isCanceledToolCall(tc)) return undefined;
 
@@ -290,6 +304,8 @@ export function useAgentActivityItems(options: {
 		// the step's data section.
 		const stop = toolStepGuardrailStop(tc);
 		if (stop) {
+			const failure = guardrailCheckFailure(tc);
+			if (failure) return guardrailCheckFailureText(failure, i18n);
 			return i18n.baseText(guardrailStopLabelKey(stop), {
 				interpolate: { type: i18n.baseText(guardrailStopType(stop)) },
 			});
@@ -479,5 +495,5 @@ export function useAgentActivityItems(options: {
 		return failures;
 	}
 
-	return { activityItems, fixableFailures, toolStepLabel };
+	return { activityItems, fixableFailures, guardrailCheckFailure, toolStepLabel };
 }

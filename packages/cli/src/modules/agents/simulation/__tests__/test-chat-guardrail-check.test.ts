@@ -9,6 +9,7 @@ import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { IExecutionResponse, WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { ExecutionLifecycleHooks, WorkflowExecute } from 'n8n-core';
 import { AgentDecisionResponse } from 'n8n-nodes-base/dist/nodes/AgentDecision/AgentDecisionResponse.node';
 import { AgentDecisionTrigger } from 'n8n-nodes-base/dist/nodes/AgentDecision/AgentDecisionTrigger.node';
@@ -40,6 +41,7 @@ import type { CallableWorkflowLoader } from '@/workflows/callable/callable-workf
 import type { AgentRuntimeInstrumentation } from '../../evaluation/agent-evaluation.contracts';
 import type { ToolRegistry } from '../../tool-registry';
 import { withToolGuardrails } from '../../tool-guardrails';
+import { InstrumentedRunUnsupportedError } from '../../tools/instrumented-run-guard';
 import type { WorkflowToolContext } from '../../tools/workflow-tool-factory';
 import { SimulationSession } from '../simulation-session';
 import type { SimulatedReply, SimulationWorld } from '../tool-simulation.contracts';
@@ -277,6 +279,8 @@ describe('a workflow guardrail check in a test chat', () => {
 		});
 		expect(world.handleRequest).toHaveBeenCalledOnce();
 		expect(session.takeDecision('tc-1')).toBeUndefined();
+		// A refusal is not a check that could not run, so the chat gets no reason for it.
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
 	});
 
 	it.each([
@@ -327,6 +331,16 @@ describe('a workflow guardrail check in a test chat', () => {
 			reason,
 			detail: `The guardrail check "Policy check" cannot run in a test chat, so this call was stopped. ${detail}`,
 		});
+		expect(session.takeGuardrailCheckFailures()).toEqual([
+			{
+				guardrailName: 'Policy check',
+				stage: 'before',
+				toolName: 'Send_Slack',
+				toolCallId: 'tc-1',
+				cause: detail,
+			},
+		]);
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
 		expect(session.listHeldActions()).toEqual([]);
 	});
 
@@ -341,6 +355,70 @@ describe('a workflow guardrail check in a test chat', () => {
 			hook.before?.({ callId: 'mc-1', model: 'm', source: 'turn', input: 'hello' }),
 		).resolves.toEqual({ action: 'stop', code: 'guardrail.workflow.wg1' });
 		expect(startedRuns[0].configureAdditionalData).toBeDefined();
+		expect(session.takeGuardrailCheckFailures()).toEqual([
+			{
+				guardrailName: 'Policy check',
+				stage: 'before',
+				cause: 'Decide: This node can run code that reaches any service.',
+			},
+		]);
+	});
+
+	it('shows the failed check of a sub-agent on the delegate call of the main agent', async () => {
+		const { session } = sessionWith(allows);
+		const instrumentation = session.instrumentation();
+		const hook = hookFor(
+			checkWorkflow(toolTrigger, node('Decide', 'code', { typeVersion: 2 })),
+			instrumentation,
+		);
+		const delegate = async (toolCallId: string, run: () => Promise<unknown>) =>
+			await instrumentation.toolCallInterceptor!(
+				{ tool: { name: 'delegate_subagent', description: '' }, toolCallId, input: {} },
+				run,
+			);
+
+		await delegate(
+			'tc-main',
+			// A sub-agent can delegate too. The chat shows only the calls of the main agent.
+			async () => await delegate('tc-child', async () => await hook.beforeTool?.(call())),
+		);
+		await delegate(
+			'tc-main-2',
+			async () => await hook.before?.({ callId: 'mc-1', model: 'm', source: 'turn', input: 'x' }),
+		);
+
+		const subAgent = { guardrailName: 'Policy check', stage: 'before', subAgent: true };
+		expect(session.takeGuardrailCheckFailures()).toEqual([
+			expect.objectContaining({ ...subAgent, toolCallId: 'tc-main', toolName: 'Send_Slack' }),
+			expect.objectContaining({ ...subAgent, toolCallId: 'tc-main-2' }),
+		]);
+	});
+
+	it('drops the failed checks of a stopped turn when the next turn starts', async () => {
+		const { session } = sessionWith(allows);
+		const hook = hookFor(
+			checkWorkflow(toolTrigger, node('Decide', 'code', { typeVersion: 2 })),
+			session.instrumentation(),
+		);
+		await hook.beforeTool?.(call());
+
+		await session.markTestChat();
+
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
+	});
+
+	it('removes secrets from the cause that the chat shows', async () => {
+		const { session } = sessionWith({
+			outcome: 'unavailable',
+			detail: 'Failed with Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456',
+		});
+		const hook = hookFor(checkWorkflow(toolTrigger, askService), session.instrumentation());
+
+		await hook.beforeTool?.(call());
+
+		const [failure] = session.takeGuardrailCheckFailures();
+		expect(failure.cause).toContain('Failed with');
+		expect(failure.cause).not.toContain('abcdefghijklmnopqrstuvwxyz123456');
 	});
 
 	it('keeps the route of a tool call whose check after the call cannot run', async () => {
@@ -420,6 +498,31 @@ describe('a workflow guardrail check in a test chat', () => {
 			expect(runTool).toHaveBeenCalledOnce();
 			expect(session.takeDecision('tc-1')).toBeUndefined();
 			expect(session.takeLocalCall('tc-1')).toBe(isLocal);
+			// The call has no route to carry the cause, so the chat gets it apart from the call.
+			expect(session.takeGuardrailCheckFailures()).toEqual([
+				expect.objectContaining({ toolCallId: 'tc-1', toolName, stage: 'after' }),
+			]);
 		},
 	);
+
+	it('does not give a check failure of a stopped turn to the next turn', async () => {
+		const { session } = sessionWith(allows);
+		const { simulateGuardrailCheck } = session.instrumentation();
+		const finish = createDeferredPromise();
+		await session.markTestChat();
+		const late = simulateGuardrailCheck!(
+			{ guardrailName: 'Policy check', toolName: 'Send_Slack', toolCallId: 'tc-1', stage: 'after' },
+			async () => {
+				await finish.promise;
+				throw new InstrumentedRunUnsupportedError('This node pauses the workflow.');
+			},
+		);
+
+		// The user stopped the turn and sent a new message while the check ran.
+		await session.markTestChat();
+		finish.resolve();
+
+		await expect(late).rejects.toThrow('cannot run in a test chat');
+		expect(session.takeGuardrailCheckFailures()).toEqual([]);
+	});
 });

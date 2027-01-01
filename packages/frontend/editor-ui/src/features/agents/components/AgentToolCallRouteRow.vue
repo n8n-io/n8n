@@ -51,18 +51,26 @@ const showRouteIcon = computed(
 
 const routeLabel = computed(() => (display.value ? i18n.baseText(display.value.labelKey) : ''));
 
+/** The guardrail check blocked the call, so the texts about the tool do not apply. */
+const blockedByGuardrailCheck = computed(
+	() => props.call.guardrailCheckFailed === true && simulation.value?.route === 'blocked',
+);
+
 const reasonText = computed(() => {
+	if (blockedByGuardrailCheck.value) return '';
 	const key = simulation.value ? getToolCallReasonKey(simulation.value.reason) : undefined;
 	return key ? i18n.baseText(key) : '';
 });
 
 const detail = computed(() => simulation.value?.detail?.trim() ?? '');
 
-const nextStep = computed(() =>
-	simulation.value?.route === 'blocked'
-		? i18n.baseText(getToolCallBlockedNextStepKey(simulation.value.reason))
-		: '',
-);
+const nextStep = computed(() => {
+	if (simulation.value?.route !== 'blocked') return '';
+	if (blockedByGuardrailCheck.value && simulation.value.reason === 'not_simulatable') {
+		return i18n.baseText('agents.testRun.toolCall.blocked.next.guardrailCheck');
+	}
+	return i18n.baseText(getToolCallBlockedNextStepKey(simulation.value.reason));
+});
 </script>
 
 <template>

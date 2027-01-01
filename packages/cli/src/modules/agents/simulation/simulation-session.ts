@@ -10,6 +10,7 @@ import {
 	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
 	toolCallEvidenceSchema,
 	toolCallFallbackReasonSchema,
+	type GuardrailCheckFailure,
 	type ToolCallEvidence,
 	type ToolCallFallbackReason,
 	type ToolCallReason,
@@ -21,6 +22,7 @@ import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import type { EvalLlmMockHandler, EvalMockHttpResponse, EvalNodeMockHandler } from 'n8n-core';
 import type { IHttpRequestOptions, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
@@ -217,6 +219,12 @@ export class SimulationSession {
 	/** Calls of built-in local tools, kept apart so a call with no decision is never taken for one. */
 	private readonly localCalls = new Set<string>();
 
+	/** The outermost sub-agent call of the main agent, while a sub-agent runs. */
+	private readonly delegateCalls = new AsyncLocalStorage<string>();
+
+	/** Guardrail checks that could not run, until the turn shows them in the chat. */
+	private guardrailCheckFailures: GuardrailCheckFailure[] = [];
+
 	/** Tool calls whose human review this session simulated, dropped oldest first past the limit. */
 	private readonly simulatedReviews = new Set<string>();
 
@@ -248,6 +256,8 @@ export class SimulationSession {
 	async markTestChat(source?: string): Promise<void> {
 		await this.markTestChatFn?.(source);
 		this.admittedTurnCount++;
+		// A stopped turn can leave failures that nobody took.
+		this.guardrailCheckFailures = [];
 	}
 
 	/** The number of turns that stored the marker. A turn that fails before that never ran. */
@@ -358,6 +368,11 @@ export class SimulationSession {
 		return this.localCalls.delete(toolCallId);
 	}
 
+	/** The guardrail checks that could not run since the last call. */
+	takeGuardrailCheckFailures(): GuardrailCheckFailure[] {
+		return this.guardrailCheckFailures.splice(0);
+	}
+
 	private recordHeldAction(action: HeldActionDescriptor): void {
 		this.heldActions.delete(action.actionId);
 		this.heldActions.set(action.actionId, action);
@@ -431,7 +446,8 @@ export class SimulationSession {
 		const classification = classifyTool(tool);
 		if (classification.type === 'local') {
 			this.recordLocalCall(toolCallId);
-			return await run();
+			if (tool.name !== DELEGATE_SUB_AGENT_TOOL_NAME) return await run();
+			return await this.delegateCalls.run(this.delegateCalls.getStore() ?? toolCallId, run);
 		}
 
 		const preflight = this.preflight(classification);
@@ -526,6 +542,7 @@ export class SimulationSession {
 		{ guardrailName, toolName, toolCallId, stage }: GuardrailCheckCall,
 		run: () => Promise<T>,
 	): Promise<T> {
+		const turn = this.admittedTurnCount;
 		const active: ActiveToolCall = {
 			...(toolCallId ? { toolCallId } : {}),
 			toolName,
@@ -554,12 +571,25 @@ export class SimulationSession {
 				: 'the agent did not get the result of this call';
 		const detail =
 			`The guardrail check "${guardrailName}" cannot run in a test chat, so ${effect}. ${cause ?? ''}`.trim();
-		// The guardrail stop carries only a code, so the route of the call tells the user the cause.
+		// The guardrail stop carries only a code, so the chat gets the cause apart from it.
+		const delegateCallId = this.delegateCalls.getStore();
+		const shownCallId = delegateCallId ?? toolCallId;
+		// A check goes on after its turn stops. Its failure must not show in the reply of a later turn.
+		if (turn === this.admittedTurnCount) {
+			this.guardrailCheckFailures.push({
+				guardrailName,
+				stage,
+				...(toolCallId ? { toolName } : {}),
+				...(shownCallId ? { toolCallId: shownCallId } : {}),
+				...(delegateCallId ? { subAgent: true } : {}),
+				...(cause ? { cause: scrubSecretsInText(cause) } : {}),
+			});
+		}
 		if (toolCallId && stage === 'before') {
 			this.recordDecision(toolCallId, blocked(reason, detail));
 		} else if (toolCallId) {
 			// The tool already ran, so the call is not blocked and keeps its route. A local tool, or a
-			// tool that sent no request, has no route. Only the log then tells the cause.
+			// tool that sent no request, has no route.
 			const ran = this.decisions.get(toolCallId);
 			if (ran) {
 				this.recordDecision(toolCallId, {

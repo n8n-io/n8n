@@ -9,7 +9,7 @@ import type {
 	ThreadTitleUpdate,
 	Workspace,
 } from '@n8n/agents';
-import type { AgentSseEvent, ToolCallSimulation } from '@n8n/api-types';
+import type { AgentSseEvent, GuardrailCheckFailure, ToolCallSimulation } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { OperationContext } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
@@ -107,6 +107,7 @@ describe('onBeforeFinalize', () => {
 			workspace?: Workspace;
 			fileResourceId?: string;
 			getToolSimulation?: (toolCallId: string) => ToolCallSimulation | undefined;
+			takeGuardrailCheckFailures?: () => GuardrailCheckFailure[];
 		} = {},
 	) {
 		const executions = mock<AgentExecutionService>();
@@ -162,6 +163,7 @@ describe('onBeforeFinalize', () => {
 				onBeforeFinalize,
 				onRecorderCreated: options.onRecorderCreated,
 				...(options.getToolSimulation ? { getToolSimulation: options.getToolSimulation } : {}),
+				takeGuardrailCheckFailures: options.takeGuardrailCheckFailures,
 				prepare: async () => turn,
 			})) {
 				outputChunks.push(chunk);
@@ -263,6 +265,43 @@ describe('onBeforeFinalize', () => {
 		expect(toolCalls[0]).toMatchObject({ toolCallId: 'call-sim', simulation });
 		expect(toolCalls[1]).toMatchObject({ toolCallId: 'call-local' });
 		expect(toolCalls[1]).not.toHaveProperty('simulation');
+	});
+
+	it('streams and records why a guardrail check could not run, next to its stop', async () => {
+		const failure: GuardrailCheckFailure = {
+			guardrailName: 'Policy check',
+			stage: 'before',
+			cause: 'Decide: This node can run code that reaches any service.',
+		};
+		const pending = [failure];
+		let recorder: ExecutionRecorder | undefined;
+
+		const { chunks } = await runTurn(
+			[
+				{
+					type: 'finish',
+					finishReason: 'guardrail',
+					guardrail: { code: 'guardrail.workflow.g1' },
+				},
+			],
+			{
+				takeGuardrailCheckFailures: () => pending.splice(0),
+				onRecorderCreated: (created) => {
+					recorder = created;
+				},
+			},
+		);
+
+		const event = { type: 'host-event', name: 'guardrail-check-failed', payload: failure };
+		expect(chunks).toEqual([
+			event,
+			// The stop keeps only its code: other readers of this chunk must not get the cause.
+			{ type: 'finish', finishReason: 'guardrail', guardrail: { code: 'guardrail.workflow.g1' } },
+		]);
+		expect(recorder?.getMessageRecord().timeline).toEqual([
+			expect.objectContaining(event),
+			expect.objectContaining({ type: 'guardrail', code: 'guardrail.workflow.g1' }),
+		]);
 	});
 
 	describe('sandbox outputs', () => {

@@ -11,7 +11,12 @@ import type {
 } from '@n8n/agents';
 import { isRuntimeSkillUpdate } from '@n8n/agents';
 import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
-import type { AgentBackgroundJobSignal, ToolCallSimulation } from '@n8n/api-types';
+import {
+	GUARDRAIL_CHECK_FAILED_EVENT,
+	type AgentBackgroundJobSignal,
+	type GuardrailCheckFailure,
+	type ToolCallSimulation,
+} from '@n8n/api-types';
 import type { OperationContext } from '@n8n/db';
 import type { Principal } from '@n8n/permissions';
 import { Logger } from '@n8n/backend-common';
@@ -126,6 +131,8 @@ interface ExecuteTurnConfig {
 	onRecorderCreated?: (recorder: ExecutionRecorder) => void;
 	/** Reads the test-run route of a settled tool call so the timeline persists it. */
 	getToolSimulation?: (toolCallId: string) => ToolCallSimulation | undefined;
+	/** Set for a test chat: takes the guardrail checks that could not run since the last call. */
+	takeGuardrailCheckFailures?: () => GuardrailCheckFailure[];
 }
 
 interface TurnExecutionState {
@@ -385,6 +392,11 @@ export class AgentTurnExecutionService {
 					yield event;
 				}
 				continue;
+			}
+
+			for (const payload of config.takeGuardrailCheckFailures?.() ?? []) {
+				recorder.recordHostEvent(GUARDRAIL_CHECK_FAILED_EVENT, payload);
+				yield { type: 'host-event', name: GUARDRAIL_CHECK_FAILED_EVENT, payload };
 			}
 
 			if (

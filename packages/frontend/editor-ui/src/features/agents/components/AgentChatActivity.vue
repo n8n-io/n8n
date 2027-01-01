@@ -22,7 +22,7 @@
  *   "Worked for" step. The fix callout stays outside it.
  */
 import { N8nButton, N8nCallout, N8nIcon } from '@n8n/design-system';
-import { N8N_CHAT_ACTION_TOOL_NAME } from '@n8n/api-types';
+import { N8N_CHAT_ACTION_TOOL_NAME, type GuardrailCheckFailure } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { computed, type FunctionalComponent } from 'vue';
 import type { AgentsChatHostEventItem } from '@/features/ai/shared/agentsChat/interactionRegistry';
@@ -62,6 +62,8 @@ const props = defineProps<{
 	executionId?: string;
 	/** Host events that show right before the step of their call, by call. */
 	hostEvents?: ReadonlyMap<string, AgentsChatHostEventItem[]>;
+	/** Guardrail checks that could not run in a test chat. The message shows their callouts. */
+	guardrailCheckFailures?: GuardrailCheckFailure[];
 	/** The chat runs in test mode. A local tool call has no simulation, so the calls do not tell. */
 	testRun?: boolean;
 	/** The real order of the run, with the narration between the steps. */
@@ -78,10 +80,12 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-const { activityItems, fixableFailures, toolStepLabel } = useAgentActivityItems({
-	projectId: () => props.projectId,
-	toolCalls: () => props.toolCalls,
-});
+const { activityItems, fixableFailures, guardrailCheckFailure, toolStepLabel } =
+	useAgentActivityItems({
+		projectId: () => props.projectId,
+		toolCalls: () => props.toolCalls,
+		guardrailCheckFailures: () => props.guardrailCheckFailures ?? [],
+	});
 
 const showFix = computed(() => Boolean(props.canFixWithAssistant && props.executionId));
 
@@ -116,6 +120,7 @@ const simulatedRouteItems = computed<AgentToolCallRouteItem[]>(() =>
 		toolCallId: tc.toolCallId,
 		toolName: toolStepLabel(tc),
 		simulation: tc.simulation,
+		...(guardrailCheckFailure(tc) ? { guardrailCheckFailed: true } : {}),
 	})),
 );
 
@@ -173,7 +178,7 @@ function emitFixWithAssistant() {
 				<template #after-tool="{ item }">
 					<!-- Standalone so it never nests inside the step's error callout. -->
 					<AgentChatGuardrailStopCallout
-						v-if="toolStepGuardrailStop(item.payload)"
+						v-if="toolStepGuardrailStop(item.payload) && !guardrailCheckFailure(item.payload)"
 						:stop="toolStepGuardrailStop(item.payload)!"
 						:class="$style.stopCallout"
 					/>
