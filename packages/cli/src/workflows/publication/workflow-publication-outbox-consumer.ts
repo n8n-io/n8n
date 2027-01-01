@@ -97,7 +97,8 @@ export class WorkflowPublicationOutboxConsumer {
 
 	startPolling() {
 		if (!this.workflowsConfig.useWorkflowPublicationService || this.isShuttingDown) return;
-		if (this.isPolling) return;
+		// A reconciliation can finish its enqueue after this main loses leadership.
+		if (this.isPolling || !this.instanceSettings.isLeader) return;
 
 		this.isPolling = true;
 		this.schedulePollCycle();
@@ -240,7 +241,7 @@ export class WorkflowPublicationOutboxConsumer {
 	}
 
 	private shouldKeepPolling() {
-		return this.isPolling && !this.isShuttingDown;
+		return this.isPolling && !this.isShuttingDown && this.instanceSettings.isLeader;
 	}
 
 	/**
@@ -330,7 +331,7 @@ export class WorkflowPublicationOutboxConsumer {
 					// waiting on the lock during teardown). Activating triggers now would leave
 					// them running on a demoted instance, so hand the record back to the queue.
 					if (!this.instanceSettings.isLeader) {
-						await this.outboxRepository.returnToPending(record.id);
+						await this.outboxRepository.returnToPending(record);
 						this.logger.debug('Returned publication outbox record to queue: no longer leader', {
 							outboxId: record.id,
 							workflowId: record.workflowId,

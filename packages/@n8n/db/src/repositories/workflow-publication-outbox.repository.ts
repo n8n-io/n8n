@@ -16,7 +16,7 @@ import { databaseNow, retryDueAt } from './workflow-publication-retry-state.repo
 import type { OperationContext } from '../services/transaction';
 import { TransactionRunner } from '../services/transaction';
 import { chunkIds } from '../utils/chunk-ids';
-import { dbTxNowLiteral } from '../utils/dialect-time';
+import { dbTxNowLiteral, parseDbTime } from '../utils/dialect-time';
 import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 
 /** Sqlite bound-variable budget per statement (ids + the reason); safely under every build's cap. */
@@ -24,6 +24,14 @@ const SQLITE_ENQUEUE_CHUNK_SIZE = 998;
 
 /** Pending reasons a transfer takes over, because their apply would not re-register unchanged triggers. */
 const REASONS_A_TRANSFER_REPLACES_SQL = `('${WorkflowPublicationReason.Publish}', '${WorkflowPublicationReason.Reconcile}')`;
+
+type PublicationClaim = Pick<WorkflowPublicationOutbox, 'id' | 'updatedAt'>;
+
+/** A new lease keeps the row ID but changes the timestamp. Only the current worker can settle it. */
+function currentLease({ id, updatedAt }: PublicationClaim) {
+	if (id === undefined || !updatedAt) throw new UnexpectedError('Missing publication claim');
+	return { id, updatedAt, status: Status.InProgress };
+}
 
 @Service()
 export class WorkflowPublicationOutboxRepository extends BaseRepository<WorkflowPublicationOutbox> {
@@ -557,7 +565,10 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 			// progress for longer than the lease). Reprocessing is idempotent via
 			// the reconciliation diff, so re-leasing is safe. Ordering by id gives
 			// FIFO: ids are monotonically assigned, so the oldest is processed first.
-			const record = await queryBuilder
+			// Read the database time in the same query. The worker must receive the
+			// exact timestamp that the update stores for this lease.
+			const { entities, raw } = await queryBuilder
+				.addSelect(dbTxNowLiteral(false), 'claimedAt')
 				.where(
 					new Brackets((qb) => {
 						qb.where('o.status = :pending', { pending: Status.Pending }).andWhere(
@@ -576,14 +587,21 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 				.setParameter('inProgress', Status.InProgress)
 				.orderBy('o.id', 'ASC')
 				.limit(1)
-				.getOne();
+				.getRawAndEntities<{ claimedAt: string }>();
 
+			const [record] = entities;
 			if (!record) return null;
 
-			// `{ id }` (not `{ id, status: Pending }`) so a reclaimed in-progress
-			// row is re-leased too. TypeORM bumps `updatedAt` on `.update()`.
-			await tx.update(WorkflowPublicationOutbox, { id: record.id }, { status: Status.InProgress });
+			record.updatedAt = parseDbTime(raw[0].claimedAt);
 			record.status = Status.InProgress;
+			await tx.update(
+				WorkflowPublicationOutbox,
+				{ id: record.id },
+				{
+					status: record.status,
+					updatedAt: record.updatedAt,
+				},
+			);
 			return record;
 		});
 	}
@@ -598,15 +616,13 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 	 * we delete this row instead. Catching the collision keeps it atomic against a
 	 * concurrent enqueue.
 	 */
-	async returnToPending(id: number): Promise<void> {
+	async returnToPending(claim: PublicationClaim): Promise<void> {
+		const where = currentLease(claim);
 		try {
-			await this.update(
-				{ id, status: Status.InProgress },
-				{ status: Status.Pending, errorMessage: null },
-			);
+			await this.update(where, { status: Status.Pending, errorMessage: null });
 		} catch (error) {
 			if (!isUniqueConstraintError(error)) throw error;
-			await this.delete({ id, status: Status.InProgress });
+			await this.delete(where);
 		}
 	}
 
@@ -617,37 +633,33 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 	 * (e.g. an abandoned external webhook deregistration).
 	 */
 	async markCompleted(
-		id: number,
+		claim: PublicationClaim,
 		ctx: OperationContext = {},
 		warningMessage?: string,
 	): Promise<void> {
 		const manager = this.managerFor(ctx);
 		// Match trigger-row precision so callers can compare publication outcomes.
-		const result = await manager.update(
-			WorkflowPublicationOutbox,
-			{ id, status: Status.InProgress },
-			{
-				status: Status.Completed,
-				errorMessage: warningMessage ?? null,
-				updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
-			},
-		);
-		this.assertSingleRowAffected(result.affected, id, Status.Completed);
+		const result = await manager.update(WorkflowPublicationOutbox, currentLease(claim), {
+			status: Status.Completed,
+			errorMessage: warningMessage ?? null,
+			updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
+		});
+		this.assertSingleRowAffected(result.affected, claim.id, Status.Completed);
 	}
 
 	/** Mark a claimed record as failed and record the error for diagnostics. Pass `trx` to enroll in an existing transaction. */
-	async markFailed(id: number, errorMessage: string, ctx: OperationContext = {}): Promise<void> {
+	async markFailed(
+		claim: PublicationClaim,
+		errorMessage: string,
+		ctx: OperationContext = {},
+	): Promise<void> {
 		const manager = this.managerFor(ctx);
-		const result = await manager.update(
-			WorkflowPublicationOutbox,
-			{ id, status: Status.InProgress },
-			{
-				status: Status.Failed,
-				errorMessage,
-				updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
-			},
-		);
-		this.assertSingleRowAffected(result.affected, id, Status.Failed);
+		const result = await manager.update(WorkflowPublicationOutbox, currentLease(claim), {
+			status: Status.Failed,
+			errorMessage,
+			updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
+		});
+		this.assertSingleRowAffected(result.affected, claim.id, Status.Failed);
 	}
 
 	/**
@@ -657,21 +669,17 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 	 * `trx` to enroll in an existing transaction.
 	 */
 	async markPartialSuccess(
-		id: number,
+		claim: PublicationClaim,
 		errorMessage: string,
 		ctx: OperationContext = {},
 	): Promise<void> {
 		const manager = this.managerFor(ctx);
-		const result = await manager.update(
-			WorkflowPublicationOutbox,
-			{ id, status: Status.InProgress },
-			{
-				status: Status.PartialSuccess,
-				errorMessage,
-				updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
-			},
-		);
-		this.assertSingleRowAffected(result.affected, id, Status.PartialSuccess);
+		const result = await manager.update(WorkflowPublicationOutbox, currentLease(claim), {
+			status: Status.PartialSuccess,
+			errorMessage,
+			updatedAt: () => dbTxNowLiteral(this.globalConfig.database.type === 'postgresdb'),
+		});
+		this.assertSingleRowAffected(result.affected, claim.id, Status.PartialSuccess);
 	}
 
 	/**

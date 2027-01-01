@@ -1825,7 +1825,7 @@ describe('GET /workflows/:id/publication-status', () => {
 		const record = await outboxRepository.claimNextPendingRecord();
 		if (!record) throw new Error('No pending publication request to fail');
 
-		await outboxRepository.markFailed(record.id, errorMessage);
+		await outboxRepository.markFailed(record, errorMessage);
 	}
 
 	test('reports a failed publication that the API key can see, and keeps the workflow active', async () => {
