@@ -13,13 +13,13 @@ import type { WorkflowDataTableRequirement } from '../../data-table/data-table.t
 import {
 	PackageEntityAccessDeniedError,
 	PackageEntityNotFoundError,
+	PackageWorkflowInvalidError,
 } from '../../package-export.errors';
 import { TagRequirementsExtractor } from '../../tag/tag-requirements.extractor';
 import { VariableRequirementsExtractor } from '../../variable/variable-requirements.extractor';
 import type { WorkflowVariableRequirement } from '../../variable/variable.types';
 import { WorkflowExporter } from '../workflow.exporter';
 import { WorkflowSerializer } from '../workflow.serializer';
-import { PackageWorkflowInvalidError } from '../../package-export.errors';
 
 const user = mock<User>({ id: 'user-1' });
 
@@ -176,12 +176,12 @@ describe('WorkflowExporter', () => {
 	});
 
 	it('preserves the requested workflow order even when the finder returns a different order', async () => {
-		const a = makeWorkflow({ id: 'wf_a', name: 'Alpha' });
-		const b = makeWorkflow({ id: 'wf_b', name: 'Beta' });
+		const a = makeWorkflow({ id: 'wf_a', name: 'Alpha', settings: { errorWorkflow: 'wf_b' } });
+		const b = makeWorkflow({ id: 'wf_b', name: 'Beta', settings: { errorWorkflow: 'wf_c' } });
 		const { exporter } = makeExporter([b, a]);
 		const writer = new CapturingWriter();
 
-		const { entries } = await exporter.export({
+		const { entries, requirements } = await exporter.export({
 			user,
 			workflowIds: [a.id, b.id],
 			writer,
@@ -190,6 +190,10 @@ describe('WorkflowExporter', () => {
 		});
 
 		expect(entries.map(({ id }) => id)).toEqual([a.id, b.id]);
+		expect(requirements.subWorkflows).toEqual([
+			{ workflowId: 'wf_a', referencedWorkflowId: 'wf_b' },
+			{ workflowId: 'wf_b', referencedWorkflowId: 'wf_c' },
+		]);
 		expect(writer.files.map(({ path }) => path)).toEqual([
 			'workflows/alpha-wf_a/workflow.json',
 			'workflows/alpha-wf_a/workflow-metadata.json',
@@ -228,8 +232,7 @@ describe('WorkflowExporter', () => {
 		const workflowFile = writer.files.find(
 			(f) => f.path === 'workflows/my-workflow-wf_abc1234567/workflow.json',
 		);
-		expect(workflowFile).toBeDefined();
-		const parsed = jsonParse<{ nodes: Array<{ credentials: Record<string, unknown> }> }>(
+		const parsed = jsonParse<{ nodes: { credentials: Record<string, unknown> }[] }>(
 			workflowFile!.content,
 		);
 		expect(parsed.nodes[0].credentials.googlePalmApi).toEqual({
@@ -443,7 +446,7 @@ describe('WorkflowExporter', () => {
 		]);
 	});
 
-	it('collects each workflow node list into requirements.nodeTypes', async () => {
+	it('keeps only distinct node types and versions for each workflow', async () => {
 		const nodeA: INode = {
 			id: 'n1',
 			name: 'HTTP',
@@ -452,7 +455,14 @@ describe('WorkflowExporter', () => {
 			position: [0, 0],
 			parameters: {},
 		};
-		const a = makeWorkflow({ id: 'wf_a', nodes: [nodeA] });
+		const a = makeWorkflow({
+			id: 'wf_a',
+			nodes: [
+				nodeA,
+				{ ...nodeA, id: 'n2', name: 'Other HTTP' },
+				{ ...nodeA, id: 'n3', name: 'HTTP v2', typeVersion: 2 },
+			],
+		});
 		const b = makeWorkflow({ id: 'wf_b' });
 		const { exporter } = makeExporter([a, b]);
 		const writer = new CapturingWriter();
@@ -466,7 +476,13 @@ describe('WorkflowExporter', () => {
 		});
 
 		expect(requirements.nodeTypes).toEqual([
-			{ workflowId: 'wf_a', nodes: [nodeA] },
+			{
+				workflowId: 'wf_a',
+				nodes: [
+					{ type: 'n8n-nodes-base.httpRequest', typeVersion: 1 },
+					{ type: 'n8n-nodes-base.httpRequest', typeVersion: 2 },
+				],
+			},
 			{ workflowId: 'wf_b', nodes: [] },
 		]);
 	});

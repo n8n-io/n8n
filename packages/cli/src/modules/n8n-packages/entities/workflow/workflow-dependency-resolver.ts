@@ -11,6 +11,8 @@ import type { ExportVersionPolicy } from '../../n8n-packages.types';
 export interface WorkflowDependencyResolveRequest {
 	user: User;
 	workflowIds: string[];
+	/** Use the references from the versions written to this package, even if a workflow changes. */
+	exported?: { ids: string[]; requirements: WorkflowSubWorkflowRequirement[] };
 	/**
 	 * How far to follow static sub-workflow references: `transitive` (default)
 	 * walks the whole reference graph, `direct` stops after the requested
@@ -27,45 +29,50 @@ export class WorkflowDependencyResolver {
 	async resolve(
 		request: WorkflowDependencyResolveRequest,
 	): Promise<WorkflowSubWorkflowRequirement[]> {
-		const traverse = (request.traversal ?? 'transitive') === 'transitive';
-		const policy = request.versionPolicy;
-		const queue = [...new Set(request.workflowIds)];
-		const seenWorkflowIds = new Set(queue);
-		const requirements: WorkflowSubWorkflowRequirement[] = [];
+		const seen = new Set(request.exported?.ids);
+		const requirements = request.exported?.requirements.slice() ?? [];
+		let pending = [...new Set(request.workflowIds)].filter((id) => !seen.has(id));
+		for (const id of pending) seen.add(id);
+		let next = 0;
 
-		while (queue.length > 0) {
-			const workflowIds = queue.splice(0);
-
-			const loaded = await this.workflowFinder.findWorkflowsByIdsForUser(
-				workflowIds,
-				request.user,
-				['workflow:export'],
-				{ includeActiveVersion: needsActiveVersion(policy) },
-			);
-			const workflows = applyWorkflowVersionPolicy(loaded, policy);
-			const workflowsById = new Map(workflows.map((workflow) => [workflow.id, workflow]));
-
-			for (const workflowId of workflowIds) {
-				const workflow = workflowsById.get(workflowId);
-
-				// This prevents exposing and traversing through workflows that should not be visible to user.
-				// But the missing/inaccessible IDs are kept as direct requirements from their parent.
-				if (!workflow) continue;
-
-				const extractedRequirements = extractWorkflowRequirements(workflow);
-				requirements.push(...extractedRequirements);
-
-				if (!traverse) continue;
-
-				for (const { referencedWorkflowId } of extractedRequirements) {
-					if (seenWorkflowIds.has(referencedWorkflowId)) continue;
-
-					seenWorkflowIds.add(referencedWorkflowId);
-					queue.push(referencedWorkflowId);
-				}
+		// Read each level in request order. The first level can also contain workflows
+		// that an Agent references and that the export has not written yet.
+		do {
+			if (pending.length > 0) {
+				await this.appendRequirements(request, pending, requirements);
 			}
-		}
+			if (request.traversal === 'direct') break;
+
+			pending = [];
+			while (next < requirements.length) {
+				const { referencedWorkflowId } = requirements[next++];
+				if (seen.has(referencedWorkflowId)) continue;
+				seen.add(referencedWorkflowId);
+				pending.push(referencedWorkflowId);
+			}
+		} while (pending.length > 0);
 
 		return requirements;
+	}
+
+	private async appendRequirements(
+		{ user, versionPolicy }: WorkflowDependencyResolveRequest,
+		workflowIds: string[],
+		requirements: WorkflowSubWorkflowRequirement[],
+	): Promise<void> {
+		const loaded = await this.workflowFinder.findWorkflowsByIdsForUser(
+			workflowIds,
+			user,
+			['workflow:export'],
+			{ includeActiveVersion: needsActiveVersion(versionPolicy) },
+		);
+		const workflows = applyWorkflowVersionPolicy(loaded, versionPolicy);
+		const workflowsById = new Map(workflows.map((workflow) => [workflow.id, workflow]));
+
+		for (const workflowId of workflowIds) {
+			const workflow = workflowsById.get(workflowId);
+			// Keep the parent's reference, but do not follow a workflow the user cannot export.
+			if (workflow) requirements.push(...extractWorkflowRequirements(workflow));
+		}
 	}
 }

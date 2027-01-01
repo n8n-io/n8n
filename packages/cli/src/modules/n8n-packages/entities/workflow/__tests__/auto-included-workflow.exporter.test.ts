@@ -307,7 +307,7 @@ describe('AutoIncludedWorkflowExporter', () => {
 		]);
 	});
 
-	it('collects each workflow node list into requirements.nodeTypes', async () => {
+	it('keeps only the type and version of each node', async () => {
 		const nodeA = {
 			id: 'n1',
 			name: 'HTTP',
@@ -326,7 +326,7 @@ describe('AutoIncludedWorkflowExporter', () => {
 		);
 
 		expect(result.requirements.nodeTypes).toEqual([
-			{ workflowId: 'wf_a', nodes: [nodeA] },
+			{ workflowId: 'wf_a', nodes: [{ type: 'n8n-nodes-base.httpRequest', typeVersion: 1 }] },
 			{ workflowId: 'wf_b', nodes: [] },
 		]);
 	});

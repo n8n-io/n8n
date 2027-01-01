@@ -2,7 +2,7 @@ import type { Folder } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 
-import type { NodeTypeSource } from './node-type-usage';
+import { workflowNodeTypes, type NodeTypeSource } from './node-type-usage';
 import type { AutoIncludedWorkflow } from './auto-included-workflow-resolver';
 import { WorkflowSerializer } from './workflow.serializer';
 import {
@@ -115,10 +115,7 @@ export class AutoIncludedWorkflowExporter {
 			dataTables.push(...this.dataTableRequirementsExtractor.extract(included.workflow));
 			variables.push(...this.variableRequirementsExtractor.extract(included.workflow));
 			tags.push(...this.tagRequirementsExtractor.extract(included.workflow));
-			nodeTypes.push({
-				workflowId: included.workflow.id,
-				nodes: included.workflow.nodes ?? [],
-			});
+			nodeTypes.push(workflowNodeTypes(included.workflow));
 		}
 
 		return {

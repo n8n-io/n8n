@@ -103,8 +103,8 @@ export class AutoIncludedWorkflowResolver {
 
 		const pending = new Set(originsByWorkflowId.keys());
 
-		while (pending.size > 0) {
-			const workflowId = pending.values().next().value!;
+		// One iterator visits new entries at the end and avoids a scan from the start for each ID.
+		for (const workflowId of pending) {
 			pending.delete(workflowId);
 
 			const origins = originsByWorkflowId.get(workflowId);

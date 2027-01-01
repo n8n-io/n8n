@@ -3,7 +3,9 @@ import { Service } from '@n8n/di';
 
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
+import { extractWorkflowRequirements } from './references/extract-workflow-requirements';
 import { WorkflowSerializer } from './workflow.serializer';
+import type { WorkflowSubWorkflowRequirement } from './workflow.types';
 import { applyWorkflowVersionPolicy, needsActiveVersion } from './workflow-version-policy';
 import { packageDirectory, writeWorkflowManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';
@@ -13,7 +15,7 @@ import { CredentialRequirementsExtractor } from '../credential/credential-requir
 import type { WorkflowCredentialRequirement } from '../credential/credential.types';
 import { DataTableRequirementsExtractor } from '../data-table/data-table-requirements.extractor';
 import type { WorkflowDataTableRequirement } from '../data-table/data-table.types';
-import type { NodeTypeSource } from './node-type-usage';
+import { workflowNodeTypes, type NodeTypeSource } from './node-type-usage';
 import { assertEveryRequestedEntityAccessible } from '../package-export.errors';
 import type { ExportRequirements } from '../requirements.types';
 import { TagRequirementsExtractor } from '../tag/tag-requirements.extractor';
@@ -77,6 +79,7 @@ export class WorkflowExporter {
 
 		const entries: WorkflowManifestEntry[] = [];
 		const credentials: WorkflowCredentialRequirement[] = [];
+		const subWorkflows: WorkflowSubWorkflowRequirement[] = [];
 		const dataTables: WorkflowDataTableRequirement[] = [];
 		const variables: WorkflowVariableRequirement[] = [];
 		const tags: WorkflowTagUsage[] = [];
@@ -96,13 +99,17 @@ export class WorkflowExporter {
 			);
 
 			credentials.push(...this.credentialRequirementsExtractor.extractFromWorkflow(workflow));
+			subWorkflows.push(...extractWorkflowRequirements(workflow));
 			dataTables.push(...this.dataTableRequirementsExtractor.extract(workflow));
 			variables.push(...this.variableRequirementsExtractor.extract(workflow));
 			tags.push(...this.tagRequirementsExtractor.extract(workflow));
-			nodeTypes.push({ workflowId: workflow.id, nodes: workflow.nodes ?? [] });
+			nodeTypes.push(workflowNodeTypes(workflow));
 		}
 
-		return { entries, requirements: { credentials, dataTables, variables, tags, nodeTypes } };
+		return {
+			entries,
+			requirements: { credentials, subWorkflows, dataTables, variables, tags, nodeTypes },
+		};
 	}
 
 	private orderWorkflowsByRequest(

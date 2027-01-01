@@ -35,6 +35,7 @@ describe('mergeRequirements', () => {
 		const merged = mergeRequirements(
 			{
 				credentials: [cred('c1', 'w1')],
+				subWorkflows: [{ workflowId: 'w1', referencedWorkflowId: 'child' }],
 				dataTables: [dataTable('dt1', 'w1')],
 				variables: [variable('V1', 'w1')],
 				tags: [tagUsage('t1', 'w1')],
@@ -42,6 +43,7 @@ describe('mergeRequirements', () => {
 			},
 			{
 				credentials: [cred('c2', 'w2'), cred('c3', 'w3')],
+				subWorkflows: [{ workflowId: 'w2', referencedWorkflowId: 'w1' }],
 				dataTables: [dataTable('dt2', 'w2')],
 				variables: [variable('V2', 'w2')],
 				tags: [tagUsage('t2', 'w2')],
@@ -50,6 +52,10 @@ describe('mergeRequirements', () => {
 		);
 
 		expect(merged.credentials).toEqual([cred('c1', 'w1'), cred('c2', 'w2'), cred('c3', 'w3')]);
+		expect(merged.subWorkflows).toEqual([
+			{ workflowId: 'w1', referencedWorkflowId: 'child' },
+			{ workflowId: 'w2', referencedWorkflowId: 'w1' },
+		]);
 		expect(merged.dataTables).toEqual([dataTable('dt1', 'w1'), dataTable('dt2', 'w2')]);
 		expect(merged.variables).toEqual([variable('V1', 'w1'), variable('V2', 'w2')]);
 		expect(merged.tags).toEqual([tagUsage('t1', 'w1'), tagUsage('t2', 'w2')]);
@@ -79,6 +85,7 @@ describe('mergeRequirements', () => {
 	it('returns empty requirement lists when given no parts', () => {
 		expect(mergeRequirements()).toEqual({
 			credentials: [],
+			subWorkflows: [],
 			dataTables: [],
 			variables: [],
 			tags: [],
