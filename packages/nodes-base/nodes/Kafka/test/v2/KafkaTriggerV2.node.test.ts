@@ -74,11 +74,12 @@ async function lastFakeConsumer(): Promise<FakeConsumer> {
 async function startTrigger(
 	groupId: string,
 	parameters: Record<string, unknown> = {},
-	overrides: Parameters<typeof testTriggerNode>[1] = {},
+	typeVersion = 2,
 ) {
 	return await testTriggerNode(new KafkaTriggerV2(baseDescription), {
 		mode: 'trigger',
 		node: {
+			typeVersion,
 			parameters: {
 				topic: 'test-topic',
 				groupId,
@@ -88,7 +89,6 @@ async function startTrigger(
 			},
 		},
 		credential,
-		...overrides,
 	});
 }
 
@@ -475,14 +475,15 @@ describe('toEmitterOptions', () => {
 		expect(toEmitterOptions({}, 'onCompletion', [], 120).executionTimeoutSeconds).toBe(120);
 	});
 
-	it('carries the mode, allowed statuses and retry delay', () => {
-		const result = toEmitterOptions({ errorRetryDelay: 1234 }, 'onStatus', ['success'], 60);
+	it('carries the mode, allowed statuses, retry delay and start wait', () => {
+		const result = toEmitterOptions({ errorRetryDelay: 1234 }, 'onStatus', ['success'], 60, true);
 
 		expect(result).toStrictEqual({
 			resolveOffsetMode: 'onStatus',
 			allowedStatuses: ['success'],
 			executionTimeoutSeconds: 60,
 			errorRetryDelay: 1234,
+			waitForStart: true,
 		});
 	});
 });
@@ -538,6 +539,7 @@ describe('KafkaTriggerV2 Node', () => {
 			const { manualTriggerFunction } = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
 				mode: 'manual',
 				node: {
+					typeVersion: 2,
 					parameters: {
 						topic: 'test-topic',
 						groupId: 'v2-missing-topic-manual',
@@ -732,6 +734,7 @@ describe('KafkaTriggerV2 Node', () => {
 				const started = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
 					mode: 'manual',
 					node: {
+						typeVersion: 2,
 						parameters: {
 							topic: 'test-topic',
 							groupId: 'orders-consumer',
@@ -760,6 +763,7 @@ describe('KafkaTriggerV2 Node', () => {
 				const started = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
 					mode: 'manual',
 					node: {
+						typeVersion: 2,
 						parameters: { topic: 'test-topic', groupId: 'v2-join-wait', useSchemaRegistry: false },
 					},
 					credential,
@@ -896,6 +900,7 @@ describe('KafkaTriggerV2 Node', () => {
 				testTriggerNode(new KafkaTriggerV2(baseDescription), {
 					mode: 'trigger',
 					node: {
+						typeVersion: 2,
 						credentials: {
 							kafka: { id: '1', name: 'Kafka account' },
 							schemaRegistryApi: { id: '2', name: 'Schema Registry account' },
@@ -987,6 +992,7 @@ describe('KafkaTriggerV2 Node', () => {
 			const started = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
 				mode: 'manual',
 				node: {
+					typeVersion: 2,
 					parameters: {
 						topic: 'test-topic',
 						groupId: 'orders-consumer',
@@ -1025,6 +1031,7 @@ describe('KafkaTriggerV2 Node', () => {
 			const started = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
 				mode: 'manual',
 				node: {
+					typeVersion: 2,
 					parameters: { topic: 'test-topic', groupId: 'orders-consumer', useSchemaRegistry: false },
 				},
 				credential,
@@ -1077,6 +1084,7 @@ describe('KafkaTriggerV2 Node', () => {
 				{
 					mode: 'manual',
 					node: {
+						typeVersion: 2,
 						parameters: {
 							topic: 'test-topic',
 							groupId: 'v2-manual',
@@ -1104,6 +1112,145 @@ describe('KafkaTriggerV2 Node', () => {
 			expect(emit).toHaveBeenCalledWith([[{ json: { message: 'test', topic: 'test-topic' } }]]);
 			// Forced to immediately despite the node asking for onCompletion.
 			expect(emit.mock.calls[0][2]).toBeUndefined();
+		});
+	});
+
+	describe('version 2.1', () => {
+		const deliverOne = async (consumer: FakeConsumer) =>
+			await consumer.deliverBatch({
+				topic: 'test-topic',
+				messages: [{ value: Buffer.from('message') }],
+			});
+
+		const flush = async () => await new Promise((resolve) => setImmediate(resolve));
+
+		it('keeps the defaults of version 2 when the node is at version 2', async () => {
+			await startTrigger('v2-defaults');
+
+			const consumer = await lastFakeConsumer();
+			expect(consumer.config.kafkaJS).toMatchObject({
+				sessionTimeout: 30000,
+				heartbeatInterval: 10000,
+			});
+			expect(consumer.config.kafkaJS?.fromBeginning).toBeUndefined();
+		});
+
+		it('resolves the offset only after the start promise resolves', async () => {
+			const { emit } = await startTrigger('v21-start', {}, 2.1);
+			const consumer = await lastFakeConsumer();
+
+			const delivered = deliverOne(consumer);
+			await flush();
+
+			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+
+			emit.mock.calls[0][4]?.resolve();
+			await delivered;
+			expect(consumer.payloadSpies.resolveOffset).toHaveBeenCalledTimes(1);
+		});
+
+		it('never resolves the offset when the start is rejected', async () => {
+			const { emit } = await startTrigger('v21-refused', { options: { errorRetryDelay: 1 } }, 2.1);
+			emit.mockImplementation((...args) => args[4]?.reject(new Error('start refused')));
+			const consumer = await lastFakeConsumer();
+
+			await deliverOne(consumer);
+
+			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+		});
+
+		it('advances a manual run when only the start promise settles', async () => {
+			const { emit, manualTriggerFunction, close } = await testTriggerNode(
+				new KafkaTriggerV2(baseDescription),
+				{
+					mode: 'manual',
+					node: {
+						typeVersion: 2.1,
+						parameters: {
+							topic: 'test-topic',
+							groupId: 'v21-manual',
+							useSchemaRegistry: false,
+							resolveOffset: 'onCompletion',
+						},
+					},
+					credential,
+				},
+			);
+			await manualTriggerFunction?.();
+			const consumer = await lastFakeConsumer();
+
+			const delivered = deliverOne(consumer);
+			await flush();
+			expect(consumer.payloadSpies.resolveOffset).not.toHaveBeenCalled();
+
+			emit.mock.calls[0][4]?.resolve();
+			await flush();
+			expect(consumer.payloadSpies.resolveOffset).toHaveBeenCalledTimes(1);
+			await close();
+			await delivered;
+		});
+
+		it('reads from the beginning with a 10s session and a 3s heartbeat by default', async () => {
+			await startTrigger('v21-defaults', {}, 2.1);
+
+			const consumer = await lastFakeConsumer();
+			expect(consumer.config.kafkaJS).toMatchObject({
+				fromBeginning: true,
+				sessionTimeout: 10000,
+				heartbeatInterval: 3000,
+			});
+		});
+
+		it('uses its own defaults for options that are set to null', async () => {
+			const options = { fromBeginning: null, sessionTimeout: null, heartbeatInterval: null };
+			await startTrigger('v21-null-options', { options }, 2.1);
+
+			const consumer = await lastFakeConsumer();
+			expect(consumer.config.kafkaJS).toMatchObject({
+				fromBeginning: true,
+				sessionTimeout: 10000,
+				heartbeatInterval: 3000,
+			});
+		});
+
+		it('keeps Read Messages From Beginning off when the user turned it off', async () => {
+			await startTrigger('v21-latest', { options: { fromBeginning: false } }, 2.1);
+
+			const consumer = await lastFakeConsumer();
+			expect(consumer.config.kafkaJS?.fromBeginning).toBe(false);
+		});
+
+		it('does not read from the beginning on a manual run', async () => {
+			const { manualTriggerFunction } = await testTriggerNode(new KafkaTriggerV2(baseDescription), {
+				mode: 'manual',
+				node: {
+					typeVersion: 2.1,
+					parameters: {
+						topic: 'test-topic',
+						groupId: 'v21-manual-latest',
+						useSchemaRegistry: false,
+					},
+				},
+				credential,
+			});
+			await manualTriggerFunction?.();
+
+			const consumer = await lastFakeConsumer();
+			expect(consumer.config.kafkaJS?.fromBeginning).toBe(false);
+		});
+
+		it('keeps the timeouts the user set', async () => {
+			await startTrigger(
+				'v21-timeouts',
+				{ options: { sessionTimeout: 20000, heartbeatInterval: 2000 } },
+				2.1,
+			);
+
+			const consumer = await lastFakeConsumer();
+			expect(consumer.config.kafkaJS).toMatchObject({
+				sessionTimeout: 20000,
+				heartbeatInterval: 2000,
+			});
 		});
 	});
 

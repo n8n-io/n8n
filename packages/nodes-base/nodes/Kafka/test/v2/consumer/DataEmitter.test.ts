@@ -1,4 +1,4 @@
-import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { sleep } from '@n8n/utils/sleep';
 import type { INode, INodeExecutionData, IRun, Logger } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
@@ -8,6 +8,7 @@ import {
 	createDataEmitter,
 	type DataEmitterContext,
 	type DataEmitterOptions,
+	type OffsetVerdict,
 } from '../../../v2/consumer/DataEmitter';
 
 vi.mock('@n8n/utils/sleep', () => ({ sleep: vi.fn(async () => {}) }));
@@ -67,6 +68,94 @@ describe('createDataEmitter', () => {
 			expect(result).toStrictEqual({ mayAdvance: false });
 			expect(emitSpy).not.toHaveBeenCalled();
 		});
+	});
+
+	describe('immediately, waiting for the start', () => {
+		const options: DataEmitterOptions = { resolveOffsetMode: 'immediately', waitForStart: true };
+
+		it('holds the verdict until the start promise resolves', async () => {
+			let verdict: OffsetVerdict | undefined;
+			const pending = build(options)(ITEMS).then((result) => (verdict = result));
+			await new Promise((resolve) => setImmediate(resolve));
+
+			expect(verdict).toBeUndefined();
+
+			const started = emitSpy.mock.calls[0][4] as IDeferredPromise<void>;
+			started.resolve();
+			expect(await pending).toStrictEqual({ mayAdvance: true });
+		});
+
+		it('pauses and holds the offset back when the start is rejected', async () => {
+			emitSpy.mockImplementation((...args: Parameters<DataEmitterContext['emit']>) =>
+				args[4]?.reject(new Error('start refused')),
+			);
+
+			const result = await build(options)(ITEMS);
+
+			expect(result).toStrictEqual({ mayAdvance: false });
+			expect(mockedSleep).toHaveBeenCalledWith(5000, expect.any(AbortSignal));
+		});
+
+		it('holds the offset back when the start outlives the workflow timeout', async () => {
+			vi.useFakeTimers();
+			try {
+				const pending = build({ ...options, executionTimeoutSeconds: 10 })(ITEMS);
+				let verdict: OffsetVerdict | undefined;
+				void pending.then((result) => (verdict = result));
+
+				await vi.advanceTimersByTimeAsync(10_000);
+
+				expect(verdict).toStrictEqual({ mayAdvance: false });
+				expect(logger.error).toHaveBeenCalledWith(
+					expect.stringContaining('did not start within 10 seconds'),
+					expect.anything(),
+				);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('holds the offset back without an error log when closed during the wait', async () => {
+			const controller = new AbortController();
+			const pending = build(options, controller.signal)(ITEMS);
+
+			controller.abort();
+
+			expect(await pending).toStrictEqual({ mayAdvance: false });
+			expect(logger.error).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('every waiting mode', () => {
+		const onCompletion: DataEmitterOptions = { resolveOffsetMode: 'onCompletion' };
+		const onSuccess: DataEmitterOptions = { resolveOffsetMode: 'onSuccess' };
+		const onStatus: DataEmitterOptions = {
+			resolveOffsetMode: 'onStatus',
+			allowedStatuses: ['success'],
+		};
+
+		it.each([onCompletion, onSuccess, onStatus])(
+			'holds the offset back in $resolveOffsetMode when the done promise rejects',
+			async (options) => {
+				emitSpy.mockImplementation((...args: Parameters<DataEmitterContext['emit']>) =>
+					args[2]?.reject(new Error('start refused')),
+				);
+
+				expect(await build(options)(ITEMS)).toStrictEqual({ mayAdvance: false });
+			},
+		);
+
+		it.each([onSuccess, onStatus])(
+			'holds the offset back in $resolveOffsetMode when closed during the run',
+			async (options) => {
+				const controller = new AbortController();
+				const pending = build(options, controller.signal)(ITEMS);
+
+				controller.abort();
+
+				expect(await pending).toStrictEqual({ mayAdvance: false });
+			},
+		);
 	});
 
 	describe('onCompletion', () => {

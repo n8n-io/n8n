@@ -1,6 +1,7 @@
 import type {
 	INodeParameters,
 	INodeProperties,
+	INodePropertyOptions,
 	INodeTypeBaseDescription,
 	INodeTypeDescription,
 } from 'n8n-workflow';
@@ -51,18 +52,35 @@ function optionEntries(description: INodeTypeDescription): INodeProperties[] {
  * The sibling values below are chosen so every predicate that depends on another
  * field rather than on the version resolves to visible: Only Message needs JSON
  * Parse Message on, and Retry Delay on Error is hidden only for the
- * `immediately` offset mode. This is the full set a user could see, so nothing
+ * `immediately` offset mode before 2.1. This is the full set a user could see, so nothing
  * is missed for depending on a sibling.
  */
-function visibleOptionNames(description: INodeTypeDescription, typeVersion: number): string[] {
+function visibleOptions(
+	description: INodeTypeDescription,
+	typeVersion: number,
+	resolveOffset = 'onCompletion',
+): INodeProperties[] {
 	const values: INodeParameters = { jsonParseMessage: true };
-	const root: INodeParameters = { ...values, resolveOffset: 'onCompletion' };
+	const root: INodeParameters = { ...values, resolveOffset };
 
-	return optionEntries(description)
-		.filter((option) =>
-			NodeHelpers.displayParameter(values, option, { typeVersion }, description, root),
-		)
-		.map((option) => option.name);
+	return optionEntries(description).filter((option) =>
+		NodeHelpers.displayParameter(values, option, { typeVersion }, description, root),
+	);
+}
+
+function visibleOptionNames(description: INodeTypeDescription, typeVersion: number): string[] {
+	return visibleOptions(description, typeVersion).map((option) => option.name);
+}
+
+/** One entry per visible timeout field, so a field that shows twice shows up twice. */
+function shownTimeoutDefaults(
+	description: INodeTypeDescription,
+	typeVersion: number,
+): Array<[string, INodeProperties['default']]> {
+	return visibleOptions(description, typeVersion)
+		.filter(({ name }) => name === 'sessionTimeout' || name === 'heartbeatInterval')
+		.map((option): [string, INodeProperties['default']] => [option.name, option.default])
+		.sort(([a], [b]) => a.localeCompare(b));
 }
 
 describe('KafkaTriggerV2 description', () => {
@@ -95,5 +113,49 @@ describe('KafkaTriggerV2 description', () => {
 
 	it('never shows Parallel Processing, which v1 restricts to 1.1 and 1.2', () => {
 		expect(visibleOptionNames(v2, 2)).not.toContain('parallelProcessing');
+	});
+
+	it.each([
+		{ typeVersion: 2, text: 'immediately after message received' },
+		{ typeVersion: 2.1, text: 'when the execution starts' },
+	])('shows one Immediately option at version $typeVersion', ({ typeVersion, text }) => {
+		const field = v2.properties.find(({ name }) => name === 'resolveOffset');
+		const shown = ((field?.options ?? []) as INodePropertyOptions[]).filter(
+			(option) =>
+				option.value === 'immediately' &&
+				NodeHelpers.displayParameter({}, option, { typeVersion }, v2),
+		);
+
+		expect(shown.map(({ description }) => description)).toEqual([expect.stringContaining(text)]);
+	});
+
+	it.each([
+		{ typeVersion: 2, resolveOffset: 'immediately', count: 0 },
+		{ typeVersion: 2, resolveOffset: 'onCompletion', count: 1 },
+		{ typeVersion: 2.1, resolveOffset: 'immediately', count: 1 },
+		{ typeVersion: 2.1, resolveOffset: 'onCompletion', count: 1 },
+	])(
+		'shows Retry Delay on Error $count times at version $typeVersion with $resolveOffset',
+		({ typeVersion, resolveOffset, count }) => {
+			const shown = visibleOptions(v2, typeVersion, resolveOffset).filter(
+				({ name }) => name === 'errorRetryDelay',
+			);
+
+			expect(shown).toHaveLength(count);
+		},
+	);
+
+	it('shows the version 2 timeout defaults at version 2', () => {
+		expect(shownTimeoutDefaults(v2, 2)).toStrictEqual([
+			['heartbeatInterval', 10000],
+			['sessionTimeout', 30000],
+		]);
+	});
+
+	it('shows each timeout once with the shorter defaults at version 2.1', () => {
+		expect(shownTimeoutDefaults(v2, 2.1)).toStrictEqual([
+			['heartbeatInterval', 3000],
+			['sessionTimeout', 10000],
+		]);
 	});
 });

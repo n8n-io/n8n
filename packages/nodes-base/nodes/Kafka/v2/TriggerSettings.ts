@@ -45,10 +45,13 @@ export interface KafkaTriggerSettings {
 	errorRetryDelay?: number;
 }
 
-/** v1's defaults for the consumer settings, from `createConsumerConfig`. v2 is
- * always >= 1.3, so the heartbeat default is 1.3's 10s rather than 3s. */
+/** v1's defaults for the consumer settings, from `createConsumerConfig`. Version 2
+ * takes 1.3's 10s heartbeat rather than 3s. */
 const DEFAULT_SESSION_TIMEOUT_MS = 30_000;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 10_000;
+
+const LEASE_SAFE_SESSION_TIMEOUT_MS = 10_000;
+const LEASE_SAFE_HEARTBEAT_INTERVAL_MS = 3_000;
 
 /**
  * The most we may ask for. librdkafka accepts 1..86400000 for
@@ -141,6 +144,19 @@ function millisecondsInRange(
 	return value;
 }
 
+function isLeaseSafeVersion(typeVersion: number): boolean {
+	return typeVersion >= 2.1;
+}
+
+function withLeaseSafeDefaults(options: KafkaTriggerV2Options): KafkaTriggerV2Options {
+	return {
+		...options,
+		sessionTimeout: options.sessionTimeout ?? LEASE_SAFE_SESSION_TIMEOUT_MS,
+		heartbeatInterval: options.heartbeatInterval ?? LEASE_SAFE_HEARTBEAT_INTERVAL_MS,
+		fromBeginning: options.fromBeginning ?? true,
+	};
+}
+
 /**
  * Reads and resolves every node parameter up front, so the trigger below never
  * touches one directly. The single cast is contained here: a `collection`
@@ -148,7 +164,9 @@ function millisecondsInRange(
  * its shape.
  */
 export function getSettings(this: ITriggerFunctions): KafkaTriggerSettings {
-	const options = this.getNodeParameter('options', {}) as KafkaTriggerV2Options;
+	const userOptions = this.getNodeParameter('options', {}) as KafkaTriggerV2Options;
+	const isLeaseSafe = isLeaseSafeVersion(this.getNode().typeVersion);
+	const options = isLeaseSafe ? withLeaseSafeDefaults(userOptions) : userOptions;
 	const { executionTimeout } = this.getWorkflowSettings();
 
 	// A manual test run always resolves immediately, as in v1: the editor discards
@@ -182,6 +200,7 @@ export function getSettings(this: ITriggerFunctions): KafkaTriggerSettings {
 			resolveOffsetMode,
 			this.getNodeParameter('allowedStatuses', []) as string[],
 			executionTimeout,
+			isLeaseSafe,
 		),
 		parser: options,
 		batchSize: options.batchSize,
@@ -363,17 +382,20 @@ export function toConsumerOptions(
  * @param resolveOffsetMode - Already resolved, including the manual-mode override
  * @param allowedStatuses - Only meaningful when the mode is `onStatus`
  * @param executionTimeoutSeconds - `getWorkflowSettings().executionTimeout`, raw
+ * @param waitForStart - Whether `immediately` advances only after the execution starts
  */
 export function toEmitterOptions(
 	options: KafkaTriggerV2Options,
 	resolveOffsetMode: ResolveOffsetMode,
 	allowedStatuses: string[],
 	executionTimeoutSeconds: number | undefined,
+	waitForStart = false,
 ): DataEmitterOptions {
 	return {
 		resolveOffsetMode,
 		allowedStatuses,
 		executionTimeoutSeconds,
 		errorRetryDelay: options.errorRetryDelay,
+		waitForStart,
 	};
 }
