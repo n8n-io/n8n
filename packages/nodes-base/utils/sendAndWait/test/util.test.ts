@@ -145,6 +145,32 @@ describe('Send and Wait utils tests', () => {
 			});
 		});
 
+		it('should escape HTML in message, subject, and approval labels', () => {
+			mockExecuteFunctions.getNodeParameter.mockImplementation((parameterName: string) => {
+				const params: { [key: string]: any } = {
+					message: '<script>alert("xss")</script> & <b>bold</b>',
+					subject: 'Check <tag> & "quotes"',
+					'approvalOptions.values': {
+						approvalType: 'single',
+						approveLabel: `<b>Yes's & No</b>`,
+						buttonApprovalStyle: 'primary',
+					},
+				};
+				return params[parameterName];
+			});
+
+			mockExecuteFunctions.getSignedResumeUrl.mockReturnValue(
+				'http://localhost/waiting-webhook/nodeID?approved=true&signature=abc',
+			);
+			const config = getSendAndWaitConfig(mockExecuteFunctions);
+
+			expect(config.message).toBe(
+				'&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;',
+			);
+			expect(config.title).toBe('Check &lt;tag&gt; &amp; &quot;quotes&quot;');
+			expect(config.options[0].label).toBe('&lt;b&gt;Yes&#39;s &amp; No&lt;/b&gt;');
+		});
+
 		it('should return correct config for double approval', () => {
 			mockExecuteFunctions.getNodeParameter.mockImplementation((parameterName: string) => {
 				const params: { [key: string]: any } = {
