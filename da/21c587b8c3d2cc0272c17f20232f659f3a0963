@@ -1,0 +1,19 @@
+packages/cli/test/integration/database/repositories/workflow.repository.test.ts
+  s_a8d07754121b47::t_16a153953d33df 123-124,129,131,164,166-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "da21c587b8c3d2cc0272c17f20232f659f3a0963",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
