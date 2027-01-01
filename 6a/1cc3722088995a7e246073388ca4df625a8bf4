@@ -1,0 +1,43 @@
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_a8d07754121b47::t_13f89e68b9c875 122,142-165,167,173-175,180,185-189
+packages/@n8n/db/src/repositories/workflow-publish-history.repository.ts
+  s_a8d07754121b47::t_3d2ac70075021c 26-44
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_a8d07754121b47::t_9a3c316b5a0eb5 643-675
+packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
+  s_a8d07754121b47::t_0d01b5cf043139 4-5,21-22,165-543
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-publisher.test.ts
+  s_a8d07754121b47::t_a4d7b90ecf71af 2,4-14,19,21,23,39,41,46,48,55-56,296-326,383-635
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-publisher.ts
+  s_a8d07754121b47::t_ffa40508f25560 2,13-14,24,28-40,74-75,94-95,97-167,169-195,197-217,220-268,272-281,290,297
+packages/cli/src/webhooks/__tests__/webhook.service.test.ts
+  s_a8d07754121b47::t_e33c467d294891 4-6,566-567,600-631
+packages/cli/src/webhooks/webhook.service.ts
+  s_a8d07754121b47::t_afbbb7172fc173 3,5,9-10,287-306,372,377-379,392-409,412-415,417,419-422
+packages/cli/src/workflows/__tests__/workflow.service.test.ts
+  s_a8d07754121b47::t_1f4d0438029609 671-697,1943
+packages/cli/src/workflows/workflow-history/workflow-history.service.ts
+  s_a8d07754121b47::t_1e070fdc1fc67b 109-128
+packages/cli/src/workflows/workflow.service.ts
+  s_a8d07754121b47::t_d4712e96e455aa 225-226,1678-1978,2056-2061,2073-2074,2076-2078,2080-2082
+packages/cli/test/integration/database/repositories/workflow.repository.test.ts
+  s_a8d07754121b47::t_6a1e69b3a867a4 11-12,56-68,99-182
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_a8d07754121b47::t_fe20f9e38e211e 32-33,923-977,981,998
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a1cc3722088995a7e246073388ca4df625a8bf4",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
