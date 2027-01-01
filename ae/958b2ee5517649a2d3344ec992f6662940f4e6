@@ -1,31 +1,53 @@
 packages/@n8n/db/src/repositories/workflow-published-version.repository.ts
   s_a8d07754121b47::t_428cde98be2858 4,7-12,14,58-117
+  s_a8d07754121b47::t_5b2235e4b7ba8f 4,7-12,14,58-117
 packages/cli/src/webhooks/__tests__/live-webhooks.test.ts
   s_a8d07754121b47::t_8b197037c87696 137-139,292-453,608,781-803
+  s_a8d07754121b47::t_e75aef50f82610 137-139,292-453,608,781-803
 packages/cli/src/webhooks/__tests__/webhook-helpers.test.ts
   s_a8d07754121b47::t_bab90d7795ebee 21-22,3540-3549,3611,3701-3706
+  s_a8d07754121b47::t_6e0611243357b6 21-22,3540-3549,3611,3701-3706
 packages/cli/src/webhooks/__tests__/webhook.service.test.ts
   s_a8d07754121b47::t_42668e71b8cb8e 247-280,983-998
+  s_a8d07754121b47::t_753123c625b61b 247,249-280,983-998
 packages/cli/src/webhooks/live-webhooks.ts
   s_a8d07754121b47::t_480c276880e1b7 3-8,19,72-80,90,117-122,125,167-178,180-184,187-195,198-200,202,205-210,213,223,256,291-299,307,310-315
+  s_a8d07754121b47::t_9f0cb687b889f6 3-8,19,72-80,90,117-122,125,167-178,180-184,187-195,198-200,202,205-210,213,223,256,291-299,307,310-315
 packages/cli/src/webhooks/webhook-helpers.ts
   s_a8d07754121b47::t_a0d75cdd1115e4 1421
+  s_a8d07754121b47::t_a036299d92c5c7 1421
 packages/cli/src/webhooks/webhook.service.ts
   s_a8d07754121b47::t_39b8f3ca4b4188 101,300,308,310-311,563-568
+  s_a8d07754121b47::t_f36e44e1d95f68 101,300,308,310-311,563-568
 packages/cli/src/workflows/publication/__tests__/workflow-publication-applier.test.ts
   s_a8d07754121b47::t_8f9905fbb9b197 156,918,931-973
+  s_a8d07754121b47::t_619941bb151dd7 156,918,931-973
 packages/cli/src/workflows/publication/workflow-publication-applier.ts
   s_a8d07754121b47::t_296f7e7a185858 241-245,250,273-280,299-306,308-328,330-342,344-362,373,389-427,734,739,762-766,773
+  s_a8d07754121b47::t_063fb485f6d5bc 241-245,250,273-280,299-306,308-328,330-342,344-362,373,389-427,734,739,762-766,773
 packages/cli/src/workflows/triggers/__tests__/workflow-trigger-activator.test.ts
   s_a8d07754121b47::t_4480d6f5413bad 124-184,271-281,2154,2162,2178-2181
+  s_a8d07754121b47::t_13215cd33e2893 124-184,271-281,2154,2162,2178-2181
 packages/cli/src/workflows/triggers/trigger-activation-retry.ts
   s_a8d07754121b47::t_8cb0e23f8f6473 22-23,26,30
+  s_a8d07754121b47::t_7f7e32e9d4a222 22-23,26,30
 packages/cli/src/workflows/triggers/webhook-trigger-registrar.ts
   s_a8d07754121b47::t_1fdb783d3116bd 182-210
+  s_a8d07754121b47::t_cdf97d55758525 182-210
 packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
   s_a8d07754121b47::t_c77c225821329e 7-12,33,206-285,379,382,388-395,413,418,428,432,439,443-444
+  s_a8d07754121b47::t_6096f3a9f211f7 7-12,33,206-285,379,382,388-395,413,418,428,432,439,443-444
 packages/cli/test/integration/workflows/workflow-publication-static-webhooks.test.ts
   s_a8d07754121b47::t_5a47b7a1ebf11b 1-490
+  s_a8d07754121b47::t_f7dc6490cd2334 1-478,480-490
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_759b888973e42e::t_14cca87d9f1e55 418,434,437
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_a8d07754121b47::t_4cabfbf263b0f2 1548
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-publisher.ts
+  s_a8d07754121b47::t_ffa40508f25560 94,103,106-107
+packages/cli/src/workflows/workflow.service.ts
+  s_a8d07754121b47::t_d4712e96e455aa 1630
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -33,6 +55,14 @@ packages/cli/test/integration/workflows/workflow-publication-static-webhooks.tes
   "base_commit_sha": "ae958b2ee5517649a2d3344ec992f6662940f4e6",
   "prompts": {},
   "sessions": {
+    "s_759b888973e42e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ce9b-fda6-7371-aa37-e324c484a8b3",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    },
     "s_a8d07754121b47": {
       "agent_id": {
         "tool": "codex",
