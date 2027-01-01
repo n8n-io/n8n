@@ -254,6 +254,45 @@ describe('getConnection', () => {
 			'Could not create pool. Connection attempt was aborted.',
 		);
 	});
+
+	test('coalesces concurrent getConnection calls for the same key into a single pool', async () => {
+		const pool = { id: 'shared-pool' };
+		let resolvePool!: (value: typeof pool) => void;
+		const abortControllers: AbortController[] = [];
+
+		const fallBackHandler = vi.fn(
+			async (ac: AbortController) =>
+				await new Promise<typeof pool>((resolve) => {
+					abortControllers.push(ac);
+					resolvePool = resolve;
+				}),
+		);
+		const wasUsed = vi.fn();
+
+		const options = {
+			credentials: { host: 'concurrent.local' },
+			nodeType: 'example',
+			nodeVersion: '1',
+			fallBackHandler,
+			wasUsed,
+		};
+
+		const promise1 = cpm.getConnection(options);
+		const promise2 = cpm.getConnection(options);
+
+		resolvePool(pool);
+		const [conn1, conn2] = await Promise.all([promise1, promise2]);
+
+		expect(fallBackHandler).toHaveBeenCalledTimes(1);
+		expect(conn1).toBe(pool);
+		expect(conn2).toBe(pool);
+		expect(wasUsed).toHaveBeenCalledTimes(1);
+		expect(wasUsed).toHaveBeenCalledWith(pool);
+
+		cpm.purgeConnections();
+		expect(abortControllers).toHaveLength(1);
+		expect(abortControllers[0].signal.aborted).toBe(true);
+	});
 });
 
 describe('onShutdown', () => {
