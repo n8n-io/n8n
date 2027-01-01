@@ -107,6 +107,12 @@ type CredentialReferences = {
 	hasUninspectableSource: boolean;
 };
 
+type AllowedCredentials = { id: string }[] | ReadonlySet<string>;
+
+function toCredentialIds(credentials: AllowedCredentials): ReadonlySet<string> {
+	return Array.isArray(credentials) ? new Set(credentials.map(({ id }) => id)) : credentials;
+}
+
 export type CredentialGuardOptions = {
 	/** Allow content loaded at runtime only for users who can use every credential. */
 	allowUninspectableSource?: boolean;
@@ -120,6 +126,17 @@ export type CredentialGuardOptions = {
 	 * refuses the id of a credential that exists and that the user cannot use.
 	 */
 	allowMissingCredentialIds?: ReadonlySet<string>;
+};
+
+const takePreparedUpdate = Symbol('takePreparedUpdate');
+
+export type WorkflowTamperingBatch = {
+	assertCurrentAccess(workflows: WorkflowEntity[]): Promise<void>;
+	[takePreparedUpdate](
+		workflowId: string,
+		user: User,
+		update: Pick<IWorkflowBase, 'nodes'>,
+	): { stored: WorkflowEntity; credentialIds: ReadonlySet<string> } | undefined;
 };
 
 const EDITABLE_NODE_FIELDS = ['name', 'position', 'disabled'] as const;
@@ -306,18 +323,15 @@ export class EnterpriseWorkflowService {
 
 	validateCredentialPermissionsToUser(
 		workflow: IWorkflowBase,
-		allowedCredentials: Array<{ id: string }> | ReadonlySet<string>,
+		allowedCredentials: AllowedCredentials,
 		options: CredentialGuardOptions = {},
 	) {
 		// Reuse the shared collector so inline sub-workflow credentials (Execute
 		// Sub-workflow, Workflow Tool, Workflow Retriever) and unresolved name-only
 		// references are inspected too, keeping this check aligned with the update path.
-		const allowedCredentialIds: ReadonlySet<string> = Array.isArray(allowedCredentials)
-			? new Set(allowedCredentials.map(({ id }) => id))
-			: allowedCredentials;
 		const inaccessibleNodes = this.getNodesWithInaccessibleCreds(
 			workflow,
-			allowedCredentialIds,
+			toCredentialIds(allowedCredentials),
 			options,
 		);
 		if (inaccessibleNodes.length > 0) {
@@ -327,6 +341,60 @@ export class EnterpriseWorkflowService {
 			if (uninspectableNode) throw new UninspectableSubworkflowSourceError(uninspectableNode);
 			throw new UserError('The workflow contains credentials that you do not have access to');
 		}
+	}
+
+	/** Use fresh stored versions with all their project shares for one batch of updates. */
+	async prepareTamperingBatch(
+		user: User,
+		projectId: string,
+		updates: readonly { stored: WorkflowEntity; update: Pick<IWorkflowBase, 'nodes'> }[],
+	): Promise<WorkflowTamperingBatch> {
+		// A workflow shared with another project can use a different set of credentials.
+		const pending = new Map(
+			updates
+				.filter(
+					({ stored }) =>
+						stored.shared?.length === 1 &&
+						stored.shared[0].role === 'workflow:owner' &&
+						stored.shared[0].projectId === projectId &&
+						Array.isArray(stored.nodes),
+				)
+				.map((item) => [item.stored.id, item]),
+		);
+		const credentials = pending.size
+			? await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, { projectId })
+			: [];
+		const credentialIds = toCredentialIds(credentials);
+		const checked = new Set<string>();
+		return {
+			// A grant can change while the import prepares another workflow.
+			assertCurrentAccess: async (workflows) => {
+				if (!checked.size || !credentialIds.size) return;
+				const used = new Set<string>();
+				for (const workflow of workflows) {
+					if (!checked.has(workflow.id)) continue;
+					for (const id of this.collectCredentialReferences(workflow).ids) {
+						if (credentialIds.has(id)) used.add(id);
+					}
+				}
+				if (!used.size) return;
+				const current = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
+					projectId,
+				});
+				for (const { id } of current) used.delete(id);
+				if (used.size)
+					throw new ForbiddenError(
+						"You don't have access to the credentials for this workflow. Try the import again.",
+					);
+			},
+			[takePreparedUpdate](workflowId, caller, update) {
+				const item = pending.get(workflowId);
+				if (caller !== user || item?.update !== update) return;
+				pending.delete(workflowId);
+				checked.add(workflowId);
+				return { stored: item.stored, credentialIds };
+			},
+		};
 	}
 
 	/**
@@ -344,24 +412,35 @@ export class EnterpriseWorkflowService {
 			CredentialGuardOptions,
 			'readOnlyNodeEdits' | 'unsentNodeFields' | 'allowMissingCredentialIds'
 		> = {},
+		batch?: WorkflowTamperingBatch,
 	) {
-		const previousVersion = await this.workflowRepository.get({ id: workflowId });
+		const prepared = allowMissingCredentialIds?.size
+			? undefined
+			: batch?.[takePreparedUpdate](workflowId, user, workflow);
+		const previousVersion =
+			prepared?.stored ?? (await this.workflowRepository.get({ id: workflowId }));
 
 		if (!previousVersion) {
 			throw new NotFoundError('Workflow not found');
 		}
 
-		const allCredentials: Array<{ id: string }> = [
-			...(await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
-				workflowId,
-			})),
-			...(await this.findMissingCredentialIds(allowMissingCredentialIds)).map((id) => ({ id })),
-		];
-
 		const options = {
 			allowUninspectableSource: this.canUseEveryCredential(user),
 			...guardOptions,
 		};
+		let allowedCredentialIds = prepared?.credentialIds;
+		if (!allowedCredentialIds) {
+			const credentials = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
+				workflowId,
+			});
+			const ids = new Set(credentials.map(({ id }) => id));
+			for (const id of await this.findMissingCredentialIds(allowMissingCredentialIds)) ids.add(id);
+			allowedCredentialIds = ids;
+		} else if (
+			this.getNodesWithInaccessibleCreds(workflow, allowedCredentialIds, options).length === 0
+		) {
+			return workflow;
+		}
 
 		// A node switched back to a credential the user cannot use is saved as the
 		// version that last stored it did, the same as a restore of that version.
@@ -370,7 +449,7 @@ export class EnterpriseWorkflowService {
 			...(await this.findNodesAsHistoryStoredThem(
 				workflow,
 				previousVersion,
-				allCredentials,
+				allowedCredentialIds,
 				restoredNodes,
 				options,
 				workflowId,
@@ -381,7 +460,7 @@ export class EnterpriseWorkflowService {
 			return this.validateWorkflowCredentialUsage(
 				workflow,
 				previousVersion,
-				allCredentials,
+				allowedCredentialIds,
 				historyNodes,
 				options,
 			);
@@ -409,12 +488,11 @@ export class EnterpriseWorkflowService {
 	private async findNodesAsHistoryStoredThem(
 		workflow: Pick<IWorkflowBase, 'nodes'>,
 		previousVersion: IWorkflowBase,
-		credentialsUserHasAccessTo: Array<{ id: string }>,
+		allowedCredentialIds: ReadonlySet<string>,
 		restoredNodes: INode[],
 		options: CredentialGuardOptions,
 		workflowId: string,
 	): Promise<INode[]> {
-		const allowedCredentialIds = credentialsUserHasAccessTo.map((cred) => cred.id);
 		// Read-only and restored nodes are settled by the other rules; a node without
 		// an id is new. None of them needs the history.
 		const settledNodeIds = new Set([
@@ -423,7 +501,6 @@ export class EnterpriseWorkflowService {
 			),
 			...restoredNodes.map((node) => node.id),
 		]);
-		const allowed = new Set(allowedCredentialIds);
 		const candidates = this.getNodesWithInaccessibleCreds(
 			workflow,
 			allowedCredentialIds,
@@ -431,7 +508,7 @@ export class EnterpriseWorkflowService {
 		).filter((node) => {
 			if (!node.id || settledNodeIds.has(node.id)) return false;
 			const { ids, hasUnresolved } = this.getNodeCredentialRefs(node);
-			return hasUnresolved || ids.some((id) => !allowed.has(id));
+			return hasUnresolved || ids.some((id) => !allowedCredentialIds.has(id));
 		});
 		if (candidates.length === 0) return [];
 
@@ -468,11 +545,11 @@ export class EnterpriseWorkflowService {
 	validateWorkflowCredentialUsage<T extends Pick<IWorkflowBase, 'nodes'>>(
 		newWorkflowVersion: T,
 		previousWorkflowVersion: IWorkflowBase,
-		credentialsUserHasAccessTo: Array<{ id: string }>,
+		credentialsUserHasAccessTo: AllowedCredentials,
 		historyNodes: INode[] = [],
 		options: CredentialGuardOptions = {},
 	) {
-		const allowedCredentialIds = credentialsUserHasAccessTo.map((cred) => cred.id);
+		const allowedCredentialIds = toCredentialIds(credentialsUserHasAccessTo);
 
 		const nodesWithCredentialsUserDoesNotHaveAccessTo = new Set(
 			this.getNodesWithInaccessibleCreds(newWorkflowVersion, allowedCredentialIds, options),

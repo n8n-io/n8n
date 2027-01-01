@@ -158,6 +158,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 		});
 
@@ -638,6 +639,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 
 			vi.clearAllMocks();
@@ -665,6 +667,70 @@ describe('WorkflowService', () => {
 		function createUpdateData(settings: Record<string, unknown>) {
 			return { settings } as unknown as WorkflowEntity;
 		}
+
+		test('saves edits from a hook registered while the import reads the workflows', async () => {
+			const original = setupExistingWorkflow();
+			original.shared = [mock({ role: 'workflow:owner', projectId: 'project-1' })];
+			original.nodes = [
+				{
+					id: 'one',
+					name: 'First',
+					type: 'test',
+					typeVersion: 1,
+					position: [0, 0],
+					parameters: {},
+				},
+			];
+			const update = Object.assign(new WorkflowEntity(), {
+				nodes: structuredClone(original.nodes),
+				connections: {},
+			});
+			workflowFinderServiceMock.findWorkflowsByIdsForUser.mockImplementation(async () => {
+				externalHooksMock.hasHook.mockImplementation((name) => name === 'workflow.update');
+				externalHooksMock.run.mockImplementation(async (name, args) => {
+					if (name === 'workflow.update' && args) {
+						(args[0] as WorkflowEntity).nodes[0].parameters.message = 'From hook';
+					}
+				});
+				return [original];
+			});
+
+			await workflowService.updateWorkflowsFromImport(
+				mock<User>(),
+				'project-1',
+				[{ workflowId: original.id, update, allowArchivedUpdate: false }],
+				false,
+			);
+
+			expect(workflowRepositoryMock.updateContent).toHaveBeenCalledWith(
+				'workflow-1',
+				expect.objectContaining({
+					nodes: [expect.objectContaining({ parameters: { message: 'From hook' } })],
+				}),
+				expect.anything(),
+			);
+		});
+
+		test('stops before a late update hook can change a partially prepared import', async () => {
+			const original = setupExistingWorkflow();
+			original.shared = [mock({ role: 'workflow:owner', projectId: 'project-1' })];
+			workflowFinderServiceMock.findWorkflowsByIdsForUser.mockResolvedValue([original]);
+			redactionEnforcementServiceMock.assertPolicyChangeAllowed.mockImplementationOnce(async () => {
+				externalHooksMock.hasHook.mockImplementation((name) => name === 'workflow.update');
+			});
+			const update = Object.assign(new WorkflowEntity(), { nodes: [], connections: {} });
+
+			await expect(
+				workflowService.updateWorkflowsFromImport(
+					mock<User>(),
+					'project-1',
+					[{ workflowId: original.id, update, allowArchivedUpdate: false }],
+					false,
+				),
+			).rejects.toThrow(ConflictError);
+			expect(externalHooksMock.run).not.toHaveBeenCalled();
+			expect(eventServiceMock.emit).not.toHaveBeenCalled();
+		});
 
 		test('prepares the effective workflow without saving it', async () => {
 			const original = setupExistingWorkflow();
@@ -946,9 +1012,10 @@ describe('WorkflowService', () => {
 			expect(workflowHistoryServiceMock.saveVersion).not.toHaveBeenCalled();
 			expect(workflowRepositoryMock.updateContent).toHaveBeenCalledWith(
 				original.id,
-				expect.objectContaining({ name: 'Renamed workflow', versionId: original.versionId }),
+				expect.objectContaining({ name: 'Renamed workflow', updatedAt: expect.any(Date) }),
 				expect.objectContaining({ trx: ctx.trx }),
 			);
+			expect(workflowRepositoryMock.updateContent.mock.calls[0][1]).not.toHaveProperty('versionId');
 		});
 
 		test('forwards the workflow hook context to workflow.update and workflow.afterUpdate', async () => {
@@ -1909,6 +1976,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 
 			// Bypass validation internals
@@ -2776,6 +2844,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 		});
 
@@ -2971,6 +3040,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 		});
 
@@ -3323,6 +3393,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 		});
 
@@ -3504,6 +3575,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 		});
 
@@ -3702,6 +3774,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 		});
 
@@ -3910,6 +3983,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 		});
 
@@ -4023,6 +4097,7 @@ describe('WorkflowService', () => {
 				mock<CustomFieldValuesProxyService>({
 					listFilter: async (filter) => filter,
 				}), // customFieldValues
+				mock(), // txRunner
 			);
 
 			vi.mocked(WorkflowHelpers.removeDefaultValues).mockImplementation((settings) => settings);

@@ -62,6 +62,27 @@ describe('WorkflowRepository.createContent', () => {
 		).rejects.toThrow('Clearance is for workflow');
 	});
 
+	it('checks each update clearance against the target ID before writing a batch', async () => {
+		const first = Object.assign(newWorkflow(nodes), { id: 'first' });
+		const second = Object.assign(newWorkflow(nodes), { id: 'second' });
+		const cleared = mintPolicyCleared({
+			point: 'workflowSave',
+			subject: { type: 'workflow', id: first.id },
+			decision: { violations: [] },
+		});
+		await expect(
+			workflowRepository.updateManyFromImport(
+				[
+					{ previousWorkflow: first, workflow: first, cleared },
+					{ previousWorkflow: second, workflow: second, cleared },
+				],
+				'project',
+				{ user: mock(), projectRoles: [], workflowRoles: [] },
+				{},
+			),
+		).rejects.toThrow('Clearance is for workflow');
+	});
+
 	// The load-bearing red: the write must reach the manager only past the clearance gate.
 	it('writes through the resolved manager when the clearance matches the content', async () => {
 		const workflow = newWorkflow(nodes);

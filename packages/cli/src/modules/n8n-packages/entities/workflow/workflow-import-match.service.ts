@@ -58,13 +58,15 @@ export class WorkflowImportMatchService {
 	async findBySourceWorkflowIds(
 		projectId: string,
 		sourceWorkflowIds: string[],
+		{ metadataOnly = false }: { metadataOnly?: boolean } = {},
 	): Promise<WorkflowImportMatches> {
 		if (sourceWorkflowIds.length === 0) {
 			return { matches: new Map(), lineageConflicts: [] };
 		}
 
 		const finderOptions = {
-			includeActiveVersion: true,
+			includeActiveVersion: !metadataOnly,
+			...(metadataOnly ? { metadataOnly: true } : {}),
 			includeParentFolder: true,
 			includeArchived: true,
 		} as const;

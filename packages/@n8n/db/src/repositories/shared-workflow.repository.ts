@@ -19,6 +19,8 @@ import { type OperationContext, TransactionRunner } from '../services/transactio
 import { chunkIds } from '../utils/chunk-ids';
 import { getWithWorkflowCollections } from '../utils/workflow-collections';
 
+export type WorkflowImportAccess = { user: User; projectRoles: string[]; workflowRoles: string[] };
+
 @Service()
 export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 	constructor(
@@ -495,6 +497,36 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		return sharedWorkflow;
 	}
 
+	/** Return the IDs the user can still access. Hold the grants until commit. */
+	async lockImportAccess(
+		ids: string[],
+		{ user, projectRoles, workflowRoles }: WorkflowImportAccess,
+		scope: 'workflow:update' | 'workflow:publish',
+		ctx: OperationContext,
+	) {
+		if (!ids.length || hasGlobalScope(user, scope)) return new Set(ids);
+		if (!projectRoles.length || !workflowRoles.length) return new Set<string>();
+
+		const shares = this.buildSharedWorkflowIdsSubquery(
+			user,
+			{
+				globalScopes: [scope],
+				projectRoles,
+				workflowRoles,
+			},
+			ctx,
+		)
+			.select('sw.workflowId', 'id')
+			.andWhere('sw.workflowId IN (:...ids)', { ids })
+			.orderBy('sw.workflowId')
+			.addOrderBy('sw.projectId');
+		if (this.managerFor(ctx).connection.options.type === 'postgres') {
+			shares.setLock('pessimistic_read', undefined, ['sw', 'pr']);
+		}
+		const rows = await shares.getRawMany<{ id: string }>();
+		return new Set(rows.map(({ id }) => id));
+	}
+
 	/**
 	 * Build a subquery that returns workflow IDs based on sharing permissions.
 	 * This replicates the logic from WorkflowSharingService but as a subquery.
@@ -512,6 +544,7 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 			onlySharedWithMe?: boolean;
 			projectId?: string;
 		},
+		ctx: OperationContext = {},
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	): SelectQueryBuilder<any> {
 		const {
@@ -524,7 +557,7 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 			projectId,
 		} = sharingOptions;
 
-		const subquery = this.manager
+		const subquery = this.managerFor(ctx)
 			.createQueryBuilder()
 			.select('sw.workflowId')
 			.from(SharedWorkflow, 'sw');
