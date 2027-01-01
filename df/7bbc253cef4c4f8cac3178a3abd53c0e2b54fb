@@ -1,0 +1,37 @@
+packages/cli/src/modules/n8n-packages/__tests__/import-package-policy.integration.test.ts
+  s_a8d07754121b47::t_245141e6afc949 375-377,379-380
+packages/cli/src/modules/n8n-packages/engine/__tests__/n8n-package-parser.project.test.ts
+  s_a8d07754121b47::t_de19924ac0b319 70-82
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_a8d07754121b47::t_746b0c0dc78cca 93-98,128,211-216,226-230,245-246,256-260,277,279
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_a8d07754121b47::t_4a6b8e52c07c77 134-135,162,169,440-441,497,582-583
+packages/cli/src/modules/n8n-packages/engine/workflow-package-importer.ts
+  s_a8d07754121b47::t_fb7faa25337436 110,124,141,153,168
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow.serializer.test.ts
+  s_a8d07754121b47::t_df856288bdcc0f 29-57
+packages/cli/src/modules/n8n-packages/io/__tests__/tar-package-reader.test.ts
+  s_a8d07754121b47::t_86982d7ae6b5c7 205-212
+packages/cli/src/modules/n8n-packages/io/__tests__/tar-package-writer.test.ts
+  s_a8d07754121b47::t_e8d6dc2b4147b9 5-26
+packages/cli/src/modules/n8n-packages/io/tar/tar-package-reader.ts
+  s_a8d07754121b47::t_ae97a7da59e223 3-4,11-15,134-137,141-150,152
+packages/cli/src/modules/n8n-packages/io/tar/tar-package-writer.ts
+  s_a8d07754121b47::t_1a049148b2ea98 2-3,11,41-73,75,77,82,85,89,93,97-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df7bbc253cef4c4f8cac3178a3abd53c0e2b54fb",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
