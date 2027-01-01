@@ -89,7 +89,7 @@ export async function boxApiRequestAllItemsMarker(
 	do {
 		responseData = await boxApiRequest.call(this, method, endpoint, body, query);
 		returnData.push.apply(returnData, responseData[propertyName] as IDataObject[]);
-		query.next_marker = responseData.next_marker;
+		query.marker = responseData.next_marker;
 	} while (responseData.next_marker);
 
 	return returnData;
