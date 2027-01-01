@@ -4,7 +4,12 @@ import assert from 'node:assert/strict';
 import { Logger } from '@n8n/backend-common';
 import { WorkflowsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import type { IWorkflowDb, WorkflowEntity, WorkflowPublicationTriggerKind } from '@n8n/db';
+import type {
+	IWorkflowDb,
+	WebhookEntity,
+	WorkflowEntity,
+	WorkflowPublicationTriggerKind,
+} from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ErrorReporter, SpanStatus, Tracing } from 'n8n-core';
@@ -25,6 +30,7 @@ import {
 	ERROR_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
+	WEBHOOK_NODE_TYPE,
 	Workflow,
 	WorkflowActivationError,
 } from 'n8n-workflow';
@@ -197,6 +203,86 @@ export class WorkflowTriggerActivator {
 		return this.asyncTriggerRegistrar?.handles(node) ?? false;
 	}
 
+	/** Only replace routes that need no remote subscription or in-memory registration. */
+	isLocalWebhook(node: INode) {
+		if (node.type !== WEBHOOK_NODE_TYPE || this.isHandledByAsyncRegistrar(node)) return false;
+		const type = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		return !type.webhookMethods && !type.trigger && !type.poll;
+	}
+
+	async replaceLocalWebhooks(
+		dbWorkflow: WorkflowEntity,
+		version: WorkflowTriggerVersion,
+		{ remove: removedNodes, add: addedNodes }: { remove: INode[]; add: INode[] },
+		retriedNodeIds: ReadonlySet<INode['id']>,
+		signal: AbortSignal,
+		publish: (changes: {
+			remove: string[];
+			insert: WebhookEntity[][];
+			refresh?: WebhookEntity[];
+			triggerCount: number;
+		}) => Promise<Map<string, Error> | null>,
+	) {
+		const startedAt = Date.now();
+		const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
+		const additionalData = await WorkflowExecuteAdditionalData.getBase({
+			workflowId: workflow.id,
+			workflowSettings: dbWorkflow.settings,
+		});
+		const remove = removedNodes.map((node) => node.name);
+		// Resolve expressions before the transaction. No node code runs while we hold locks.
+		const ownsIsolate = await workflow.expression.acquireIsolate();
+		let routes;
+		let triggerCount: number;
+		try {
+			routes = await this.webhookTriggerRegistrar.prepareReplacement(
+				workflow,
+				additionalData,
+				remove,
+				addedNodes,
+			);
+			triggerCount = this.triggerCountService.count(workflow, additionalData);
+		} finally {
+			if (ownsIsolate) await workflow.expression.releaseIsolate();
+		}
+
+		const attempts = Math.min(
+			...addedNodes.map((node) => maxActivationAttempts(node.id, retriedNodeIds)),
+		);
+		await routes.invalidate();
+		try {
+			// Retry the whole transaction. Each failure leaves all previous routes in place.
+			const conflicts = await retryTriggerActivation(
+				async () =>
+					await publish({ remove, insert: routes.insert, refresh: routes.refresh, triggerCount }),
+				attempts,
+				signal,
+			);
+			if (!conflicts) return null;
+			const failures: TriggerActivationFailure[] = [];
+			for (const node of addedNodes) {
+				const error = conflicts.get(node.name);
+				if (error) failures.push({ nodeId: node.id, nodeName: node.name, error });
+			}
+			this.emitTriggerOperation('deactivate', 'success', startedAt);
+			this.emitTriggerNodeOperations('deactivate', removedNodes.length, 0);
+			this.emitTriggerOperation('activate', failures.length ? 'failure' : 'success', startedAt);
+			this.emitTriggerNodeOperations(
+				'activate',
+				addedNodes.length - failures.length,
+				failures.length,
+			);
+			return failures;
+		} catch (error) {
+			this.emitTriggerOperation('activate', 'failure', startedAt);
+			this.emitTriggerNodeOperations('activate', 0, addedNodes.length);
+			throw error;
+		} finally {
+			// A reader can fill the cache with an old route before the commit.
+			await routes.invalidate();
+		}
+	}
+
 	private splitAsyncTriggerNodes(nodes: INode[], nodeIds: Set<INode['id']>) {
 		const asyncNodes = nodes.filter(
 			(node) => nodeIds.has(node.id) && this.isHandledByAsyncRegistrar(node),
@@ -290,13 +376,22 @@ export class WorkflowTriggerActivator {
 	async getNodesWithUnregisteredWebhooks(
 		dbWorkflow: WorkflowEntity,
 		version: WorkflowTriggerVersion,
+		enabledTriggers = this.getEnabledTriggerNodes(version),
 	): Promise<Set<INode['id']>> {
 		const desiredNodes = new Set(
-			this.getEnabledTriggerNodes(version)
+			enabledTriggers
 				.filter((node) => !this.isHandledByAsyncRegistrar(node))
 				.map((node) => node.id),
 		);
 		if (desiredNodes.size === 0) return new Set();
+
+		// Webhook expressions can use other nodes. Build the full workflow only if a webhook exists.
+		const hasWebhooks = version.nodes.some((node) => {
+			if (node.disabled === true) return false;
+			const type = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+			return type?.description.webhooks !== undefined || !!type?.webhook;
+		});
+		if (!hasWebhooks) return new Set();
 
 		const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 
@@ -315,12 +410,12 @@ export class WorkflowTriggerActivator {
 	/** Returns the enabled handled nodes of the version that the registrar does not list in `registeredNodeIds`. */
 	async getUnregisteredAsyncTriggerNodeIds(
 		workflowId: WorkflowId,
-		version: WorkflowTriggerVersion,
+		enabledTriggers: INode[],
 		abort: TriggerOperationAbort,
 	): Promise<Set<INode['id']>> {
 		const registrar = this.asyncTriggerRegistrar;
 		if (!registrar) return new Set();
-		const asyncNodeIds = this.getEnabledAsyncTriggerNodeIds(version);
+		const asyncNodeIds = this.getEnabledAsyncTriggerNodeIds(enabledTriggers);
 		if (asyncNodeIds.length === 0) return new Set();
 
 		const registered = await raceSignal(registrar.registeredNodeIds(workflowId), abort.signal);
@@ -330,23 +425,23 @@ export class WorkflowTriggerActivator {
 	/** Returns the handled nodes to register again: every enabled one when the registrar cannot list its registrations. */
 	async getAsyncTriggerNodeIdsToRegister(
 		workflowId: WorkflowId,
-		version: WorkflowTriggerVersion,
+		enabledTriggers: INode[],
 		abort: TriggerOperationAbort,
 	): Promise<Set<INode['id']>> {
 		try {
-			return await this.getUnregisteredAsyncTriggerNodeIds(workflowId, version, abort);
+			return await this.getUnregisteredAsyncTriggerNodeIds(workflowId, enabledTriggers, abort);
 		} catch (error) {
 			if (abort.signal.aborted) throw error;
 			this.logger.warn(
 				'Could not read registered async triggers, so every handled trigger registers again',
 				{ workflowId, error: ensureError(error).message },
 			);
-			return new Set(this.getEnabledAsyncTriggerNodeIds(version));
+			return new Set(this.getEnabledAsyncTriggerNodeIds(enabledTriggers));
 		}
 	}
 
-	private getEnabledAsyncTriggerNodeIds(version: WorkflowTriggerVersion): Array<INode['id']> {
-		return this.getEnabledTriggerNodes(version)
+	private getEnabledAsyncTriggerNodeIds(enabledTriggers: INode[]): INode['id'][] {
+		return enabledTriggers
 			.filter((node) => this.isHandledByAsyncRegistrar(node))
 			.map((node) => node.id);
 	}

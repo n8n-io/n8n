@@ -153,6 +153,7 @@ describe('WorkflowPublicationApplier', () => {
 		workflowPublishedVersionRepository.setPublishedVersion.mockResolvedValue(undefined);
 		workflowHistoryRepository.findOneBy.mockResolvedValue(newVersion);
 		workflowTriggerActivator.getEnabledTriggerNodes.mockReturnValue([]);
+		workflowTriggerActivator.isLocalWebhook.mockReturnValue(false);
 		workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds.mockReturnValue(new Set());
 		workflowTriggerActivator.getNodesWithUnregisteredWebhooks.mockResolvedValue(new Set());
 		workflowTriggerActivator.getAsyncTriggerNodeIdsToRegister.mockResolvedValue(new Set());
@@ -914,6 +915,7 @@ describe('WorkflowPublicationApplier', () => {
 		expect(workflowTriggerActivator.getNodesWithUnregisteredWebhooks).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'wf-1' }),
 			newVersion,
+			[trigger],
 		);
 		expect(workflowTriggerActivator.deactivate).not.toHaveBeenCalled();
 		expect(workflowTriggerActivator.activate).toHaveBeenCalledWith(
@@ -924,6 +926,49 @@ describe('WorkflowPublicationApplier', () => {
 			abort,
 			new Set(),
 		);
+	});
+
+	test('requires a webhook replacement to succeed when the only other trigger was removed', async () => {
+		const webhook = triggerNode('hook', { type: 'n8n-nodes-base.webhook' });
+		const previous = { ...oldVersion, nodes: [webhook, triggerNode('schedule')] };
+		workflowPublishedVersionRepository.findOne.mockResolvedValue(makePublishedVersion(previous));
+		workflowHistoryRepository.findOneBy.mockResolvedValue({
+			...newVersion,
+			nodes: [{ ...webhook, parameters: { path: 'taken' } }],
+		});
+		workflowTriggerActivator.getEnabledTriggerNodes.mockImplementation((v) => v?.nodes ?? []);
+		workflowTriggerActivator.isLocalWebhook.mockImplementation((node) => node.id === 'hook');
+		workflowTriggerActivator.replaceLocalWebhooks.mockImplementationOnce(
+			async (_workflow, _version, _replacement, _retried, _signal, publish) => {
+				await publish({ remove: ['hook'], insert: [[mock({ node: 'hook' })]], triggerCount: 1 });
+				return [];
+			},
+		);
+		workflowPublishedVersionRepository.replacePublishedWebhooks.mockRejectedValueOnce(
+			new WebhookPathTakenError('hook'),
+		);
+		workflowTriggerActivator.getUnregisteredNonWebhookTriggerNodeIds
+			.mockReturnValueOnce(new Set())
+			.mockReturnValueOnce(new Set(['schedule']));
+
+		const result = await applier.apply(makeRecord(), abort);
+
+		expect(workflowPublishedVersionRepository.replacePublishedWebhooks).toHaveBeenCalledWith(
+			'wf-1',
+			'v-1',
+			'v-2',
+			expect.objectContaining({ hasOtherTriggers: false }),
+		);
+		expect(result).toMatchObject({
+			type: 'failed',
+			triggerState: {
+				versionId: 'v-1',
+				triggerStatuses: [
+					{ nodeId: 'hook', status: 'activated' },
+					{ nodeId: 'schedule', status: 'failed' },
+				],
+			},
+		});
 	});
 
 	test('merges webhook reconciliation with the version diff', async () => {

@@ -98,7 +98,7 @@ export class WebhookService {
 	/**
 	 * Find a matching webhook with zero dynamic path segments, e.g. `<uuid>` or `user/profile`.
 	 */
-	private async findStaticWebhookInDb(method: Method, path: string) {
+	async findStaticWebhookInDb(method: Method, path: string) {
 		const webhook = await this.webhookRepository.findOneBy({ webhookPath: path, method });
 		return webhook?.isDynamic ? null : webhook;
 	}
@@ -297,7 +297,7 @@ export class WebhookService {
 		return await this.deleteWebhooks(toDelete);
 	}
 
-	private async deleteWebhooks(webhooks: WebhookEntity[]) {
+	async invalidateWebhookCache(webhooks: WebhookEntity[]) {
 		try {
 			await this.cacheService.deleteMany(webhooks.map((w) => w.cacheKey));
 		} catch (error) {
@@ -305,7 +305,10 @@ export class WebhookService {
 				error: ensureError(error).message,
 			});
 		}
+	}
 
+	private async deleteWebhooks(webhooks: WebhookEntity[]) {
+		await this.invalidateWebhookCache(webhooks);
 		return await this.webhookRepository.remove(webhooks);
 	}
 
@@ -557,10 +560,12 @@ export class WebhookService {
 					continue;
 				}
 
-				const potentialConflict = await this.findWebhook(
-					webhook.httpMethod,
-					this.getWebhookPath(webhook),
-				);
+				// An in-flight lookup can cache a previous owner after publication.
+				// Check the committed owner before refusing a new registration.
+				const path = this.getWebhookPath(webhook);
+				const potentialConflict =
+					(await this.findStaticWebhookInDb(webhook.httpMethod, path)) ??
+					(await this.findDynamicWebhook(path, webhook.httpMethod));
 
 				if (potentialConflict && potentialConflict.workflowId !== workflow.id) {
 					conflicts.push({

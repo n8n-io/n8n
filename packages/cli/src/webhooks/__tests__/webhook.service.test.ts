@@ -244,6 +244,40 @@ describe('WebhookService', () => {
 	});
 
 	describe('findWebhookConflicts', () => {
+		test('uses the committed owner when a previous owner is still cached', async () => {
+			const { Webhook } = await import('n8n-nodes-base/nodes/Webhook/Webhook.node');
+			const stale = Object.assign(createWebhook('GET', 'handoff'), { workflowId: 'old' });
+			cacheService.get.mockResolvedValueOnce(stale);
+			webhookRepository.create.mockReturnValueOnce(stale);
+			webhookRepository.findOneBy.mockResolvedValue(null);
+			webhookRepository.findBy.mockResolvedValue([]);
+			nodeTypes.getByNameAndVersion.mockReturnValue(new Webhook() as unknown as INodeType);
+			const workflow = new Workflow({
+				id: 'new',
+				nodes: [
+					{
+						id: 'start',
+						webhookId: 'entry',
+						name: 'Webhook',
+						type: 'n8n-nodes-base.webhook',
+						typeVersion: 2,
+						position: [0, 0],
+						parameters: { path: 'handoff', httpMethod: 'GET' },
+					},
+				],
+				connections: {},
+				active: true,
+				nodeTypes,
+			});
+
+			expect(await webhookService.findWebhookConflicts(workflow, additionalData)).toEqual([]);
+			expect(webhookRepository.findOneBy).toHaveBeenCalledWith({
+				method: 'GET',
+				webhookPath: 'handoff',
+			});
+			expect(await webhookService.findWebhook('GET', 'handoff')).toBe(stale);
+		});
+
 		test('should return conflicting webhooks', async () => {
 			const method = 'GET';
 			const path = 'user/profile';
@@ -946,6 +980,22 @@ describe('WebhookService', () => {
 	});
 
 	describe('findCached()', () => {
+		test('uses the database when a stale route cannot be evicted', async () => {
+			const cached = createWebhook('GET', 'users');
+			cached.node = 'Previous';
+			const current = createWebhook('GET', 'users');
+			current.node = 'Current';
+			webhookRepository.findOneBy.mockResolvedValue(current);
+			cacheService.deleteMany.mockRejectedValueOnce(new Error('Cache unavailable'));
+
+			await webhookService.invalidateWebhookCache([cached]);
+			const result = await webhookService.findStaticWebhookInDb('GET', 'users');
+
+			expect(result?.node).toBe('Current');
+			expect(cacheService.deleteMany).toHaveBeenCalledWith(['webhook:GET-users']);
+			expect(cacheService.get).not.toHaveBeenCalled();
+		});
+
 		test('should not cache dynamic webhooks', async () => {
 			const method = 'GET';
 			const webhookId = uuid();

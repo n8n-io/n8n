@@ -1418,7 +1418,7 @@ export async function executeWebhook(
 			...(additionalData.triggerUserId ? { triggerUserId: additionalData.triggerUserId } : {}),
 			callerAwaitsOutcome: IMMEDIATE_RESPONSE_MODES.has(responseMode) ? 'none' : 'response',
 			// A queue worker can finish before this handler registers the response mode.
-			forceFullExecutionData: useLastNodeForChatHistory,
+			forceFullExecutionData: responseMode === 'lastNode',
 			// v1 reads this from `executionData.startData`, which `prepareExecutionData`
 			// sets, so carrying it here changes nothing for v1. Engine v2 has no way to
 			// stop at a node, and its dispatcher refuses the run on this field.

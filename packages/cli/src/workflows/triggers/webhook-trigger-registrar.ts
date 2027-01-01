@@ -179,6 +179,35 @@ export class WebhookTriggerRegistrar {
 		await this.webhookService.deleteWorkflowWebhooksForNodes(workflowId, nodeNames);
 	}
 
+	async prepareReplacement(
+		workflow: Workflow,
+		additionalData: IWorkflowExecuteAdditionalData,
+		remove: string[],
+		add: INode[],
+	) {
+		const insert = add.map((node) =>
+			this.getNodeWebhookTriggers(workflow, node, additionalData).map((data) =>
+				this.buildNormalizedWebhook(workflow, data),
+			),
+		);
+		const registered = await this.webhookService.getRegisteredWebhooks(workflow.id);
+		const added = insert.flat();
+		const names = new Set(remove);
+		const keys = new Set(added.map((row) => this.buildWebhookKey(row.method, row.webhookPath)));
+		// An interrupted registration can leave a route under a different node name.
+		// Refresh only that method and path. Other routes on that node can still be active.
+		const refresh = registered.filter(
+			(row) => !names.has(row.node) && keys.has(this.buildWebhookKey(row.method, row.webhookPath)),
+		);
+		const affected = registered.filter((row) => names.has(row.node)).concat(refresh, added);
+
+		return {
+			refresh,
+			insert,
+			invalidate: async () => await this.webhookService.invalidateWebhookCache(affected),
+		};
+	}
+
 	/**
 	 * Of the given trigger nodes, returns the ids of those whose desired webhooks
 	 * are not all present in storage. If any one of a node's webhooks is missing,

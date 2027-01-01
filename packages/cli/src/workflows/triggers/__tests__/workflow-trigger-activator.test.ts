@@ -121,6 +121,67 @@ describe('WorkflowTriggerActivator', () => {
 		expect(activator.getEnabledTriggerNodes(null)).toEqual([]);
 	});
 
+	test('applies the defaults of trigger and action nodes before policy checks', () => {
+		const nodeTypes = createNodeTypes();
+		const trigger = nodeTypes.getByNameAndVersion('trigger');
+		const action = nodeTypes.getByNameAndVersion('action');
+		trigger.description.properties = action.description.properties = [
+			{ displayName: 'Mode', name: 'mode', type: 'string', default: 'automatic' },
+		];
+		nodeTypes.getByNameAndVersion.mockImplementation((type) =>
+			type === 'trigger' ? trigger : action,
+		);
+		const activator = buildActivator({ nodeTypes });
+		const start = node('start', 'trigger');
+		const manual = node('manual', 'trigger', { parameters: { mode: 'manual' } });
+		const disabled = node('disabled', 'trigger', { disabled: true });
+		const step = node('step', 'action', { parameters: { extra: 'original' } });
+		const version = { nodes: [start, manual, disabled, step], connections: {} };
+
+		expect(activator.getEnabledTriggerNodes(version)).toEqual([start, manual]);
+		expect(start.parameters).toEqual({ mode: 'automatic' });
+		expect(manual.parameters).toEqual({ mode: 'manual' });
+		expect(disabled.parameters).toEqual({ mode: 'automatic' });
+		expect(step.parameters).toEqual({ mode: 'automatic' });
+	});
+
+	test('keeps the last node of each name in workflow order before filtering triggers', () => {
+		const activator = buildActivator();
+		const enabled = activator.getEnabledTriggerNodes({
+			nodes: [
+				node('first', 'trigger'),
+				node('other', 'poll'),
+				node('regular', 'trigger'),
+				node('off', 'trigger'),
+				node('replacement', 'webhook', { name: 'first' }),
+				node('action', 'action', { name: 'regular' }),
+				node('disabled', 'trigger', { name: 'off', disabled: true }),
+				node('numbered', 'trigger', { name: '2' }),
+			],
+			connections: {},
+		});
+		expect(enabled.map(({ id }) => id)).toEqual(['numbered', 'replacement', 'other']);
+	});
+
+	test('ignores a node whose type does not resolve', () => {
+		const nodeTypes = createNodeTypes();
+		nodeTypes.getByNameAndVersion.mockReset();
+		const activator = buildActivator({ nodeTypes });
+		expect(
+			activator.getEnabledTriggerNodes({ nodes: [node('unknown', 'missing')], connections: {} }),
+		).toEqual([]);
+	});
+
+	test('propagates a node type lookup error even on a disabled node', () => {
+		const activator = buildActivator();
+		expect(() =>
+			activator.getEnabledTriggerNodes({
+				nodes: [node('unknown', 'unrecognized', { disabled: true })],
+				connections: {},
+			}),
+		).toThrow('Unrecognized node type');
+	});
+
 	describe('getUnregisteredNonWebhookTriggerNodeIds', () => {
 		test('returns desired non-webhook triggers not registered in memory', () => {
 			const nonWebhookTriggerRegistrar = mock<NonWebhookTriggerRegistrar>();
@@ -207,6 +268,17 @@ describe('WorkflowTriggerActivator', () => {
 	});
 
 	describe('getNodesWithUnregisteredWebhooks', () => {
+		test('returns no missing webhooks for a version with only a poll trigger', async () => {
+			const webhookTriggerRegistrar = mock<WebhookTriggerRegistrar>();
+			const activator = buildActivator({ webhookTriggerRegistrar });
+			const result = await activator.getNodesWithUnregisteredWebhooks(
+				mock<WorkflowEntity>({ id: 'wf-1' }),
+				{ nodes: [node('p', 'poll'), node('w', 'webhook', { disabled: true })], connections: {} },
+			);
+			expect(result).toEqual(new Set());
+			expect(webhookTriggerRegistrar.getNodesWithUnregisteredWebhooks).not.toHaveBeenCalled();
+		});
+
 		test("delegates to the registrar with the version's enabled trigger node ids", async () => {
 			const additionalData = mock<IWorkflowExecuteAdditionalData>();
 			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(additionalData);
@@ -2079,7 +2151,7 @@ describe('WorkflowTriggerActivator', () => {
 
 			const result = await activator.getUnregisteredAsyncTriggerNodeIds(
 				'wf-1',
-				{
+				activator.getEnabledTriggerNodes({
 					nodes: [
 						node('registered', 'leased'),
 						node('missing', 'leased'),
@@ -2087,7 +2159,7 @@ describe('WorkflowTriggerActivator', () => {
 						node('t', 'trigger'),
 					],
 					connections: {},
-				},
+				}),
 				abort,
 			);
 
@@ -2103,11 +2175,10 @@ describe('WorkflowTriggerActivator', () => {
 			const controller = new AbortController();
 			const onDetached = vi.fn();
 
-			const check = activator.getUnregisteredAsyncTriggerNodeIds(
-				'wf-1',
-				{ nodes: [node('a', 'leased')], connections: {} },
-				{ signal: controller.signal, onDetached },
-			);
+			const check = activator.getUnregisteredAsyncTriggerNodeIds('wf-1', [node('a', 'leased')], {
+				signal: controller.signal,
+				onDetached,
+			});
 			await flushPromises();
 			controller.abort(new Error('deadline'));
 
