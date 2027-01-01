@@ -16,9 +16,23 @@ npm install -g @n8n/cli
 
 ## Configuration
 
-The CLI needs your n8n instance URL and an API key.
+### Browser sign-in (recommended)
 
-### Config file (recommended)
+```bash
+n8n-cli login
+n8n-cli login --url=https://my-n8n.app.n8n.cloud   # does not ask for the URL
+n8n-cli login --no-browser                         # when the browser is on another machine
+```
+
+The CLI asks if you want to use the browser or an API key. Press Enter to select the
+browser. You approve access in n8n and select what the CLI can do. The CLI renews the
+session automatically. `n8n-cli logout` ends it. If the instance does not support
+browser sign-in, the CLI asks for an API key.
+
+### API key
+
+Use an API key for CI and scripts. `n8n-cli login --api-key` asks for the URL and
+the key, or you can set them directly:
 
 ```bash
 n8n-cli config set-url https://my-n8n.app.n8n.cloud
@@ -27,6 +41,7 @@ n8n-cli config show
 ```
 
 Configuration is saved to `~/.n8n-cli/config.json` with restricted file permissions (`0600`).
+It holds a browser sign-in or an API key, not both.
 
 ### Environment variables
 
@@ -47,6 +62,8 @@ n8n-cli --url=https://my-n8n.app.n8n.cloud --api-key=n8n_api_xxxxx workflow list
 2. Environment variables (`N8N_URL`, `N8N_API_KEY`, `N8N_PUBLIC_API_ENDPOINT`)
 3. Config file (`~/.n8n-cli/config.json`)
 
+A browser sign-in works only for the instance that you signed in to.
+
 ### Custom public API endpoint
 
 The CLI sends requests to `<url>/api/v1` by default. If the instance sets
@@ -58,8 +75,9 @@ export N8N_PUBLIC_API_ENDPOINT=custom-api    # environment variable
 n8n-cli workflow list --api-endpoint=custom-api   # flag
 ```
 
-`n8n-cli login` saves the API endpoint with the URL and API key. It asks for the
-endpoint only when you do not give `--api-endpoint` or `N8N_PUBLIC_API_ENDPOINT`.
+`n8n-cli login` saves the API endpoint with the URL. For a browser sign-in, give a
+custom endpoint with `--api-endpoint` or `N8N_PUBLIC_API_ENDPOINT`. With `--api-key`,
+the CLI asks for the endpoint when you do not give it.
 
 If the URL already ends in the API path, the CLI uses it as is. For example,
 `--url=https://n8n.example.com/custom-api/v1 --api-endpoint=custom-api` sends

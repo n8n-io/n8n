@@ -14,7 +14,16 @@ export default class ConfigShow extends Command {
 		const apiKey = config.apiKey ? '****' + config.apiKey.slice(-4) : '(not set)';
 		const apiEndpoint = config.apiEndpoint ?? 'api (default)';
 		this.log(`URL:          ${url}`);
-		this.log(`API Key:      ${apiKey}`);
+		if (config.oauth) {
+			const { email, expiresAt } = config.oauth;
+			this.log(`Auth:         Browser sign-in${email ? ` (${email})` : ''}`);
+			const minutes = Math.floor((expiresAt - Date.now()) / 60_000);
+			this.log(
+				`Access token: ${minutes > 0 ? `expires in ${minutes}m` : 'expired'}, renewed automatically`,
+			);
+		} else {
+			this.log(`API Key:      ${apiKey}`);
+		}
 		this.log(`API Endpoint: ${apiEndpoint}`);
 	}
 }

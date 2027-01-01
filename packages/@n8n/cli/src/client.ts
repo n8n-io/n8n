@@ -19,35 +19,28 @@ import type {
 import type { CreateProjectPublicDto } from '@n8n/api-types/dist/dto/project/project-public.dto';
 import { N8N_CLIENT_HEADER, N8N_CLIENT_N8N_CLI } from '@n8n/constants';
 
+import { ApiError } from './api-error';
+import { resolveApiUrl } from './api-url';
+import type { AccessTokenProvider } from './oauth/session';
+
+export { ApiError } from './api-error';
+export { DEFAULT_API_ENDPOINT, normalizeApiEndpoint } from './api-url';
+
 export interface PaginatedResponse<T> {
 	data: T[];
 	nextCursor?: string;
 }
 
-export interface ClientOptions {
+export type ClientCredential =
+	| { apiKey: string; accessTokens?: undefined }
+	| { apiKey?: undefined; accessTokens: AccessTokenProvider };
+
+export type ClientOptions = ClientCredential & {
 	baseUrl: string;
-	apiKey: string;
 	/** Path of the public API on the instance (N8N_PUBLIC_API_ENDPOINT). Defaults to `api`. */
 	apiEndpoint?: string;
 	debug?: (message: string) => void;
-}
-
-export const DEFAULT_API_ENDPOINT = 'api';
-const API_VERSION = 'v1';
-
-/** Strip leading and trailing whitespace and slashes, falling back to the default endpoint. */
-export function normalizeApiEndpoint(apiEndpoint?: string): string {
-	return apiEndpoint?.trim().replace(/^\/+|\/+$/g, '') || DEFAULT_API_ENDPOINT;
-}
-
-/** The path of a URL, or the whole string if it is not a valid URL. */
-function urlPath(url: string): string {
-	try {
-		return new URL(url).pathname;
-	} catch {
-		return url;
-	}
-}
+};
 
 export type ImportPackageFields = Pick<ImportPackageRequestDto, 'conflictPolicy'> &
 	Partial<Omit<ImportPackageRequestDto, 'package' | 'conflictPolicy' | 'bindings'>> & {
@@ -263,18 +256,6 @@ export type PromotionProviderCreatedResult = {
 	publicKey: string | null;
 };
 
-export class ApiError extends Error {
-	constructor(
-		readonly statusCode: number,
-		message: string,
-		readonly hint?: string,
-		readonly details?: unknown,
-	) {
-		super(message);
-		this.name = 'ApiError';
-	}
-}
-
 /** Older servers answer 204 without a body. */
 type PromotionWarningsResult = { warnings?: Array<{ message: string }> };
 
@@ -285,27 +266,17 @@ export class N8nClient {
 
 	private readonly headers: Headers;
 
+	private readonly accessTokens?: AccessTokenProvider;
+
 	private readonly debug?: (message: string) => void;
 
 	constructor(options: ClientOptions) {
-		const url = options.baseUrl.replace(/\/+$/, '');
-		const endpoint = normalizeApiEndpoint(options.apiEndpoint);
-		const suffix = `/${endpoint}/${API_VERSION}`;
-		// A full API URL is used as is. The default `/api/v1` path is always accepted,
-		// so a saved custom endpoint does not break a full URL for another instance.
-		const path = urlPath(url);
-		const fullApiUrlSuffix = [suffix, `/${DEFAULT_API_ENDPOINT}/${API_VERSION}`].find(
-			(candidate) => path.endsWith(candidate) && url.endsWith(candidate),
-		);
-		if (fullApiUrlSuffix) {
-			this.instanceUrl = url.slice(0, -fullApiUrlSuffix.length);
-			this.baseUrl = url;
-		} else {
-			this.instanceUrl = url;
-			this.baseUrl = `${url}${suffix}`;
-		}
+		const { instanceUrl, apiUrl } = resolveApiUrl(options.baseUrl, options.apiEndpoint);
+		this.instanceUrl = instanceUrl;
+		this.baseUrl = apiUrl;
+		this.accessTokens = options.accessTokens;
 		this.headers = new Headers({
-			'X-N8N-API-KEY': options.apiKey,
+			...(options.apiKey !== undefined && { 'X-N8N-API-KEY': options.apiKey }),
 			'Content-Type': 'application/json',
 			Accept: 'application/json',
 			'User-Agent': 'n8n-cli',
@@ -346,10 +317,20 @@ export class N8nClient {
 			body = JSON.stringify(options.body);
 		}
 
+		const accessToken = await this.accessTokens?.getAccessToken();
+		if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
+
 		let response: Response;
 		try {
 			response = await fetch(url.toString(), { method, headers, body });
+			if (response.status === 401 && this.accessTokens && accessToken) {
+				this.debug?.('← 401, refreshing the session');
+				const newToken = await this.accessTokens.replaceAccessToken(accessToken);
+				headers.set('Authorization', `Bearer ${newToken}`);
+				response = await fetch(url.toString(), { method, headers, body });
+			}
 		} catch (error) {
+			if (error instanceof ApiError) throw error;
 			const msg = error instanceof Error ? error.message : String(error);
 			this.debug?.(`✗ Connection failed (${Date.now() - start}ms): ${msg}`);
 			throw new ApiError(
@@ -369,7 +350,9 @@ export class N8nClient {
 					: `Request failed (${response.status})`;
 			const hint =
 				response.status === 401
-					? "Check your API key. Run 'n8n-cli config set-api-key <key>' or set N8N_API_KEY."
+					? this.accessTokens
+						? "Run 'n8n-cli login' to sign in again."
+						: "Check your API key. Run 'n8n-cli config set-api-key <key>' or set N8N_API_KEY."
 					: response.status === 404
 						? 'Resource not found. Verify the ID is correct.'
 						: undefined;
@@ -434,6 +417,13 @@ export class N8nClient {
 		} while (cursor && (limit === undefined || results.length < limit));
 
 		return limit !== undefined ? results.slice(0, limit) : results;
+	}
+
+	// ─── Discover ──────────────────────────────────────────────────
+
+	/** Needs no scope, so it checks a credential of any user. */
+	async discover() {
+		return await this.get<Record<string, unknown>>('/discover');
 	}
 
 	// ─── Promotion providers ───────────────────────────────────────
