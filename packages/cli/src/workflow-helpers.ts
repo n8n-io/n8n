@@ -1,5 +1,5 @@
 import { MAX_PINNED_DATA_SIZE, MAX_WORKFLOW_SIZE, MAX_EXPECTED_REQUEST_SIZE } from '@n8n/api-types';
-import { CredentialsRepository } from '@n8n/db';
+import { chunkIds, CredentialsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	collectSubWorkflowOutput,
@@ -33,7 +33,7 @@ import {
 } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
-import { BadRequestError, UnexpectedError } from '@n8n/errors';
+import { BadRequestError, ConflictError, UnexpectedError } from '@n8n/errors';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
@@ -268,6 +268,68 @@ export type ReplaceInvalidCredentialsCache = Map<string, INodeCredentialsDetails
 
 function credentialCacheKey(parts: readonly string[]): string {
 	return JSON.stringify(parts) ?? '';
+}
+
+/** Load the names of resolved package credentials without reading their data. */
+export async function cacheCredentialNames(ids: string[], cache: ReplaceInvalidCredentialsCache) {
+	if (ids.length < 2) return;
+	for (const batch of chunkIds(ids)) {
+		const credentials = await Container.get(CredentialsRepository).findNamesAndTypesByIds(batch);
+		for (const { id, type, name } of credentials) {
+			cache.set(credentialCacheKey(['id', type, id]), { id, name });
+		}
+	}
+}
+
+/** Resolve the credential names used in one group of package writes. */
+export async function cacheImportCredentialNames(
+	workflows: IWorkflowBase[],
+	allowed?: ReadonlySet<string>,
+) {
+	const cache: ReplaceInvalidCredentialsCache = new Map();
+	const ids = new Set<string>();
+	for (const workflow of workflows) {
+		for (const node of workflow.nodes ?? []) {
+			if (node.disabled || !node.credentials) continue;
+			for (const ref of Object.values(node.credentials)) {
+				if (ref?.id && !ref.__aiGatewayManaged && (!allowed || allowed.has(ref.id)))
+					ids.add(ref.id);
+			}
+		}
+	}
+	await cacheCredentialNames([...ids], cache);
+	return cache;
+}
+
+/** Do not save an outdated credential reference after policy review. */
+export async function assertImportCredentialNamesCurrent(
+	workflows: IWorkflowBase[],
+	cache: ReplaceInvalidCredentialsCache,
+) {
+	if (!cache.size) return;
+	const expected = new Map<string, { type: string; name: string }>();
+	for (const { nodes } of workflows) {
+		for (const node of nodes) {
+			if (node.disabled || !node.credentials) continue;
+			for (const [type, ref] of Object.entries(node.credentials)) {
+				if (!ref?.id || ref.__aiGatewayManaged || expected.has(ref.id)) continue;
+				const resolved = cache.get(credentialCacheKey(['id', type, ref.id]));
+				if (resolved) expected.set(ref.id, { type, name: resolved.name });
+			}
+		}
+	}
+	for (const ids of chunkIds([...expected.keys()])) {
+		const current = await Container.get(CredentialsRepository).findNamesAndTypesByIds(ids);
+		if (
+			current.length !== ids.length ||
+			current.some(({ id, type, name }) => {
+				const original = expected.get(id);
+				return original?.type !== type || original.name !== name;
+			})
+		) {
+			throw new ConflictError('A credential changed during import. Try the import again.');
+		}
+	}
 }
 
 // Checking if credentials of old format are in use and run a DB check if they might exist uniquely

@@ -3,13 +3,11 @@ import { WorkflowEntity } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
-import { PROJECT_ROOT } from 'n8n-workflow';
+import { isNodeWithWorkflowSelector, PROJECT_ROOT, type INode } from 'n8n-workflow';
+import assert from 'node:assert';
 
 import { ProjectService } from '@/services/project.service.ee';
-import {
-	WorkflowCreationService,
-	type WorkflowCreateBatchContext,
-} from '@/workflows/workflow-creation.service';
+import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -24,7 +22,6 @@ import {
 } from './workflow-import-match.service';
 import type {
 	PersistedWorkflowOutcome,
-	PersistedWorkflowPlanItem,
 	PreparedWorkflow,
 	WorkflowArchiveForbidden,
 	WorkflowConflict,
@@ -47,6 +44,12 @@ import type {
 import { visitWorkflowCredentials } from '../credential/workflow-credential-references';
 import { decideImportConflictAction, type ImportDecision } from '../import-conflict-policy';
 import { decideImportId } from '../import-id-policy';
+
+// Limit the number of workflow and history rows in each transaction.
+const BATCH_SIZE = 200;
+// Limit the number of index entries and the volume of JSON in each transaction.
+const BATCH_NODES = 25_000;
+const BATCH_BYTES = 16 * 1024 * 1024;
 
 export interface WorkflowImportResult {
 	outcomes: PersistedWorkflowOutcome[];
@@ -321,62 +324,57 @@ export class WorkflowImporter {
 					);
 
 		const outcomes: PersistedWorkflowOutcome[] = [];
-		for (const item of plan.items) {
-			outcomes.push(await this.applyItem(context, item, resolvedBindings, batchContext));
+		// Keep plan order. A move, an archive transition or an unresolved reference needs
+		// the result of earlier writes before it can proceed.
+		for (const batch of workflowBatches(plan.items)) {
+			if (batch.action === 'create') {
+				assert(batchContext);
+				const workflows = await this.workflowCreationService.createWorkflowsFromImport(
+					context.user,
+					batch.items.map((item) => ({
+						workflow: prepareEntityForPersist(item.entity, resolvedBindings, context, item),
+						parentFolderId: item.parentFolderId ?? context.folderId ?? undefined,
+						sourceWorkflowId: item.sourceWorkflowId,
+						tagIds: retainedTagIds(item, context),
+					})),
+					batchContext,
+					context.publicApi,
+					context.ctx,
+				);
+				for (const [i, item] of batch.items.entries())
+					outcomes.push({
+						status: 'created',
+						projectId: context.projectId,
+						workflow: workflows[i],
+						sourceWorkflowId: item.sourceWorkflowId,
+						item,
+					});
+			} else {
+				const { item } = batch;
+				const { sourceWorkflowId } = item;
+				if (item.action === 'skip')
+					outcomes.push({ status: 'skipped', workflow: item.existing, sourceWorkflowId });
+				else {
+					const workflow = await this.updateWorkflow(context, item, resolvedBindings);
+					outcomes.push({
+						status: 'updated',
+						projectId: context.projectId,
+						workflow,
+						sourceWorkflowId,
+						item,
+					});
+				}
+			}
 		}
-
 		return { outcomes, bindings: resolvedBindings };
 	}
 
-	private async applyItem(
+	private async updateWorkflow(
 		context: WorkflowImportContext,
-		item: WorkflowPlanItem,
+		item: UpdatePlanItem,
 		bindings: PackageImportBindings,
-		batchContext: WorkflowCreateBatchContext | undefined,
-	): Promise<PersistedWorkflowOutcome> {
-		if (item.action === 'skip') {
-			return {
-				status: 'skipped',
-				workflow: item.existing,
-				sourceWorkflowId: item.sourceWorkflowId,
-			};
-		}
-
-		return {
-			status: item.action === 'create' ? 'created' : 'updated',
-			workflow: await this.persistWorkflow(context, item, bindings, batchContext),
-			sourceWorkflowId: item.sourceWorkflowId,
-			item,
-		};
-	}
-
-	private async persistWorkflow(
-		context: WorkflowImportContext,
-		item: PersistedWorkflowPlanItem,
-		bindings: PackageImportBindings,
-		batchContext: WorkflowCreateBatchContext | undefined,
 	): Promise<WorkflowEntity> {
-		const tagIds =
-			item.tagIds && [...new Set(item.tagIds)].filter((id) => !context.droppedTagIds.has(id));
-
-		if (item.action === 'create') {
-			const entity = prepareEntityForPersist(item.entity, bindings, context, item.decidedId);
-			return await this.workflowCreationService.createWorkflow(
-				context.user,
-				entity,
-				{
-					projectId: context.projectId,
-					parentFolderId: item.parentFolderId ?? context.folderId ?? undefined,
-					publicApi: context.publicApi,
-					source: 'import',
-					sourceWorkflowId: item.sourceWorkflowId,
-					...(batchContext ? { batchContext } : {}),
-					...(tagIds !== undefined ? { tagIds } : {}),
-				},
-				context.ctx,
-			);
-		}
-
+		const tagIds = retainedTagIds(item, context);
 		const entity = prepareEntityForPersist(item.entity, bindings, context);
 		const allowMissingCredentialIds = unresolvedCredentialIds(context);
 
@@ -441,6 +439,40 @@ export class WorkflowImporter {
 }
 
 type UpdatePlanItem = Extract<WorkflowPlanItem, { action: 'update' }>;
+type CreatePlanItem = Extract<WorkflowPlanItem, { action: 'create' }>;
+type WorkflowBatch =
+	| { action: 'create'; items: CreatePlanItem[] }
+	| { action: 'single'; item: Exclude<WorkflowPlanItem, CreatePlanItem> };
+
+function* workflowBatches(items: WorkflowPlanItem[]): Generator<WorkflowBatch> {
+	let pending: CreatePlanItem[] = [];
+	let nodes = 0;
+	let bytes = 0;
+	for (const item of items) {
+		const size = item.sourceBytes ?? 0;
+		if (
+			pending.length &&
+			(item.action !== 'create' ||
+				pending.length === BATCH_SIZE ||
+				nodes + item.entity.nodes.length > BATCH_NODES ||
+				bytes + size > BATCH_BYTES)
+		) {
+			yield { action: 'create', items: pending };
+			pending = [];
+			nodes = 0;
+			bytes = 0;
+		}
+		if (item.action !== 'create') {
+			yield { action: 'single', item };
+			continue;
+		}
+		pending.push(item);
+		nodes += item.entity.nodes.length;
+		bytes += size;
+	}
+	if (pending.length) yield { action: 'create', items: pending };
+}
+
 type ArchiveTransitionPlanItem = UpdatePlanItem & {
 	archiveTransition: WorkflowArchiveTransition;
 };
@@ -457,21 +489,37 @@ export function collectPlannedWorkflowBindings(items: WorkflowPlanItem[]): Impor
 	return new Map(items.map((item) => [item.sourceWorkflowId, planItemTargetId(item)]));
 }
 
-/** Clones package content for persistence without mutating the import plan. */
+/** Only workflow selectors can have parameters that the importer must rewrite. */
+function copyNodeForWrite(node: INode): INode {
+	const copy = { ...node };
+	if (isNodeWithWorkflowSelector(node)) copy.parameters = structuredClone(node.parameters);
+	if (node.credentials) {
+		copy.credentials = Object.fromEntries(
+			Object.entries(node.credentials).map(([type, details]) => [type, { ...details }]),
+		);
+	}
+	return copy;
+}
+
+/** Isolate edits to the package bindings. Individual updates can also run external hooks. */
 function prepareEntityForPersist(
 	source: WorkflowEntity,
 	bindings: PackageImportBindings,
 	{ unresolvedCredentials }: Pick<WorkflowImportContext, 'unresolvedCredentials'>,
-	decidedId?: string,
+	batch?: { action: 'create'; decidedId: string } | { action: 'update' },
 ): WorkflowEntity {
 	const entity = Object.assign(new WorkflowEntity(), source, {
-		nodes: structuredClone(source.nodes),
+		nodes: batch ? source.nodes.map(copyNodeForWrite) : structuredClone(source.nodes),
 		...(source.settings ? { settings: structuredClone(source.settings) } : {}),
-		...(decidedId !== undefined ? { id: decidedId } : {}),
+		...(batch?.action === 'create' ? { id: batch.decidedId } : {}),
 	});
 	applyCredentialBindingsInPlace(entity, bindings.credentials, unresolvedCredentials);
 	for (const reference of workflowReferences) reference.apply(entity, bindings);
 	return entity;
+}
+
+function retainedTagIds(item: PreparedWorkflow, context: WorkflowImportContext) {
+	return item.tagIds && [...new Set(item.tagIds)].filter((id) => !context.droppedTagIds.has(id));
 }
 
 function unresolvedCredentialIds({

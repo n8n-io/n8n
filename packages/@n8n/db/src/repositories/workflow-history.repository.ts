@@ -29,6 +29,46 @@ export class WorkflowHistoryRepository extends BaseRepository<WorkflowHistory> {
 		super(WorkflowHistory, dataSource.manager, transactionRunner);
 	}
 
+	/** Copy each graph from the workflow saved in this transaction. Only version settings go into history. */
+	async insertImportedVersions(
+		versions: Array<
+			Pick<
+				WorkflowHistory,
+				'workflowId' | 'versionId' | 'authors' | 'autosaved' | 'isDisposable'
+			> & {
+				settings: StoredVersionedSettings;
+			}
+		>,
+		ctx: OperationContext,
+	) {
+		const manager = this.managerFor(ctx);
+		const { driver } = manager.connection;
+		const workflows = driver.escape(manager.connection.getMetadata(WorkflowEntity).tableName);
+		const history = driver.escape(this.metadata.tableName);
+		const records =
+			driver.options.type === 'postgres'
+				? `SELECT * FROM json_to_recordset($1::json) AS r(
+					"workflowId" text, "versionId" text, authors text, autosaved boolean, "isDisposable" boolean, settings json)`
+				: `SELECT json_extract(value, '$.workflowId') AS "workflowId",
+					json_extract(value, '$.versionId') AS "versionId",
+					json_extract(value, '$.authors') AS authors,
+					json_extract(value, '$.autosaved') AS autosaved,
+					json_extract(value, '$.isDisposable') AS "isDisposable",
+					json_extract(value, '$.settings') AS settings
+					FROM json_each(?)`;
+		// If a workflow or its version is missing, the required graph columns fail the insert.
+		await manager.query(
+			`INSERT INTO ${history} (
+				"workflowId", "versionId", authors, autosaved, "isDisposable", settings, nodes, connections, "nodeGroups"
+			)
+			SELECT v."workflowId", v."versionId", v.authors, v.autosaved, v."isDisposable", v.settings,
+				w.nodes, w.connections, w."nodeGroups"
+			FROM (${records}) v
+			LEFT JOIN ${workflows} w ON w.id = v."workflowId" AND w."versionId" = v."versionId"`,
+			[JSON.stringify(versions)],
+		);
+	}
+
 	async insertVersion(
 		version: Pick<
 			WorkflowHistory,

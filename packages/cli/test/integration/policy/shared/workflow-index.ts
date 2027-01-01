@@ -1,4 +1,5 @@
 import {
+	TransactionRunner,
 	WorkflowDependencies,
 	WorkflowDependencyRepository,
 	type WorkflowDependency,
@@ -6,7 +7,7 @@ import {
 import { Container } from '@n8n/di';
 import type { INode, IWorkflowBase } from 'n8n-workflow';
 
-import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+import { WorkflowIndexService } from '@/modules/workflow-index';
 import { stripToolSuffix } from '@/utils';
 
 /**
@@ -24,6 +25,29 @@ export async function indexDraft<T extends IWorkflowBase & { versionCounter: num
 	const nextVersion = { ...workflow, nodes, versionCounter: workflow.versionCounter + 1 };
 	await Container.get(WorkflowIndexService).updateIndexForDraft(nextVersion);
 	return nextVersion;
+}
+
+/** Insert the draft index as part of a batch of new workflows. */
+export async function indexNewDraft(
+	workflow: IWorkflowBase,
+	dependencyType: 'nodeType' | 'credentialId',
+	keys: string[],
+) {
+	const nodes = keys.map<INode>((key, index) => ({
+		id: `node-${index}`,
+		name: `Node ${index}`,
+		type: dependencyType === 'nodeType' ? key : 'n8n-nodes-base.httpRequest',
+		typeVersion: 1,
+		position: [0, 0],
+		parameters: {},
+		credentials: dependencyType === 'credentialId' ? { auth: { id: key, name: key } } : undefined,
+	}));
+	const indexed = await Container.get(TransactionRunner).run(
+		{},
+		async (ctx) =>
+			await Container.get(WorkflowIndexService).indexNewWorkflows([{ ...workflow, nodes }], ctx),
+	);
+	expect(indexed).toBe(true);
 }
 
 /**

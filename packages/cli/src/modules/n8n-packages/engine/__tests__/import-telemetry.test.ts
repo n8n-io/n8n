@@ -28,7 +28,7 @@ const outcome = (
 	const workflow = mock<WorkflowEntity>({ id });
 	return status === 'skipped'
 		? { status, sourceWorkflowId, workflow }
-		: { status, sourceWorkflowId, workflow, item: mock() };
+		: { status, sourceWorkflowId, workflow, projectId: 'project-1', item: mock() };
 };
 
 const requirement = (id: string): PackageCredentialRequirement => ({

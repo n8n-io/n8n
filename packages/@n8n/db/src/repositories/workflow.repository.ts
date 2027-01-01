@@ -1,7 +1,12 @@
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { randomUUID } from 'node:crypto';
 import { GlobalConfig } from '@n8n/config';
-import { assertClearedFor, workflowContentSubject, workflowSubject } from '@n8n/decorators';
+import {
+	assertClearedFor,
+	type PolicyCleared,
+	workflowContentSubject,
+	workflowSubject,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
 import { Brackets, DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
@@ -539,6 +544,51 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	async createContent(workflow: WorkflowEntity, ctx: OperationContext): Promise<WorkflowEntity> {
 		assertClearedFor(ctx.policyCleared, 'workflowSave', workflowContentSubject(workflow));
 		return await runWorkflowContentWrite(async () => await this.managerFor(ctx).save(workflow));
+	}
+
+	/** Insert new workflows with preset IDs. Check each clearance before the first write. */
+	async createManyWithOwner(
+		entries: Array<{ workflow: WorkflowEntity; cleared: PolicyCleared<'workflowSave'> }>,
+		projectId: string,
+		ctx: OperationContext,
+	) {
+		const workflows = entries.map(({ workflow, cleared }) => {
+			assertClearedFor(cleared, 'workflowSave', workflowContentSubject(workflow));
+			if (!workflow.id) throw new UnexpectedError('A batch insert requires workflow IDs');
+			return workflow;
+		});
+		await this.runInTransaction(ctx, async (em) => {
+			// The caller reads the batch after the insert. Skip the per-row reads for defaults.
+			await runWorkflowContentWrite(
+				async () =>
+					await em
+						.createQueryBuilder()
+						.insert()
+						.into(WorkflowEntity)
+						.values(workflows)
+						.updateEntity(false)
+						.execute(),
+				workflows,
+			);
+			await em
+				.createQueryBuilder()
+				.insert()
+				.into(SharedWorkflow)
+				.values(
+					workflows.map(({ id }) => ({
+						workflowId: id,
+						projectId,
+						role: 'workflow:owner' as const,
+					})),
+				)
+				.updateEntity(false)
+				.execute();
+			// Insert does not write many-to-many relations. One workflow can have many tags.
+			const links = workflows.flatMap(({ id, tags }) =>
+				(tags ?? []).map((tag) => ({ workflowId: id, tagId: tag.id })),
+			);
+			for (const batch of chunkIds(links)) await em.insert(WorkflowTagMapping, batch);
+		});
 	}
 
 	/**
@@ -1296,6 +1346,11 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				.addOrderBy('name_lower', sortByDirection);
 		} else {
 			query.addOrderBy(`${resultTableEscaped}.${sortByColumnEscaped}`, sortByDirection);
+		}
+
+		// An import batch can share one timestamp. Keep ties in the same order on every page.
+		if (sortByColumn !== 'id') {
+			query.addOrderBy(`${resultTableEscaped}.${baseQuery.escape('id')}`, 'ASC');
 		}
 	}
 
@@ -2286,7 +2341,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 
 	private applySorting(qb: SelectQueryBuilder<WorkflowEntity>, sortBy?: string): void {
 		if (!sortBy) {
-			qb.orderBy('workflow.updatedAt', 'ASC');
+			qb.orderBy('workflow.updatedAt', 'ASC').addOrderBy('workflow.id', 'ASC');
 			return;
 		}
 

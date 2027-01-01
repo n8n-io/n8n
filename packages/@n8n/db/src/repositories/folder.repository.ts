@@ -123,14 +123,28 @@ export class FolderRepository extends Repository<Folder> {
 		return ids;
 	}
 
-	async findManyByIds(folderIds: string[]): Promise<Folder[]> {
+	/** On Postgres, a write transaction skips locked folders. Check that all requested IDs are present. */
+	async findManyByIds(folderIds: string[], ctx: OperationContext = {}): Promise<Folder[]> {
 		const folders = new Map<string, Folder>();
+		const manager = this.table.managerFor(ctx);
+		const lockFolders =
+			ctx.trx && !ctx.trx.isReadOnly() && manager.connection.options.type === 'postgres';
 
 		for (const chunk of chunkIds(folderIds)) {
-			const found = await this.find({
-				where: { id: In(chunk) },
-				relations: { homeProject: true },
-			});
+			// Keep the project of each destination folder stable until the write commits.
+			// A folder transfer can lock the same folders in a different order.
+			const found = lockFolders
+				? await manager
+						.createQueryBuilder(Folder, 'folder')
+						.leftJoinAndSelect('folder.homeProject', 'homeProject')
+						.whereInIds(chunk)
+						.setLock('pessimistic_read', undefined, ['folder'])
+						.setOnLocked('skip_locked')
+						.getMany()
+				: await manager.find(Folder, {
+						where: { id: In(chunk) },
+						relations: { homeProject: true },
+					});
 			for (const folder of found) folders.set(folder.id, folder);
 		}
 

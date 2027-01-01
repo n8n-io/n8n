@@ -276,6 +276,7 @@ describe('WorkflowPublisher', () => {
 	describe('applyToPackage', () => {
 		const persisted = (sourceWorkflowId: string): PersistedWorkflowOutcome => ({
 			status: 'created',
+			projectId: 'project-1',
 			sourceWorkflowId,
 			workflow: mock<WorkflowEntity>({
 				id: `local-${sourceWorkflowId}`,

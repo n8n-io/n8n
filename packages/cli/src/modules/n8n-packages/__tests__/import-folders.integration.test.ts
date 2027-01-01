@@ -3,6 +3,7 @@ import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils'
 import type { Project, User } from '@n8n/db';
 import { FolderRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
 import { ConflictError, ForbiddenError, UnprocessableRequestError } from '@n8n/errors';
 import { createFolder } from '@test-integration/db/folders';
@@ -46,6 +47,15 @@ async function importFolders(params: FolderImportParams) {
 }
 
 const licenseMocker = new LicenseMocker();
+
+async function buildWorkflowPackage(count = 2) {
+	return await buildEntityPackageBuffer({
+		workflows: ['first', 'second'].slice(0, count).map((id) => ({
+			target: `workflows/${id}`,
+			workflow: serializedWorkflow({ id, name: id }),
+		})),
+	});
+}
 
 async function findFolder(id: string) {
 	return await Container.get(FolderRepository).findOne({
@@ -414,6 +424,37 @@ describe('folder shell import', () => {
 		// Assert the persisted row, not just the summary.
 		expect((await findWorkflow(summary!.localId))?.parentFolder?.id).toBe('F1');
 	});
+
+	it.runIf(process.env.DB_TYPE === 'postgresdb').each([1, 2])(
+		'stops the import of %i workflows while another transaction moves the destination folder',
+		async (count) => {
+			const folder = await createFolder(project, { name: 'Destination' });
+			const other = await createTeamProject('Other', owner);
+			const folders = Container.get(FolderRepository);
+			const packageBuffer = await buildWorkflowPackage(count);
+
+			// Use a separate connection for the move. CI gives the importer one connection.
+			const mover = await new DataSource(Container.get(DataSource).options).initialize();
+			try {
+				await mover.transaction(async (trx) => {
+					await folders.transferAllFoldersToProject(project.id, other.id, trx);
+					await expect(
+						importFolders({
+							user: owner,
+							projectId: project.id,
+							folderId: folder.id,
+							packageBuffer,
+						}),
+					).rejects.toThrow(ConflictError);
+				});
+			} finally {
+				await mover.destroy();
+			}
+
+			expect((await findFolder(folder.id))?.homeProject.id).toBe(other.id);
+			expect(await Container.get(WorkflowRepository).count()).toBe(0);
+		},
+	);
 
 	it('places each workflow under the folder it belongs to across a nested hierarchy', async () => {
 		const packageBuffer = await buildEntityPackageBuffer({

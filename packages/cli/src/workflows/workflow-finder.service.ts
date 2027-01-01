@@ -115,22 +115,19 @@ export class WorkflowFinderService {
 		};
 	}
 
+	/** Read a batch of new workflows through their owner shares in the create transaction. */
+	async findNewWorkflowMetadataForUser(user: User, workflowIds: string[], ctx: OperationContext) {
+		const where = await this.buildSingleWorkflowReadWhere(user, ['workflow:read'], ctx);
+		return await this.sharedWorkflowRepository.findNewWorkflowMetadata(workflowIds, where, ctx);
+	}
+
 	private async buildSingleWorkflowReadWhere(
 		user: User,
 		scopes: Scope[],
 		context?: EntityManager | OperationContext,
 	): Promise<FindOptionsWhere<SharedWorkflow>> {
 		if (hasGlobalScope(user, scopes, { mode: 'allOf' })) return {};
-		const loadRoles = context ? async () => await this.roleRepository.findAll(context) : undefined;
-		const rolesWithScope = async (namespace: 'project' | 'workflow') =>
-			loadRoles
-				? await this.roleService.rolesWithScope(namespace, scopes, loadRoles)
-				: await this.roleService.rolesWithScope(namespace, scopes);
-
-		const [projectRoles, workflowRoles] = await Promise.all([
-			rolesWithScope('project'),
-			rolesWithScope('workflow'),
-		]);
+		const { projectRoles, workflowRoles } = await this.rolesForScopes(scopes, context);
 
 		return {
 			role: In(workflowRoles),
@@ -219,6 +216,24 @@ export class WorkflowFinderService {
 
 		const workflows = await this.workflowRepository.findByIds(workflowIds, { fields: ['id'] });
 		return new Set(workflows.map(({ id }) => id));
+	}
+
+	private async rolesForScopes(scopes: Scope[], ctx?: EntityManager | OperationContext) {
+		const loadRoles = ctx ? async () => await this.roleRepository.findAll(ctx) : undefined;
+		const roles = async (namespace: 'project' | 'workflow') =>
+			loadRoles
+				? await this.roleService.rolesWithScope(namespace, scopes, loadRoles)
+				: await this.roleService.rolesWithScope(namespace, scopes);
+		const [projectRoles, workflowRoles] = await Promise.all([roles('project'), roles('workflow')]);
+		return { projectRoles, workflowRoles };
+	}
+
+	/** Resolve the roles for a scope. The write transaction checks the current membership. */
+	async workflowAccessRoles(user: User, scopes: Scope[], ctx?: OperationContext) {
+		if (hasGlobalScope(user, scopes, { mode: 'allOf' })) {
+			return { user, projectRoles: [], workflowRoles: [] };
+		}
+		return { user, ...(await this.rolesForScopes(scopes, ctx)) };
 	}
 
 	async findWorkflowsByIdsForUser(
