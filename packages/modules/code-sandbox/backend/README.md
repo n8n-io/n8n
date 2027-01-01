@@ -10,6 +10,8 @@ pnpm turbo test --filter=@n8n/backend-module-code-sandbox
 
 Go through Turbo. It builds this package's workspace dependencies first.
 
+For the Task API v1 integration tests, see the [sandbox contract suite](../contract-tests/README.md).
+
 ## Runtime volume
 
 A code sandbox gets its runtime from a shared volume of the sandbox service.
