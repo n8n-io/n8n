@@ -207,6 +207,7 @@ export class ActiveExecutions {
 					projectId: mode === 'error' ? undefined : executionData.projectId,
 				});
 				assert(executionId);
+				executionData.onExecutionSaved?.();
 				await this.unsavedManualExecutionService.recordStarter(executionId, executionData);
 
 				if (shouldReserveCapacity) {

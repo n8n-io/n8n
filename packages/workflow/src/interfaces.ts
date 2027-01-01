@@ -1738,11 +1738,13 @@ export interface IPollFunctions
 
 export interface ITriggerFunctions
 	extends FunctionsBaseWithRequiredKeys<'getMode' | 'getActivationMode'> {
+	/** `startPromise` resolves when n8n has taken the event, also if it saved only a failed execution, and rejects when the event must be delivered again. */
 	emit(
 		data: INodeExecutionData[][],
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
 		donePromise?: IDeferredPromise<IRun>,
 		deduplicationKey?: string,
+		startPromise?: IDeferredPromise<void>,
 	): void;
 	/**
 	 * Persist the current run as a failed execution and run the error workflow if configured.
@@ -4183,6 +4185,8 @@ export interface IWorkflowExecutionDataProcess {
 	};
 	agentRequest?: AiAgentRequest;
 	httpResponse?: express.Response; // Used for streaming responses
+	/** Called in this process after the row of a new execution commits, not when an execution resumes. */
+	onExecutionSaved?: () => void;
 	streamingEnabled?: boolean;
 	/**
 	 * What, if anything, on the main that started this run awaits its outcome

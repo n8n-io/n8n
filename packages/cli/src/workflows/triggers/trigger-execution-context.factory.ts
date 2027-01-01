@@ -136,6 +136,16 @@ export class TriggerExecutionContextFactory {
 			.then(donePromise.resolve, (error: unknown) => donePromise.reject(ensureError(error)));
 	}
 
+	private settleStartPromise(
+		executePromise: Promise<string | undefined>,
+		startPromise: IDeferredPromise<void>,
+	): void {
+		void executePromise.then(
+			() => startPromise.resolve(),
+			(error: unknown) => startPromise.reject(ensureError(error)),
+		);
+	}
+
 	/**
 	 * Terminates the emit promise chains. Without it a failed triggered execution
 	 * surfaces as an unhandled rejection instead of a logged error.
@@ -214,6 +224,7 @@ export class TriggerExecutionContextFactory {
 				responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
 				donePromise?: IDeferredPromise<IRun | undefined>,
 				deduplicationKey?: string,
+				startPromise?: IDeferredPromise<void>,
 			) => {
 				this.logger.debug(`Received trigger for workflow "${workflow.name}"`);
 				void this.workflowStaticDataService.saveStaticData(workflow);
@@ -239,6 +250,7 @@ export class TriggerExecutionContextFactory {
 							deduplicationKey,
 							// A node awaiting the run's end, or a response from it, must not get a paused segment instead.
 							awaitedByTrigger(responsePromise, donePromise),
+							startPromise && (() => startPromise.resolve()),
 						);
 					})
 					.catch((error: unknown) => {
@@ -260,6 +272,7 @@ export class TriggerExecutionContextFactory {
 				// Registered ahead of the telemetry chain so the post-execute promise
 				// is attached before that chain's ownership lookup yields.
 				if (donePromise) this.settleDonePromise(executePromise, donePromise);
+				if (startPromise) this.settleStartPromise(executePromise, startPromise);
 
 				void executePromise
 					.then(async (executionId) => {
