@@ -1590,7 +1590,7 @@ describe('EnterpriseWorkflowService', () => {
 	};
 
 	describe('transferFolder()', () => {
-		const user = mock<User>({ id: 'user-1' });
+		const user = mock<User>({ id: 'user-1', role: { scopes: [] } });
 		const sourceProject = mock<Project>({ id: 'proj-source' });
 		const destinationProject = mock<Project>({ id: 'proj-dest' });
 
@@ -1604,10 +1604,7 @@ describe('EnterpriseWorkflowService', () => {
 			});
 		const workflows = [makeWorkflow('wf-1'), makeWorkflow('wf-2')];
 
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		let transferOwnershipSpy: ReturnType<typeof vi.spyOn<any, any>>;
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
-		let moveFoldersSpy: ReturnType<typeof vi.spyOn<any, any>>;
+		const trx = mock<EntityManager>();
 
 		beforeEach(() => {
 			folderRepository.getAllFolderIdsInHierarchy.mockResolvedValue([]);
@@ -1618,16 +1615,11 @@ describe('EnterpriseWorkflowService', () => {
 			projectService.getProjectWithScope.mockResolvedValue(destinationProject);
 			activeWorkflowManager.remove.mockResolvedValue(undefined);
 			activeWorkflowManager.add.mockResolvedValue({ webhooks: true, triggersAndPollers: true });
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			transferOwnershipSpy = vi
-				.spyOn(service as any, 'transferWorkflowOwnership')
-				.mockResolvedValue(undefined);
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			vi.spyOn(service as any, 'shareCredentialsWithProject').mockResolvedValue(undefined);
-			// eslint-disable-next-line @typescript-eslint/no-explicit-any
-			moveFoldersSpy = vi
-				.spyOn(service as any, 'moveFoldersToDestination')
-				.mockResolvedValue(undefined);
+			trx.update.mockResolvedValue(mock<UpdateResult>({ affected: 1 }));
+			trx.find.mockResolvedValue([]);
+			workflowRepository.runInTransaction.mockImplementation(async (ctx, fn) => await fn(trx, ctx));
+			workflowRepository.findIdsInFolders.mockResolvedValue(['wf-2', 'wf-1']);
+			credentialsFinderService.getCredentialIdsByUserAndRole.mockResolvedValue([]);
 		});
 
 		it('rejects a transfer when the source folder is not found', async () => {
@@ -1645,8 +1637,8 @@ describe('EnterpriseWorkflowService', () => {
 				'workflow',
 			);
 
-			expect(transferOwnershipSpy).not.toHaveBeenCalled();
-			expect(moveFoldersSpy).not.toHaveBeenCalled();
+			expect(trx.update).not.toHaveBeenCalled();
+			expect(trx.save).not.toHaveBeenCalled();
 		});
 
 		it('moves the folder without asking the transfer policy', async () => {
@@ -1656,8 +1648,23 @@ describe('EnterpriseWorkflowService', () => {
 				withNodes: false,
 			});
 			expect(policyEnforcementService.enforceWorkflowTransfer).not.toHaveBeenCalled();
-			expect(transferOwnershipSpy).toHaveBeenCalledTimes(1);
-			expect(moveFoldersSpy).toHaveBeenCalledTimes(1);
+			expect(workflowMutationHooks.afterWorkflowsTransferred).toHaveBeenCalledExactlyOnceWith(
+				['wf-1', 'wf-2'],
+				user.id,
+			);
+		});
+
+		it('restores triggers when another workflow replaces one in the folder during the move', async () => {
+			workflowRepository.findIdsInFolders.mockResolvedValue(['wf-1', 'wf-3']);
+
+			await expect(
+				service.transferFolder(user, 'proj-source', 'folder-1', 'proj-dest', '0'),
+			).rejects.toThrow(TransferWorkflowError);
+
+			expect(activeWorkflowManager.add).toHaveBeenCalledWith('wf-1', 'update');
+			expect(activeWorkflowManager.add).toHaveBeenCalledWith('wf-2', 'update');
+			expect(workflowMutationHooks.afterWorkflowsTransferred).not.toHaveBeenCalled();
+			expect(ownershipService.setWorkflowProjectCacheEntry).not.toHaveBeenCalled();
 		});
 
 		it('reports the workflows whose republish the destination policy refuses', async () => {
@@ -1743,8 +1750,8 @@ describe('EnterpriseWorkflowService', () => {
 			).rejects.toThrow(ForbiddenError);
 
 			expect(activeWorkflowManager.remove).not.toHaveBeenCalled();
-			expect(transferOwnershipSpy).not.toHaveBeenCalled();
-			expect(moveFoldersSpy).not.toHaveBeenCalled();
+			expect(trx.update).not.toHaveBeenCalled();
+			expect(trx.save).not.toHaveBeenCalled();
 		});
 	});
 
@@ -1948,15 +1955,9 @@ describe('EnterpriseWorkflowService', () => {
 			});
 
 		beforeEach(() => {
-			const entityManager = mock<EntityManager>();
-			entityManager.transaction.mockImplementation(
-				// @ts-expect-error transaction() has multiple overloads; tests use the single-callback one
-				async (cb: (trx: EntityManager) => Promise<void>) => await cb(mock<EntityManager>()),
+			workflowRepository.runInTransaction.mockImplementation(
+				async (ctx, fn) => await fn(mock<EntityManager>(), ctx),
 			);
-			Object.defineProperty(workflowRepository, 'manager', {
-				value: entityManager,
-				configurable: true,
-			});
 		});
 
 		it('notifies the mutation hook only for workflows whose owning project changed', async () => {

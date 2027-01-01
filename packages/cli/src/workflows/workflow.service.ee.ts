@@ -134,6 +134,13 @@ function restrictedTypeKey({ kind, subjectType, subject, message }: PolicyViolat
 	return JSON.stringify([kind, subjectType, subject ?? message]);
 }
 
+type FolderMove = {
+	sourceProjectId: string;
+	sourceFolderId: string;
+	childrenFolderIds: string[];
+	destinationParentFolderId: string;
+};
+
 function isOwnedBy(workflow: WorkflowEntity, project: Project): boolean {
 	return workflow.shared.find((s) => s.role === 'workflow:owner')?.project.id === project.id;
 }
@@ -1245,27 +1252,20 @@ export class EnterpriseWorkflowService {
 
 		await Promise.all(deactivateWorkflowsPromises);
 
-		// 6. transfer the workflows
+		// 6. Move the folders and their workflows in one transaction.
 		const unpublishedWorkflowIds = await this.transferOwnershipWithReviewRule(
 			user,
 			workflows,
 			activeWorkflows.map((workflow) => workflow.id),
 			destinationProject,
 			{ publicApi: false },
+			{ sourceProjectId, sourceFolderId, childrenFolderIds, destinationParentFolderId },
 		);
 
 		// 7. share credentials into the destination project
 		await this.shareCredentialsWithProject(user, shareCredentials, destinationProject.id);
 
-		// 8. Move all children folder to the destination project
-		await this.moveFoldersToDestination(
-			sourceFolderId,
-			childrenFolderIds,
-			destinationProjectId,
-			destinationParentFolderId,
-		);
-
-		// 9. try to activate workflows again if they were active
+		// 8. try to activate workflows again if they were active
 
 		const unpublishedWorkflows: UnpublishedWorkflow[] = [];
 		for (const workflow of activeWorkflows) {
@@ -1357,6 +1357,7 @@ export class EnterpriseWorkflowService {
 			RelayEventMap['workflow-deactivated'],
 			'publicApi' | 'source' | 'loginId' | 'loginSourceId'
 		>,
+		folderMove?: FolderMove,
 	): Promise<Set<string>> {
 		const toUnpublish = new Map<string, WorkflowEntity>();
 		try {
@@ -1392,7 +1393,13 @@ export class EnterpriseWorkflowService {
 				throw new TransferWorkflowError('A workflow changed during the move. Try again.');
 			}
 
-			await this.transferWorkflowOwnership(user, workflows, destinationProject, toUnpublish);
+			await this.transferWorkflowOwnership(
+				user,
+				workflows,
+				destinationProject,
+				toUnpublish,
+				folderMove,
+			);
 		} catch (error) {
 			await this.restoreTriggersAfterFailedMove(removedWorkflowIds);
 			throw error;
@@ -1436,12 +1443,31 @@ export class EnterpriseWorkflowService {
 		workflows: WorkflowEntity[],
 		destinationProject: Project,
 		toUnpublish: Map<string, WorkflowEntity> = new Map(),
+		folderMove?: FolderMove,
 	) {
 		const movedWorkflowIds = workflows
 			.filter((workflow) => !isOwnedBy(workflow, destinationProject))
 			.map((workflow) => workflow.id);
 
-		await this.workflowRepository.manager.transaction(async (trx) => {
+		await this.workflowRepository.runInTransaction({}, async (trx, ctx) => {
+			if (folderMove) {
+				await this.moveFoldersToDestination(trx, folderMove, destinationProject.id);
+
+				// The folder updates wait for imports that hold a read lock. Read the IDs
+				// again after the updates to include any workflows those imports committed.
+				const currentIds = await this.workflowRepository.findIdsInFolders(
+					[folderMove.sourceFolderId, ...folderMove.childrenFolderIds],
+					ctx,
+				);
+				const expectedIds = new Set(workflows.map(({ id }) => id));
+				if (
+					currentIds.length !== expectedIds.size ||
+					currentIds.some((id) => !expectedIds.has(id))
+				) {
+					throw new TransferWorkflowError('A workflow changed during the move. Try again.');
+				}
+			}
+
 			for (const workflow of workflows) {
 				// Remove all sharings
 				await trx.remove(workflow.shared);
@@ -1533,30 +1559,49 @@ export class EnterpriseWorkflowService {
 	}
 
 	private async moveFoldersToDestination(
-		sourceFolderId: string,
-		childrenFolderIds: string[],
+		trx: EntityManager,
+		{ sourceProjectId, sourceFolderId, childrenFolderIds, destinationParentFolderId }: FolderMove,
 		destinationProjectId: string,
-		destinationParentFolderId: string,
 	) {
-		await this.folderRepository.manager.transaction(async (trx) => {
-			// Move all children folders to the destination project
-			await trx.update(
+		const source = { homeProject: { id: sourceProjectId }, resourceType: 'workflow' as const };
+		const homeProject = { id: destinationProjectId };
+		if (childrenFolderIds.length > 0) {
+			const children = await trx.update(
 				Folder,
-				{ id: In(childrenFolderIds) },
-				{ homeProject: { id: destinationProjectId } },
+				{ ...source, id: In(childrenFolderIds) },
+				{ homeProject },
 			);
+			if (children.affected !== childrenFolderIds.length) {
+				throw new TransferWorkflowError('A folder changed during the move. Try again.');
+			}
+		}
 
-			// Move source folder to destination project and under destination folder if specified
-			await trx.update(
-				Folder,
-				{ id: sourceFolderId },
-				{
-					homeProject: { id: destinationProjectId },
-					parentFolder:
-						destinationParentFolderId === PROJECT_ROOT ? null : { id: destinationParentFolderId },
-				},
-			);
+		const root = await trx.update(
+			Folder,
+			{ ...source, id: sourceFolderId },
+			{
+				homeProject,
+				parentFolder:
+					destinationParentFolderId === PROJECT_ROOT ? null : { id: destinationParentFolderId },
+			},
+		);
+		if (root.affected !== 1) {
+			throw new TransferWorkflowError('A folder changed during the move. Try again.');
+		}
+
+		// Check the children of every moved folder. A child can enter or leave
+		// the subtree after the initial read without changing its project.
+		const children = await trx.find(Folder, {
+			select: { id: true },
+			where: {
+				parentFolderId: In([sourceFolderId, ...childrenFolderIds]),
+				resourceType: 'workflow',
+			},
 		});
+		const expected = new Set(childrenFolderIds);
+		if (children.length !== expected.size || children.some(({ id }) => !expected.has(id))) {
+			throw new TransferWorkflowError('A folder changed during the move. Try again.');
+		}
 	}
 
 	private isActiveWorkflow(
