@@ -1,0 +1,23 @@
+packages/@n8n/db/src/repositories/webhook.repository.ts
+  s_a8d07754121b47::t_f0a79ba83a38bb 2,29-39
+packages/cli/src/webhooks/__tests__/webhook.service.test.ts
+  s_a8d07754121b47::t_77825fb7d64482 565-581
+packages/cli/src/webhooks/webhook.service.ts
+  s_a8d07754121b47::t_6ed95540ce5f8c 291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6619869df336ce5b5b29b947a8447f66d65d1611",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
