@@ -1,0 +1,35 @@
+packages/@n8n/backend-services/src/credentials/__tests__/credentials-finder.service.test.ts
+  s_a8d07754121b47::t_a4cab96b47c8a8 284-314
+packages/@n8n/backend-services/src/credentials/credentials-finder.service.ts
+  s_a8d07754121b47::t_2e03d71f587f74 212-234,252
+packages/@n8n/db/src/repositories/credential-access.repository.ts
+  s_a8d07754121b47::t_a355c41ba23cff 116-128,135,144-171
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential-importer.test.ts
+  s_a8d07754121b47::t_5d1ec0db71b59b 653,659,685,692,707-709,728,754,758-760,776,810-812,840-842,860,866,883,896,899-904,911-930,933-941
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.pre-write-check.test.ts
+  s_a8d07754121b47::t_0d40ab0050068e 26,35
+packages/cli/src/modules/n8n-packages/entities/credential/__tests__/credential.exporter.test.ts
+  s_a8d07754121b47::t_19b609eede8075 94,121,139,141-144,151,154-159,164,185,249,256-258,283,293,325,339,359-362,375-378,388,390,407-410,427,469,476,503,508,530-537,576-578,598-600,634,636
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_a8d07754121b47::t_ece4ad0c8034c2 124,256-265,280-284
+packages/cli/src/modules/n8n-packages/entities/credential/credential.exporter.ts
+  s_a8d07754121b47::t_b4b0113bbb95bf 66-73,76,97-99,116,122
+packages/cli/test/integration/credentials/credentials-finder.batch.test.ts
+  s_a8d07754121b47::t_27376ae4228d92 1-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49916631a8a90ef79ec8d88fee120bc67d8a081a",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
