@@ -1,0 +1,25 @@
+packages/workflow/src/common/get-connected-nodes.ts
+  s_a8d07754121b47::t_f15d1131c1d25c 19-41,50,66,105-118,149
+packages/workflow/src/common/get-runnable-nodes.ts
+  s_a8d07754121b47::t_975269a0a51ffa 1-2,47-50,52-53
+packages/workflow/src/common/index.ts
+  s_a8d07754121b47::t_e0166f770e18aa 3
+packages/workflow/test/get-runnable-nodes.test.ts
+  s_a8d07754121b47::t_e462a35a1e3204 1-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "68ab5247820cd66e7d6f1314d7e601f047513f91",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
