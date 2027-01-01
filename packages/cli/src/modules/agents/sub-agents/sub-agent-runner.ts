@@ -66,6 +66,7 @@ import {
 import { EXECUTION_METADATA_KEY } from '../types/agent-queued-message';
 import { episodicScopeHostMetadata } from '../utils/episodic-scope-metadata';
 import { bindExecutionInput } from '../utils/execution-input';
+import { snapshotErrorHandling } from '../utils/extract-agent-workflow-refs';
 import { BACKGROUND_SUB_AGENT_METADATA_KEY } from '../background/sub-agent-background-state';
 import type { IntegrationMessageContext } from '../integrations/integration-tool-types';
 import { AgentTurnExecutionService } from '../agent-turn-execution.service';
@@ -178,6 +179,11 @@ export interface SubAgentRunContext {
 	runtimeSnapshot?: string;
 	/** Preview-chat budget sink forwarded from the root run. Absent elsewhere. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
+	/**
+	 * Set when the parent turn is an evaluation or replay. The child turn
+	 * inherits it so a failed nested turn does not start an error workflow.
+	 */
+	evaluationTurn?: boolean;
 }
 
 export interface SubAgentRunResult {
@@ -443,6 +449,8 @@ export class SubAgentRunner {
 			resumeRunId: operation.type !== 'run' ? operation.request.childRunId : undefined,
 			sessionMode: operation.type !== 'run' ? 'existing' : 'new',
 			source: 'subagent',
+			...(context.evaluationTurn ? { evaluationTurn: true } : {}),
+			errorHandling: snapshotErrorHandling(childConfig),
 			...(executionLinks !== undefined ? { executionLinks } : {}),
 			threadMetadata: {
 				parentThreadId: operation.request.parentThreadId,
@@ -525,6 +533,7 @@ export class SubAgentRunner {
 				parentThreadId: operation.request.parentThreadId,
 				backgroundJobId: context.backgroundJobId,
 				instrumentation: context.instrumentation,
+				...(context.evaluationTurn ? { evaluationTurn: true } : {}),
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined
 					? {

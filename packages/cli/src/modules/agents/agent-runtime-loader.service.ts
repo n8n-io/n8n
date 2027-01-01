@@ -29,6 +29,10 @@ import { SafeTestingFlagGate } from './simulation/safe-testing-flag-gate';
 import type { SimulationSession } from './simulation/simulation-session';
 import { createAgentCredentialProvider } from './utils/agent-credential-provider';
 import { resolveAgentRunSource, type AgentRunSource } from './utils/agent-published-snapshot';
+import {
+	snapshotErrorHandling,
+	type AgentErrorHandlingSnapshot,
+} from './utils/extract-agent-workflow-refs';
 import { getAgentOrThrow } from './utils/get-agent-or-throw';
 
 export interface LoadAgentRuntimeParams {
@@ -63,6 +67,11 @@ export interface LoadAgentRuntimeParams {
 	 * time and gives it to every replay turn. When it is absent, the preview chat reads the flag.
 	 */
 	safeTestingEnabled?: boolean;
+	/**
+	 * Set on evaluation and replay turns before they start. Nested turns inherit
+	 * it. Error workflow dispatch skips these turns.
+	 */
+	evaluationTurn?: boolean;
 }
 
 /** The run source with the model and credential of the override. The agent entity is not changed. */
@@ -87,6 +96,8 @@ export interface AgentRuntime extends ReconstructedAgentRuntime {
 	 * run acts as this account. Draft and preview runtimes keep the builder.
 	 */
 	agentAccount?: Principal;
+	/** Error handling of the version selected for this run. */
+	errorHandling?: AgentErrorHandlingSnapshot;
 }
 
 const RUNTIME_CLOSE_TIMEOUT_MS = 10_000;
@@ -140,6 +151,7 @@ export class AgentRuntimeLoaderService {
 			simulation,
 			modelOverride,
 			ctx,
+			evaluationTurn,
 		} = params;
 
 		const agentEntity = await getAgentOrThrow(
@@ -201,6 +213,7 @@ export class AgentRuntimeLoaderService {
 				goalBasedFlags,
 				ctx,
 				...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
+				...(evaluationTurn ? { evaluationTurn: true } : {}),
 			},
 		);
 
@@ -213,6 +226,7 @@ export class AgentRuntimeLoaderService {
 			projectId,
 			telemetryConfiguration: buildAgentConfigurationTelemetry(runSource, collectionCount),
 			...(agentAccount !== undefined ? { agentAccount } : {}),
+			errorHandling: snapshotErrorHandling(runSource.agent.schema),
 		};
 	}
 

@@ -140,4 +140,63 @@ describe('AgentImportBindings', () => {
 		]);
 		expect(item.config?.hitlConfigurations?.[0]).toHaveProperty('workflowId', 'source-workflow');
 	});
+
+	it('remaps an error-handling workflow id', async () => {
+		const agentMatcher = mock<AgentImportMatchService>();
+		const workflowMatcher = mock<WorkflowImportMatchService>();
+		const workflowFinder = mock<WorkflowFinderService>();
+		const projectScopeService = mock<ProjectScopeService>();
+		agentMatcher.findTaskIdConflicts.mockResolvedValue([]);
+		agentMatcher.findBySourceAgentIds.mockResolvedValue(new Map());
+		workflowMatcher.findBySourceWorkflowIds.mockResolvedValue({
+			matches: new Map(),
+			lineageConflicts: [],
+		});
+		workflowFinder.findWorkflowsByIdsForUser.mockResolvedValue([]);
+		workflowFinder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+		projectScopeService.getProjectIds.mockResolvedValue(null);
+
+		const bindings = new AgentImportBindings(
+			agentMatcher,
+			workflowMatcher,
+			workflowFinder,
+			projectScopeService,
+		);
+		const item = {
+			action: 'create',
+			sourceAgentId: 'agent-source',
+			existing: null,
+			tasks: {},
+			config: {
+				name: 'Support',
+				model: 'openai/gpt-4o',
+				instructions: '',
+				config: {
+					errorHandling: { enabled: true, workflowId: 'wf-source' },
+				},
+			},
+		} as AgentPlanItem;
+
+		const plans = await bindings.resolve([
+			{
+				input: { context: { user: { id: 'user-1' } as User, projectId: 'project-1' } },
+				agentPlan: { items: [item], issues: [] },
+				workflowPlan: {
+					items: [{ action: 'create', sourceWorkflowId: 'wf-source', decidedId: 'wf-local' }],
+					conflicts: [],
+					lineageConflicts: [],
+					idConflicts: [],
+					folderConflicts: [],
+					archiveForbidden: [],
+				} as unknown as WorkflowImportPlan,
+				credentialPlan: { successes: new Map(), stubIds: new Map() },
+			},
+		]);
+
+		const plan = [...plans.values()][0];
+		expect(plan.items[0].config).toMatchObject({
+			config: { errorHandling: { workflowId: 'wf-local' } },
+		});
+		expect(plan.issues).toEqual([]);
+	});
 });

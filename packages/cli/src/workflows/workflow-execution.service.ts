@@ -42,6 +42,7 @@ import type {
 	IWorkflowExecutionDataProcess,
 	IWorkflowExecutionTelemetryMetadata,
 	IWorkflowBase,
+	IDataObject,
 	PollCursor,
 } from 'n8n-workflow';
 import {
@@ -871,9 +872,9 @@ export class WorkflowExecutionService {
 	 */
 	private async loadErrorWorkflowData(
 		workflowId: string,
-		workflowErrorData: IWorkflowErrorData,
+		callerLabel: string,
 	): Promise<WorkflowEntity | null> {
-		const notActiveError = `Calling Error Workflow for "${workflowErrorData.workflow.id}". Workflow "${workflowId}" is not active and cannot be executed`;
+		const notActiveError = `Calling Error Workflow for "${callerLabel}". Workflow "${workflowId}" is not active and cannot be executed`;
 
 		// Load the workflow with its production version in a single query, using
 		// the published nodes/connections for execution rather than the draft.
@@ -903,7 +904,7 @@ export class WorkflowExecutionService {
 		);
 		if (loaded === null) {
 			this.logger.error(
-				`Calling Error Workflow for "${workflowErrorData.workflow.id}". Could not find workflow "${workflowId}"`,
+				`Calling Error Workflow for "${callerLabel}". Could not find workflow "${workflowId}"`,
 				{ workflowId },
 			);
 			return null;
@@ -931,7 +932,10 @@ export class WorkflowExecutionService {
 		try {
 			const executionMode = 'error';
 
-			const workflowData = await this.loadErrorWorkflowData(workflowId, workflowErrorData);
+			const workflowData = await this.loadErrorWorkflowData(
+				workflowId,
+				String(workflowErrorData.workflow.id ?? ''),
+			);
 			if (workflowData === null) return;
 
 			const workflowInstance = new Workflow({
@@ -1071,6 +1075,114 @@ export class WorkflowExecutionService {
 				// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
 				`Calling Error Workflow for "${workflowErrorData.workflow.id}": "${error.message}"`,
 				{ workflowId: workflowErrorData.workflow.id },
+			);
+		}
+	}
+
+	/**
+	 * Starts a published Error Trigger workflow for a failed agent turn.
+	 * Failures stay in the logs: the agent execution is already stored as error.
+	 */
+	async executeErrorWorkflowFromAgent(
+		workflowId: string,
+		payload: IDataObject,
+		project: Pick<Project, 'id' | 'name'>,
+	): Promise<void> {
+		try {
+			const executionMode = 'error';
+			const callerLabel = `agent ${String((payload.agent as IDataObject | undefined)?.id ?? '')}`;
+
+			const workflowData = await this.loadErrorWorkflowData(workflowId, callerLabel);
+			if (workflowData === null) return;
+
+			const workflowInstance = new Workflow({
+				id: workflowId,
+				name: workflowData.name,
+				nodeTypes: this.nodeTypes,
+				nodes: workflowData.nodes,
+				connections: workflowData.connections,
+				active: true,
+				staticData: workflowData.staticData,
+				settings: workflowData.settings,
+			});
+
+			try {
+				await this.subworkflowPolicyChecker.checkForProject(workflowInstance, project.id);
+			} catch (error) {
+				this.logger.info('Error workflow execution blocked due to subworkflow settings', {
+					agentId: (payload.agent as IDataObject | undefined)?.id,
+					errorWorkflowId: workflowId,
+					error,
+				});
+				return;
+			}
+
+			let node: INode;
+			let workflowStartNode: INode | undefined;
+			const { errorTriggerType } = this.globalConfig.nodes;
+			for (const nodeName of Object.keys(workflowInstance.nodes)) {
+				node = workflowInstance.nodes[nodeName];
+				if (node.type === errorTriggerType && !node.disabled) {
+					workflowStartNode = node;
+				}
+			}
+
+			if (workflowStartNode === undefined) {
+				this.logger.error(
+					`Calling Error Workflow for "${callerLabel}". Could not find "${errorTriggerType}" in workflow "${workflowId}"`,
+				);
+				return;
+			} else if (workflowStartNode.disabled) {
+				this.logger.error(
+					`Calling Error Workflow for "${callerLabel}". "${errorTriggerType}" node "${workflowStartNode.name}" is disabled in workflow "${workflowId}"`,
+				);
+				return;
+			}
+
+			const nodeExecutionStack: IExecuteData[] = [];
+			nodeExecutionStack.push({
+				node: workflowStartNode,
+				data: {
+					main: [
+						[
+							{
+								json: payload,
+							},
+						],
+					],
+				},
+				source: null,
+			});
+
+			const runExecutionData = createRunExecutionData({
+				executionData: {
+					nodeExecutionStack,
+				},
+			});
+
+			const runData: IWorkflowExecutionDataProcess = {
+				executionMode,
+				executionData: runExecutionData,
+				workflowData,
+				projectId: project.id,
+				projectName: project.name,
+			};
+
+			const executionId = await this.workflowRunner.run(runData);
+
+			this.eventService.emit('workflow-executed', {
+				workflowId,
+				workflowName: workflowData.name,
+				executionId,
+				projectId: project.id,
+				projectName: project.name,
+				source: 'error',
+			});
+		} catch (error) {
+			this.errorReporter.error(error);
+			this.logger.error(
+				`Calling Error Workflow for agent failed: "${ensureError(error).message}"`,
+				{ workflowId },
 			);
 		}
 	}

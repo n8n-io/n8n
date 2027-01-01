@@ -12,6 +12,7 @@ import type { AgentJsonConfig } from '../types';
 
 const ensureLoadedMock = vi.fn();
 const openNewCredentialMock = vi.hoisted(() => vi.fn());
+const searchWorkflowsMock = vi.hoisted(() => vi.fn());
 const modelCatalog = ref<ProviderCatalog>({});
 
 type MockProject = { id: string; scopes: string[] };
@@ -96,6 +97,16 @@ vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => settingsStoreState,
 }));
 
+vi.mock('@/app/stores/workflowsList.store', () => ({
+	useWorkflowsListStore: () => ({
+		searchWorkflows: searchWorkflowsMock,
+	}),
+}));
+
+vi.mock('@n8n/composables/useToast', () => ({
+	useToast: () => ({ showError: vi.fn() }),
+}));
+
 vi.mock('../components/AgentMemoryModelSetting.vue', () => ({
 	default: {
 		name: 'AgentMemoryModelSetting',
@@ -163,6 +174,20 @@ const globalStubs = {
 		emits: ['update:modelValue'],
 		template:
 			'<button :disabled="disabled" :data-checked="modelValue" @click="$emit(\'update:modelValue\', !modelValue)" />',
+	},
+	N8nCombobox: {
+		name: 'N8nCombobox',
+		props: ['modelValue', 'disabled', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value" :disabled="item.disabled">{{ item.label }}</option></select>',
+	},
+	Combobox: {
+		name: 'Combobox',
+		props: ['modelValue', 'disabled', 'items'],
+		emits: ['update:modelValue'],
+		template:
+			'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value" :disabled="item.disabled">{{ item.label }}</option></select>',
 	},
 };
 
@@ -256,6 +281,8 @@ describe('AgentAdvancedPanel', () => {
 	beforeEach(() => {
 		ensureLoadedMock.mockReset();
 		openNewCredentialMock.mockReset();
+		searchWorkflowsMock.mockReset();
+		searchWorkflowsMock.mockResolvedValue([]);
 		modelCatalog.value = makeCatalog();
 		projectsStoreState.currentProject = { id: 'project-1', scopes: CREDENTIAL_CREATE_SCOPES };
 		projectsStoreState.personalProject = null;
@@ -959,6 +986,89 @@ describe('AgentAdvancedPanel', () => {
 			await nextTick();
 
 			expect(wrapper.emitted('update:config')).toBeUndefined();
+		});
+	});
+
+	describe('error handling', () => {
+		it('hides the error-workflow picker while error handling is off', () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(), projectId: 'project-1' },
+				global: { stubs: globalStubs },
+			});
+
+			expect(wrapper.find('[data-testid="agent-error-handling-toggle"]').exists()).toBe(true);
+			expect(wrapper.find('[data-testid="agent-error-handling-workflow"]').exists()).toBe(false);
+		});
+
+		it('shows the picker and emits enabled error handling when the toggle turns on', async () => {
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: { config: makeConfig(), projectId: 'project-1' },
+				global: { stubs: globalStubs },
+			});
+
+			await wrapper.find('[data-testid="agent-error-handling-toggle"]').trigger('click');
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { errorHandling: { enabled: true } } }],
+			]);
+		});
+
+		it('emits the selected error workflow id', async () => {
+			searchWorkflowsMock.mockResolvedValue([
+				{ id: 'wf-error', name: 'Error Handler', active: true },
+			]);
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ config: { errorHandling: { enabled: true } } }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+			await vi.waitFor(() => {
+				expect(
+					wrapper
+						.find('[data-testid="agent-error-handling-workflow"] option[value="wf-error"]')
+						.exists(),
+				).toBe(true);
+			});
+
+			const picker = wrapper.findComponent(
+				'[data-testid="agent-error-handling-workflow"]',
+			) as unknown as {
+				vm: { $emit: (event: 'update:modelValue', value: string) => void };
+			};
+			picker.vm.$emit('update:modelValue', 'wf-error');
+			await nextTick();
+
+			expect(wrapper.emitted('update:config')).toEqual([
+				[{ config: { errorHandling: { enabled: true, workflowId: 'wf-error' } } }],
+			]);
+		});
+
+		it('disables unpublished error workflows in the picker', async () => {
+			searchWorkflowsMock.mockResolvedValue([
+				{ id: 'wf-live', name: 'Live Handler', active: true },
+				{ id: 'wf-draft', name: 'Draft Handler', active: false },
+			]);
+			const wrapper = mount(AgentAdvancedPanel, {
+				props: {
+					config: makeConfig({ config: { errorHandling: { enabled: true } } }),
+					projectId: 'project-1',
+				},
+				global: { stubs: globalStubs },
+			});
+			await vi.waitFor(() => {
+				expect(
+					wrapper
+						.find('[data-testid="agent-error-handling-workflow"] option[value="wf-draft"]')
+						.exists(),
+				).toBe(true);
+			});
+
+			const unpublished = wrapper.find(
+				'[data-testid="agent-error-handling-workflow"] option[value="wf-draft"]',
+			);
+			expect(unpublished.attributes('disabled')).toBeDefined();
 		});
 	});
 });

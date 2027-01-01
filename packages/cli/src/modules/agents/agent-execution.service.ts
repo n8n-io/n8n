@@ -31,6 +31,7 @@ import type {
 	AgentRunTelemetryType,
 	IAgentConfigurationTelemetryProperties,
 } from './agent-telemetry.types';
+import type { AgentErrorHandlingSnapshot } from './utils/extract-agent-workflow-refs';
 import { AgentGoalBasedTelemetryService } from './agent-goal-based-telemetry.service';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
@@ -45,6 +46,7 @@ import {
 	AGENT_EXECUTION_HEARTBEAT_TIMEOUT_MS,
 } from './agent-execution-liveness';
 import { AgentTraceCollectionService } from './agent-trace-collection.service';
+import { AgentErrorWorkflowService } from './agent-error-workflow.service';
 import { AgentExecutionUpdateBroadcaster } from './agent-execution-update-broadcaster';
 import { AgentExecutionInterruptedError } from './agent-execution-interrupted.error';
 import { AgentInstanceShuttingDownError } from './agent-instance-shutting-down.error';
@@ -144,6 +146,13 @@ export interface RecordMessageParams {
 		runType: AgentRunTelemetryType;
 		configuration: IAgentConfigurationTelemetryProperties;
 	};
+	/**
+	 * Set on evaluation and replay turns before they start. Nested turns inherit
+	 * it. Error workflow dispatch skips these turns.
+	 */
+	evaluationTurn?: boolean;
+	/** Error handling of the version that the runner selected for this turn. */
+	errorHandling?: AgentErrorHandlingSnapshot;
 }
 
 export interface StartExecutionParams extends Omit<RecordMessageParams, 'record' | 'hitlStatus'> {
@@ -316,6 +325,7 @@ export class AgentExecutionService {
 		private readonly cluster: AgentClusterService,
 		private readonly queueMetrics: AgentQueueMetrics,
 		private readonly agentsConfig: AgentsConfig,
+		private readonly agentErrorWorkflowService: AgentErrorWorkflowService,
 		private readonly wakeupTimerRepository?: AgentWakeupTimerRepository,
 	) {
 		this.queueMetrics.registerGauges({ localTurns: () => this.heartbeatTimers.size });
@@ -669,6 +679,21 @@ export class AgentExecutionService {
 			// Report as soon as the outcome is stored. A failed write leaves the row
 			// running, and the sweep counts it as interrupted.
 			this.reportFinishedExecution(settled, status);
+			if (status === 'error') {
+				void this.agentErrorWorkflowService.maybeStart({
+					agentId: params.agentId,
+					agentName: params.agentName,
+					projectId: params.projectId,
+					threadId: params.threadId,
+					executionId,
+					status,
+					error: record.error,
+					source: params.source ?? null,
+					runType: params.telemetry?.runType,
+					evaluationTurn: params.evaluationTurn,
+					errorHandling: params.errorHandling,
+				});
+			}
 
 			// Save the terminal row first. A rejected finalization must not replace a stored blob.
 			await this.moveFinalTimelineToBlob(executionId, settled, storedAt);

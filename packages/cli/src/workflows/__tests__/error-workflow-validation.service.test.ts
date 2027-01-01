@@ -231,4 +231,62 @@ describe('ErrorWorkflowValidationService', () => {
 			});
 		});
 	});
+
+	describe('findProblemForAgent', () => {
+		const findProblemForAgent = async () =>
+			await service.findProblemForAgent({
+				errorWorkflowId: 'err-wf',
+				parentProjectId: 'project-1',
+				user,
+			});
+
+		it('reports a workflow with no published version', async () => {
+			vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(
+				buildErrorWorkflow({ activeVersionId: null, activeVersion: null }),
+			);
+
+			expect(await findProblemForAgent()).toEqual({
+				reason: 'not-published',
+				name: 'Error Handler',
+			});
+		});
+
+		it('reports a published version whose Error Trigger is disabled', async () => {
+			vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(
+				buildErrorWorkflow({
+					activeVersion: mock<WorkflowHistory>({
+						nodes: [{ type: ERROR_TRIGGER_TYPE, disabled: true }] as INode[],
+					}),
+				}),
+			);
+
+			expect(await findProblemForAgent()).toEqual({
+				reason: 'no-error-trigger',
+				name: 'Error Handler',
+				errorTriggerType: ERROR_TRIGGER_TYPE,
+			});
+		});
+
+		it('reports a target whose caller policy excludes the agent project', async () => {
+			vi.mocked(workflowFinderService.findWorkflowForUser).mockResolvedValue(buildErrorWorkflow());
+			vi.mocked(subworkflowPolicyChecker.checkForProject).mockRejectedValue(
+				new SubworkflowPolicyDenialError({
+					subworkflowId: 'err-wf',
+					subworkflowProject: mock(),
+					instanceUrl: 'http://localhost:5678',
+					hasReadAccess: false,
+				}),
+			);
+
+			expect(await findProblemForAgent()).toEqual({
+				reason: 'caller-policy',
+				name: 'Error Handler',
+			});
+			expect(subworkflowPolicyChecker.checkForProject).toHaveBeenCalledWith(
+				expect.objectContaining({ id: 'err-wf' }),
+				'project-1',
+				'user-1',
+			);
+		});
+	});
 });

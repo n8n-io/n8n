@@ -46,6 +46,7 @@ export type BackgroundSubAgentRunContext = Pick<
 	| 'parentWorkspaceHandle'
 	| 'rootSessionCapUsd'
 	| 'approvalArgumentsRedacted'
+	| 'evaluationTurn'
 >;
 
 export interface BackgroundSpawnRequest {
@@ -182,6 +183,7 @@ export class SubAgentBackgroundRunner {
 						: {}),
 					...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 					instrumentation: context.instrumentation,
+					...(context.evaluationTurn ? { evaluationTurn: true } : {}),
 					abortSignal: abortController.signal,
 					backgroundJobId: jobId,
 					planTask: request.planTask,

@@ -2,7 +2,7 @@ import { GlobalConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { Workflow } from 'n8n-workflow';
-import type { IWorkflowSettings } from 'n8n-workflow';
+import type { INode, IWorkflowSettings } from 'n8n-workflow';
 
 import { WorkflowFinderService } from './workflow-finder.service';
 import {
@@ -67,55 +67,16 @@ export class ErrorWorkflowValidationService {
 		parentEngineType?: IWorkflowSettings['engineType'];
 		user: User;
 	}): Promise<ErrorWorkflowProblem | undefined> {
-		const { useWorkflowPublicationService } = this.globalConfig.workflows;
-		const { errorTriggerType } = this.globalConfig.nodes;
-
-		// Read access is required intentionally, mirroring the editor UI (the error
-		// workflow picker only lists workflows the user can read). Resolving the
-		// target without an access check would let callers probe arbitrary workflow
-		// IDs and learn their name / published / trigger / policy state from the
-		// problems below. Runtime not requiring read access is separate: it runs the
-		// error workflow under the owner project's context, gated by caller policy,
-		// which is about execution — not about who may configure the link.
-		const errorWorkflow = await this.workflowFinderService.findWorkflowForUser(
-			errorWorkflowId,
-			user,
-			['workflow:read'],
-			// activeVersion is only the published source of truth when the publication
-			// service is off; otherwise we read it from the service below.
-			{ includeActiveVersion: !useWorkflowPublicationService },
-		);
-
-		if (!errorWorkflow) return { reason: 'not-found' };
-
-		// Runtime runs the PUBLISHED version of the error workflow, not its draft, and
-		// resolves it differently depending on the publication service flag — mirror
-		// WorkflowExecutionService.loadErrorWorkflowData exactly so we neither reject a
-		// workflow runtime would run nor accept a version runtime will not use.
-		const publishedVersion = useWorkflowPublicationService
-			? (await this.workflowPublishedDataService.getPublishedWorkflowData(errorWorkflowId))
-					?.publishedVersion
-			: errorWorkflow.activeVersionId
-				? (errorWorkflow.activeVersion ?? undefined)
-				: undefined;
-
-		if (!publishedVersion) return { reason: 'not-published', name: errorWorkflow.name };
-
-		const hasErrorTrigger = (publishedVersion.nodes ?? []).some(
-			(node) => node.type === errorTriggerType && node.disabled !== true,
-		);
-
-		if (!hasErrorTrigger) {
-			return { reason: 'no-error-trigger', name: errorWorkflow.name, errorTriggerType };
-		}
+		const loaded = await this.loadPublishedErrorWorkflow(errorWorkflowId, user);
+		if ('problem' in loaded) return loaded.problem;
 
 		// Engine v2 starts only an error workflow on engine v2. A v1 workflow may name either.
 		const publishedSettings = this.workflowVersionedSettings.forPublishedRun(
-			errorWorkflow.settings,
-			publishedVersion,
+			loaded.errorWorkflow.settings,
+			loaded.publishedVersion,
 		);
 		if (parentEngineType === 'v2' && publishedSettings?.engineType !== 'v2') {
-			return { reason: 'engine-mismatch', name: errorWorkflow.name };
+			return { reason: 'engine-mismatch', name: loaded.errorWorkflow.name };
 		}
 
 		// Runtime blocks the error workflow if this workflow may not call it as a
@@ -123,13 +84,13 @@ export class ErrorWorkflowValidationService {
 		// policy checker only reads the target's id + settings, so an empty-node
 		// Workflow instance is sufficient.
 		const errorWorkflowInstance = new Workflow({
-			id: errorWorkflow.id,
-			name: errorWorkflow.name,
+			id: loaded.errorWorkflow.id,
+			name: loaded.errorWorkflow.name,
 			nodeTypes: this.nodeTypes,
 			nodes: [],
 			connections: {},
 			active: false,
-			settings: errorWorkflow.settings ?? {},
+			settings: loaded.errorWorkflow.settings ?? {},
 		});
 
 		try {
@@ -141,11 +102,102 @@ export class ErrorWorkflowValidationService {
 			);
 		} catch (error) {
 			if (error instanceof SubworkflowPolicyDenialError) {
-				return { reason: 'caller-policy', name: errorWorkflow.name };
+				return { reason: 'caller-policy', name: loaded.errorWorkflow.name };
 			}
 			throw error;
 		}
 
 		return undefined;
+	}
+
+	/**
+	 * Same published Error Trigger checks as {@link findProblem}, for an agent
+	 * caller. Agents are not workflows, so the caller-policy check uses the
+	 * agent project and skips the engine-v2 mismatch rule.
+	 */
+	async findProblemForAgent({
+		errorWorkflowId,
+		parentProjectId,
+		user,
+	}: {
+		errorWorkflowId: string;
+		parentProjectId: string;
+		user: User;
+	}): Promise<ErrorWorkflowProblem | undefined> {
+		const loaded = await this.loadPublishedErrorWorkflow(errorWorkflowId, user);
+		if ('problem' in loaded) return loaded.problem;
+
+		const errorWorkflowInstance = new Workflow({
+			id: loaded.errorWorkflow.id,
+			name: loaded.errorWorkflow.name,
+			nodeTypes: this.nodeTypes,
+			nodes: [],
+			connections: {},
+			active: false,
+			settings: loaded.errorWorkflow.settings ?? {},
+		});
+
+		try {
+			await this.subworkflowPolicyChecker.checkForProject(
+				errorWorkflowInstance,
+				parentProjectId,
+				user.id,
+			);
+		} catch (error) {
+			if (error instanceof SubworkflowPolicyDenialError) {
+				return { reason: 'caller-policy', name: loaded.errorWorkflow.name };
+			}
+			throw error;
+		}
+
+		return undefined;
+	}
+
+	private async loadPublishedErrorWorkflow(
+		errorWorkflowId: string,
+		user: User,
+	): Promise<
+		| { problem: ErrorWorkflowProblem }
+		| {
+				errorWorkflow: NonNullable<
+					Awaited<ReturnType<WorkflowFinderService['findWorkflowForUser']>>
+				>;
+				publishedVersion: { nodes?: INode[]; settings?: IWorkflowSettings };
+		  }
+	> {
+		const { useWorkflowPublicationService } = this.globalConfig.workflows;
+		const { errorTriggerType } = this.globalConfig.nodes;
+
+		const errorWorkflow = await this.workflowFinderService.findWorkflowForUser(
+			errorWorkflowId,
+			user,
+			['workflow:read'],
+			{ includeActiveVersion: !useWorkflowPublicationService },
+		);
+
+		if (!errorWorkflow) return { problem: { reason: 'not-found' } };
+
+		const publishedVersion = useWorkflowPublicationService
+			? (await this.workflowPublishedDataService.getPublishedWorkflowData(errorWorkflowId))
+					?.publishedVersion
+			: errorWorkflow.activeVersionId
+				? (errorWorkflow.activeVersion ?? undefined)
+				: undefined;
+
+		if (!publishedVersion) {
+			return { problem: { reason: 'not-published', name: errorWorkflow.name } };
+		}
+
+		const hasErrorTrigger = (publishedVersion.nodes ?? []).some(
+			(node) => node.type === errorTriggerType && node.disabled !== true,
+		);
+
+		if (!hasErrorTrigger) {
+			return {
+				problem: { reason: 'no-error-trigger', name: errorWorkflow.name, errorTriggerType },
+			};
+		}
+
+		return { errorWorkflow, publishedVersion };
 	}
 }

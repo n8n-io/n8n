@@ -3,6 +3,7 @@ import type { AgentDefinitionService } from '@/modules/agents/agent-definition.s
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
 import type { CredentialsFinderService, EventService, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import type { Mocked } from 'vitest';
 import {
 	DEFAULT_AGENT_PERSONALISATION,
@@ -146,12 +147,16 @@ function makeService() {
 	workflowFinderService.findWorkflowIdsWithScopeForUser.mockImplementation(
 		async (ids) => new Set(ids),
 	);
+	workflowFinderService.findExistingWorkflowIds.mockImplementation(async (ids) => new Set(ids));
 
 	const transactionRunner = mock<TransactionRunner>();
 	transactionRunner.run.mockImplementation(async (ctx, fn) => await fn(ctx));
 	Container.set(WorkflowFinderService, workflowFinderService);
 	Container.set(AgentTaskService, mock<AgentTaskService>());
 	Container.set(AgentPolicyService, agentPolicyService);
+	const errorWorkflowValidationService = mock<ErrorWorkflowValidationService>();
+	errorWorkflowValidationService.findProblemForAgent.mockResolvedValue(undefined);
+	Container.set(ErrorWorkflowValidationService, errorWorkflowValidationService);
 	const configPreparation = new AgentConfigPreparationService(
 		credentialsService,
 		workflowRepository,
@@ -207,6 +212,7 @@ function makeService() {
 		telemetry,
 		agentUpdateBroadcaster,
 		workflowFinderService,
+		errorWorkflowValidationService,
 	};
 }
 
@@ -503,6 +509,84 @@ describe('AgentConfigService', () => {
 			await expect(
 				configPreparation.prepareDefinition(agentId, definition, projectId, user),
 			).rejects.toThrow('Workflow "wf-guard" is missing or inaccessible.');
+		});
+
+		it('rejects an inaccessible error-handling workflow', async () => {
+			const { configPreparation, credentialsService, workflowFinderService } = makeService();
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+			workflowFinderService.findExistingWorkflowIds.mockResolvedValue(new Set());
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					config: { errorHandling: { enabled: true, workflowId: 'wf-missing' } },
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Workflow "wf-missing" is missing or inaccessible.');
+		});
+
+		it('rejects a newly selected unpublished error workflow', async () => {
+			const { configPreparation, credentialsService, errorWorkflowValidationService } =
+				makeService();
+			errorWorkflowValidationService.findProblemForAgent.mockResolvedValue({
+				reason: 'not-published',
+				name: 'Error Handler',
+			});
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					config: { errorHandling: { enabled: true, workflowId: 'wf-error' } },
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Workflow "Error Handler" is not published.');
+		});
+
+		it('saves an agent whose planned error workflow is not published yet', async () => {
+			const { configPreparation, credentialsService, errorWorkflowValidationService } =
+				makeService();
+			errorWorkflowValidationService.findProblemForAgent.mockResolvedValue({
+				reason: 'not-published',
+				name: 'Error Handler',
+			});
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: {
+					...baseConfig,
+					config: { errorHandling: { enabled: true, workflowId: 'wf-error' } },
+				},
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+
+			const result = await configPreparation.prepareDefinition(
+				agentId,
+				definition,
+				projectId,
+				user,
+				{ workflows: new Map([['wf-error', projectId]]) },
+			);
+
+			expect(result.definition.config?.config?.errorHandling).toEqual({
+				enabled: true,
+				workflowId: 'wf-error',
+			});
 		});
 	});
 
@@ -1037,6 +1121,59 @@ describe('AgentConfigService', () => {
 			name: 'Current date',
 			node: { nodeType: 'n8n-nodes-base.dateTime', nodeTypeVersion: 2, nodeParameters: {} },
 		};
+
+		it('rejects a newly selected error workflow with no enabled Error Trigger', async () => {
+			const { service, agentRepository, errorWorkflowValidationService } = makeService();
+			errorWorkflowValidationService.findProblemForAgent.mockResolvedValue({
+				reason: 'no-error-trigger',
+				name: 'Notify',
+				errorTriggerType: 'n8n-nodes-base.errorTrigger',
+			});
+			const agent = makeAgent();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+			await expect(
+				service.updateConfig(
+					agentId,
+					projectId,
+					{
+						...baseConfig,
+						config: { errorHandling: { enabled: true, workflowId: 'wf-notify' } },
+					},
+					user,
+					fencedOn(agent),
+				),
+			).rejects.toThrow('Workflow "Notify" has no enabled Error Trigger.');
+			expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
+		});
+
+		it('keeps saving an unchanged error workflow that later lost its Error Trigger', async () => {
+			const { service, agentRepository, errorWorkflowValidationService } = makeService();
+			errorWorkflowValidationService.findProblemForAgent.mockResolvedValue({
+				reason: 'no-error-trigger',
+				name: 'Notify',
+				errorTriggerType: 'n8n-nodes-base.errorTrigger',
+			});
+			const stored = {
+				...baseConfig,
+				config: { errorHandling: { enabled: true, workflowId: 'wf-notify' } },
+			};
+			const agent = makeAgent({ schema: stored });
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+			const result = await service.updateConfig(
+				agentId,
+				projectId,
+				{ ...stored, instructions: 'Help users quickly' },
+				user,
+				fencedOn(agent),
+			);
+
+			expect(result.config.config?.errorHandling).toEqual({
+				enabled: true,
+				workflowId: 'wf-notify',
+			});
+		});
 
 		it('polices the node tools it writes against the stored draft', async () => {
 			const { service, agentRepository, agentPolicyService } = makeService();

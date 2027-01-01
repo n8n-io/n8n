@@ -57,8 +57,10 @@ import {
 } from './utils/agent-definition';
 import {
 	extractAgentWorkflowRefs,
+	extractErrorHandlingWorkflowId,
 	extractGuardrailCheckWorkflowIds,
 } from './utils/extract-agent-workflow-refs';
+import { ErrorWorkflowValidationService } from '@/workflows/error-workflow-validation.service';
 import {
 	findChangedCredentialReferences,
 	isUnchangedCredentialReference,
@@ -186,6 +188,12 @@ export class AgentConfigPreparationService {
 			entity.projectId,
 			user,
 		);
+		await this.validateErrorHandlingWorkflow(
+			replacement.nextSchema,
+			previousConfig,
+			entity.projectId,
+			user,
+		);
 		await this.agentPolicyService.enforceSave(
 			entity.projectId,
 			isNew ? null : entity.id,
@@ -291,6 +299,13 @@ export class AgentConfigPreparationService {
 				findVectorStoreToolNameError(prepared.config);
 			if (toolNameError) throw new UserError(toolNameError);
 			await this.validateWorkflowDestinations(prepared.config, projectId, user, planned);
+			await this.validateErrorHandlingWorkflow(
+				prepared.config,
+				previousConfig,
+				projectId,
+				user,
+				planned,
+			);
 		}
 		return { definition: prepared, credentialProvider };
 	}
@@ -356,6 +371,8 @@ export class AgentConfigPreparationService {
 			});
 			if (id) ids.add(id);
 		}
+		const errorHandlingWorkflowId = extractErrorHandlingWorkflowId(config);
+		if (errorHandlingWorkflowId) ids.add(errorHandlingWorkflowId);
 		if (ids.size === 0) return;
 		const projectLocal = new Set(ids);
 		const finder = Container.get(WorkflowFinderService);
@@ -372,9 +389,13 @@ export class AgentConfigPreparationService {
 		const existing = await finder.findExistingWorkflowIds([...ids]);
 		// Workflow tool references may target a workflow in another project when
 		// that workflow has the caller policy "any". These do not need read access.
+		const foreignCallableCandidateIds = [
+			...toolRefIds,
+			...(errorHandlingWorkflowId ? [errorHandlingWorkflowId] : []),
+		];
 		const foreignCallableIds = new Set(
-			(toolRefIds.size > 0
-				? await this.workflowRepository.findIdsWithAnyCallerPolicy([...toolRefIds])
+			(foreignCallableCandidateIds.length > 0
+				? await this.workflowRepository.findIdsWithAnyCallerPolicy(foreignCallableCandidateIds)
 				: []
 			)
 				.filter((row) => row.ownerProjectId !== projectId)
@@ -384,6 +405,8 @@ export class AgentConfigPreparationService {
 			if (readable.has(id) && (!projectLocal.has(id) || local.has(id))) continue;
 			// Allow workflow tool references to workflows that are callable from any project, even without explicit read access.
 			if (toolRefIds.has(id) && foreignCallableIds.has(id)) continue;
+			if (id === errorHandlingWorkflowId && foreignCallableIds.has(id) && readable.has(id))
+				continue;
 			const destination = planned.workflows?.get(id);
 			if (
 				!existing.has(id) &&
@@ -397,6 +420,45 @@ export class AgentConfigPreparationService {
 				if (projects === null || projects.includes(destination)) continue;
 			}
 			throw new UserError(`Workflow "${id}" is missing or inaccessible.`);
+		}
+	}
+
+	/**
+	 * A newly selected error workflow must be published and contain an enabled
+	 * Error Trigger. An unchanged id stays saveable even if the target later
+	 * becomes stale. A workflow that the import plan still creates is not
+	 * published yet; destination checks still apply, and publish validates the
+	 * published target.
+	 */
+	private async validateErrorHandlingWorkflow(
+		config: AgentJsonConfig,
+		previousConfig: AgentJsonConfig | null,
+		projectId: string,
+		user: User,
+		planned: PlannedAgentDestinations = {},
+	): Promise<void> {
+		const workflowId = extractErrorHandlingWorkflowId(config);
+		if (!workflowId) return;
+		if (workflowId === extractErrorHandlingWorkflowId(previousConfig)) return;
+		if (planned.workflows?.has(workflowId)) return;
+
+		const problem = await Container.get(ErrorWorkflowValidationService).findProblemForAgent({
+			errorWorkflowId: workflowId,
+			parentProjectId: projectId,
+			user,
+		});
+		if (!problem) return;
+		if (problem.reason === 'not-found') {
+			throw new UserError(`Workflow "${workflowId}" is missing or inaccessible.`);
+		}
+		if (problem.reason === 'not-published') {
+			throw new UserError(`Workflow "${problem.name}" is not published.`);
+		}
+		if (problem.reason === 'no-error-trigger') {
+			throw new UserError(`Workflow "${problem.name}" has no enabled Error Trigger.`);
+		}
+		if (problem.reason === 'caller-policy') {
+			throw new UserError(`Workflow "${problem.name}" cannot be called by this agent.`);
 		}
 	}
 

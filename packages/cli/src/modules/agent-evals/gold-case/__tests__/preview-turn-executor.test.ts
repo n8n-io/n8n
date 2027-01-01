@@ -56,6 +56,7 @@ describe('createPreviewTurnExecutor', () => {
 				previewChat: true,
 				source: 'chat',
 				credentialProvider,
+				evaluationTurn: true,
 			}),
 		);
 		expect(createProviderMock).toHaveBeenCalledWith(credentialsService, 'project-1', user);
@@ -78,6 +79,7 @@ describe('createPreviewTurnExecutor', () => {
 			projectId: 'project-1',
 			user,
 			credentialProvider,
+			evaluationTurn: true,
 		});
 	});
 

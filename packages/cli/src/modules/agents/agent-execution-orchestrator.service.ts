@@ -114,6 +114,7 @@ import type { AgentExecutionAdmission } from './types/agent-queued-message';
 import type { AgentExecutionStreamChunk } from './types/agent-steering';
 import { createAgentExecutionCounter } from './utils/agent-execution-counter';
 import { resolveAgentRunSource } from './utils/agent-published-snapshot';
+import { snapshotErrorHandling } from './utils/extract-agent-workflow-refs';
 import { buildInboundUserMessage } from './utils/inbound-attachments';
 import type { SimulationSession } from './simulation/simulation-session';
 import { executionsToMessagesDto } from './utils/execution-to-message-mapper';
@@ -192,6 +193,11 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	 * this value and the flag is not read again. Used by model comparisons.
 	 */
 	safeTestingEnabled?: boolean;
+	/**
+	 * Set on evaluation and replay turns before they start. Nested turns inherit
+	 * it. Error workflow dispatch skips these turns.
+	 */
+	evaluationTurn?: boolean;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
 	/** Preview chat sends the review-failed callout. The run continues. */
@@ -383,6 +389,13 @@ export interface StreamChatResponseConfig extends ChatExecutionInput, ChatExecut
 	pauseReport?: boolean;
 	backgroundJobSignal?: AgentBackgroundJobSignal;
 	simulationSession?: SimulationSession;
+	/**
+	 * Set on evaluation and replay turns before they start. Nested turns inherit
+	 * it. Error workflow dispatch skips these turns.
+	 */
+	evaluationTurn?: boolean;
+	/** Error handling of the version selected for this turn. */
+	errorHandling?: AgentRuntime['errorHandling'];
 }
 
 /**
@@ -1174,6 +1187,7 @@ export class AgentExecutionOrchestratorService {
 						runType: 'production',
 						configuration: runtime.telemetryConfiguration,
 					},
+					errorHandling: runtime.errorHandling,
 					sandboxPrincipalHash,
 					sessionMode,
 				});
@@ -1262,6 +1276,7 @@ export class AgentExecutionOrchestratorService {
 					chatSurface: setup.surface,
 					source: setup.source,
 					telemetry: { runType: 'production', configuration: runtime.telemetryConfiguration },
+					errorHandling: runtime.errorHandling,
 					sandboxPrincipalHash: setup.sandboxPrincipalHash,
 					sessionMode,
 					abortSignal,
@@ -1355,6 +1370,7 @@ export class AgentExecutionOrchestratorService {
 					requester: reviewRequesterForUser(user, PUBLIC_API_SOURCE),
 					source: setup.source,
 					telemetry: { runType: 'production', configuration: runtime.telemetryConfiguration },
+					errorHandling: runtime.errorHandling,
 					sandboxPrincipalHash: setup.sandboxPrincipalHash,
 					sessionMode,
 					abortSignal,
@@ -1426,6 +1442,7 @@ export class AgentExecutionOrchestratorService {
 						runType: 'production',
 						configuration: runtime.telemetryConfiguration,
 					},
+					errorHandling: runtime.errorHandling,
 					sandboxPrincipalHash,
 				}),
 		);
@@ -1495,6 +1512,7 @@ export class AgentExecutionOrchestratorService {
 						runType: 'test',
 						configuration: runtime.telemetryConfiguration,
 					},
+					errorHandling: runtime.errorHandling,
 					sandboxPrincipalHash,
 				}),
 		);
@@ -1745,6 +1763,7 @@ export class AgentExecutionOrchestratorService {
 			| 'access'
 			| 'sessionMode'
 			| 'resumeRunId'
+			| 'evaluationTurn'
 		> & {
 			admittedExecution?: AgentExecutionAdmission;
 			onExecutionRecorded?: (executionId: string) => void;
@@ -1789,6 +1808,10 @@ export class AgentExecutionOrchestratorService {
 			}
 			abortSignal?.throwIfAborted();
 			if (agent && selected) {
+				// Production must not start a draft-only handler when the published
+				// version is gone. Keep the draft fallback only to record the failure.
+				const publishedSchemaMissing =
+					params.usePublishedVersion === true && !agent.activeVersion?.schema;
 				const failed = {
 					...recording,
 					agentId,
@@ -1799,6 +1822,9 @@ export class AgentExecutionOrchestratorService {
 						runType: params.usePublishedVersion ? ('production' as const) : ('test' as const),
 						configuration: buildAgentConfigurationTelemetry(selected),
 					},
+					...(publishedSchemaMissing
+						? {}
+						: { errorHandling: snapshotErrorHandling(selected.agent.schema) }),
 				};
 				if (admittedExecution) {
 					await this.turnExecutionService.recordFailedAdmission(admittedExecution, failed, error);
@@ -2055,6 +2081,7 @@ export class AgentExecutionOrchestratorService {
 				runType,
 				configuration: runtime.telemetryConfiguration,
 			},
+			...(runtime.errorHandling !== undefined ? { errorHandling: runtime.errorHandling } : {}),
 		};
 	}
 
@@ -2301,6 +2328,7 @@ export class AgentExecutionOrchestratorService {
 				...(config.safeTestingEnabled !== undefined
 					? { safeTestingEnabled: config.safeTestingEnabled }
 					: {}),
+				...(config.evaluationTurn ? { evaluationTurn: true } : {}),
 				...simulationRuntimeParams(config.simulationSession),
 			},
 			{
@@ -2314,6 +2342,7 @@ export class AgentExecutionOrchestratorService {
 				onExecutionRecorded,
 				abortSignal,
 				sessionMode,
+				...(config.evaluationTurn ? { evaluationTurn: true } : {}),
 			},
 		);
 	}
@@ -2377,6 +2406,7 @@ export class AgentExecutionOrchestratorService {
 			projectId: runtime.projectId,
 			source,
 			telemetry: { runType: 'test', configuration: runtime.telemetryConfiguration },
+			errorHandling: runtime.errorHandling,
 			onExecutionRecorded,
 			abortSignal,
 			chatSurface: setup.surface,
@@ -2387,6 +2417,7 @@ export class AgentExecutionOrchestratorService {
 			sessionMode,
 			simulationSession: config.simulationSession,
 			...simulationEpisodicScope(config.simulationSession),
+			...(config.evaluationTurn ? { evaluationTurn: true } : {}),
 		});
 	}
 
@@ -2557,6 +2588,8 @@ export class AgentExecutionOrchestratorService {
 			taskId,
 			taskVersionId,
 			telemetry: { ...telemetry, userId },
+			...(config.evaluationTurn ? { evaluationTurn: true } : {}),
+			...(config.errorHandling !== undefined ? { errorHandling: config.errorHandling } : {}),
 		};
 	}
 
@@ -2669,6 +2702,7 @@ export class AgentExecutionOrchestratorService {
 				runType: identity.type === 'draft' ? 'test' : 'production',
 				configuration: runtime.telemetryConfiguration,
 			},
+			errorHandling: runtime.errorHandling,
 			abortSignal,
 			sandboxPrincipalHash: identity.principalHash,
 			hideUserMessageFromTranscript: true,

@@ -396,6 +396,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
 			mock<WorkflowsInSkillsFlagGate>(),
 			mock<WorkflowFinderService>(),
+			mock(),
 		);
 		agentPublishService = new AgentPublishService(
 			logger,

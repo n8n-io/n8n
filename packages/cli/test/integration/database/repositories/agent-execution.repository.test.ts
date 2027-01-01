@@ -77,6 +77,7 @@ import { buildInboundUserMessage } from '@/modules/agents/utils/inbound-attachme
 import { executionsToMessagesDto } from '@/modules/agents/utils/execution-to-message-mapper';
 import { formatPreviewSessionContext } from '@/modules/agents/format-agent-session-context';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { AgentErrorWorkflowService } from '@/modules/agents/agent-error-workflow.service';
 import { AgentsSettingsService } from '@/modules/agents/agents-settings.service';
 import type { AgentExecutionUpdateBroadcaster } from '@/modules/agents/agent-execution-update-broadcaster';
 import {
@@ -266,6 +267,7 @@ describe('AgentExecutionRepository', () => {
 			testCluster(),
 			new AgentQueueMetrics(),
 			Container.get(AgentsConfig),
+			mock<AgentErrorWorkflowService>(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(

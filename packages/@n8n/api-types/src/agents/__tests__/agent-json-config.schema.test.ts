@@ -439,6 +439,53 @@ describe('AgentJsonConfigSchema — config.sandboxEgress', () => {
 	});
 });
 
+describe('AgentJsonConfigSchema — config.errorHandling', () => {
+	it('accepts enabled error handling without a workflow id', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { errorHandling: { enabled: true } },
+		});
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.config?.errorHandling).toEqual({ enabled: true });
+		}
+	});
+
+	it('accepts enabled error handling with a workflow id', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { errorHandling: { enabled: true, workflowId: 'wf-error' } },
+		});
+
+		expect(result.success).toBe(true);
+		if (result.success) {
+			expect(result.data.config?.errorHandling).toEqual({
+				enabled: true,
+				workflowId: 'wf-error',
+			});
+		}
+	});
+
+	it('rejects a non-boolean enabled flag', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { errorHandling: { enabled: 'yes' } },
+		});
+
+		expect(result.success).toBe(false);
+	});
+
+	it('rejects an empty workflow id', () => {
+		const result = AgentJsonConfigSchema.safeParse({
+			...minimalConfig,
+			config: { errorHandling: { enabled: true, workflowId: '   ' } },
+		});
+
+		expect(result.success).toBe(false);
+	});
+});
+
 describe('resolveAgentSandboxEgressEnabled', () => {
 	it.each([
 		['disabled', undefined, false],

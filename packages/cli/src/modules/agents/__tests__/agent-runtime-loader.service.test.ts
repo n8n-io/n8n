@@ -136,6 +136,39 @@ describe('AgentRuntimeLoaderService', () => {
 		});
 	});
 
+	it('keeps the error handling of the published version selected for the run', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(
+			makeAgent({
+				schema: {
+					name: 'Draft',
+					model: 'openai:gpt-4o',
+					instructions: 'Help',
+					config: { errorHandling: { enabled: false } },
+				},
+				activeVersion: {
+					schema: {
+						name: 'Published',
+						model: 'openai:gpt-4o',
+						instructions: 'Ship',
+						config: { errorHandling: { enabled: true, workflowId: 'wf-published' } },
+					},
+					tools: {},
+					skills: {},
+				} as unknown as Agent['activeVersion'],
+			}),
+		);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+		const runtime = await service.loadRuntime({
+			agentId,
+			projectId,
+			usePublishedVersion: true,
+		});
+
+		expect(runtime.errorHandling).toEqual({ enabled: true, workflowId: 'wf-published' });
+	});
+
 	it('builds a fresh draft runtime on every call', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const agent = makeAgent();

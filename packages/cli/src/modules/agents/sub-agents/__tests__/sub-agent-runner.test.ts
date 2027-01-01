@@ -1526,6 +1526,51 @@ describe('SubAgentRunner', () => {
 			);
 		});
 
+		it('records the error handling of the version selected for the child turn', async () => {
+			sourceResolver.resolveForRuntime.mockResolvedValue({
+				...runtimeSource,
+				source: {
+					...runtimeSource.source,
+					config: {
+						...runtimeSource.source.config,
+						config: { errorHandling: { enabled: true, workflowId: 'wf-child-draft' } },
+					},
+				},
+			});
+
+			await runner.run(spawnRequest, { ...runContext(), runType: 'test' });
+
+			expect(agentExecutionService.startExecutionRecording).toHaveBeenCalledWith(
+				expect.objectContaining({
+					source: 'subagent',
+					errorHandling: { enabled: true, workflowId: 'wf-child-draft' },
+				}),
+				expect.any(Date),
+			);
+			expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+				'agent-execution-1',
+				expect.objectContaining({
+					errorHandling: { enabled: true, workflowId: 'wf-child-draft' },
+				}),
+			);
+		});
+
+		it('marks a nested turn as an evaluation turn when the parent is one', async () => {
+			await runner.run(spawnRequest, { ...runContext(), evaluationTurn: true });
+
+			expect(agentExecutionService.startExecutionRecording).toHaveBeenCalledWith(
+				expect.objectContaining({
+					source: 'subagent',
+					evaluationTurn: true,
+				}),
+				expect.any(Date),
+			);
+			expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+				'agent-execution-1',
+				expect.objectContaining({ evaluationTurn: true }),
+			);
+		});
+
 		it('stores no links when the parent execution is unknown or missing', async () => {
 			await runner.run(spawnRequest, runContext());
 			await runner.run({ ...spawnRequest, parentExecutionId: 'deleted-turn' }, runContext());

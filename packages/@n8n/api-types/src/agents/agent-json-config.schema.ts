@@ -951,6 +951,15 @@ export const AgentJsonConfigBaseSchema = z.object({
 				.describe(
 					'Whether the agent sandbox can access the public internet. Do not set unless the user explicitly asks.',
 				),
+			errorHandling: z
+				.object({
+					enabled: z.boolean(),
+					workflowId: z.string().trim().min(1).optional(),
+				})
+				.optional()
+				.describe(
+					'When enabled, start the linked Error Trigger workflow after an agent turn ends with status error.',
+				),
 			guardrails: z
 				.object({
 					budget: BudgetGuardrailConfigSchema.optional(),
