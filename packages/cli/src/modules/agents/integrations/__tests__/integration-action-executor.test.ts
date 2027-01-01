@@ -45,6 +45,7 @@ vi.mock('../esm-loader', () => ({
 import type { Mock } from 'vitest';
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { AgentsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
@@ -2079,6 +2080,7 @@ describe('ChatIntegrationActionExecutor — Teams sends without an inbound messa
 					mock<AgentRepository>(),
 					mock<InstanceSettings>(),
 					mock<OutboundHttp>(),
+					mock<AgentsConfig>(),
 				),
 			);
 			const executor = new ChatIntegrationActionExecutor(

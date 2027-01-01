@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
+import type { AgentsConfig } from '@n8n/config';
 import type { UrlService } from '@n8n/backend-services';
 import type { SentMessage, Thread } from 'chat';
 import { UserError } from '@n8n/errors';
@@ -62,6 +63,7 @@ function createService() {
 			mock<AgentRepository>(),
 			mock<InstanceSettings>(),
 			mock<OutboundHttp>(),
+			mock<AgentsConfig>(),
 		),
 	);
 	const thread = mock<Thread<unknown, unknown>>();
