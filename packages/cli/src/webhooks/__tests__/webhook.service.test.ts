@@ -245,7 +245,7 @@ describe('WebhookService', () => {
 
 	describe('findWebhookConflicts', () => {
 		test('uses the committed owner when a previous owner is still cached', async () => {
-			const { Webhook } = await import('n8n-nodes-base/nodes/Webhook/Webhook.node');
+			const { Webhook } = await import('n8n-nodes-base/nodes/Webhook/Webhook.node.js');
 			const stale = Object.assign(createWebhook('GET', 'handoff'), { workflowId: 'old' });
 			cacheService.get.mockResolvedValueOnce(stale);
 			webhookRepository.create.mockReturnValueOnce(stale);
