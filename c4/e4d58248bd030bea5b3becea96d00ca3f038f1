@@ -1,0 +1,41 @@
+packages/cli/src/modules/n8n-packages/__tests__/export-project-to-directory.integration.test.ts
+  s_a8d07754121b47::t_ea81e1e59661cf 3,74-77
+packages/cli/src/modules/n8n-packages/entities/__tests__/requirements.types.test.ts
+  s_a8d07754121b47::t_12278a501417e1 38,46,55-58,88
+packages/cli/src/modules/n8n-packages/entities/requirements.types.ts
+  s_a8d07754121b47::t_271df9b34289a9 6,10-11,20,23
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/auto-included-workflow.exporter.test.ts
+  s_a8d07754121b47::t_e80ada922cd86e 310,329
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-dependency-resolver.test.ts
+  s_a8d07754121b47::t_db61f722c6a465 61-88
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow.exporter.test.ts
+  s_a8d07754121b47::t_94f3a21bb50d4c 16,179-180,184,193-196,235,449,458-465,479-485
+packages/cli/src/modules/n8n-packages/entities/workflow/auto-included-workflow-resolver.ts
+  s_a8d07754121b47::t_136d1f552469e9 106-107
+packages/cli/src/modules/n8n-packages/entities/workflow/auto-included-workflow.exporter.ts
+  s_a8d07754121b47::t_e9a66c15908f64 5,118
+packages/cli/src/modules/n8n-packages/entities/workflow/node-type-usage.ts
+  s_a8d07754121b47::t_66b77c77deb988 1,10-12,17-29
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-dependency-resolver.ts
+  s_a8d07754121b47::t_edf72ef26bfb44 14-15,32-36,38-44,46-53,55-56,58-70,72-75
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow.exporter.ts
+  s_a8d07754121b47::t_6b8ed3e4f163ab 6,8,18,82,102,106,109-112
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_a8d07754121b47::t_346ff807ce7dc9 298-303,310-313,359-361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c4e4d58248bd030bea5b3becea96d00ca3f038f1",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
