@@ -1,0 +1,93 @@
+packages/@n8n/db/src/repositories/__tests__/credentials.repository.test.ts
+  s_a8d07754121b47::t_5cb6a151f4fd60 99-116
+packages/@n8n/db/src/repositories/__tests__/workflow-create-content.repository.test.ts
+  s_a8d07754121b47::t_e080bf9bb07ceb 47-64
+packages/@n8n/db/src/repositories/__tests__/workflow-dependency.repository.test.ts
+  s_a8d07754121b47::t_9a76366928bbd2 23-40
+packages/@n8n/db/src/repositories/credentials.repository.ts
+  s_a8d07754121b47::t_5881897a39fc63 145-155
+packages/@n8n/db/src/repositories/folder.repository.ts
+  s_a8d07754121b47::t_164cef04bef3e5 126-127,129-131,134-147
+packages/@n8n/db/src/repositories/shared-workflow.repository.ts
+  s_a8d07754121b47::t_3ba27149f57dae 415-444
+packages/@n8n/db/src/repositories/workflow-content-write-context.ts
+  s_a8d07754121b47::t_9569d1672536e9 3-5,9-16,18,20-23
+packages/@n8n/db/src/repositories/workflow-dependency.repository.ts
+  s_a8d07754121b47::t_dea0bdcca2548c 14,338-414
+packages/@n8n/db/src/repositories/workflow-history.repository.ts
+  s_a8d07754121b47::t_f81cee73d18213 32-71
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_a8d07754121b47::t_e0bc72bd18f098 4-9,549-593,1350-1354,2344
+packages/@n8n/db/src/subscribers/__tests__/workflow-entity-subscriber.test.ts
+  s_a8d07754121b47::t_6c8dbb927f4d46 83-102
+packages/@n8n/db/src/subscribers/workflow-entity-subscriber.ts
+  s_a8d07754121b47::t_0aff88cba3b672 16-17,32-33
+packages/cli/src/__tests__/workflow-helpers.test.ts
+  s_a8d07754121b47::t_e3db1624fb15a1 10,12,26,33,82-104,250-279
+packages/cli/src/events/maps/relay.event-map.ts
+  s_a8d07754121b47::t_1f2780c932e63e 265-266,377-378
+packages/cli/src/modules/n8n-packages/__tests__/import-folders.integration.test.ts
+  s_a8d07754121b47::t_d300b4119fa778 6,51-59,428-458
+packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
+  s_a8d07754121b47::t_b4b9a456c222b3 20,27,33-34,160-199,232-234,241-250,253-260,277-290,1338,1540-1542
+packages/cli/src/modules/n8n-packages/engine/__tests__/import-telemetry.test.ts
+  s_a8d07754121b47::t_e3ed6ee24a5527 31
+packages/cli/src/modules/n8n-packages/engine/n8n-package-parser.ts
+  s_a8d07754121b47::t_0ccb81ce7e59d3 361-365,381,388,598-606,617,620
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-importer.test.ts
+  s_a8d07754121b47::t_fd91c9041b4f13 58-94,97,101,161,164-169,180,182-190,250,254,312,314,333-342,351,353,356,397-405,428,436-438
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-publisher.test.ts
+  s_a8d07754121b47::t_3169f90e05da4b 279
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-import.types.ts
+  s_a8d07754121b47::t_1b012c27b3812e 27-28,141
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
+  s_a8d07754121b47::t_e9eefcd49920e1 6-7,10,48-53,327-367,372,374,377,442-475,492-504,509,512,514,521-524
+packages/cli/src/modules/workflow-index/__tests__/workflow-index.service.test.ts
+  s_a8d07754121b47::t_95b7196aa4d4fb 21,35,39,989-1017,1090,1155
+packages/cli/src/modules/workflow-index/index.ts
+  s_a8d07754121b47::t_a568a737965bba 1
+packages/cli/src/modules/workflow-index/workflow-index.service.ts
+  s_a8d07754121b47::t_98303f6124a158 4-16,67-68,71-72,194-261,361,388-425,436-437
+packages/cli/src/services/folder.service.ts
+  s_a8d07754121b47::t_e08cd4894fbb90 71-72
+packages/cli/src/workflow-helpers.ts
+  s_a8d07754121b47::t_0d4ac8ba65d12f 2,36,273-334
+packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
+  s_a8d07754121b47::t_6ea727157e4cc3 11,23,36-39,71,115,153-154,162,182,310,332-496
+packages/cli/src/workflows/utils.ts
+  s_a8d07754121b47::t_d3d6f0408e50ed 3,5,12-16
+packages/cli/src/workflows/workflow-creation.service.ts
+  s_a8d07754121b47::t_6bdb6b2d9c50af 11-17,22,26,33-39,48,62,83-110,140-141,194,218-219,246-271,274,282-283,306,442-443,445-456,458-464,466-487,489-521,524-533,566,577,592,607-729,805,820-834,854,858-859,868-869
+packages/cli/src/workflows/workflow-finder.service.ts
+  s_a8d07754121b47::t_0aa1996a8f4cf0 118-123,130,221-238
+packages/cli/src/workflows/workflow-history/workflow-history.service.ts
+  s_a8d07754121b47::t_9f86652a342492 4,258-272
+packages/cli/test/integration/database/repositories/workflow-dependency.repository.test.ts
+  s_a8d07754121b47::t_d8cd1ec6489581 4,885-930
+packages/cli/test/integration/database/repositories/workflow.repository.test.ts
+  s_a8d07754121b47::t_eeb7218421033b 41-53,1107-1118,1219-1235
+packages/cli/test/integration/policy/credential-type-usage.test.ts
+  s_a8d07754121b47::t_ece2725710b1e8 23,64-65,75
+packages/cli/test/integration/policy/node-type-usage.test.ts
+  s_a8d07754121b47::t_7a9cf864c329e3 23,98-109,191-192,198-199
+packages/cli/test/integration/policy/shared/workflow-index.ts
+  s_a8d07754121b47::t_9f9d61c349d8b1 2,10,30-52
+packages/cli/test/integration/workflows/workflow-index.test.ts
+  s_a8d07754121b47::t_6e189ed6b7b222 7,16,21,26,158-159,165-466
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb8157b21d93dce16f2c180d16b2cf8d045f028f",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
