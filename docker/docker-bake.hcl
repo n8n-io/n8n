@@ -65,7 +65,7 @@ variable "PYTHON_IMAGE" {
 # As ALPINE_UPGRADES, for the packages that the Alpine runners image inherits from
 # PYTHON_IMAGE. sec-base-image-refresh.yml writes this list (see docker/AGENTS.md).
 variable "PYTHON_ALPINE_UPGRADES" {
-  default = "busybox>=1.38.0-r13 busybox-binsh>=1.38.0-r13 sqlite-libs>=3.54.1-r1 ssl_client>=1.38.0-r13"
+  default = "busybox>=1.38.0-r13 busybox-binsh>=1.38.0-r13 sqlite-libs>=3.54.1-r2 ssl_client>=1.38.0-r13"
 }
 # Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
 variable "DEBIAN_PYTHON_IMAGE" {
