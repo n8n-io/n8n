@@ -358,7 +358,11 @@ export class N8nPackageParser {
 		parentFolderId: string | null,
 	): Promise<PreparedWorkflow> {
 		const path = entityFilePath('workflows', entry.target);
-		const wire = await this.readJson<SerializedWorkflow>(reader, path, 'workflow');
+		const { data: wire, bytes } = await this.readJsonFile<SerializedWorkflow>(
+			reader,
+			path,
+			'workflow',
+		);
 		const metadata = await readWorkflowMetadataFile(reader, entry.target);
 
 		let entity: WorkflowEntity;
@@ -374,13 +378,14 @@ export class N8nPackageParser {
 		}
 
 		WorkflowHelpers.validateWorkflowStructure(entity);
-		this.normalizeNodeGroups(entity, path);
+		if (entity.nodeGroups?.length) this.normalizeNodeGroups(entity, path);
 
 		const sourcePublished = derivePublishedState(metadata);
 
 		return {
 			entity,
 			sourceWorkflowId: entry.id,
+			sourceBytes: bytes,
 			parentFolderId,
 			sourceArchived: entity.isArchived,
 			...(sourcePublished !== undefined ? { sourcePublished } : {}),
@@ -590,6 +595,15 @@ export class N8nPackageParser {
 		label: string,
 		missingFileMessage?: string,
 	): Promise<T> {
+		return (await this.readJsonFile<T>(reader, path, label, missingFileMessage)).data;
+	}
+
+	private async readJsonFile<T>(
+		reader: PackageReader,
+		path: string,
+		label: string,
+		missingFileMessage?: string,
+	) {
 		let content: Buffer;
 		try {
 			content = await reader.readFile(path);
@@ -600,8 +614,9 @@ export class N8nPackageParser {
 			);
 		}
 
-		return jsonParse<T>(content.toString('utf-8'), {
+		const data = jsonParse<T>(content.toString('utf-8'), {
 			errorMessage: `Package ${label} file at ${path} is not valid JSON.`,
 		});
+		return { data, bytes: content.length };
 	}
 }

@@ -68,8 +68,8 @@ export class FolderService {
 		return folder;
 	}
 
-	async getFoldersByIds(folderIds: string[]): Promise<Folder[]> {
-		return await this.folderRepository.findManyByIds(folderIds);
+	async getFoldersByIds(folderIds: string[], ctx?: OperationContext): Promise<Folder[]> {
+		return await this.folderRepository.findManyByIds(folderIds, ctx);
 	}
 
 	/** Every workflow folder a project holds, with the parent each one sits under (`null` at the root). */

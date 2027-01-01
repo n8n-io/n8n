@@ -7,7 +7,9 @@ import type {
 	DynamicCredentialsUsage,
 	IExecutionContext,
 	ExecutionError,
+	INode,
 	INodeCredentialsDetails,
+	INodeType,
 	IRun,
 	ITaskData,
 	IWorkflowBase,
@@ -21,12 +23,14 @@ import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks'
 import { NodeTypes } from '@/node-types';
 import { OwnershipService } from '@/services/ownership.service';
 import {
+	cacheCredentialNames,
 	getLastExecutedNodeData,
 	getLastExecutedNodeRuns,
 	getVariables,
 	preserveInputOverride,
 	removeDefaultValues,
 	replaceInvalidCredentials,
+	resolveNodeWebhookIds,
 	shouldRestartParentExecution,
 	updateParentExecutionWithChildResults,
 	validatePinDataSize,
@@ -72,6 +76,29 @@ describe('workflow-helpers', () => {
 					},
 				] as Variables[];
 			},
+		});
+	});
+
+	describe('resolveNodeWebhookIds', () => {
+		it('assigns a distinct ID to each node with a webhook', () => {
+			const types = mock<NodeTypes>();
+			types.getByNameAndVersion.mockImplementation((_, version) =>
+				mock<INodeType>({
+					description: {
+						webhooks: version === 1 ? [{ httpMethod: 'GET', path: '', name: 'default' }] : [],
+					},
+				}),
+			);
+			const nodes = [1, 1, 2].map((typeVersion) =>
+				mock<INode>({ type: 'trigger', typeVersion, webhookId: undefined }),
+			);
+
+			resolveNodeWebhookIds(mock<IWorkflowBase>({ nodes }), types);
+
+			expect(nodes[0].webhookId).toEqual(expect.any(String));
+			expect(nodes[1].webhookId).toEqual(expect.any(String));
+			expect(nodes[1].webhookId).not.toBe(nodes[0].webhookId);
+			expect(nodes[2].webhookId).toBeUndefined();
 		});
 	});
 
@@ -219,6 +246,36 @@ describe('replaceInvalidCredentials', () => {
 	const credentialsRepository = mockInstance(CredentialsRepository);
 
 	afterEach(() => vi.clearAllMocks());
+
+	it('loads names together and only reuses a match on both ID and type', async () => {
+		credentialsRepository.findNamesAndTypesByIds.mockResolvedValueOnce([
+			{ id: 'one', name: 'Current', type: 'httpHeaderAuth' },
+			{ id: 'two', name: 'Second', type: 'httpBasicAuth' },
+		]);
+		const workflow = makeWorkflow({
+			httpHeaderAuth: { id: 'one', name: 'Old' },
+			httpBasicAuth: { id: 'one', name: 'Old' },
+		});
+		credentialsRepository.findOneBy.mockResolvedValueOnce(null);
+		credentialsRepository.findByNameAndTypeInProject.mockResolvedValueOnce([]);
+
+		const cache = new Map<string, INodeCredentialsDetails>();
+		await cacheCredentialNames(['one', 'two'], cache);
+		await replaceInvalidCredentials(workflow, 'project-1', cache);
+
+		expect(credentialsRepository.findNamesAndTypesByIds).toHaveBeenCalledExactlyOnceWith([
+			'one',
+			'two',
+		]);
+		expect(credentialsRepository.findOneBy).toHaveBeenCalledExactlyOnceWith({
+			id: 'one',
+			type: 'httpBasicAuth',
+		});
+		expect(workflow.nodes[0].credentials).toEqual({
+			httpHeaderAuth: { id: 'one', name: 'Current' },
+			httpBasicAuth: { id: 'one', name: 'Old' },
+		});
+	});
 
 	function makeWorkflow(
 		credentials: Record<string, { id: string | null; name: string; __aiGatewayFallback?: boolean }>,

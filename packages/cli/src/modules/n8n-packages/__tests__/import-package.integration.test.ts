@@ -17,17 +17,21 @@ import type { SecurityContext } from '@n8n/permissions';
 import {
 	ProjectRepository,
 	SharedWorkflowRepository,
+	subscribers,
 	WorkflowHistoryRepository,
 	WorkflowRepository,
 	CredentialsRepository,
 	SecretsProviderConnectionRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 import { Credentials } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CredentialTypes } from '@/credential-types';
+import { ExternalHooks } from '@/external-hooks';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { BadRequestError, ForbiddenError, UnprocessableRequestError } from '@n8n/errors';
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 import {
@@ -153,6 +157,46 @@ beforeEach(async () => {
 });
 
 describe('Package import batch validation', () => {
+	it.each(['workflow.create', 'workflow.afterCreate'] as const)(
+		'keeps prior writes visible to the %s hook',
+		async (hookName) => {
+			const user = await createOwner();
+			const hooks = Container.get(ExternalHooks);
+			const counts: number[] = [];
+			vi.spyOn(hooks, 'hasHook').mockImplementation((name) => name === hookName);
+			vi.spyOn(hooks, 'run').mockImplementation(async (name) => {
+				if (name === hookName) counts.push(await Container.get(WorkflowRepository).count());
+			});
+			const packageBuffer = await buildImportPackageBuffer([
+				serializedWorkflow({ id: 'first', name: 'First' }),
+				serializedWorkflow({ id: 'second', name: 'Second' }),
+			]);
+
+			await importPackage({ user, packageBuffer });
+
+			expect(counts).toEqual(hookName === 'workflow.create' ? [0, 1] : [1, 2]);
+		},
+	);
+
+	it('writes no workflows or creation events from a batch if a later save is refused', async () => {
+		const user = await createOwner();
+		const packageBuffer = await buildImportPackageBuffer([
+			serializedWorkflow({ id: 'first', name: 'First' }),
+			serializedWorkflow({ id: 'second', name: 'Second' }),
+		]);
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowSave')
+			.mockImplementationOnce(check)
+			.mockRejectedValueOnce(new ForbiddenError('Save refused'));
+		const events = vi.spyOn(Container.get(EventService), 'emit');
+
+		await expect(importPackage({ user, packageBuffer })).rejects.toThrow('Save refused');
+		expect(await Container.get(WorkflowRepository).count()).toBe(0);
+		expect(await Container.get(WorkflowHistoryRepository).count()).toBe(0);
+		expect(events).not.toHaveBeenCalledWith('workflow-created', expect.anything());
+	});
+
 	it('rejects the package before any workflow is persisted when prepare-phase validation fails', async () => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
@@ -185,16 +229,34 @@ describe('Package import batch validation', () => {
 		expect(sharedAfter).toBe(sharedBefore);
 	});
 
-	it('persists every workflow when the whole package is valid', async () => {
+	it('persists every workflow and its first version when the whole package is valid', async ({
+		onTestFinished,
+	}) => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
 			owner.id,
 		);
 
 		const tarBuffer = await buildImportPackageBuffer([
-			serializedWorkflow({ id: 'wf-source-1', name: 'First' }),
-			serializedWorkflow({ id: 'wf-source-2', name: 'Second' }),
+			serializedWorkflow({
+				id: 'wf-source-1',
+				name: 'First',
+				settings: { engineType: 'v1', timezone: 'Europe/Berlin' },
+			}),
+			serializedWorkflow({
+				id: 'wf-source-2',
+				name: 'Second',
+				settings: { engineType: 'v2', timezone: 'Europe/Paris' },
+			}),
 		]);
+
+		// Check the insert events from the database driver with the production subscriber.
+		const db = Container.get(DataSource);
+		const guard = new subscribers.WorkflowEntitySubscriber(true);
+		db.subscribers.push(guard);
+		onTestFinished(() => {
+			db.subscribers.splice(db.subscribers.indexOf(guard), 1);
+		});
 
 		const result = await importPackage({
 			user: owner,
@@ -212,6 +274,20 @@ describe('Package import batch validation', () => {
 
 		const allWorkflows = await workflowRepo.find({ order: { name: 'ASC' } });
 		expect(allWorkflows.map((w) => w.sourceWorkflowId)).toEqual(['wf-source-1', 'wf-source-2']);
+		const versions = await Container.get(WorkflowHistoryRepository).find();
+		expect(versions).toHaveLength(2);
+		for (const { id, versionId, name, nodes, connections, nodeGroups } of allWorkflows) {
+			const version = versions.find((candidate) => candidate.workflowId === id);
+			expect(version).toMatchObject({
+				versionId,
+				nodes,
+				connections,
+				nodeGroups,
+				autosaved: false,
+				isDisposable: false,
+			});
+			expect(version?.settings).toEqual({ engineType: name === 'First' ? 'v1' : 'v2' });
+		}
 	});
 
 	it('rejects a manifest with the obsolete exportedAt field', async () => {
@@ -1259,7 +1335,7 @@ describe('Package import event emission', () => {
 			expect(importedPayload.options.dataTableMatchingMode).toBe('by-id');
 			expect(importedPayload.options.dataTableMissingMode).toBe('create');
 			expect(importedPayload.options.dataTableSchemaConflictPolicy).toBe('keep-existing');
-			expect(importedPayload.packageSourceId).toBeDefined();
+			expect(importedPayload.packageSourceId).toBe('integration-test-source');
 			expect(importedPayload.packageVersion).toBe(FORMAT_VERSION);
 			expect(importedPayload.counts).toEqual({
 				agents: { created: 0, updated: 0, skipped: 0 },
@@ -1461,7 +1537,9 @@ describe('Package import event emission', () => {
 			const { workflowIds, counts } = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
 			const createdWorkflow = result.workflows.find(({ status }) => status === 'created');
 			expect(workflowIds).toEqual([createdWorkflow!.localId]);
-			expect(result.workflows.find(({ status }) => status === 'skipped')).toBeDefined();
+			expect(result.workflows.find(({ status }) => status === 'skipped')?.sourceWorkflowId).toBe(
+				'wf-existing-skip',
+			);
 			expect(counts).toEqual({
 				agents: { created: 0, updated: 0, skipped: 0 },
 				workflows: {

@@ -24,6 +24,8 @@ export interface WorkflowImportContext extends ImportContext {
 export interface PreparedWorkflow {
 	entity: WorkflowEntity;
 	sourceWorkflowId: string;
+	/** Size of the workflow file before import. Used to limit batch memory. */
+	sourceBytes?: number;
 	/**
 	 * From `workflow-metadata.json`. Absent when the source published a version this package does
 	 * not carry, which leaves the target's publish state alone.

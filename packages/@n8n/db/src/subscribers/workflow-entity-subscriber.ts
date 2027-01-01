@@ -13,8 +13,8 @@ export class WorkflowEntitySubscriber implements EntitySubscriberInterface<Workf
 		return WorkflowEntity;
 	}
 
-	beforeInsert(_event: InsertEvent<WorkflowEntity>) {
-		this.assertContentWriteAllowed();
+	beforeInsert(event: InsertEvent<WorkflowEntity>) {
+		this.assertContentWriteAllowed(event.entity);
 	}
 
 	beforeUpdate(event: UpdateEvent<WorkflowEntity>) {
@@ -29,8 +29,8 @@ export class WorkflowEntitySubscriber implements EntitySubscriberInterface<Workf
 		}
 	}
 
-	private assertContentWriteAllowed() {
-		if (this.enforce && !consumeWorkflowContentWrite()) {
+	private assertContentWriteAllowed(insert?: WorkflowEntity) {
+		if (this.enforce && !consumeWorkflowContentWrite(insert)) {
 			throw new UnexpectedError(
 				'Workflow content writes must use a policy-cleared repository method',
 			);

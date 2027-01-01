@@ -96,6 +96,24 @@ describe('CredentialsRepository', () => {
 		});
 	});
 
+	describe('findNamesAndTypesByIds', () => {
+		it('selects only the ID, type and name for each credential', async () => {
+			const rows = [mock<CredentialsEntity>({ id: 'one', name: 'First', type: 'httpBasicAuth' })];
+			entityManager.find.mockResolvedValueOnce(rows);
+
+			expect(await credentialsRepository.findNamesAndTypesByIds(['one', 'two'])).toEqual(rows);
+			expect(entityManager.find).toHaveBeenCalledWith(CredentialsEntity, {
+				where: { id: In(['one', 'two']) },
+				select: ['id', 'type', 'name'],
+			});
+		});
+
+		it('skips the query when the list is empty', async () => {
+			await expect(credentialsRepository.findNamesAndTypesByIds([])).resolves.toEqual([]);
+			expect(entityManager.find).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('findExistingIds', () => {
 		it('returns only the ids that still have a row', async () => {
 			entityManager.find.mockResolvedValueOnce([mock<CredentialsEntity>({ id: 'cred-1' })]);

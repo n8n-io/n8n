@@ -80,4 +80,24 @@ describe('WorkflowEntitySubscriber', () => {
 			}),
 		).rejects.toThrow('Workflow content writes must use a policy-cleared repository method');
 	});
+
+	it('allows one insert for each workflow in the batch and no other content writes', async () => {
+		const first = mock<InsertEvent<WorkflowEntity>>({ entity: mock<WorkflowEntity>() });
+		const second = mock<InsertEvent<WorkflowEntity>>({ entity: mock<WorkflowEntity>() });
+		const other = mock<InsertEvent<WorkflowEntity>>({ entity: mock<WorkflowEntity>() });
+		const update = mock<UpdateEvent<WorkflowEntity>>({
+			entity: { nodes: [] },
+			updatedColumns: [],
+			updatedRelations: [],
+		});
+		const message = 'Workflow content writes must use a policy-cleared repository method';
+
+		await runWorkflowContentWrite(async () => {
+			expect(() => subscriber.beforeInsert(other)).toThrow(message);
+			expect(() => subscriber.beforeUpdate(update)).toThrow(message);
+			subscriber.beforeInsert(first);
+			expect(() => subscriber.beforeInsert(first)).toThrow(message);
+			subscriber.beforeInsert(second);
+		}, [first.entity, second.entity]);
+	});
 });

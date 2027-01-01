@@ -412,6 +412,36 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 			.getCount();
 	}
 
+	/** Read generated fields through the new owner shares. The caller has the workflow content. */
+	async findNewWorkflowMetadata(
+		workflowIds: string[],
+		where: FindOptionsWhere<SharedWorkflow>,
+		ctx: OperationContext,
+	) {
+		const shares = await this.managerFor(ctx).find(SharedWorkflow, {
+			where: { ...where, workflowId: In(workflowIds) },
+			relations: { workflow: true },
+			select: {
+				workflowId: true,
+				workflow: {
+					id: true,
+					createdAt: true,
+					updatedAt: true,
+					versionCounter: true,
+					triggerCount: true,
+					activeVersionId: true,
+				},
+			},
+		});
+		return new Map(
+			shares.map(({ workflow }) => {
+				const { id, createdAt, updatedAt, versionCounter, triggerCount, activeVersionId } =
+					workflow;
+				return [id, { createdAt, updatedAt, versionCounter, triggerCount, activeVersionId }];
+			}),
+		);
+	}
+
 	async findWorkflowWithOptions(
 		workflowId: string,
 		options: {

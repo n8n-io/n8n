@@ -4,6 +4,7 @@ import {
 	testDb,
 	createWorkflow,
 	createWorkflowHistory,
+	newWorkflow,
 	setActiveVersion,
 } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
@@ -16,12 +17,12 @@ import {
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { IsNull, Not, type Repository } from '@n8n/typeorm';
+import { IsNull, Not, QueryFailedError, type Repository } from '@n8n/typeorm';
 import { ErrorReporter, Tracing } from 'n8n-core';
 import type { INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
-import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+import { WorkflowIndexService } from '@/modules/workflow-index';
 import { retryUntil } from '@test-integration/retry-until';
 
 import { createOwner } from '../shared/db/users';
@@ -153,12 +154,125 @@ describe('WorkflowIndexService Integration', () => {
 
 			const draftDep = deps.find((d) => d.publishedVersionId === null);
 			const publishedDep = deps.find((d) => d.publishedVersionId === publishedVersionId);
-			expect(draftDep).toBeDefined();
-			expect(publishedDep).toBeDefined();
+			expect(draftDep?.dependencyKey).toBe('n8n-nodes-base.httpRequest');
+			expect(publishedDep?.dependencyKey).toBe('n8n-nodes-base.slack');
 		});
 
 		return { workflow: savedWorkflow, publishedVersionId };
 	}
+
+	describe('indexNewWorkflows', () => {
+		it('keeps the node IDs of each use with its workflow, version, agent and credential state', async () => {
+			const credentials = { auth: { id: 'key', name: 'Key' } };
+			const agent = (id: string, agentId: string): INode => ({
+				id,
+				name: id,
+				type: 'n8n-nodes-base.messageAnAgent',
+				typeVersion: 1,
+				parameters: { agentId: { value: agentId } },
+				position: [0, 0],
+			});
+			await workflowRepository.runInTransaction({}, async (em, ctx) => {
+				const workflows = await em.save([
+					newWorkflow({
+						id: 'one',
+						nodes: [
+							{ ...agent('a', 'alpha'), credentials: { ...credentials, other: credentials.auth } },
+							{ ...agent('b', 'alpha'), credentials, disabled: true },
+							agent('c', 'beta'),
+							{ ...agent('d', 'alpha'), typeVersion: 2 },
+						],
+					}),
+					newWorkflow({ id: 'two', nodes: [agent('e', 'alpha')] }),
+				]);
+				expect(await workflowIndexService.indexNewWorkflows(workflows, ctx)).toBe(true);
+			});
+
+			const rows = await workflowDependencyRawRepo.find({ order: { id: 'ASC' } });
+			expect(
+				rows.map(({ workflowId, dependencyType, dependencyInfo }) => [
+					workflowId,
+					dependencyType,
+					dependencyInfo,
+				]),
+			).toEqual([
+				['one', 'nodeType', { nodeId: 'a', nodeVersion: 1, agentId: 'alpha' }],
+				['one', 'credentialId', { nodeId: 'a', nodeVersion: 1 }],
+				['one', 'credentialId', { nodeId: 'a', nodeVersion: 1 }],
+				['one', 'nodeType', { nodeId: 'b', nodeVersion: 1, agentId: 'alpha' }],
+				['one', 'credentialId', { nodeId: 'b', nodeVersion: 1, disabled: true }],
+				['one', 'nodeType', { nodeId: 'c', nodeVersion: 1, agentId: 'beta' }],
+				['one', 'nodeType', { nodeId: 'd', nodeVersion: 2, agentId: 'alpha' }],
+				['two', 'nodeType', { nodeId: 'e', nodeVersion: 1, agentId: 'alpha' }],
+			]);
+		});
+
+		it('writes draft rows and empty workflow markers in the create transaction', async () => {
+			await workflowRepository.runInTransaction({}, async (em, ctx) => {
+				const workflows = await em.save([
+					newWorkflow({ id: 'empty', nodes: [] }),
+					newWorkflow({ id: 'caller', settings: { errorWorkflow: 'empty' } }),
+				]);
+
+				expect(await workflowIndexService.indexNewWorkflows(workflows, ctx)).toBe(true);
+				const rows = await em.find(WorkflowDependency, { order: { dependencyType: 'ASC' } });
+				expect(rows).toMatchObject([
+					{ workflowId: 'caller', dependencyType: 'errorWorkflow', dependencyKey: 'empty' },
+					{
+						workflowId: 'caller',
+						workflowVersionId: 1,
+						publishedVersionId: null,
+						dependencyType: 'nodeType',
+						dependencyKey: 'n8n-nodes-base.scheduleTrigger',
+						dependencyInfo: { nodeId: 'uuid-1234', nodeVersion: 1 },
+						indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+					},
+					{ workflowId: 'empty', dependencyType: 'workflowIndexed', dependencyKey: '__INDEXED__' },
+				]);
+			});
+		});
+
+		it('aborts the write if the database cannot create the index savepoint', async () => {
+			const save = workflowRepository.runInTransaction({}, async (em, ctx) => {
+				const workflow = await em.save(newWorkflow({ id: 'first' }));
+				// Send an incomplete statement so the database also sees the error.
+				const query = em.query.bind(em);
+				vi.spyOn(em, 'query').mockImplementationOnce(async () => await query('SAVEPOINT'));
+				return await workflowIndexService.indexNewWorkflows([workflow], ctx);
+			});
+
+			await expect(save).rejects.toThrow(QueryFailedError);
+			expect(await workflowRepository.count()).toBe(0);
+			expect(await workflowDependencyRawRepo.count()).toBe(0);
+		});
+
+		it('keeps the workflows but rolls back all index rows if a later insert fails', async () => {
+			await workflowRepository.runInTransaction({}, async (em, ctx) => {
+				const [first, second] = await em.save([
+					newWorkflow({ id: 'first' }),
+					newWorkflow({ id: 'second' }),
+				]);
+				const indexed = await workflowIndexService.indexNewWorkflows(
+					[
+						{
+							...first,
+							nodes: Array.from({ length: 4_000 }, (_, i) => ({
+								...first.nodes[0],
+								type: 'type-' + i,
+							})),
+						},
+						// The draft index requires the workflow version.
+						{ ...second, versionCounter: undefined },
+					],
+					ctx,
+				);
+
+				expect(indexed).toBe(false);
+			});
+			expect(await workflowRepository.count()).toBe(2);
+			expect(await workflowDependencyRawRepo.count()).toBe(0);
+		});
+	});
 
 	describe('workflow-created event', () => {
 		it('should index a new workflow with a single node', async () => {

@@ -38,6 +38,19 @@ async function shareWorkflowsToProject(
 	);
 }
 
+async function createWorkflowsWithSameTimestamp() {
+	const { createOwner } = await import('../../shared/db/users.js');
+	const { getPersonalProject } = await import('@n8n/backend-test-utils');
+	const owner = await createOwner();
+	const project = await getPersonalProject(owner);
+	const updatedAt = new Date('2026-01-01T00:00:00Z');
+	// A single import batch writes all its workflows with the same timestamp.
+	for (const id of ['wf-f', 'wf-e', 'wf-d', 'wf-c', 'wf-b', 'wf-a']) {
+		await createWorkflow({ id, name: id, updatedAt }, project);
+	}
+	return { owner, project };
+}
+
 function expectWorkflowsMatch(
 	oldWorkflows: Array<Record<string, unknown> & { id: string }>,
 	newWorkflows: Array<Record<string, unknown> & { id: string }>,
@@ -1091,6 +1104,18 @@ describe('WorkflowRepository', () => {
 			);
 		});
 
+		it('orders rows with equal timestamps by ID when the workflow list uses the default sort', async () => {
+			const { owner, project } = await createWorkflowsWithSameTimestamp();
+
+			const { workflows } = await workflowRepository.getManyAndCountWithSharingSubquery(
+				owner,
+				{ isPersonalProject: true, personalProjectOwnerId: owner.id },
+				{ filter: { projectId: project.id }, select: { id: true }, skip: 2, take: 2 },
+			);
+
+			expect(workflows.map((workflow) => workflow.id)).toEqual(['wf-c', 'wf-d']);
+		});
+
 		it('should handle pagination correctly with subquery approach', async () => {
 			// ARRANGE
 			const { createOwner } = await import('../../shared/db/users.js');
@@ -1189,6 +1214,23 @@ describe('WorkflowRepository', () => {
 			const resources = results.map((r) => r.resource);
 			expect(resources).toContain('workflow');
 			expect(resources).toContain('folder');
+		});
+
+		it('orders rows with equal timestamps by ID across folder list pages', async () => {
+			const { owner, project } = await createWorkflowsWithSameTimestamp();
+
+			const page = async (skip: number) => {
+				const [rows] = await workflowRepository.getWorkflowsAndFoldersWithCountWithSharingSubquery(
+					owner,
+					{ isPersonalProject: true, personalProjectOwnerId: owner.id },
+					{ filter: { projectId: project.id }, sortBy: 'updatedAt:desc', skip, take: 2 },
+				);
+				return rows.map((row) => row.id);
+			};
+
+			expect(await page(0)).toEqual(['wf-a', 'wf-b']);
+			expect(await page(2)).toEqual(['wf-c', 'wf-d']);
+			expect(await page(4)).toEqual(['wf-e', 'wf-f']);
 		});
 
 		it('should handle complex filtering in union query with subquery', async () => {

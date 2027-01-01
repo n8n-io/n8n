@@ -18,7 +18,7 @@ describe('WorkflowIndexService', () => {
 	const mockWorkflowRepository = mockInstance(WorkflowRepository);
 	const mockLogger = mockInstance(Logger);
 	const mockErrorReporter = mockInstance(ErrorReporter);
-	const mockEventService = mockInstance(EventService);
+	let eventService: EventService;
 	const mockTracing = mockInstance(Tracing);
 
 	const createWorkflowsConfig = (overrides: Partial<WorkflowsConfig> = {}) =>
@@ -32,10 +32,11 @@ describe('WorkflowIndexService', () => {
 			[],
 		);
 
+		eventService = new EventService();
 		service = new WorkflowIndexService(
 			mockWorkflowDependencyRepository,
 			mockWorkflowRepository,
-			mockEventService,
+			eventService,
 			mockLogger,
 			mockErrorReporter,
 			mockTracing,
@@ -985,19 +986,35 @@ describe('WorkflowIndexService', () => {
 	});
 
 	describe('init()', () => {
-		it('should register event listeners for workflow events', () => {
-			service.init();
+		it.each(['workflow-created', 'workflow-saved'] as const)(
+			'indexes %s only when the transaction did not index the draft',
+			(name) => {
+				service.init();
+				const event = {
+					user: { id: 'user' },
+					publicApi: false as const,
+					projectId: 'project',
+					projectType: 'team',
+				};
 
-			expect(mockEventService.on).toHaveBeenCalledTimes(5);
-			expect(mockEventService.on).toHaveBeenCalledWith('server-started', expect.any(Function));
-			expect(mockEventService.on).toHaveBeenCalledWith('workflow-created', expect.any(Function));
-			expect(mockEventService.on).toHaveBeenCalledWith('workflow-saved', expect.any(Function));
-			expect(mockEventService.on).toHaveBeenCalledWith('workflow-deleted', expect.any(Function));
-			expect(mockEventService.on).toHaveBeenCalledWith(
-				'workflow-deactivated',
-				expect.any(Function),
-			);
-		});
+				const indexed = createWorkflowEntity([]);
+				indexed.id = 'already-indexed';
+				eventService.emit(name, {
+					...event,
+					workflow: indexed,
+					draftIndexed: true,
+				});
+				eventService.emit(name, { ...event, workflow: createWorkflowEntity([]) });
+
+				expect(
+					mockWorkflowDependencyRepository.updateDependenciesForWorkflow,
+				).toHaveBeenCalledExactlyOnceWith(
+					'workflow-123',
+					expect.objectContaining({ publishedVersionId: null }),
+					{},
+				);
+			},
+		);
 	});
 
 	describe('buildIndex()', () => {
@@ -1070,7 +1087,7 @@ describe('WorkflowIndexService', () => {
 			const serviceWithSmallBatch = new WorkflowIndexService(
 				mockWorkflowDependencyRepository,
 				mockWorkflowRepository,
-				mockEventService,
+				eventService,
 				mockLogger,
 				mockErrorReporter,
 				mockTracing,
@@ -1135,7 +1152,7 @@ describe('WorkflowIndexService', () => {
 			const serviceWithSmallBatch = new WorkflowIndexService(
 				mockWorkflowDependencyRepository,
 				mockWorkflowRepository,
-				mockEventService,
+				eventService,
 				mockLogger,
 				mockErrorReporter,
 				mockTracing,

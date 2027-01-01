@@ -44,6 +44,24 @@ describe('WorkflowRepository.createContent', () => {
 		vi.resetAllMocks();
 	});
 
+	it('checks the content of each workflow in a batch before writing', async () => {
+		const first = newWorkflow(nodes);
+		first.id = 'first';
+		const second = newWorkflow([]);
+		second.id = 'second';
+
+		await expect(
+			workflowRepository.createManyWithOwner(
+				[
+					{ workflow: first, cleared: clearanceFor(first) },
+					{ workflow: second, cleared: clearanceFor(first) },
+				],
+				'project',
+				{},
+			),
+		).rejects.toThrow('Clearance is for workflow');
+	});
+
 	// The load-bearing red: the write must reach the manager only past the clearance gate.
 	it('writes through the resolved manager when the clearance matches the content', async () => {
 		const workflow = newWorkflow(nodes);
