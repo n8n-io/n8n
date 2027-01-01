@@ -1,0 +1,23 @@
+packages/cli/src/modules/workflow-index/index.ts
+  s_a8d07754121b47::t_09bfc0fcffbb35 1
+packages/cli/test/integration/public-api/n8n-packages.benchmark.test.ts
+  s_a8d07754121b47::t_a246bd14384063 1-708
+packages/cli/test/integration/public-api/package-publication-runtime.ts
+  s_a8d07754121b47::t_b1a738ffba0b9d 1-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e59232a73cd5be4d90e0ea0371b7aee8940302b",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
