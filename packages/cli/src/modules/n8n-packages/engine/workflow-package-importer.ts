@@ -107,7 +107,7 @@ export class WorkflowPackageImporter {
 				throwWithSkillResults(error, outcomes);
 			}
 		}
-		const folders = await this.packageParser.getFolders(reader);
+		const folders = await this.packageParser.getFolders(reader, undefined, manifest);
 		const importLocation = await this.findImportLocation(
 			request.user,
 			request.projectId,
@@ -121,7 +121,7 @@ export class WorkflowPackageImporter {
 			ctx: request.ctx,
 		};
 
-		const workflows = await this.packageParser.getWorkflows(reader);
+		const workflows = await this.packageParser.getWorkflows(reader, undefined, manifest);
 		const credentialRequirements = identifyRequirements(
 			manifest.requirements?.credentials,
 			workflows,
@@ -138,7 +138,7 @@ export class WorkflowPackageImporter {
 				request,
 				(credentialRequirements?.length ?? 0) > 0,
 			)
-				? await this.packageParser.getCredentials(reader)
+				? await this.packageParser.getCredentials(reader, undefined, manifest)
 				: undefined,
 			updateScope: credentialUpdateScope([context.projectId]),
 		};
@@ -150,7 +150,7 @@ export class WorkflowPackageImporter {
 		);
 		const dataTableRequest: DataTableImportRequest = {
 			requirements: dataTableRequirements,
-			packageDataTables: await this.packageParser.getDataTables(reader),
+			packageDataTables: await this.packageParser.getDataTables(reader, manifest),
 			matchingMode: request.dataTableMatchingMode,
 			missingMode: request.dataTableMissingMode,
 			schemaConflictPolicy: request.dataTableSchemaConflictPolicy,
@@ -165,7 +165,7 @@ export class WorkflowPackageImporter {
 			request,
 			(variableRequirements?.length ?? 0) > 0,
 		)
-			? await this.packageParser.getVariables(reader)
+			? await this.packageParser.getVariables(reader, manifest)
 			: undefined;
 		const variableRequest: VariableImportRequest = {
 			requirements: placeByPolicy({

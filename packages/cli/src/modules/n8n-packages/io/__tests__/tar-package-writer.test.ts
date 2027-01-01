@@ -2,6 +2,28 @@ import { streamToBuffer, unpackTar } from '../../__tests__/utils/tar-support';
 import { TarPackageWriter } from '../tar/tar-package-writer';
 
 describe('TarPackageWriter', () => {
+	it('keeps the files present at finalize, including a large file between two small files', async () => {
+		const writer = new TarPackageWriter();
+		const large = Buffer.alloc(256 * 1024 + 1, 'a');
+		writer.writeFile('manifest.json', '{}');
+		writer.writeFile('workflows/a/workflow.json', large);
+		writer.writeFile('workflows/a/workflow-metadata.json', '{"versionId":"v1"}');
+
+		const stream = writer.finalize();
+		writer.writeFile('manifest.json', '{"changed":true}');
+		writer.writeFile('later.json', '{}');
+
+		const entries = await unpackTar(await streamToBuffer(stream));
+		expect(entries.map(({ name }) => name)).toEqual([
+			'manifest.json',
+			'workflows/a/workflow.json',
+			'workflows/a/workflow-metadata.json',
+		]);
+		expect(entries[0].content.toString()).toBe('{}');
+		expect(entries[1].content.equals(large)).toBe(true);
+		expect(entries[2].content.toString()).toBe('{"versionId":"v1"}');
+	});
+
 	it('emits manifest.json as the first entry regardless of write order', async () => {
 		const writer = new TarPackageWriter();
 

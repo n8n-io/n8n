@@ -67,4 +67,17 @@ describe('N8nPackageParser.getProjects — custom span attributes', () => {
 
 		expect(project.customTelemetryTags).toBeUndefined();
 	});
+
+	it('uses the manifest that the import checked even if the directory changes', async () => {
+		const reader = makeReader(
+			{ ...baseManifest(), projects: [] },
+			{
+				'projects/billing/project.json': { id: 'proj-1', name: 'billing' },
+			},
+		);
+
+		const projects = await parser.getProjects(reader, baseManifest());
+
+		expect(projects.map(({ sourceProjectId }) => sourceProjectId)).toEqual(['proj-1']);
+	});
 });

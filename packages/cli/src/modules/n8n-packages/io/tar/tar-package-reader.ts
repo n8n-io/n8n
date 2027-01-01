@@ -1,12 +1,18 @@
 import { jsonParse } from 'n8n-workflow';
 import path from 'node:path';
-import { entries as readTarEntries, type ReadEntry } from 'tar';
+import { createGunzip } from 'node:zlib';
+import { codecStream, entries as readTarEntries, gzip, type ReadEntry } from 'tar';
 
 import { BadRequestError } from '@n8n/errors';
 
 import type { PackageReader } from '../package-reader';
 
 const MANIFEST_PATH = 'manifest.json';
+// Larger output blocks reduce the number of transfers from zlib for large workflows.
+const packageGzip = {
+	...gzip,
+	decompress: () => codecStream(createGunzip({ chunkSize: 512 * 1024 })),
+};
 const ALLOWED_PATH_CHARS = /^[a-zA-Z0-9._/-]+$/;
 
 export interface TarReaderLimits {
@@ -125,26 +131,25 @@ export class TarPackageReader implements PackageReader {
 			// strict mode turns node-tar's recoverable warnings (bad checksums,
 			// malformed headers, forbidden linkpaths) into errors instead of
 			// silently skipping the offending entry and reading the rest.
-			for await (const entry of readTarEntries(this.buffer, { strict: true })) {
+			for await (const entry of readTarEntries(this.buffer, {
+				strict: true,
+				codecs: [packageGzip],
+			})) {
 				const safePath = accept(entry);
 				if (safePath === null) continue;
 
-				const chunks: Buffer[] = [];
-				let entryBytes = 0;
-				for await (const chunk of entry.body) {
-					entryBytes += chunk.length;
-					if (entryBytes > maxEntryBytes) {
-						throw new BadRequestError(
-							`Package entry "${safePath}" exceeds the maximum allowed uncompressed size per entry`,
-						);
-					}
-					totalUncompressedBytes += chunk.length;
-					if (totalUncompressedBytes > maxUncompressedBytes) {
-						throw new BadRequestError('Package exceeds the maximum allowed uncompressed size');
-					}
-					chunks.push(Buffer.from(chunk));
+				// tar uses the effective size, including PAX overrides, to bound the body.
+				// Check both limits before tar allocates the file buffer.
+				if (entry.size > maxEntryBytes) {
+					throw new BadRequestError(
+						`Package entry "${safePath}" exceeds the maximum allowed uncompressed size per entry`,
+					);
 				}
-				entries.set(safePath, Buffer.concat(chunks));
+				totalUncompressedBytes += entry.size;
+				if (totalUncompressedBytes > maxUncompressedBytes) {
+					throw new BadRequestError('Package exceeds the maximum allowed uncompressed size');
+				}
+				entries.set(safePath, Buffer.from(await entry.arrayBuffer()));
 			}
 		} catch (error) {
 			if (error instanceof BadRequestError) throw error;

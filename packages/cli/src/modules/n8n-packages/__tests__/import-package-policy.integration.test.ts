@@ -372,11 +372,12 @@ describe('contentImport on a git pull', () => {
 			'check',
 		);
 
-		// The check broke in both projects, and the plan reports it once.
-		expect(plan.issues).toEqual([
+		// The plan reports one failure across both projects, whichever project it checks first.
+		expect(plan.issues).toHaveLength(2);
+		expect(plan.issues).toContainEqual(
 			expect.objectContaining({ type: 'policy-violation', name: 'Denied Workflow' }),
-			{ type: 'policy-check-failed', point: 'contentImport' },
-		]);
+		);
+		expect(plan.issues).toContainEqual({ type: 'policy-check-failed', point: 'contentImport' });
 		expect(emit).not.toHaveBeenCalledWith('policy-decision-blocked', expect.anything());
 		await expect(Container.get(WorkflowHistoryRepository).count()).resolves.toBe(0);
 

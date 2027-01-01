@@ -90,8 +90,12 @@ export class N8nPackageParser {
 		}
 	}
 
-	async getWorkflows(reader: PackageReader, basePrefix = ''): Promise<PreparedWorkflow[]> {
-		const manifest = await this.getManifest(reader);
+	async getWorkflows(
+		reader: PackageReader,
+		basePrefix = '',
+		manifest?: PackageManifest,
+	): Promise<PreparedWorkflow[]> {
+		manifest ??= await this.getManifest(reader);
 		const folderTargetToId = new Map((manifest.folders ?? []).map((f) => [f.target, f.id]));
 
 		const workflows: PreparedWorkflow[] = [];
@@ -121,7 +125,7 @@ export class N8nPackageParser {
 				continue;
 			const parentFolderId = deriveParentFolderId(entry.target, folderTargetToId, 'agents');
 			if (parentFolderId) {
-				folders ??= await this.getFolders(reader, basePrefix);
+				folders ??= await this.getFolders(reader, basePrefix, manifest);
 			}
 
 			const parent = folders?.find((folder) => folder.sourceFolderId === parentFolderId);
@@ -204,8 +208,12 @@ export class N8nPackageParser {
 		return await readSkillSnapshots(reader, manifest, looseScope);
 	}
 
-	async getFolders(reader: PackageReader, basePrefix = ''): Promise<PreparedFolder[]> {
-		const manifest = await this.getManifest(reader);
+	async getFolders(
+		reader: PackageReader,
+		basePrefix = '',
+		manifest?: PackageManifest,
+	): Promise<PreparedFolder[]> {
+		manifest ??= await this.getManifest(reader);
 
 		const folders: PreparedFolder[] = [];
 		for (const entry of foldersInScope(manifest.folders, basePrefix)) {
@@ -215,8 +223,11 @@ export class N8nPackageParser {
 	}
 
 	/** Reads the package's data table schemas. */
-	async getDataTables(reader: PackageReader): Promise<SerializedDataTable[]> {
-		const manifest = await this.getManifest(reader);
+	async getDataTables(
+		reader: PackageReader,
+		manifest?: PackageManifest,
+	): Promise<SerializedDataTable[]> {
+		manifest ??= await this.getManifest(reader);
 
 		const dataTables: SerializedDataTable[] = [];
 		const seenColumnIds = new Set<string>();
@@ -231,8 +242,8 @@ export class N8nPackageParser {
 	}
 
 	/** Reads the package's project shells. */
-	async getProjects(reader: PackageReader): Promise<PreparedProject[]> {
-		const manifest = await this.getManifest(reader);
+	async getProjects(reader: PackageReader, manifest?: PackageManifest): Promise<PreparedProject[]> {
+		manifest ??= await this.getManifest(reader);
 
 		const projects: PreparedProject[] = [];
 		for (const entry of manifest.projects ?? []) {
@@ -242,8 +253,11 @@ export class N8nPackageParser {
 	}
 
 	/** Bundled variable files, keyed by manifest target. */
-	async getVariables(reader: PackageReader): Promise<Map<string, SerializedVariable>> {
-		const manifest = await this.getManifest(reader);
+	async getVariables(
+		reader: PackageReader,
+		manifest?: PackageManifest,
+	): Promise<Map<string, SerializedVariable>> {
+		manifest ??= await this.getManifest(reader);
 		const variables = new Map<string, SerializedVariable>();
 
 		for (const entry of manifest.variables ?? []) {
@@ -260,8 +274,9 @@ export class N8nPackageParser {
 	async getCredentials(
 		reader: PackageReader,
 		sourceIds?: ReadonlySet<string>,
+		manifest?: PackageManifest,
 	): Promise<Map<string, SerializedCredential>> {
-		const manifest = await this.getManifest(reader);
+		manifest ??= await this.getManifest(reader);
 		const credentials = new Map<string, SerializedCredential>();
 		const requiredTypes = new Map(
 			(manifest.requirements?.credentials ?? []).map(({ id, type }) => [id, type]),

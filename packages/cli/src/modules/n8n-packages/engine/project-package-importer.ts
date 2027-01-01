@@ -131,8 +131,8 @@ export class ProjectPackageImporter {
 			(!selection || projectId === selection.selectedProjectId) &&
 			!excludedProjectIds?.has(projectId);
 		const selectedProjects = (manifest.projects ?? []).filter(({ id }) => included(id));
-		const projects = (await this.packageParser.getProjects(reader)).filter(({ sourceProjectId }) =>
-			included(sourceProjectId),
+		const projects = (await this.packageParser.getProjects(reader, manifest)).filter(
+			({ sourceProjectId }) => included(sourceProjectId),
 		);
 		const projectPlan = await this.projectImporter.plan(
 			request.user,
@@ -159,14 +159,14 @@ export class ProjectPackageImporter {
 			request,
 			(manifest.requirements?.variables?.length ?? 0) > 0,
 		)
-			? await this.packageParser.getVariables(reader)
+			? await this.packageParser.getVariables(reader, manifest)
 			: undefined;
 		// Read once for the whole import: every scope looks its credentials up by id.
 		const packageCredentials = needsBundledCredentialFiles(
 			request,
 			(manifest.requirements?.credentials?.length ?? 0) > 0,
 		)
-			? await this.packageParser.getCredentials(reader)
+			? await this.packageParser.getCredentials(reader, undefined, manifest)
 			: undefined;
 		const selectedCredentials = await this.readSelectedCredentials(
 			reader,
@@ -437,8 +437,8 @@ export class ProjectPackageImporter {
 		importSource: PackageImportSource,
 	): Promise<ImportOrchestrationInput> {
 		const basePrefix = `${project.target}/`;
-		const allFolders = await this.packageParser.getFolders(reader, basePrefix);
-		const allWorkflows = await this.packageParser.getWorkflows(reader, basePrefix);
+		const allFolders = await this.packageParser.getFolders(reader, basePrefix, manifest);
+		const allWorkflows = await this.packageParser.getWorkflows(reader, basePrefix, manifest);
 		const scopeAgentIds = new Set(
 			manifest.agents
 				?.filter(
@@ -494,7 +494,7 @@ export class ProjectPackageImporter {
 
 		const dataTableRequest: DataTableImportRequest = {
 			requirements: identifyRequirements(manifest.requirements?.dataTables, workflows, agents),
-			packageDataTables: await this.packageParser.getDataTables(reader),
+			packageDataTables: await this.packageParser.getDataTables(reader, manifest),
 			matchingMode: request.dataTableMatchingMode,
 			missingMode: request.dataTableMissingMode,
 			schemaConflictPolicy: request.dataTableSchemaConflictPolicy,
@@ -579,7 +579,8 @@ export class ProjectPackageImporter {
 			);
 		}
 		// The parser throws for a manifest entry without its file, so every selected id is found.
-		const loaded = packageCredentials ?? (await this.packageParser.getCredentials(reader, ids));
+		const loaded =
+			packageCredentials ?? (await this.packageParser.getCredentials(reader, ids, manifest));
 		return [...ids].flatMap((id) => {
 			const credential = loaded.get(id);
 			return credential ? [credential] : [];

@@ -202,6 +202,14 @@ describe('TarPackageReader', () => {
 	});
 
 	describe('size and count limits', () => {
+		it('reports an oversized entry before reading its body', async () => {
+			const archive = buildRawTar([{ path: 'manifest.json', content: '{"value":1}' }]);
+			const header = archive.subarray(0, 512);
+			const reader = new TarPackageReader(header, { ...DEFAULT_LIMITS, maxEntryBytes: 10 });
+
+			await expect(reader.readManifest()).rejects.toThrow(/per entry/i);
+		});
+
 		it('rejects packages whose total uncompressed size exceeds maxUncompressedBytes', async () => {
 			const buffer = await buildPackage((writer) => {
 				writer.writeFile('manifest.json', '{"packageFormatVersion":"1"}');

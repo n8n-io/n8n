@@ -26,6 +26,35 @@ const wire = (overrides: Partial<SerializedWorkflow> = {}): SerializedWorkflow =
 describe('WorkflowSerializer.deserialize', () => {
 	const serializer = new WorkflowSerializer();
 
+	it('still normalizes extra fields in older files without modifying the input', () => {
+		const input = wire();
+		Object.assign(input.nodes[0], { extraField: true, parameters: { extraField: true } });
+		const content = serializer.deserialize(input);
+		expect(content.nodes[0]).not.toHaveProperty('extraField');
+		expect(content.nodes[0].parameters).toEqual({ extraField: true });
+		expect(input.nodes[0]).toHaveProperty('extraField');
+	});
+
+	it.each([
+		{ position: [1, 2, 3] },
+		{ typeVersion: Infinity },
+		{ disabled: 1 },
+		{ credentials: { httpHeaderAuth: { id: 12 } } },
+		{ name: '' },
+	])('retains the schema error path for an invalid node %j', (fields) => {
+		const input = wire();
+		Object.assign(input.nodes[0], fields);
+		expect(() => serializer.deserialize(input)).toThrow(
+			expect.objectContaining({
+				issues: expect.arrayContaining([
+					expect.objectContaining({
+						path: expect.arrayContaining(['nodes', 0, Object.keys(fields)[0]]),
+					}),
+				]),
+			}),
+		);
+	});
+
 	it('returns a partial WorkflowEntity preserving content fields', () => {
 		const result = serializer.deserialize(wire());
 
