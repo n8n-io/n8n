@@ -74,6 +74,31 @@ describe('RemoveDuplicatesV2', () => {
 		expect(result[0][1].json).toEqual({ id: 2, name: 'Jane' });
 	});
 
+	it('keeps the source item links when removing other fields', async () => {
+		const items: INodeExecutionData[] = [
+			{ json: { id: 1, name: 'First' } },
+			{ json: { id: 1, name: 'Duplicate' } },
+			{ json: { id: 2, name: 'Second' } },
+		];
+
+		(executeFunctions.getInputData as Mock).mockReturnValue(items);
+		(executeFunctions.getNodeParameter as Mock).mockImplementation((paramName: string) => {
+			if (paramName === 'operation') return 'removeDuplicateInputItems';
+			if (paramName === 'compare') return 'selectedFields';
+			if (paramName === 'fieldsToCompare') return 'id';
+			if (paramName === 'options.removeOtherFields') return true;
+			return undefined;
+		});
+
+		const result = await node.execute.call(executeFunctions);
+		expect(result).toEqual([
+			[
+				{ json: { id: 1 }, pairedItem: { item: 0 } },
+				{ json: { id: 2 }, pairedItem: { item: 2 } },
+			],
+		]);
+	});
+
 	it('should remove items seen in previous executions', async () => {
 		const items: INodeExecutionData[] = [
 			{ json: { id: 1, name: 'John' } },

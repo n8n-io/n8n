@@ -111,10 +111,19 @@
 			"position": [1200, 760]
 		},
 		{
-			"parameters": {},
+			"parameters": {
+				"values": {
+					"number": [
+						{
+							"name": "sourceAge",
+							"value": "={{ $('Code').item.json.age }}"
+						}
+					]
+				}
+			},
 			"id": "1e142ab7-b32e-4f67-b5cc-5c9fb63fba89",
 			"name": "Remove",
-			"type": "n8n-nodes-base.noOp",
+			"type": "n8n-nodes-base.set",
 			"typeVersion": 1,
 			"position": [1380, 760]
 		}
@@ -209,13 +218,15 @@
 			{
 				"json": {
 					"id": 1,
-					"name": "John Doe"
+					"name": "John Doe",
+					"sourceAge": 18
 				}
 			},
 			{
 				"json": {
 					"id": 3,
-					"name": "Bob Johnson"
+					"name": "Bob Johnson",
+					"sourceAge": 34
 				}
 			}
 		]

@@ -156,15 +156,12 @@ export function removeDuplicateInputItems(context: IExecuteFunctions, items: INo
 			temp = newItems[index];
 		}
 	}
-	let updatedItems: INodeExecutionData[] = items.filter(
-		(_, index) => !removedIndexes.includes(index),
-	);
-
-	if (removeOtherFields) {
-		updatedItems = updatedItems.map((item, index) => ({
-			json: pick(item.json, ...keys),
-			pairedItem: { item: index },
-		}));
+	const updatedItems: INodeExecutionData[] = [];
+	for (const [index, item] of items.entries()) {
+		if (removedIndexes.includes(index)) continue;
+		updatedItems.push(
+			removeOtherFields ? { json: pick(item.json, ...keys), pairedItem: { item: index } } : item,
+		);
 	}
 	return [updatedItems];
 }
