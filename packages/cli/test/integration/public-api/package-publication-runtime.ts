@@ -53,9 +53,14 @@ export async function setupPublicationRuntime() {
 			return processed;
 		},
 		concurrency: config.workflowPublicationConcurrency,
-		// Workers can finish during the request. Join all remaining work after the response.
-		async drain() {
-			await consumer.drainPending();
+		// Observe the consumer without changing its polling schedule.
+		async waitForCompletions(expected: number) {
+			const deadline = performance.now() + 120_000;
+			while (processed < expected) {
+				if (performance.now() > deadline) throw new Error('Missing publication completion events');
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+			assert.equal(processed, expected);
 		},
 		async verify(expected: ExpectedWebhook[]) {
 			assert(expected.length > 0);
