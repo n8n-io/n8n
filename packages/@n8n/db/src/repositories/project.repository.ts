@@ -13,6 +13,7 @@ import { BaseRepository } from './base-repository';
 import { Project, ProjectRelation } from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import { chunkIds } from '../utils/chunk-ids';
+import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
 import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 
 /** A team project as the project policy list shows it. */
@@ -380,8 +381,8 @@ export class ProjectRepository extends BaseRepository<Project> {
 		options: ProjectListOptions,
 	): void {
 		if (options.search) {
-			idsQuery.andWhere('LOWER(p.name) LIKE LOWER(:search)', {
-				search: `%${options.search}%`,
+			idsQuery.andWhere(`LOWER(p.name) LIKE LOWER(:search) ${LIKE_ESCAPE_CLAUSE}`, {
+				search: `%${escapeLike(options.search)}%`,
 			});
 		}
 
@@ -458,8 +459,8 @@ export class ProjectRepository extends BaseRepository<Project> {
 
 	private applyFilters(query: SelectQueryBuilder<Project>, options: ProjectListOptions): void {
 		if (options.search) {
-			query.andWhere('LOWER(project.name) LIKE LOWER(:search)', {
-				search: `%${options.search}%`,
+			query.andWhere(`LOWER(project.name) LIKE LOWER(:search) ${LIKE_ESCAPE_CLAUSE}`, {
+				search: `%${escapeLike(options.search)}%`,
 			});
 		}
 

@@ -2015,12 +2015,12 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		parameters: Record<string, string>;
 	} {
 		const conditions = searchWords.map((_, index) => {
-			return `${fieldExpression} LIKE :searchWord${index}`;
+			return `${fieldExpression} LIKE :searchWord${index} ${LIKE_ESCAPE_CLAUSE}`;
 		});
 
 		const parameters: Record<string, string> = {};
 		searchWords.forEach((word, index) => {
-			parameters[`searchWord${index}`] = `%${word}%`;
+			parameters[`searchWord${index}`] = `%${escapeLike(word)}%`;
 		});
 
 		return { conditions, parameters };
@@ -2035,7 +2035,9 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		filter: WorkflowListQueryOptions['filter'],
 	): void {
 		if (typeof filter?.name === 'string' && filter.name.trim() !== '') {
-			qb.andWhere('workflow.name LIKE :name', { name: `%${filter.name.trim()}%` });
+			qb.andWhere(`workflow.name LIKE :name ${LIKE_ESCAPE_CLAUSE}`, {
+				name: `%${escapeLike(filter.name.trim())}%`,
+			});
 		}
 
 		const searchWords = this.parseSearchWords(filter?.query);

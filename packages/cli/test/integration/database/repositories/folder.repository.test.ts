@@ -38,6 +38,19 @@ describe('FolderRepository', () => {
 		},
 	);
 
+	it('matches % and _ in a name filter as plain text', async () => {
+		const project = await createTeamProject();
+		for (const name of ['year_2026', 'year 2026', 'up 50%']) await createFolder(project, { name });
+
+		const names = async (name: string) =>
+			(
+				await Container.get(FolderRepository).getMany({ filter: { projectId: project.id, name } })
+			).map((folder) => folder.name);
+
+		await expect(names('R_2')).resolves.toEqual(['year_2026']);
+		await expect(names('%')).resolves.toEqual(['up 50%']);
+	});
+
 	it('resolves subtree ids beyond the SQLite bind-parameter limit', async () => {
 		const folderIds = Array.from(
 			{ length: SQLITE_MAX_BIND_PARAMETERS + 1 },

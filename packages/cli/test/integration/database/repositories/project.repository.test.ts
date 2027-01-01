@@ -156,6 +156,19 @@ describe('ProjectRepository', () => {
 			expect(projects.every((p) => p.name.includes('Marketing'))).toBe(true);
 		});
 
+		it('matches % and _ in a search as plain text', async () => {
+			const owner = await createOwner();
+			await createTeamProject('Sales_EU', owner);
+			await createTeamProject('Sales EU 50%', owner);
+
+			const repo = Container.get(ProjectRepository);
+			const names = async (search: string) =>
+				(await repo.findAllProjectsAndCount({ search }))[0].map((p) => p.name);
+
+			expect(await names('s_e')).toEqual(['Sales_EU']);
+			expect(await names('%')).toEqual(['Sales EU 50%']);
+		});
+
 		it('filters by type', async () => {
 			const owner = await createOwner();
 			await createTeamProject('Team One', owner);
@@ -284,6 +297,21 @@ describe('ProjectRepository', () => {
 			expect(count).toBe(1);
 			expect(projects).toHaveLength(1);
 			expect(projects[0].name).toBe('Alpha Project');
+		});
+
+		it('matches % and _ in a search as plain text', async () => {
+			const owner = await createOwner();
+			const member = await createMember();
+			for (const name of ['Sales_EU', 'Sales EU 50%']) {
+				await linkUserToProject(member, await createTeamProject(name, owner), 'project:viewer');
+			}
+
+			const repo = Container.get(ProjectRepository);
+			const names = async (search: string) =>
+				(await repo.getAccessibleProjectsAndCount(member.id, { search }))[0].map((p) => p.name);
+
+			expect(await names('s_e')).toEqual(['Sales_EU']);
+			expect(await names('%')).toEqual(['Sales EU 50%']);
 		});
 
 		it('does not include other users personal projects', async () => {

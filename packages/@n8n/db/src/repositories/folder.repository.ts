@@ -7,6 +7,7 @@ import { PROJECT_ROOT } from 'n8n-workflow';
 import { Folder, FolderTagMapping, TagEntity } from '../entities';
 import type { FolderWithWorkflowAndSubFolderCountAndPath, ListQuery } from '../entities/types-db';
 import { chunkIds } from '../utils/chunk-ids';
+import { escapeLike, LIKE_ESCAPE_CLAUSE } from '../utils/escape-like';
 import { parseListQuerySortBy } from '../utils/list-query-sort';
 import { BaseRepository } from './base-repository';
 import { TransactionRunner, type OperationContext } from '../services/transaction';
@@ -314,8 +315,8 @@ export class FolderRepository extends Repository<Folder> {
 		}
 
 		if (filter?.name && typeof filter.name === 'string') {
-			query.andWhere('LOWER(folder.name) LIKE LOWER(:name)', {
-				name: `%${filter.name}%`,
+			query.andWhere(`LOWER(folder.name) LIKE LOWER(:name) ${LIKE_ESCAPE_CLAUSE}`, {
+				name: `%${escapeLike(filter.name)}%`,
 			});
 		}
 

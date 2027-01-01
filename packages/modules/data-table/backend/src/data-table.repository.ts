@@ -5,7 +5,13 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
-import { parseListQuerySortBy, Project, withTransaction } from '@n8n/db';
+import {
+	escapeLike,
+	LIKE_ESCAPE_CLAUSE,
+	parseListQuerySortBy,
+	Project,
+	withTransaction,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, EntityManager, In, Repository, SelectQueryBuilder } from '@n8n/typeorm';
 import { DATA_TABLE_SYSTEM_COLUMNS, DATA_TABLE_SYSTEM_TESTING_COLUMN } from 'n8n-workflow';
@@ -280,8 +286,8 @@ export class DataTableRepository extends Repository<DataTable> {
 			const nameFilters = Array.isArray(filter.name) ? filter.name : [filter.name];
 
 			nameFilters.forEach((name, i) => {
-				query.andWhere(`LOWER(dataTable.name) LIKE LOWER(:name${i})`, {
-					['name' + i]: `%${name}%`,
+				query.andWhere(`LOWER(dataTable.name) LIKE LOWER(:name${i}) ${LIKE_ESCAPE_CLAUSE}`, {
+					['name' + i]: `%${escapeLike(name)}%`,
 				});
 			});
 		}
