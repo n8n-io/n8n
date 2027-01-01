@@ -47,6 +47,7 @@ export async function openSkill(options: OpenSkillOptions): Promise<boolean> {
 	const data: AgentSkillModalData = {
 		skillId: detail.id,
 		skill: detail.skill,
+		skillHash: detail.skillHash,
 		readOnly: !detail.canEdit,
 		...(detail.syncedFrom ? { syncedFrom: detail.syncedFrom } : {}),
 		scopeOptions: [{ value: scopeValue, ...scopeDisplay(detail), projectIcon: detail.projectIcon }],
@@ -54,6 +55,9 @@ export async function openSkill(options: OpenSkillOptions): Promise<boolean> {
 		projectType: detail.projectType,
 		projectIcon: detail.projectIcon,
 		latestVersion: detail.latestVersion,
+		onRefresh: (latest) => {
+			skillHash = latest.skillHash;
+		},
 		existingSkillNames: [],
 		showOpenInHub: true,
 		...(options.onAttach

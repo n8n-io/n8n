@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import cloneDeep from 'lodash/cloneDeep';
 import isEqual from 'lodash/isEqual';
-import { computed, nextTick, onMounted, ref, useCssModule, useTemplateRef, watch } from 'vue';
+import {
+	computed,
+	nextTick,
+	onMounted,
+	ref,
+	useCssModule,
+	useId,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { useRouter } from 'vue-router';
 import { I18nT } from 'vue-i18n';
 import { useEventListener } from '@vueuse/core';
@@ -26,6 +35,7 @@ import {
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
+	N8nAlertDialog,
 	N8nButton,
 	N8nDropdownMenu,
 	N8nIcon,
@@ -95,6 +105,11 @@ import AgentSkillInlineShell from './AgentSkillInlineShell.vue';
 import AgentSkillUpload from './AgentSkillUpload.vue';
 import SkillEditor from '@/features/shared/skills/SkillEditor.vue';
 import SkillNoticeBar from '@/features/shared/skills/SkillNoticeBar.vue';
+import { useSkillUpdates } from '@/features/shared/skills/useSkillUpdates';
+import {
+	countsByFile,
+	diffSkills,
+} from '@/features/agents/components/skillVersions/skillVersionDiff';
 import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
 import SkillVersionTimeline from './skillVersions/SkillVersionTimeline.vue';
 
@@ -137,6 +152,9 @@ export type AgentSkillModalData = {
 	agentId?: string;
 	skill?: AgentSkill;
 	skillId?: string;
+	skillHash?: string;
+	/** Updates the caller's save baseline after the user loads newer content. */
+	onRefresh?: (detail: SkillDetail) => void;
 	/** Create only: opens the form at once, without the upload step. */
 	initialStep?: 'manual';
 	/** Create only: how the caller got `skill`, such as a folder that the user uploaded. */
@@ -301,6 +319,7 @@ function toFormSkill(source: AgentSkill | undefined): AgentSkill {
 }
 
 const initialSkill = ref<AgentSkill>(toFormSkill(props.data.skill));
+const savedSkillHash = ref(props.data.skillHash);
 const skill = ref<AgentSkill>(cloneDeep(initialSkill.value));
 const posthog = usePostHog();
 const { refreshWorkflowMentionNames } = useSkillWorkflowMentionNames();
@@ -347,6 +366,7 @@ const isFormStep = computed(
 );
 const isImporting = ref(false);
 const isSaving = ref(false);
+const isRefreshing = ref(false);
 /** A name error from the server, such as a taken name. Typing a new name clears it. */
 const serverNameError = ref('');
 const scope = ref(props.data.initialScope ?? props.data.scopeOptions?.[0]?.value ?? '');
@@ -570,7 +590,7 @@ const isReadOnly = computed(
 		viewingPreview.value || cannotEdit.value || skillAccessLoading.value || skillAccessFailed.value,
 );
 /** Save sends a snapshot, so the editor is locked until the answer comes back. */
-const editorLocked = computed(() => isReadOnly.value || isSaving.value);
+const editorLocked = computed(() => isReadOnly.value || isSaving.value || isRefreshing.value);
 /**
  * The source holds the content of a synced skill, but availability is not content. The
  * server sends `canStopSyncing` only to a user with the edit permission on the skill.
@@ -1239,15 +1259,87 @@ const canSave = computed(
 		savesAvailabilityOnly.value ||
 		(formIsValid.value && !validationErrors.value.name && !isReadOnly.value),
 );
+const hasContentChanges = computed(() => !isEqual(skill.value, initialSkill.value));
 const hasChanges = computed(
 	() =>
 		!isEditing.value ||
-		!isEqual(skill.value, initialSkill.value) ||
+		hasContentChanges.value ||
 		assistantAvailabilityChanged.value ||
 		availableToMCPChanged.value ||
 		(showAvailabilitySelect.value && availableTo.value !== savedTarget.value) ||
 		(canChangeScope.value && scope.value !== savedScope.value),
 );
+
+const updateNoticeId = useId();
+const confirmRefreshOpen = ref(false);
+const reviewingUpdate = ref(false);
+const { update: skillUpdate, checkForUpdates } = useSkillUpdates({
+	skillId: currentSkillId,
+	baseline: initialSkill,
+	skillHash: () => (props.data.skillId ? savedSkillHash.value : skillAccess.value?.skillHash),
+	enabled: () =>
+		modalOpen.value &&
+		!props.inline &&
+		!isPinned.value &&
+		!!(props.data.latestVersion || props.data.skillRefsEnabled) &&
+		isFormStep.value,
+	busy: () => isSaving.value || isRefreshing.value,
+});
+const updateDiff = computed(() => {
+	if (!reviewingUpdate.value || !skillUpdate.value) return undefined;
+	const sections = diffSkills(skillUpdate.value.skill, skill.value);
+	return { sections, counts: countsByFile(sections) };
+});
+watch(skillUpdate, (update) => {
+	if (update) return;
+	reviewingUpdate.value = false;
+	confirmRefreshOpen.value = false;
+});
+const updateComparisonSkill = computed(() => {
+	if (!skillUpdate.value) return skill.value;
+	const paths = new Set((skill.value.references ?? []).map((file) => file.path));
+	return {
+		...skill.value,
+		references: [
+			...(skill.value.references ?? []),
+			...(skillUpdate.value.skill.references ?? []).filter((file) => !paths.has(file.path)),
+		],
+	};
+});
+
+function requestSkillRefresh() {
+	if (hasContentChanges.value) confirmRefreshOpen.value = true;
+	else void refreshSkillContent();
+}
+
+async function refreshSkillContent() {
+	const id = currentSkillId.value;
+	if (!id || skillUpdate.value?.id !== id || isSaving.value || isRefreshing.value) return;
+	isRefreshing.value = true;
+	try {
+		const detail = await getSkillDetail(rootStore.restApiContext, id);
+		if (!modalOpen.value || currentSkillId.value !== id) return;
+		props.data.onRefresh?.(detail);
+		savedSkillHash.value = detail.skillHash;
+		if (availableTo.value === savedTarget.value) availableTo.value = detail.scope;
+		const latestScope =
+			detail.scope === 'project' && detail.projectId ? `project:${detail.projectId}` : detail.scope;
+		if (scope.value === savedScope.value) scope.value = latestScope;
+		savedScope.value = latestScope;
+		skillAccess.value = detail;
+		showSavedSkill(detail.skill);
+		reviewingUpdate.value = false;
+		confirmRefreshOpen.value = false;
+		serverNameError.value = '';
+		submitted.value = false;
+		selectedPath.value = SKILL_FILE;
+		await reloadVersions();
+	} catch (error) {
+		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
+	} finally {
+		isRefreshing.value = false;
+	}
+}
 
 function getSimilarNameReason(name: string): string | undefined {
 	const key = skillNameKey(name);
@@ -1502,6 +1594,7 @@ const showPinnedBar = computed(
  * two lines read as one.
  */
 const topBarTheme = computed<CalloutTheme>(() => {
+	if (skillUpdate.value) return 'warning';
 	if ((syncedFrom.value && isFormStep.value) || props.data.readOnly) return 'info';
 	if (openedWithMissingContent.value && !isReadOnly.value) return 'warning';
 	if (accessWarning.value) return 'danger';
@@ -1511,7 +1604,12 @@ const topBarTheme = computed<CalloutTheme>(() => {
 });
 /** The Versions panel shows beside the editor once its list has loaded. Compare mode hides it. */
 const showVersionsPanel = computed(
-	() => isFormStep.value && versionsOpen.value && !!versions.value && !comparison.value,
+	() =>
+		isFormStep.value &&
+		versionsOpen.value &&
+		!!versions.value &&
+		!comparison.value &&
+		!updateDiff.value,
 );
 // The list loads the first time the panel opens.
 watch(
@@ -1548,7 +1646,7 @@ const viewingText = computed(() => {
 		},
 	});
 });
-const canRestore = computed(() => !isReadOnly.value);
+const canRestore = computed(() => !isReadOnly.value && !skillUpdate.value && !isRefreshing.value);
 
 async function onOpenVersion(version: number) {
 	selectedPath.value = SKILL_FILE;
@@ -1804,6 +1902,7 @@ async function submit(
 	payload: AgentSkill,
 	extras: Omit<Parameters<AgentSkillModalData['onConfirm']>[0], 'id' | 'skill'>,
 ): Promise<{ skillId?: string } | false> {
+	if (skillUpdate.value || isRefreshing.value) return false;
 	isSaving.value = true;
 	let result: AgentSkillConfirmResult;
 	try {
@@ -1817,17 +1916,19 @@ async function submit(
 		});
 	} catch {
 		// The caller reports its own errors. Keep the modal open with the user's edits.
-		return false;
+		result = { saved: false };
 	} finally {
 		isSaving.value = false;
 	}
 	if (result?.saved === false) {
+		void checkForUpdates();
 		if (result.nameError) {
 			serverNameError.value = result.nameError;
 			await focusName();
 		}
 		return false;
 	}
+	savedSkillHash.value = result?.saved ? result.skillHash : undefined;
 	if (result?.saved && result.skillHash && skillAccess.value?.id === result.skillId) {
 		skillAccess.value = { ...skillAccess.value, skillHash: result.skillHash };
 	}
@@ -1871,6 +1972,7 @@ watch(
 	() => props.data.skill,
 	(next) => {
 		if (!next || !isEditing.value) return;
+		savedSkillHash.value = props.data.skillHash;
 		showSavedSkill(next);
 		if (!props.inline && props.data.initialVersionsOpen) versionsOpen.value = true;
 	},
@@ -1902,7 +2004,7 @@ function onRemove() {
 		:header-divider-tone="topBarTheme === 'warning' ? 'warning' : 'default'"
 		:body-flush="isFormStep"
 		:fixed-size="isFormStep"
-		:busy="isImporting || previewLoading || isSaving"
+		:busy="isImporting || previewLoading || isSaving || isRefreshing"
 		size="fit"
 		data-testid="agent-skill-modal"
 		@update:open="!$event && closeModal()"
@@ -2071,6 +2173,39 @@ function onRemove() {
 			</ToolsConnectionModal>
 		</div>
 		<template v-if="step !== 'select'">
+			<SkillNoticeBar v-if="skillUpdate" theme="warning" role="status">
+				<span :id="updateNoticeId">
+					{{ i18n.baseText('agents.builder.skills.updates.available') }}
+				</span>
+				<template #actions>
+					<N8nButton
+						variant="outline"
+						size="small"
+						data-attr="skill-update-review"
+						@click="reviewingUpdate = !reviewingUpdate"
+					>
+						{{
+							i18n.baseText(
+								reviewingUpdate
+									? 'agents.builder.skills.updates.keepEditing'
+									: 'agents.builder.skills.updates.review',
+							)
+						}}
+					</N8nButton>
+					<N8nButton
+						variant="outline"
+						size="small"
+						:loading="isRefreshing"
+						data-attr="skill-update-refresh"
+						@click="requestSkillRefresh"
+					>
+						{{ i18n.baseText('agents.builder.skills.updates.refresh') }}
+					</N8nButton>
+				</template>
+			</SkillNoticeBar>
+			<SkillNoticeBar v-if="updateDiff" icon="file-diff">
+				{{ i18n.baseText('agents.builder.skills.updates.comparison') }}
+			</SkillNoticeBar>
 			<SkillNoticeBar
 				v-if="syncedFrom && isFormStep"
 				icon="git-branch"
@@ -2203,6 +2338,13 @@ function onRemove() {
 					@import:skill="onImportSkill"
 				/>
 				<SkillEditor
+					v-else-if="updateDiff"
+					v-model:selected-path="selectedPath"
+					mode="view"
+					:skill="updateComparisonSkill"
+					:diff="updateDiff"
+				/>
+				<SkillEditor
 					v-else-if="comparison && comparedSkill"
 					v-model:selected-path="selectedPath"
 					mode="view"
@@ -2333,17 +2475,42 @@ function onRemove() {
 			>
 				{{ i18n.baseText('agents.builder.skills.useLatest') }}
 			</N8nButton>
-			<N8nButton
+			<N8nTooltip
 				v-else
-				variant="solid"
-				:disabled="!hasChanges || defaultNameLoading || !!accessWarning || isPinned"
-				:loading="isSaving"
-				data-testid="agent-skill-create-save"
-				@click="onSave"
+				as-child
+				:disabled="!skillUpdate"
+				:content="i18n.baseText('agents.builder.skills.updates.available')"
 			>
-				{{ i18n.baseText('agents.builder.skills.save') }}
-			</N8nButton>
+				<N8nButton
+					variant="solid"
+					:focusable-when-disabled="!!skillUpdate"
+					:aria-describedby="skillUpdate ? updateNoticeId : undefined"
+					:disabled="
+						!hasChanges ||
+						defaultNameLoading ||
+						!!accessWarning ||
+						isPinned ||
+						!!skillUpdate ||
+						isRefreshing
+					"
+					:loading="isSaving"
+					data-testid="agent-skill-create-save"
+					@click="onSave"
+				>
+					{{ i18n.baseText('agents.builder.skills.save') }}
+				</N8nButton>
+			</N8nTooltip>
 		</template>
+		<N8nAlertDialog
+			v-model:open="confirmRefreshOpen"
+			stacked
+			:title="i18n.baseText('agents.builder.skills.updates.discard.title')"
+			:description="i18n.baseText('agents.builder.skills.updates.discard.description')"
+			:action-label="i18n.baseText('agents.builder.skills.updates.discard.confirm')"
+			:cancel-label="i18n.baseText('agents.builder.skills.updates.keepEditing')"
+			:loading="isRefreshing"
+			@action="refreshSkillContent"
+		/>
 		<SkillMoveDialog
 			v-if="movesInDialog"
 			v-model:open="moveOpen"

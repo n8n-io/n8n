@@ -620,6 +620,19 @@ Render Mermaid code blocks as diagrams in the skill view. Keep the source in a
 collapsed section below each diagram. If a block cannot render, show its source
 as code. Keep the original Markdown in the editor.
 
+Check an open shared skill for saved content changes every 30 seconds while the
+tab is visible, on return to the tab, and after a failed save. Show a persistent
+notice when the content changed elsewhere. Keep the user's draft and block Save
+until the user refreshes. Let the user compare the latest saved content with the
+draft. Refresh loads the latest content and updates the save baseline. Ask for
+confirmation before it discards unsaved content. Keep separate availability
+selections. A failed refresh keeps the draft. Pinned agent skills keep their
+existing version controls. Refresh also updates the saved scope. Keep an explicit
+local scope selection, but do not turn an old scope into a new local change.
+Hide Restore while a refresh is required. Let keyboard users focus the disabled
+Save button to read its explanation. On small screens, put notice actions below
+the message.
+
 An attached skill that the draft pins to an older version opens read-only, with
 the hint that the agent uses an older version. Its primary action is
 `Use latest version`. The action removes the pin, saves the draft, and opens

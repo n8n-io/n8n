@@ -53,6 +53,9 @@ export const LOADING_ANIMATION_MIN_DURATION = 1000;
 
 export const AGENT_EXTERNAL_UPDATE_NOTICE_DURATION = 5 * TIME.MINUTE;
 
+/** How often an open skill editor checks for saved changes. */
+export const SKILL_UPDATE_CHECK_INTERVAL = 30 * TIME.SECOND;
+
 /** Shows the summary fallback if background results never reach the agent. */
 export const AGENT_SUMMARY_WAIT_TIMEOUT = 2 * TIME.MINUTE;
 

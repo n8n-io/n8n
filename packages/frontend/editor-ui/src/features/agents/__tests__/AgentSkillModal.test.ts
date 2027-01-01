@@ -285,6 +285,8 @@ function renderModal({
 	| 'latestVersion'
 	| 'agentVersions'
 	| 'onUseVersion'
+	| 'onRefresh'
+	| 'skillHash'
 > = {}) {
 	const renderComponent = createComponentRenderer(AgentSkillModal, {
 		global: {
@@ -303,8 +305,8 @@ function renderModal({
 						},
 				N8nButton: {
 					template:
-						'<button v-bind="$attrs" :disabled="disabled"><slot name="icon" /><slot /></button>',
-					props: ['variant', 'disabled'],
+						'<button v-bind="$attrs" :disabled="disabled"><slot name="icon" /><slot>{{ label }}</slot></button>',
+					props: ['variant', 'disabled', 'label'],
 				},
 				N8nCallout: {
 					template: '<div v-bind="$attrs"><slot /><slot name="trailingContent" /></div>',
@@ -4218,6 +4220,207 @@ describe('header and footer', () => {
 	});
 });
 
+describe('Skill updates while the editor is open', () => {
+	it.each(['agent', 'settings'] as const)(
+		'keeps the refreshed scope when saving content from %s',
+		async (source) => {
+			const initial = {
+				...makeDetail({ id: 'tone', name: 'brand-voice', scope: 'project' }),
+				skill: SAVED_SKILL,
+				skillHash: 'hash-1',
+			};
+			getSkillDetail.mockResolvedValue(initial);
+			listSkillVersions.mockResolvedValue([]);
+			const onConfirm = vi.fn();
+			const { getByTestId, getByRole, findByText, queryByText } = renderModal({
+				skill: SAVED_SKILL,
+				skillId: 'tone',
+				skillHash: 'hash-1',
+				skillRefsEnabled: true,
+				canCreateInstanceSkills: true,
+				onConfirm,
+				settings:
+					source === 'settings'
+						? {
+								latestVersion: 1,
+								initialScope: 'project:p1',
+								scopeOptions: [
+									{ value: 'project:p1', label: 'Marketing', icon: 'layers' },
+									{ value: 'instance', label: 'Global', icon: 'globe' },
+								],
+							}
+						: undefined,
+			});
+			await flushPromises();
+			getSkillDetail.mockResolvedValue({
+				...initial,
+				scope: 'instance',
+				projectId: null,
+				skillHash: 'hash-2',
+				skill: { ...SAVED_SKILL, description: 'New saved description' },
+			});
+			window.dispatchEvent(new Event('focus'));
+			expect(await findByText('agents.builder.skills.updates.available')).toBeVisible();
+			await userEvent.click(getByRole('button', { name: 'agents.builder.skills.updates.refresh' }));
+			await waitFor(() =>
+				expect(queryByText('agents.builder.skills.updates.available')).not.toBeInTheDocument(),
+			);
+			expect(getByTestId('agent-skill-create-save')).toBeDisabled();
+			await userEvent.type(
+				getByTestId('agent-skill-description-input').querySelector('input')!,
+				' and my edit',
+			);
+			await userEvent.click(getByTestId('agent-skill-create-save'));
+			expect(onConfirm).toHaveBeenCalledWith(
+				expect.objectContaining({
+					skill: expect.objectContaining({ description: 'New saved description and my edit' }),
+				}),
+			);
+			if (source === 'settings')
+				expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ scope: 'instance' }));
+			else
+				expect(onConfirm).toHaveBeenCalledWith(
+					expect.not.objectContaining({ availableTo: expect.anything() }),
+				);
+		},
+	);
+	it('refreshes an unchanged editor without a discard prompt and keeps it when refresh fails', async () => {
+		const latest = {
+			...makeDetail({ id: 'tone', name: 'Tone', scope: 'instance' }),
+			skill: { ...SAVED_SKILL, description: 'New saved description' },
+		};
+		getSkillDetail.mockResolvedValue(latest);
+		listSkillVersions.mockResolvedValue([]);
+		const { getByTestId, getByRole, findByText, queryByText } = renderModal({
+			skill: SAVED_SKILL,
+			skillId: 'tone',
+			settings: { latestVersion: 2 },
+		});
+		await flushPromises();
+		window.dispatchEvent(new Event('focus'));
+		expect(await findByText('agents.builder.skills.updates.available')).toBeVisible();
+		const error = new Error('Offline');
+		getSkillDetail.mockRejectedValueOnce(error);
+		await userEvent.click(getByRole('button', { name: 'agents.builder.skills.updates.refresh' }));
+		expect(showError).toHaveBeenCalledWith(error, 'settings.context.skills.error.loadOne');
+		expect(getByTestId('agent-skill-description-input').querySelector('input')).toHaveValue(
+			SAVED_SKILL.description,
+		);
+		expect(queryByText('agents.builder.skills.updates.discard.title')).not.toBeInTheDocument();
+		await userEvent.click(getByRole('button', { name: 'agents.builder.skills.updates.refresh' }));
+		await waitFor(() =>
+			expect(getByTestId('agent-skill-description-input').querySelector('input')).toHaveValue(
+				'New saved description',
+			),
+		);
+		expect(queryByText('agents.builder.skills.updates.available')).not.toBeInTheDocument();
+	});
+
+	it('keeps a pinned version under its existing version controls', async () => {
+		const { queryByText, getByTestId } = renderModal({
+			skill: SAVED_SKILL,
+			skillId: 'tone',
+			latestVersion: 3,
+			agentVersions: { draft: 1, published: 1, pinned: true },
+			onUseLatestVersion: vi.fn(),
+		});
+		await flushPromises();
+		window.dispatchEvent(new Event('focus'));
+		await flushPromises();
+		expect(queryByText('agents.builder.skills.updates.available')).not.toBeInTheDocument();
+		expect(getByTestId('agent-skill-pinned-bar')).toBeVisible();
+		expect(getSkillDetail).not.toHaveBeenCalled();
+	});
+
+	it.each(['refused', 'rejected'])(
+		'keeps the draft and shows the newer version after a %s save',
+		async (failure) => {
+			getSkillDetail.mockResolvedValue({
+				...makeDetail({ id: 'tone', name: 'Tone', scope: 'instance' }),
+				latestVersion: 3,
+				skill: { ...SAVED_SKILL, description: 'Saved by someone else' },
+			});
+			const onConfirm = vi.fn();
+			if (failure === 'rejected') onConfirm.mockRejectedValue(new Error('Save failed'));
+			else onConfirm.mockResolvedValue({ saved: false });
+			const { getByTestId, findByText } = renderModal({
+				skill: SAVED_SKILL,
+				skillId: 'tone',
+				onConfirm,
+				settings: { latestVersion: 2 },
+			});
+			const description = getByTestId('agent-skill-description-input').querySelector('input')!;
+			await userEvent.clear(description);
+			await userEvent.type(description, 'My unsaved draft');
+			await userEvent.click(getByTestId('agent-skill-create-save'));
+
+			expect(await findByText('agents.builder.skills.updates.available')).toBeVisible();
+			expect(description).toHaveValue('My unsaved draft');
+			expect(useUIStore().closeModal).not.toHaveBeenCalled();
+		},
+	);
+
+	it('keeps edits through review and cancellation, then loads the latest content after confirmation', async () => {
+		const latest = {
+			...makeDetail({ id: 'tone', name: 'brand-voice', scope: 'instance' }),
+			skillHash: 'hash-3',
+			latestVersion: 3,
+			skill: { ...SAVED_SKILL, description: 'Saved by someone else' },
+		};
+		getSkillDetail.mockResolvedValue(latest);
+		listSkillVersions.mockResolvedValue([{ id: 'v3', version: 3 }]);
+		const onRefresh = vi.fn();
+		const onConfirm = vi.fn();
+		const { getByTestId, getByRole, findByRole, queryByText, findByText } = renderModal({
+			skill: SAVED_SKILL,
+			skillId: 'tone',
+			onRefresh,
+			onConfirm,
+			settings: { latestVersion: 2 },
+		});
+		const description = () => getByTestId('agent-skill-description-input').querySelector('input')!;
+		await userEvent.clear(description());
+		await userEvent.type(description(), 'My unsaved draft');
+		window.dispatchEvent(new Event('focus'));
+		expect(await findByText('agents.builder.skills.updates.available')).toBeVisible();
+		expect(getByTestId('agent-skill-create-save')).toBeDisabled();
+
+		await userEvent.click(getByRole('button', { name: 'agents.builder.skills.updates.review' }));
+		expect(await findByText('agents.builder.skills.updates.comparison')).toBeVisible();
+		expect(
+			getByRole('button', { name: 'agents.builder.skills.updates.keepEditing' }),
+		).toBeVisible();
+		await userEvent.click(
+			getByRole('button', { name: 'agents.builder.skills.updates.keepEditing' }),
+		);
+		expect(description()).toHaveValue('My unsaved draft');
+
+		await userEvent.click(getByRole('button', { name: 'agents.builder.skills.updates.refresh' }));
+		await userEvent.click(
+			await findByRole('button', { name: 'agents.builder.skills.updates.keepEditing' }),
+		);
+		expect(description()).toHaveValue('My unsaved draft');
+		expect(onRefresh).not.toHaveBeenCalled();
+
+		await userEvent.click(getByRole('button', { name: 'agents.builder.skills.updates.refresh' }));
+		await userEvent.click(
+			await findByRole('button', { name: 'agents.builder.skills.updates.discard.confirm' }),
+		);
+		await waitFor(() => expect(description()).toHaveValue('Saved by someone else'));
+		expect(onRefresh).toHaveBeenCalledWith(latest);
+		expect(queryByText('agents.builder.skills.updates.available')).not.toBeInTheDocument();
+		expect(onConfirm).not.toHaveBeenCalled();
+		await userEvent.type(description(), ' with my next edit');
+		await userEvent.click(getByTestId('agent-skill-create-save'));
+		expect(onConfirm).toHaveBeenCalledWith(
+			expect.objectContaining({
+				baseSkillHash: 'hash-3',
+				skill: expect.objectContaining({ description: 'Saved by someone else with my next edit' }),
+			}),
+		);
+	});
+});
+
 describe('Versions panel', () => {
 	const latest = { name: 'Tone', description: 'Writing style', instructions: 'Be brief.' };
 	const old = { name: 'Tone', description: 'Old style', instructions: 'Be long.' };
@@ -4305,6 +4508,29 @@ describe('Versions panel', () => {
 
 		expect(queryByTestId('agent-skill-viewing-version')).not.toBeInTheDocument();
 		expect(await findByTestId('agent-skill-instructions-editor')).toBeInTheDocument();
+	});
+
+	it('removes Restore while a newer saved version needs a refresh', async () => {
+		const { findByTestId, queryByTestId, findByText, queryAllByRole } = renderModal({
+			skill: latest,
+			skillId: 'tone',
+			skillHash: 'hash-2',
+			settings: { ...settings, initialVersionsOpen: true },
+		});
+		await userEvent.click(await findVersionRow(1));
+		expect(await findByTestId('agent-skill-version-restore')).toBeVisible();
+		getSkillDetail.mockResolvedValue({
+			...makeDetail({ id: 'tone', name: 'Tone', scope: 'instance' }),
+			skill: { ...latest, description: 'New description' },
+			skillHash: 'hash-3',
+			latestVersion: 3,
+		});
+		window.dispatchEvent(new Event('focus'));
+		expect(await findByText('agents.builder.skills.updates.available')).toBeVisible();
+		expect(queryByTestId('agent-skill-version-restore')).not.toBeInTheDocument();
+		expect(
+			queryAllByRole('button', { name: 'agents.builder.skills.versions.restore' }),
+		).toHaveLength(0);
 	});
 
 	it('uses the current skill hash to restore and then edit a detached skill', async () => {
