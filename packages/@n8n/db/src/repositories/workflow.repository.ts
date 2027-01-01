@@ -552,6 +552,17 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return await runWorkflowContentWrite(async () => await this.managerFor(ctx).save(workflow));
 	}
 
+	private async useFastCompression(em: EntityManager) {
+		// Compression of large node graphs takes most of the insert time on Postgres.
+		// Use LZ4 for this transaction only if the server supports it and uses its default.
+		if (this.globalConfig.database.type === 'postgresdb') {
+			await em.query(`SELECT pg_catalog.set_config(name, 'lz4', true)
+					FROM pg_catalog.pg_settings
+					WHERE name = 'default_toast_compression' AND source = 'default'
+						AND setting = 'pglz' AND 'lz4' = ANY(enumvals)`);
+		}
+	}
+
 	private async lockPostgresImportTargets(query: SelectQueryBuilder<WorkflowEntity>) {
 		// Wait for workflow writes such as trigger counts and index updates. Recheck
 		// ownership separately because a transfer can lock the shares first.
@@ -669,6 +680,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			'workflow:update',
 		);
 		const postgres = this.globalConfig.database.type === 'postgresdb';
+		await this.useFastCompression(em);
 		const parameters: Record<string, unknown> = {};
 		const values: QueryDeepPartialEntity<WorkflowEntity> = { updatedAt: new Date() };
 		// Only package fields can change. Omit unchanged large JSON values from the statement.
@@ -744,6 +756,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			return workflow;
 		});
 		await this.runInTransaction(ctx, async (em) => {
+			await this.useFastCompression(em);
 			// The caller reads the batch after the insert. Skip the per-row reads for defaults.
 			await runWorkflowContentWrite(
 				async () =>

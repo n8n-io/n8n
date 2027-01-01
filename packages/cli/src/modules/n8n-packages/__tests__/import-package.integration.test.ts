@@ -595,6 +595,38 @@ describe('Package import batch validation', () => {
 		expect(saves[1][1]).toMatchObject({ workflow: renamed });
 	});
 
+	it.runIf(process.env.DB_TYPE === 'postgresdb')(
+		'uses fast compression for large graphs only with the server default and LZ4 support',
+		async () => {
+			const db = Container.get(DataSource);
+			const readSetting = async () =>
+				await db.query<{ setting: string; source: string; supported: boolean }[]>(
+					`SELECT setting, source, 'lz4' = ANY(enumvals) AS supported
+					 FROM pg_catalog.pg_settings WHERE name = 'default_toast_compression'`,
+				);
+			const before = await readSetting();
+			const [compression] = before;
+			const workflows = ['first', 'second'].map((id) => {
+				const workflow = serializedWorkflow({ id, name: id });
+				workflow.nodes[0].parameters = { message: 'Example event data'.repeat(1_000) };
+				return workflow;
+			});
+			await importPackage({
+				user: await createOwner(),
+				packageBuffer: await buildImportPackageBuffer(workflows),
+			});
+
+			const stored = await Container.get(WorkflowRepository)
+				.createQueryBuilder('workflow')
+				.select('pg_column_compression(workflow.nodes)', 'method')
+				.getRawMany<{ method: string }>();
+			const method =
+				compression.source === 'default' && compression.supported ? 'lz4' : compression.setting;
+			expect(stored).toEqual([{ method }, { method }]);
+			expect(await readSetting()).toEqual(before);
+		},
+	);
+
 	it.each(['workflow.create', 'workflow.afterCreate'] as const)(
 		'keeps prior writes visible to the %s hook',
 		async (hookName) => {
