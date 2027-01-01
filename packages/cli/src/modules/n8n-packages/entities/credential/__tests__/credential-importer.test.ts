@@ -650,13 +650,13 @@ describe('CredentialImporter', () => {
 			expect(result.candidates).toEqual([]);
 			expect(result.updates).toEqual([]);
 			expect(result.forbidden).toEqual([]);
-			expect(credentialsFinder.findById).not.toHaveBeenCalled();
+			expect(credentialsFinder.findProjectCredentialsByIds).not.toHaveBeenCalled();
 			expect(credentialsFinder.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
 			expect(credentialsService.decryptOrFail).not.toHaveBeenCalled();
 		});
 
 		it('plans an update when the package value differs from the stored value', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination());
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([destination()]);
 			credentialsService.decryptOrFail.mockResolvedValue({ accessToken: 'stored-secret' });
 
 			const result = await importer.plan(
@@ -682,14 +682,14 @@ describe('CredentialImporter', () => {
 			};
 			expect(result.candidates).toEqual([candidate]);
 			expect(result.updates).toEqual([candidate]);
-			expect(credentialsFinder.findById).toHaveBeenCalledWith('cred-1', {
+			expect(credentialsFinder.findProjectCredentialsByIds).toHaveBeenCalledWith(['cred-1'], {
 				includeSharedProject: true,
 			});
 			expect(credentialsService.decryptOrFail).toHaveBeenCalledWith(expect.anything());
 		});
 
 		it('blocks when the stored data of a candidate is unreadable', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination());
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([destination()]);
 			credentialsService.decryptOrFail.mockRejectedValue(unreadable());
 
 			await expect(
@@ -704,7 +704,9 @@ describe('CredentialImporter', () => {
 		});
 
 		it('treats a description-only difference as an update', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination({ description: 'Old' }));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				destination({ description: 'Old' }),
+			]);
 			credentialsService.decryptOrFail.mockResolvedValue({ accessToken: EXPRESSION });
 
 			const result = await importer.plan(
@@ -723,7 +725,7 @@ describe('CredentialImporter', () => {
 		});
 
 		it('keeps an equal candidate out of the updates', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination());
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([destination()]);
 			credentialsService.decryptOrFail.mockResolvedValue({
 				accessToken: EXPRESSION,
 				other: 'secret',
@@ -749,11 +751,13 @@ describe('CredentialImporter', () => {
 
 			expect(result.successes).toEqual(new Map([['cred-1', 'cred-1']]));
 			expect(result.candidates).toEqual([]);
-			expect(credentialsFinder.findById).not.toHaveBeenCalled();
+			expect(credentialsFinder.findProjectCredentialsByIds).not.toHaveBeenCalled();
 		});
 
 		it('only binds a match that is not an update candidate', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination({ isManaged: true }));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				destination({ isManaged: true }),
+			]);
 
 			const result = await importer.plan(
 				context,
@@ -769,7 +773,7 @@ describe('CredentialImporter', () => {
 		});
 
 		it('reports a match in scope that the user cannot update as forbidden, and decrypts nothing', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination());
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([destination()]);
 			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
 
 			const result = await importer.plan(
@@ -803,7 +807,9 @@ describe('CredentialImporter', () => {
 		});
 
 		it('needs no update scope for a match that the package leaves unchanged, and decrypts nothing', async () => {
-			credentialsFinder.findById.mockResolvedValue(destination({ description: 'Shared' }));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				destination({ description: 'Shared' }),
+			]);
 			credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
 
 			const result = await importer.plan(
@@ -831,7 +837,9 @@ describe('CredentialImporter', () => {
 		])(
 			'reports a match that the user cannot update as forbidden when the package has %s',
 			async (_case, overrides: Partial<SerializedCredential>) => {
-				credentialsFinder.findById.mockResolvedValue(destination({ description: 'Shared' }));
+				credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+					destination({ description: 'Shared' }),
+				]);
 				credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
 
 				const result = await importer.plan(
@@ -849,13 +857,13 @@ describe('CredentialImporter', () => {
 		);
 
 		it('only binds a match out of scope, and checks no permission for it', async () => {
-			credentialsFinder.findById.mockResolvedValue(
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
 				destination({
 					shared: [
 						mock<SharedCredentials>({ role: 'credential:owner', projectId: 'project-other' }),
 					],
 				}),
-			);
+			]);
 
 			const result = await importer.plan(
 				context,
@@ -872,7 +880,7 @@ describe('CredentialImporter', () => {
 		});
 
 		it('only binds a match the finder does not return (an instance credential)', async () => {
-			credentialsFinder.findById.mockResolvedValue(null);
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([]);
 
 			const result = await importer.plan(
 				context,
@@ -885,31 +893,52 @@ describe('CredentialImporter', () => {
 			expect(result.candidates).toEqual([]);
 		});
 
-		it('loads a destination once when two package credentials resolve to it', async () => {
+		it('loads only the distinct destinations with files in one call', async () => {
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
 				usable('cred-target'),
+				usable('cred-3'),
+				usable('cred-4'),
 			]);
-			credentialsFinder.findById.mockResolvedValue(destination({ id: 'cred-target' }));
+			credentialsFinder.findProjectCredentialsByIds.mockResolvedValue([
+				destination({ id: 'cred-3' }),
+				destination({ id: 'cred-target' }),
+			]);
 			credentialsService.decryptOrFail.mockResolvedValue({ accessToken: 'stored-secret' });
 			const other = packageCredential({ id: 'cred-2' });
 
 			const result = await importer.plan(
 				context,
-				bindingRequest([requirement, other], {
-					conflictPolicy: 'overwrite',
-					credentialBindings: new Map([
-						['cred-1', 'cred-target'],
-						['cred-2', 'cred-target'],
-					]),
-					packageCredentials: new Map([
-						['cred-1', packageFile()],
-						['cred-2', packageFile({ id: 'cred-2' })],
-					]),
-				}),
+				bindingRequest(
+					[
+						requirement,
+						other,
+						packageCredential({ id: 'cred-3' }),
+						packageCredential({ id: 'cred-4' }),
+					],
+					{
+						conflictPolicy: 'overwrite',
+						credentialBindings: new Map([
+							['cred-1', 'cred-target'],
+							['cred-2', 'cred-target'],
+						]),
+						packageCredentials: new Map([
+							['cred-1', packageFile()],
+							['cred-2', packageFile({ id: 'cred-2' })],
+							['cred-3', packageFile({ id: 'cred-3' })],
+						]),
+					},
+				),
 			);
 
-			expect(result.candidates.map(({ sourceId }) => sourceId)).toEqual(['cred-1', 'cred-2']);
-			expect(credentialsFinder.findById).toHaveBeenCalledTimes(1);
+			expect(result.candidates.map(({ sourceId }) => sourceId)).toEqual([
+				'cred-1',
+				'cred-2',
+				'cred-3',
+			]);
+			expect(credentialsFinder.findProjectCredentialsByIds).toHaveBeenCalledExactlyOnceWith(
+				['cred-target', 'cred-3'],
+				{ includeSharedProject: true },
+			);
 		});
 	});
 

@@ -209,6 +209,29 @@ export class CredentialsFinderService {
 		return credentials;
 	}
 
+	private async accessForUser(
+		user: User,
+		scopes: Scope[],
+		options: { visibilityOnly?: boolean; excludeSeeOnlyRoles?: boolean } = {},
+	) {
+		return this.hasGlobalOverride(user, scopes, options.visibilityOnly)
+			? null
+			: await this.resolveAccessRoles(user.id, scopes, {}, options.excludeSeeOnlyRoles);
+	}
+
+	/** Apply the same read check as findCredentialForUser, including global credentials. */
+	async findReadableCredentialsByIdsForUser(
+		credentialIds: string[],
+		user: User,
+	): Promise<CredentialsEntity[]> {
+		if (credentialIds.length === 0) return [];
+		const access = await this.accessForUser(user, ['credential:read']);
+		return await this.credentialAccessRepository.findReadableProjectCredentialsByIds(
+			credentialIds,
+			access,
+		);
+	}
+
 	/** Get a credential if it has been shared with a user */
 	async findCredentialForUser(
 		credentialsId: string,
@@ -226,9 +249,7 @@ export class CredentialsFinderService {
 			if (instanceCredential) return instanceCredential;
 		}
 
-		const access = this.hasGlobalOverride(user, scopes, options.visibilityOnly)
-			? null
-			: await this.resolveAccessRoles(user.id, scopes, {}, options.excludeSeeOnlyRoles);
+		const access = await this.accessForUser(user, scopes, options);
 		const credential = await this.credentialAccessRepository.findProjectCredentialForUser(
 			credentialsId,
 			access,

@@ -63,17 +63,17 @@ export class CredentialExporter {
 		const entries: ManifestEntry[] = [];
 		const requirements: PackageCredentialRequirement[] = [];
 		const grouped = this.groupByCredentialId(request.requirements);
-		const idsWithValues = await this.findIdsWithValues(request, [
-			...grouped.keys(),
-			...(request.additionalCredentialIds ?? []),
-		]);
+		const ids = [...new Set([...grouped.keys(), ...(request.additionalCredentialIds ?? [])])];
+		if (ids.length === 0) return { entries, requirements };
+		const idsWithValues = await this.findIdsWithValues(request, ids);
+		const readable = await this.credentialsFinder.findReadableCredentialsByIdsForUser(
+			ids,
+			request.user,
+		);
+		const byId = new Map(readable.map((credential) => [credential.id, credential]));
 
 		for (const [credentialId, { fallback, usedBy }] of grouped) {
-			const credential = await this.credentialsFinder.findCredentialForUser(
-				credentialId,
-				request.user,
-				['credential:read'],
-			);
+			const credential = byId.get(credentialId);
 
 			// Use authored metadata if the credential is not accessible.
 			const { id, name, type } = credential ?? {
@@ -94,14 +94,9 @@ export class CredentialExporter {
 			});
 		}
 
-		const required = new Set(requirements.map(({ id }) => id));
-		for (const credentialId of new Set(request.additionalCredentialIds)) {
-			if (required.has(credentialId)) continue;
-			const credential = await this.credentialsFinder.findCredentialForUser(
-				credentialId,
-				request.user,
-				['credential:read'],
-			);
+		for (const credentialId of ids) {
+			if (grouped.has(credentialId)) continue;
+			const credential = byId.get(credentialId);
 			// A selected credential must not drop out of the package without a trace. A missing credential
 			// looks the same as an unreadable one, so the response does not reveal that it exists.
 			if (!credential) {
@@ -118,13 +113,13 @@ export class CredentialExporter {
 		request: CredentialExportRequest,
 		credentialIds: string[],
 	): Promise<Set<string>> {
-		if (request.credentialExportPolicy === 'no-values' || credentialIds.length === 0) {
+		if (request.credentialExportPolicy === 'no-values') {
 			return new Set();
 		}
 		if (request.allowCredentialValueTransfer) return new Set(credentialIds);
 
 		return await this.credentialsFinder.findCredentialIdsWithScopeForUser(
-			[...new Set(credentialIds)],
+			credentialIds,
 			request.user,
 			['credential:read', 'credential:update'],
 		);

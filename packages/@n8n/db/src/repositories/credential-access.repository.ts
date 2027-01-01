@@ -113,32 +113,60 @@ export class CredentialAccessRepository extends BaseRepository<SharedCredentials
 		});
 	}
 
+	private sharingFilter(access: CredentialAccessRoles | null) {
+		if (!access) return {};
+		return {
+			role: In(access.credentialRoles),
+			project: {
+				projectRelations: {
+					role: In(access.projectRoles),
+					userId: access.userId,
+				},
+			},
+		};
+	}
+
 	async findProjectCredentialForUser(
 		credentialId: string,
 		access: CredentialAccessRoles | null,
 		ctx: OperationContext = {},
 	): Promise<CredentialsEntity | null> {
 		const sharedCredential = await this.managerFor(ctx).findOne(SharedCredentials, {
-			where: {
-				credentialsId: credentialId,
-				...(access
-					? {
-							role: In(access.credentialRoles),
-							project: {
-								projectRelations: {
-									role: In(access.projectRoles),
-									userId: access.userId,
-								},
-							},
-						}
-					: {}),
-			},
+			where: { credentialsId: credentialId, ...this.sharingFilter(access) },
 			relations: { credentials: { shared: { project: true } } },
 		});
 
 		return sharedCredential?.credentials.usageScope === 'project'
 			? sharedCredential.credentials
 			: null;
+	}
+
+	/** Check read access in the same query that loads the credential and its owner. */
+	async findReadableProjectCredentialsByIds(
+		credentialIds: string[],
+		access: CredentialAccessRoles | null,
+		ctx: OperationContext = {},
+	): Promise<CredentialsEntity[]> {
+		const manager = this.managerFor(ctx);
+		const credentials: CredentialsEntity[] = [];
+		for (const ids of chunkIds(credentialIds)) {
+			const query = manager.createQueryBuilder(CredentialsEntity, 'credential').setFindOptions({
+				where: { id: In(ids), usageScope: 'project' },
+				relations: { shared: true },
+			});
+			// A user can read through one project while a different project owns the credential.
+			const shared = query
+				.subQuery()
+				.from(SharedCredentials, 'sharing')
+				.select('sharing.credentialsId')
+				.setFindOptions({ where: { credentialsId: In(ids), ...this.sharingFilter(access) } })
+				.getQuery();
+			const rows = await query
+				.andWhere(`(credential.isGlobal = :global OR credential.id IN ${shared})`, { global: true })
+				.getMany();
+			credentials.push(...rows);
+		}
+		return credentials;
 	}
 
 	async findAllProjectCredentialsForUser(
