@@ -1,0 +1,21 @@
+packages/cli/test/integration/public-api/n8n-packages.benchmark.test.ts
+  s_a8d07754121b47::t_626fe8543df35b 252-253,513-531,538,549,561,576,579
+packages/cli/test/integration/public-api/package-publication-runtime.ts
+  s_a8d07754121b47::t_9373fe89799785 56-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b20c92a581923db3a7019a5d4b3d6f836b6aa254",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
