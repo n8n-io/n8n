@@ -630,7 +630,7 @@ describe('Canvas', () => {
 		const menuNodeElement = container.querySelector(`[data-id="${menuNode.id}"]`);
 		expect(menuNodeElement).not.toBeNull();
 		await userEvent.click(
-			within(menuNodeElement as HTMLElement).getByTestId('overflow-node-button'),
+			await within(menuNodeElement as HTMLElement).findByTestId('overflow-node-button'),
 		);
 		await waitFor(() => expect(getByTestId('canvas-node-menu-item-tidy_up')).toBeInTheDocument());
 		expect(getByTestId('canvas-node-menu')).toBeInTheDocument();
