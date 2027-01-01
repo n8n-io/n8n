@@ -1,6 +1,31 @@
 import { NodeConnectionTypes } from '../interfaces';
 import type { IConnections, NodeConnectionType } from '../interfaces';
 
+type ConnectionFilter = NodeConnectionType | 'ALL' | 'ALL_NON_MAIN';
+
+interface Expansion {
+	name: string;
+	children: Expansion[];
+}
+
+/** Keep connection types, outputs and targets in the order they appear in the workflow. */
+function getTargets(connections: IConnections, name: string, filter: ConnectionFilter): string[] {
+	// The `in` checks let reactive proxies track missing nodes and types.
+	if (!(name in connections) || !Object.hasOwn(connections, name)) return [];
+
+	const outputs = connections[name];
+	const targets: string[] = [];
+	const types = filter === 'ALL' || filter === 'ALL_NON_MAIN' ? Object.keys(outputs) : [filter];
+	for (const type of types) {
+		if (filter === 'ALL_NON_MAIN' && type === NodeConnectionTypes.Main) continue;
+		if (!(type in outputs) || !Object.hasOwn(outputs, type)) continue;
+		for (const group of outputs[type]) {
+			group?.forEach(({ node }) => targets.push(node));
+		}
+	}
+	return targets;
+}
+
 /**
  * Returns the names of all nodes reachable from `nodeName` by following the
  * given connection type, excluding `nodeName` itself. Each node appears once,
@@ -13,120 +38,59 @@ import type { IConnections, NodeConnectionType } from '../interfaces';
 export function getConnectedNodes(
 	connections: IConnections,
 	nodeName: string,
-	connectionType: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN' = NodeConnectionTypes.Main,
+	connectionType: ConnectionFilter = NodeConnectionTypes.Main,
 	depth = -1,
 ): string[] {
-	return collectConnectedNodes(
-		connections,
-		nodeName,
-		connectionType,
-		depth,
-		new Set<string>(),
-		new Map<string, string[]>(),
-	);
-}
+	if (depth === 0) return [];
+	const targets = getTargets(connections, nodeName, connectionType);
+	if (targets.length === 0) return [];
 
-function collectConnectedNodes(
-	connections: IConnections,
-	nodeName: string,
-	connectionType: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN',
-	depth: number,
-	currentPath: Set<string>,
-	memo: Map<string, string[]>,
-): string[] {
-	if (depth === 0) {
-		// Reached max depth
-		return [];
-	}
-
-	if (!connections.hasOwnProperty(nodeName)) {
-		// Node has no connections to follow
-		return [];
-	}
-
-	// The expansion of a node depends only on the node and the remaining depth,
-	// so cache by both. With unlimited depth (-1) the key is stable, so every
-	// node is expanded exactly once.
-	const memoKey = `${depth}:${nodeName}`;
-	const cached = memo.get(memoKey);
-	if (cached !== undefined) {
-		return cached;
-	}
-
-	const newDepth = depth === -1 ? depth : depth - 1;
-
-	let types: NodeConnectionType[];
-	if (connectionType === 'ALL') {
-		types = Object.keys(connections[nodeName]) as NodeConnectionType[];
-	} else if (connectionType === 'ALL_NON_MAIN') {
-		types = Object.keys(connections[nodeName]).filter(
-			(type) => type !== 'main',
-		) as NodeConnectionType[];
-	} else {
-		types = [connectionType];
-	}
-
-	let addNodes: string[];
-	let nodeIndex: number;
-	let i: number;
-	let parentNodeName: string;
-	const returnNodes: string[] = [];
-
-	currentPath.add(nodeName);
-
-	types.forEach((type) => {
-		if (!connections[nodeName].hasOwnProperty(type)) {
-			// Node does not have any connections of given type
-			return;
+	// Visit branches in connection order. This determines which edges close a cycle.
+	// Store only direct children so that each expansion takes space proportional to its edges.
+	const root: Expansion = { name: nodeName, children: [] };
+	const stack = [{ node: root, targets, next: 0, depth }];
+	const path = new Set([nodeName]);
+	const memo = new Map<string, Expansion>();
+	while (stack.length > 0) {
+		const frame = stack[stack.length - 1];
+		if (frame.next === frame.targets.length) {
+			path.delete(frame.node.name);
+			stack.pop();
+			continue;
 		}
 
-		connections[nodeName][type].forEach((connectionsByIndex) => {
-			connectionsByIndex?.forEach((connection) => {
-				if (currentPath.has(connection.node)) {
-					// Node is an ancestor on the current path, so skip it
-					return;
-				}
+		const name = frame.targets[frame.next++];
+		if (path.has(name)) continue;
 
-				// A node can be both a direct connection and a transitive descendant
-				// via another branch (a shortcut diamond). If it was already collected
-				// through a sibling branch, move it to the front instead of adding a
-				// duplicate — mirroring the dedup done for `addNodes` below.
-				const existingIndex = returnNodes.indexOf(connection.node);
-				if (existingIndex !== -1) {
-					returnNodes.splice(existingIndex, 1);
-				}
-				returnNodes.unshift(connection.node);
+		// Different paths to a shared node can leave different numbers of hops.
+		const remaining = frame.depth === -1 ? -1 : frame.depth - 1;
+		const key = depth === -1 ? name : `${remaining}:${name}`;
+		const cached = memo.get(key);
+		const child = cached ?? { name, children: [] };
+		frame.node.children.push(child);
+		if (cached) continue;
 
-				addNodes = collectConnectedNodes(
-					connections,
-					connection.node,
-					connectionType,
-					newDepth,
-					currentPath,
-					memo,
-				);
+		memo.set(key, child);
+		if (remaining === 0) continue;
+		const nextTargets = getTargets(connections, name, connectionType);
+		if (nextTargets.length === 0) continue;
+		path.add(name);
+		stack.push({ node: child, targets: nextTargets, next: 0, depth: remaining });
+	}
 
-				for (i = addNodes.length; i--; i > 0) {
-					// Because nodes can have multiple parents it is possible that
-					// parts of the tree is parent of both and to not add nodes
-					// twice check first if they already got added before.
-					parentNodeName = addNodes[i];
-					nodeIndex = returnNodes.indexOf(parentNodeName);
-
-					if (nodeIndex !== -1) {
-						// Node got found before so remove it from current location
-						// that node-order stays correct
-						returnNodes.splice(nodeIndex, 1);
-					}
-
-					returnNodes.unshift(parentNodeName);
-				}
-			});
-		});
-	});
-
-	currentPath.delete(nodeName);
-	memo.set(memoKey, returnNodes);
-
-	return returnNodes;
+	// Later branches take precedence. Visit them first and emit each node after its children.
+	// When we reach a shared expansion again, we have already consumed its children.
+	const ordered = new Set<string>();
+	const pending = root.children;
+	while (pending.length > 0) {
+		const node = pending[pending.length - 1];
+		const child = node.children.pop();
+		if (child) {
+			pending.push(child);
+		} else {
+			ordered.add(node.name);
+			pending.pop();
+		}
+	}
+	return [...ordered];
 }

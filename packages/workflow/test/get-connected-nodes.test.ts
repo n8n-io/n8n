@@ -3,7 +3,12 @@
 // If you add a test, please create a new diagram.
 // ────► denotes a `main` connection from source to destination.
 
-import { connectionsFromMap, diamondChain, reachableWithinDepth } from './graph/graph-fixtures';
+import {
+	connectionsFromEdges,
+	connectionsFromMap,
+	diamondChain,
+	reachableWithinDepth,
+} from './graph/graph-fixtures';
 import { getChildNodes } from '../src/common/get-child-nodes';
 import { getConnectedNodes } from '../src/common/get-connected-nodes';
 import { getParentNodes } from '../src/common/get-parent-nodes';
@@ -48,6 +53,15 @@ describe('getConnectedNodes', () => {
 			expect(result).toHaveLength(diamonds * 3);
 			expect(new Set(result).size).toBe(result.length);
 		});
+
+		it('should return a long chain in reverse order without exceeding the call stack', () => {
+			// n0 ────► n1 ────► ... ────► n10000
+			const chain = connectionsFromEdges(Array.from({ length: 10_000 }, (_, i) => [i, i + 1]));
+
+			expect(getChildNodes(chain, 'n0')).toEqual(
+				Array.from({ length: 10_000 }, (_, i) => `n${10_000 - i}`),
+			);
+		});
 	});
 
 	describe('cycles', () => {
@@ -77,6 +91,39 @@ describe('getConnectedNodes', () => {
 
 			expect(getChildNodes(selfLoop, 'A')).toEqual(['B']);
 		});
+
+		it('should cut the cycle on the first branch before ordering the shared descendants', () => {
+			//      ┌───► A ───► C
+			// root ┤     ▲│     │
+			//      │     │▼     ▼
+			//      └───► B ───► D
+			const graph = connectionsFromMap({
+				root: ['A', 'B'],
+				A: ['B', 'C'],
+				B: ['A', 'D'],
+				C: ['D'],
+			});
+
+			expect(getChildNodes(graph, 'root')).toEqual(['D', 'B', 'C', 'A']);
+		});
+	});
+
+	it('should give later connections priority across types and empty outputs', () => {
+		//       ┌── main ─────► A, D
+		// root ─┼── ai_tool ──► B, A
+		//       └── ai_memory ► C
+		const { AiMemory, AiTool } = NodeConnectionTypes;
+		const graph = connectionsFromMap({ root: ['A', 'D'] });
+		graph.root[AiTool] = [
+			[{ node: 'B', type: AiTool, index: 0 }],
+			null,
+			[{ node: 'A', type: AiTool, index: 0 }],
+		];
+		graph.root[AiMemory] = [[{ node: 'C', type: AiMemory, index: 0 }]];
+
+		expect(getChildNodes(graph, 'root', 'ALL')).toEqual(['C', 'A', 'B', 'D']);
+		expect(getChildNodes(graph, 'root', 'ALL_NON_MAIN')).toEqual(['C', 'A', 'B']);
+		expect(getChildNodes(graph, 'root', AiTool)).toEqual(['A', 'B']);
 	});
 
 	describe('result ordering', () => {
@@ -165,13 +212,23 @@ describe('getConnectedNodes', () => {
 			expect(getChildNodes(graph, 'root', Main, 3)).toEqual(['leaf', 'm2', 'm1']);
 			expect(getChildNodes(graph, 'root')).toEqual(['leaf', 'm2', 'm1']);
 		});
+
+		it('should respect different depth limits on two paths to the same node', () => {
+			// root ────────────► shared ───► leaf
+			//   └────► via ────────▲
+			const shortcut = connectionsFromMap({
+				root: ['shared', 'via'],
+				via: ['shared'],
+				shared: ['leaf'],
+			});
+
+			expect(getChildNodes(shortcut, 'root', Main, 2)).toEqual(['shared', 'via', 'leaf']);
+			expect(getChildNodes(shortcut, 'root')).toEqual(['leaf', 'shared', 'via']);
+		});
 	});
 
 	describe('return value', () => {
-		// The traversal memoizes node expansions internally and the returned array
-		// is a memo entry. The memo is per-call, so mutating one call's result must
-		// never affect a later call. Guards against a future regression that caches
-		// the memo across calls and hands back the raw cached array by reference.
+		// Mutating one call's result must never affect a later call.
 		it('should not leak mutations of the returned array into later calls', () => {
 			const diamond = connectionsFromMap({
 				root: ['mid1', 'mid2'],
