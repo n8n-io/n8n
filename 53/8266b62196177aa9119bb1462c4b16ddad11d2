@@ -1,0 +1,37 @@
+packages/@n8n/db/src/repositories/__tests__/workflow-dependency.repository.test.ts
+  s_a8d07754121b47::t_3fb75c6cce35fd 23-40
+packages/@n8n/db/src/repositories/workflow-dependency.repository.ts
+  s_a8d07754121b47::t_72dc4d5697760c 14,338-414
+packages/cli/src/events/maps/relay.event-map.ts
+  s_a8d07754121b47::t_a8bee6422301b6 265-266,377-378
+packages/cli/src/modules/workflow-index/__tests__/workflow-index.service.test.ts
+  s_a8d07754121b47::t_0bd7cdd39890a7 21,35,39,989-1017,1090,1155
+packages/cli/src/modules/workflow-index/workflow-index.service.ts
+  s_a8d07754121b47::t_c2dec228ea119e 4-16,67-68,71-72,194-261,361,388-425,436-437
+packages/cli/test/integration/database/repositories/workflow-dependency.repository.test.ts
+  s_a8d07754121b47::t_824fa3af5fbc29 4,885-930
+packages/cli/test/integration/policy/credential-type-usage.test.ts
+  s_a8d07754121b47::t_ebe09038fe7c20 23,64-65,75
+packages/cli/test/integration/policy/node-type-usage.test.ts
+  s_a8d07754121b47::t_21f8e839990584 23,98-109,191-192,198-199
+packages/cli/test/integration/policy/shared/workflow-index.ts
+  s_a8d07754121b47::t_37c9c6624d3935 2,10,30-52
+packages/cli/test/integration/workflows/workflow-index.test.ts
+  s_a8d07754121b47::t_3c7b2a8c58a19f 7,16,21,26,158-159,165-466
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "538266b62196177aa9119bb1462c4b16ddad11d2",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
