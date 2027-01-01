@@ -1,0 +1,25 @@
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_a8d07754121b47::t_770c7934a337d9 2436,2438,2441
+packages/cli/src/modules/n8n-packages/__tests__/import-folders.integration.test.ts
+  s_a8d07754121b47::t_e655ddd362747c 2,4,8-9,429-497
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_a8d07754121b47::t_ea0f883856ca37 1593,1607,1618-1622,1640-1641,1651-1667,1753-1754,1958-1959
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_a8d07754121b47::t_4cabfbf263b0f2 137-143,1255,1262,1268,1360,1396-1402,1446,1452-1470,1562-1563,1566-1569,1571-1572,1574-1577,1579-1599,1601-1604
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "405fb4d6d985244f8b89ada7af5d195ab87c272c",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
