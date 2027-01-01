@@ -88,6 +88,7 @@ export class Workflow {
 		this.name = parameters.name;
 		this.nodeTypes = parameters.nodeTypes;
 
+		const resolveDefaults = NodeHelpers.createNodeDefaultsResolver();
 		let nodeType: INodeType | undefined;
 		for (const node of parameters.nodes) {
 			nodeType = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
@@ -104,16 +105,7 @@ export class Workflow {
 				// });
 			}
 
-			// Add default values
-			const nodeParameters = NodeHelpers.getNodeParameters(
-				nodeType.description.properties,
-				node.parameters,
-				true,
-				false,
-				node,
-				nodeType.description,
-			);
-			node.parameters = nodeParameters !== null ? nodeParameters : {};
+			node.parameters = resolveDefaults(node, nodeType.description);
 		}
 
 		this.setNodes(parameters.nodes);

@@ -871,12 +871,49 @@ function getParameterResolveOrder(
 	return executionOrder;
 }
 
+type ParameterResolution = {
+	order: number[];
+	duplicateNames: Set<string>;
+};
+
+function getParameterResolution(
+	properties: INodeProperties[],
+	dependencies = getParameterDependencies(properties),
+): ParameterResolution {
+	const seen = new Set<string>();
+	const duplicateNames = new Set<string>();
+	for (const { name } of properties) {
+		if (seen.has(name)) duplicateNames.add(name);
+		seen.add(name);
+	}
+	return { order: getParameterResolveOrder(properties, dependencies), duplicateNames };
+}
+
+/** Reuse the property order within one workflow. Resolve the values for each node. */
+export function createNodeDefaultsResolver() {
+	const resolutions = new Map<INodeProperties[], ParameterResolution>();
+	return (node: Pick<INode, 'typeVersion' | 'parameters'>, description: INodeTypeDescription) => {
+		const { properties } = description;
+		let resolution = resolutions.get(properties);
+		if (!resolution) {
+			resolution = getParameterResolution(properties);
+			resolutions.set(properties, resolution);
+		}
+		return (
+			getNodeParameters(properties, node.parameters, true, false, node, description, {
+				resolution,
+			}) ?? {}
+		);
+	};
+}
+
 type GetNodeParametersOptions = {
 	onlySimpleTypes?: boolean;
 	dataIsResolved?: boolean; // If nodeValues are already fully resolved (so that all default values got added already)
 	nodeValuesRoot?: INodeParameters;
 	parentType?: string;
 	parameterDependencies?: IParameterDependencies;
+	resolution?: ParameterResolution;
 };
 
 /**
@@ -899,25 +936,11 @@ export function getNodeParameters(
 	nodeTypeDescription: INodeTypeDescription | null,
 	options?: GetNodeParametersOptions,
 ): INodeParameters | null {
-	let { nodeValuesRoot, parameterDependencies } = options ?? {};
+	let { nodeValuesRoot } = options ?? {};
 	const { onlySimpleTypes = false, dataIsResolved = false, parentType } = options ?? {};
-	if (parameterDependencies === undefined) {
-		parameterDependencies = getParameterDependencies(nodePropertiesArray);
-	}
-
-	// Get the parameter names which get used multiple times as for this
-	// ones we have to always check which ones get displayed and which ones not
-	const duplicateParameterNames: string[] = [];
-	const parameterNames: string[] = [];
-	for (const nodeProperties of nodePropertiesArray) {
-		if (parameterNames.includes(nodeProperties.name)) {
-			if (!duplicateParameterNames.includes(nodeProperties.name)) {
-				duplicateParameterNames.push(nodeProperties.name);
-			}
-		} else {
-			parameterNames.push(nodeProperties.name);
-		}
-	}
+	const resolution =
+		options?.resolution ??
+		getParameterResolution(nodePropertiesArray, options?.parameterDependencies);
 
 	const nodeParameters: INodeParameters = {};
 	const nodeParametersFull: INodeParameters = {};
@@ -936,7 +959,7 @@ export function getNodeParameters(
 				dataIsResolved: true,
 				nodeValuesRoot,
 				parentType,
-				parameterDependencies,
+				resolution,
 			},
 		) as INodeParameters;
 	}
@@ -944,12 +967,7 @@ export function getNodeParameters(
 	nodeValuesRoot = nodeValuesRoot || nodeValuesDisplayCheck;
 
 	// Go through the parameters in order of their dependencies
-	const parameterIterationOrderIndex = getParameterResolveOrder(
-		nodePropertiesArray,
-		parameterDependencies,
-	);
-
-	for (const parameterIndex of parameterIterationOrderIndex) {
+	for (const parameterIndex of resolution.order) {
 		const nodeProperties = nodePropertiesArray[parameterIndex];
 		if (
 			!nodeValues ||
@@ -978,7 +996,7 @@ export function getNodeParameters(
 		if (!['collection', 'fixedCollection'].includes(nodeProperties.type)) {
 			// Is a simple property so can be set as it is
 
-			if (duplicateParameterNames.includes(nodeProperties.name)) {
+			if (resolution.duplicateNames.has(nodeProperties.name)) {
 				if (
 					!displayParameter(
 						nodeValuesDisplayCheck,

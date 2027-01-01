@@ -1,5 +1,7 @@
-import type { INodeParameters, INodeProperties } from '../src/interfaces';
-import { getNodeParameters } from '../src/node-helpers';
+import { mock } from 'vitest-mock-extended';
+
+import type { INodeParameters, INodeProperties, INodeTypeDescription } from '../src/interfaces';
+import { createNodeDefaultsResolver, getNodeParameters } from '../src/node-helpers';
 
 // Regression test for CAT-3999 / NODE-5693 (GH #35788, #35783):
 // A `displayOptions` key that names no parameter at its own level used to make
@@ -78,6 +80,68 @@ const resolve = (props: INodeProperties[], values: INodeParameters) =>
 	getNodeParameters(props, values, true, false, null, null);
 
 describe('getNodeParameters dependency resolution', () => {
+	test('shares only the property order within one workflow', () => {
+		const properties: INodeProperties[] = [
+			{ displayName: 'Send', name: 'send', type: 'boolean', default: false },
+			{
+				displayName: 'Body',
+				name: 'body',
+				type: 'string',
+				default: 'hello',
+				displayOptions: { show: { send: [true] } },
+			},
+		];
+		const description = mock<INodeTypeDescription>();
+		description.properties = properties;
+		const resolveDefaults = createNodeDefaultsResolver();
+		expect(resolveDefaults({ typeVersion: 1, parameters: { send: true } }, description)).toEqual({
+			send: true,
+			body: 'hello',
+		});
+		expect(resolveDefaults({ typeVersion: 1, parameters: {} }, description)).toEqual({
+			send: false,
+		});
+
+		properties.push({ displayName: 'URL', name: 'url', type: 'string', default: '' });
+		expect(createNodeDefaultsResolver()({ typeVersion: 1, parameters: {} }, description)).toEqual({
+			send: false,
+			url: '',
+		});
+	});
+
+	test('resolves repeated names after a later selector and reads new definitions on each call', () => {
+		const properties: INodeProperties[] = [
+			{
+				displayName: 'Source',
+				name: 'source',
+				type: 'string',
+				default: 'manual',
+				displayOptions: { show: { mode: ['a'] } },
+			},
+			{
+				displayName: 'Source',
+				name: 'source',
+				type: 'string',
+				default: 'automatic',
+				displayOptions: { show: { mode: ['b'] } },
+			},
+			{ displayName: 'Mode', name: 'mode', type: 'string', default: 'a' },
+		];
+
+		expect(resolve(properties, {})).toEqual({ mode: 'a', source: 'manual' });
+
+		properties.push({
+			displayName: 'Manual input',
+			name: 'input',
+			type: 'string',
+			default: 'hello',
+			displayOptions: { show: { source: ['manual'] } },
+		});
+
+		expect(resolve(properties, {})).toEqual({ mode: 'a', source: 'manual', input: 'hello' });
+		expect(resolve(properties, { mode: 'b' })).toEqual({ mode: 'b', source: 'automatic' });
+	});
+
 	// Each of these names nothing at the `timezone` parameter's own level, so it
 	// is unsatisfiable there: `timezone` is hidden rather than throwing.
 	test.each([
