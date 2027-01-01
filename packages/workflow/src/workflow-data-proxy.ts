@@ -1258,11 +1258,14 @@ export class WorkflowDataProxy {
 	/**
 	 * @param opts.throwOnMissingExecutionData Throw when no execution data is available. Default true.
 	 * @param opts.throwOnEvaluateExpression Throw when `$evaluateExpression` is called.
-	 * Default false. Proxies returned by `$item()` inherit both options.
+	 * Default false.
+	 * @param opts.requireNodeName Require a node name in `$()` instead of using the previous node.
+	 * Proxies returned by `$item()` inherit all options.
 	 */
 	getDataProxy(opts?: {
 		throwOnMissingExecutionData?: boolean;
 		throwOnEvaluateExpression?: boolean;
+		requireNodeName?: boolean;
 	}): IWorkflowDataProxyData {
 		const that = this;
 
@@ -1399,6 +1402,11 @@ export class WorkflowDataProxy {
 		const base = {
 			$: (nodeName?: string, resolveFullItem?: boolean) => {
 				if (!nodeName) {
+					if (opts?.requireNodeName) {
+						throw createExpressionError(
+							"Specify a node name in $(), for example $('Edit Fields').all()",
+						);
+					}
 					nodeName = (that.prevNodeGetter() as { name: string }).name;
 					if (!nodeName) {
 						throw createExpressionError('When calling $(), please specify a node');

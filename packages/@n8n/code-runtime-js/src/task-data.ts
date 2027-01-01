@@ -104,7 +104,10 @@ export function createTaskData({ data, chunk }: Pick<CodeTaskInput, 'data' | 'ch
 					data.selfData,
 					data.contextNodeName,
 					data.envProviderState,
-				).getDataProxy({ throwOnMissingExecutionData: false }),
+				).getDataProxy({
+					throwOnMissingExecutionData: false,
+					requireNodeName: true,
+				}),
 				data.node.type,
 			),
 			$getWorkflowStaticData: (type: 'global' | 'node') => workflow.getStaticData(type, data.node),

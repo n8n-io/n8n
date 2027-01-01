@@ -40,6 +40,12 @@ async function run(
 }
 
 describe('runTask', () => {
+	it('returns all items from the named node', async () => {
+		const result = await run('runOnceForAllItems', "return $('Trigger').all()");
+
+		expect(result).toEqual({ ok: true, result: items });
+	});
+
 	it('runs once for all items', async () => {
 		const result = await run('runOnceForAllItems', 'return items.map((item) => item.json.a)');
 
@@ -85,7 +91,7 @@ describe('runTask', () => {
 		});
 	});
 
-	describe('AI tool helpers', () => {
+	describe('data proxy helpers', () => {
 		const fullData = newTaskData(items);
 		const { runExecutionData } = fullData;
 		// n8n removes the node results that the code does not need
@@ -108,6 +114,15 @@ describe('runTask', () => {
 			// A task that runs for each item always gets its input
 			{ nodeMode: 'runOnceForEachItem', dataName: 'filtered', data: withoutRunData },
 		] as const)('in $nodeMode with $dataName data', ({ nodeMode, data }) => {
+			it('requires a node name in $()', async () => {
+				const result = await run(nodeMode, 'return $().all()', { data });
+
+				expect(result).toMatchObject({
+					ok: false,
+					error: { message: "Specify a node name in $(), for example $('Edit Fields').all()" },
+				});
+			});
+
 			it.each([
 				['$fromAI', "return { value: $fromAI('a') }"],
 				['$fromAi', "return { value: $fromAi('a') }"],
@@ -152,6 +167,15 @@ describe('runTask', () => {
 				});
 			});
 
+			it('requires a node name in $()', async () => {
+				const result = await run('runOnceForAllItems', 'return $().all()', options);
+
+				expect(result).toMatchObject({
+					ok: false,
+					error: { message: "Specify a node name in $(), for example $('Edit Fields').all()" },
+				});
+			});
+
 			it('keeps the tool input in query', async () => {
 				const result = await run('runOnceForAllItems', 'return query.toUpperCase()', options);
 
@@ -174,19 +198,22 @@ describe('runTask', () => {
 			expect(result).toEqual({ ok: true, result: 1 });
 		});
 
-		it('still resolves $fromAI in the expression of a node parameter', async () => {
-			const node = { ...fullData.node, parameters: { value: "={{ $fromAI('a') }}" } };
-			const [trigger] = fullData.workflow.nodes;
+		it.each(["$fromAI('a')", '$().first().json.a'])(
+			'still resolves %s in a node parameter',
+			async (expression) => {
+				const node = { ...fullData.node, parameters: { value: `={{ ${expression} }}` } };
+				const [trigger] = fullData.workflow.nodes;
 
-			const result = await run('runOnceForAllItems', 'return $parameter.value', {
-				data: {
-					...fullData,
-					node,
-					workflow: { ...fullData.workflow, nodes: [trigger, node] },
-				},
-			});
+				const result = await run('runOnceForAllItems', 'return $parameter.value', {
+					data: {
+						...fullData,
+						node,
+						workflow: { ...fullData.workflow, nodes: [trigger, node] },
+					},
+				});
 
-			expect(result).toEqual({ ok: true, result: 1 });
-		});
+				expect(result).toEqual({ ok: true, result: 1 });
+			},
+		);
 	});
 });
