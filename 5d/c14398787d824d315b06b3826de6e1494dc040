@@ -1,5 +1,6 @@
 packages/@n8n/db/src/repositories/__tests__/credentials.repository.test.ts
   s_a8d07754121b47::t_dec079941646b9 99-116
+  s_a8d07754121b47::t_8e057ea14d74ca 99-116
 packages/@n8n/db/src/repositories/__tests__/workflow-create-content.repository.test.ts
   s_a8d07754121b47::t_a1b5533f0a66c3 47-64
   s_759b888973e42e::t_74fe4261413df5 47-64
@@ -8,6 +9,7 @@ packages/@n8n/db/src/repositories/__tests__/workflow-dependency.repository.test.
   s_a8d07754121b47::t_3fb75c6cce35fd 23-40
 packages/@n8n/db/src/repositories/credentials.repository.ts
   s_a8d07754121b47::t_8b86b6a0b58f34 145-155
+  s_a8d07754121b47::t_47a6b0360142e4 145-155
 packages/@n8n/db/src/repositories/folder.repository.ts
   s_a8d07754121b47::t_c2eb55bd2280b8 126-127,129-131,134-147
   s_759b888973e42e::t_6cb6f0fcc9ffb7 126-127,129-131,134-147
@@ -35,6 +37,7 @@ packages/@n8n/db/src/subscribers/workflow-entity-subscriber.ts
 packages/cli/src/__tests__/workflow-helpers.test.ts
   s_a8d07754121b47::t_2dc346c188cfd8 10,12,26,33,82-104,250-279
   s_759b888973e42e::t_bf4ac07ce79295 10,12,26,33,82-104,250,252-253,255-265,270-279
+  s_a8d07754121b47::t_86bd1badaf284a 251,254,266-269
 packages/cli/src/events/maps/relay.event-map.ts
   s_a8d07754121b47::t_1fa054e5b3ce4c 265-266,377-378
   s_a8d07754121b47::t_a8bee6422301b6 265-266,377-378
@@ -77,6 +80,7 @@ packages/cli/src/services/folder.service.ts
 packages/cli/src/workflow-helpers.ts
   s_a8d07754121b47::t_4ed1fd944c5bf2 2,36,273-334
   s_759b888973e42e::t_ae2e3da7cb9248 2,36,273-276,278-321,323-334
+  s_a8d07754121b47::t_e3d5610146ea67 277,322
 packages/cli/src/workflows/__tests__/workflow-creation.service.test.ts
   s_a8d07754121b47::t_493c90a199c54e 11,23,36-39,71,115,153-154,162,182,310,332-496
   s_759b888973e42e::t_c91da644854b64 11,23,36-39,71,115,153-154,162,182,310,332-496
