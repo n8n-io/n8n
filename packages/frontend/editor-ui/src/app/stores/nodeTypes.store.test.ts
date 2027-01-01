@@ -96,6 +96,31 @@ describe('useNodeTypesStore', () => {
 		});
 	});
 
+	describe('loadCommunityNodePreviewsIfNotLoaded', () => {
+		it('sends one request until a package changes', async () => {
+			setActivePinia(createTestingPinia({ stubActions: false }));
+			store = useNodeTypesStore();
+			vi.spyOn(useSettingsStore(), 'isCommunityNodesFeatureEnabled', 'get').mockReturnValue(true);
+			vi.mocked(nodeTypesApi.fetchCommunityNodeTypes)
+				.mockClear()
+				.mockResolvedValue([{ name: 'n8n-nodes-test.node' } as CommunityNodeType]);
+
+			await Promise.all([
+				store.loadCommunityNodePreviewsIfNotLoaded(),
+				store.loadCommunityNodePreviewsIfNotLoaded(),
+			]);
+			await store.loadCommunityNodePreviewsIfNotLoaded();
+
+			expect(nodeTypesApi.fetchCommunityNodeTypes).toHaveBeenCalledTimes(1);
+
+			store.invalidateCommunityNodePreviews();
+			await store.loadCommunityNodePreviewsIfNotLoaded();
+			await store.loadCommunityNodePreviewsIfNotLoaded();
+
+			expect(nodeTypesApi.fetchCommunityNodeTypes).toHaveBeenCalledTimes(2);
+		});
+	});
+
 	describe('visibleNodeTypes module gating', () => {
 		const DATA_TABLE = 'n8n-nodes-base.dataTable';
 		const MESSAGE_AN_AGENT = 'n8n-nodes-base.messageAnAgent';
