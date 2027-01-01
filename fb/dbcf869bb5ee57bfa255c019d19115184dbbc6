@@ -1,0 +1,21 @@
+packages/workflow/src/common/get-connected-nodes.ts
+  s_a8d07754121b47::t_62daf5147bebf5 4-28,41,44-60,62-78,81-92,94-95
+packages/workflow/test/get-connected-nodes.test.ts
+  s_a8d07754121b47::t_ac267fe4f10963 6-11,56-64,94-126,215-227,231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fbdbcf869bb5ee57bfa255c019d19115184dbbc6",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
