@@ -249,6 +249,8 @@ if (
 	throw new Error('Use stable or rotate with parameter updates and HTTP workflows');
 const cases = process.env.N8N_PACKAGE_BENCH?.split(',') ?? [];
 const runs = Number(process.env.N8N_PACKAGE_RUNS ?? 3);
+if (!Number.isSafeInteger(runs) || runs < 1)
+	throw new Error('Use a positive integer for N8N_PACKAGE_RUNS');
 
 function buildChain(width: number) {
 	const nodes: INode[] = Array.from({ length: width }, (_, i) => ({
@@ -508,12 +510,32 @@ describe.runIf(cases.length > 0)('Package round trip via the public API', () => 
 			onTestFinished(() => {
 				db.subscribers.splice(db.subscribers.indexOf(guard), 1);
 			});
+			const waitForDraftIndex = async () => {
+				await vi.waitFor(
+					async () => {
+						const indexed = await db.manager
+							.createQueryBuilder(WorkflowDependency, 'dep')
+							.innerJoin(
+								WorkflowEntity,
+								'wf',
+								'wf.id = dep.workflowId AND wf.versionCounter = dep.workflowVersionId',
+							)
+							.select('COUNT(DISTINCT dep.workflowId)', 'total')
+							.where('dep.dependencyType = :type', { type: 'nodeType' })
+							.andWhere('dep.publishedVersionId IS NULL')
+							.getRawOne<{ total: string | number }>();
+						expect(Number(indexed?.total)).toBe(count);
+					},
+					{ interval: 5, timeout: 30_000 },
+				);
+			};
 			for (let run = 0; run <= runs; ++run) {
 				const project = await createTeamProject('Target ' + run, owner);
 				for (const credential of credentials)
 					await shareCredentialWithProjects(credential, [project]);
 				const oldVersionIds = new Map<string, string>();
 				if (updateMode) {
+					const startCount = runtime?.processed ?? 0;
 					const initial = await agent
 						.post('/n8n-packages/import')
 						.field('projectId', project.id)
@@ -524,7 +546,7 @@ describe.runIf(cases.length > 0)('Package round trip via the public API', () => 
 					expect(initial.statusCode, initial.body.message).toBe(200);
 					if (runtime) {
 						expectPublished(initial.body.workflows);
-						await runtime.drain();
+						await runtime.waitForCompletions(startCount + count);
 					}
 					const existing = await db.manager.find(WorkflowEntity, {
 						select: ['id', 'versionId', 'activeVersionId', 'nodes', 'connections'],
@@ -536,11 +558,7 @@ describe.runIf(cases.length > 0)('Package round trip via the public API', () => 
 						oldVersionIds.set(id, versionId);
 					}
 					await verifyRuntime(earlier, oldVersionIds);
-					await vi.waitFor(
-						async () =>
-							expect(await db.manager.count(WorkflowDependency)).toBeGreaterThanOrEqual(count),
-						{ interval: 5, timeout: 30000 },
-					);
+					await waitForDraftIndex();
 				}
 				const prior = runtime?.processed ?? 0;
 				const { result, start, ms, queries } = await measure(
@@ -555,25 +573,10 @@ describe.runIf(cases.length > 0)('Package round trip via the public API', () => 
 				);
 				expect(result.statusCode, result.body.message).toBe(200);
 				const processedAtResponse = runtime ? runtime.processed - prior : undefined;
-				if (runtime) await runtime.drain();
+				if (runtime) await runtime.waitForCompletions(prior + count);
 				const liveMs = runtime ? Math.round(performance.now() - start) : undefined;
 				if (runtime) expectPublished(result.body.workflows);
-				await vi.waitFor(
-					async () => {
-						const indexed = await db.manager
-							.createQueryBuilder(WorkflowDependency, 'dep')
-							.innerJoin(
-								WorkflowEntity,
-								'wf',
-								'wf.id = dep.workflowId AND wf.versionCounter = dep.workflowVersionId',
-							)
-							.select('COUNT(DISTINCT dep.workflowId)', 'total')
-							.where('dep.dependencyType = :type', { type: 'nodeType' })
-							.getRawOne<{ total: string | number }>();
-						expect(Number(indexed?.total)).toBe(count);
-					},
-					{ interval: 5, timeout: 30_000 },
-				);
+				await waitForDraftIndex();
 				const indexedMs = Math.round(performance.now() - start);
 				expect(result.body.workflows).toHaveLength(count);
 				expect(
