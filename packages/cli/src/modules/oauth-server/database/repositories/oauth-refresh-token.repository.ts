@@ -1,8 +1,9 @@
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, IsNull, LessThan, MoreThanOrEqual } from '@n8n/typeorm';
+import { DataSource, In, IsNull, LessThan, MoreThanOrEqual } from '@n8n/typeorm';
 
 import { RefreshToken } from '../entities/oauth-refresh-token.entity';
+import { type ResourceFilter, whereResource } from '../resource-filter';
 
 type NewRefreshToken = {
 	token: string;
@@ -88,13 +89,38 @@ export class RefreshTokenRepository {
 		await this.table.managerFor(ctx).delete(RefreshToken, { clientId, familyId });
 	}
 
-	/** Deletes every refresh token, consumed or not, that a user holds for a client. */
+	/**
+	 * Deletes the refresh tokens, consumed or not, that a user holds for a client, for all
+	 * resources or those in `filter`.
+	 */
 	async deleteByClientAndUser(
 		clientId: string,
 		userId: string,
 		ctx: OperationContext,
+		filter?: ResourceFilter,
 	): Promise<void> {
-		await this.table.managerFor(ctx).delete(RefreshToken, { clientId, userId });
+		await this.table
+			.managerFor(ctx)
+			.delete(RefreshToken, { clientId, userId, ...whereResource(filter) });
+	}
+
+	/** The unused, unexpired (at `now`) refresh tokens of these clients for one resource. */
+	async findCurrentForResource(
+		clientIds: string[],
+		resource: string,
+		now: number,
+		ctx: OperationContext,
+	): Promise<Array<Pick<RefreshToken, 'clientId' | 'userId'>>> {
+		if (clientIds.length === 0) return [];
+		return await this.table.managerFor(ctx).find(RefreshToken, {
+			select: { token: true, clientId: true, userId: true },
+			where: {
+				clientId: In(clientIds),
+				resource,
+				consumedAt: IsNull(),
+				expiresAt: MoreThanOrEqual(now),
+			},
+		});
 	}
 
 	async deleteByTokenAndClient(

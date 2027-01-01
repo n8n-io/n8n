@@ -7,6 +7,7 @@
 | clientId | varchar |  | false |  | [public.oauth_clients](public.oauth_clients.md) |  |
 | grantedAt | bigint |  | false |  |  | Unix timestamp in milliseconds |
 | id | integer |  | false |  |  |  |
+| isPublicApi | boolean | false | false |  |  |  |
 | lastUsedAt | timestamp(3) with time zone |  | true |  |  | Last time the client used this grant on the instance MCP server or a workflow trigger; NULL if never |
 | scope | json |  | false |  |  | OAuth scopes granted on the consent screen |
 | userId | uuid |  | false |  | [public.user](public.user.md) |  |
@@ -18,10 +19,10 @@
 | FK_21e6c3c2d78a097478fae6aaefa | FOREIGN KEY | FOREIGN KEY ("userId") REFERENCES "user"(id) ON DELETE CASCADE |
 | FK_a651acea2f6c97f8c4514935486 | FOREIGN KEY | FOREIGN KEY ("clientId") REFERENCES oauth_clients(id) ON DELETE CASCADE |
 | PK_85b9ada746802c8993103470f05 | PRIMARY KEY | PRIMARY KEY (id) |
-| UQ_083721d99ce8db4033e2958ebb4 | UNIQUE | UNIQUE ("userId", "clientId") |
 | oauth_user_consents_clientId_not_null | n | NOT NULL "clientId" |
 | oauth_user_consents_grantedAt_not_null | n | NOT NULL "grantedAt" |
 | oauth_user_consents_id_not_null | n | NOT NULL id |
+| oauth_user_consents_isPublicApi_not_null | n | NOT NULL "isPublicApi" |
 | oauth_user_consents_scope_not_null | n | NOT NULL scope |
 | oauth_user_consents_userId_not_null | n | NOT NULL "userId" |
 
@@ -29,8 +30,8 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_oauth_user_consents_grant | CREATE UNIQUE INDEX "IDX_oauth_user_consents_grant" ON public.oauth_user_consents USING btree ("userId", "clientId", "isPublicApi") |
 | PK_85b9ada746802c8993103470f05 | CREATE UNIQUE INDEX "PK_85b9ada746802c8993103470f05" ON public.oauth_user_consents USING btree (id) |
-| UQ_083721d99ce8db4033e2958ebb4 | CREATE UNIQUE INDEX "UQ_083721d99ce8db4033e2958ebb4" ON public.oauth_user_consents USING btree ("userId", "clientId") |
 
 ## Relations
 
@@ -44,6 +45,7 @@ erDiagram
   varchar clientId FK
   bigint grantedAt
   integer id
+  boolean isPublicApi
   timestamp_3__with_time_zone lastUsedAt
   json scope
   uuid userId FK

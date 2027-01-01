@@ -47,6 +47,7 @@ export enum VIEWS {
 	SECURITY_SETTINGS = 'SecuritySettings',
 	SECURITY_WORKFLOW_REVIEW_INSTANCE_SETTINGS = 'SecurityWorkflowReviewInstanceSettings',
 	API_SETTINGS = 'APISettings',
+	CONNECTED_APPS_SETTINGS = 'ConnectedAppsSettings',
 	NOT_FOUND = 'NotFoundView',
 	COMMUNITY_NODES = 'CommunityNodes',
 	WORKFLOWS = 'WorkflowsView',

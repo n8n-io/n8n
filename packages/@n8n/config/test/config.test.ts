@@ -188,6 +188,7 @@ describe('GlobalConfig', () => {
 					'project-shared': '',
 					'api-key-revoked': '',
 					'mcp-client-revoked': '',
+					'connected-app-revoked': '',
 					'email-change-requested': '',
 					'email-change-completed': '',
 					'agent-budget-alert': '',

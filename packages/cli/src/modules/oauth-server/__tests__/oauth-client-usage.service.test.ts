@@ -43,6 +43,7 @@ describe('OAuthClientUsageService', () => {
 		expect(userConsentRepository.recordLastUsed).toHaveBeenCalledWith({
 			userId: 'user-1',
 			clientId: 'client-1',
+			isPublicApi: false,
 			accessToken: 'bearer-token-1',
 			usedAt: NOW,
 			minIntervalMs: 60_000,

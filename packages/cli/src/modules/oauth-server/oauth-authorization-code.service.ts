@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 
 import type { AuthorizationCode } from './database/entities/oauth-authorization-code.entity';
 import { AuthorizationCodeRepository } from './database/repositories/oauth-authorization-code.repository';
+import type { ResourceFilter } from './database/resource-filter';
 import { oauthFlowContext } from './oauth-flow-context';
 
 /**
@@ -143,9 +144,9 @@ export class OAuthAuthorizationCodeService {
 		}
 	}
 
-	/** Deletes every authorization code a user holds for a client. */
-	async deleteForGrant(clientId: string, userId: string): Promise<void> {
-		await this.authorizationCodeRepository.deleteByClientAndUser(clientId, userId, {});
+	/** Deletes the authorization codes a user holds for a client, for all resources or those in `filter`. */
+	async deleteForGrant(clientId: string, userId: string, filter?: ResourceFilter): Promise<void> {
+		await this.authorizationCodeRepository.deleteByClientAndUser(clientId, userId, {}, filter);
 	}
 
 	// Routed through findAuthorizationCode (filters `used: false`) so a consumed code's PKCE

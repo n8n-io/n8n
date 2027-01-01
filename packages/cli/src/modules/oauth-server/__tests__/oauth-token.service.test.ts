@@ -1112,18 +1112,21 @@ describe('OAuthTokenService', () => {
 
 	describe('revokeAllTokensForGrant', () => {
 		it('should delete the access and refresh tokens of the grant while it holds the user lock', async () => {
-			await service.revokeAllTokensForGrant('client-456', 'user-1');
+			const filter = { only: 'https://n8n.example.com/api/v1' };
+			await service.revokeAllTokensForGrant('client-456', 'user-1', filter);
 
 			expect(grantRepository.lockUserForGrant).toHaveBeenCalledWith('user-1', expect.anything());
 			expect(accessTokenRepository.deleteByClientAndUser).toHaveBeenCalledWith(
 				'client-456',
 				'user-1',
 				expect.anything(),
+				filter,
 			);
 			expect(refreshTokenRepository.deleteByClientAndUser).toHaveBeenCalledWith(
 				'client-456',
 				'user-1',
 				expect.anything(),
+				filter,
 			);
 		});
 	});

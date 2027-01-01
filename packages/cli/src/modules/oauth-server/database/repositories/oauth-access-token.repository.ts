@@ -3,6 +3,7 @@ import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { AccessToken } from '../entities/oauth-access-token.entity';
+import { type ResourceFilter, whereResource } from '../resource-filter';
 
 type NewAccessToken = {
 	token: string;
@@ -37,13 +38,16 @@ export class AccessTokenRepository {
 		return result.affected ?? 0;
 	}
 
-	/** Deletes every access token a user holds for a client. */
+	/** Deletes the access tokens a user holds for a client, for all resources or those in `filter`. */
 	async deleteByClientAndUser(
 		clientId: string,
 		userId: string,
 		ctx: OperationContext,
+		filter?: ResourceFilter,
 	): Promise<void> {
-		await this.table.managerFor(ctx).delete(AccessToken, { clientId, userId });
+		await this.table
+			.managerFor(ctx)
+			.delete(AccessToken, { clientId, userId, ...whereResource(filter) });
 	}
 
 	async deleteByTokenAndClient(

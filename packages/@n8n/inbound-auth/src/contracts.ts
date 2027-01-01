@@ -252,6 +252,12 @@ export abstract class LocalAuthorizationServer {
 
 	/** Whether the server still honours an access token it signed: a revoked one verifies, yet is refused. */
 	abstract isAccessTokenActive(token: string): Promise<boolean>;
+
+	/**
+	 * Records that the public API served a request with this admitted access token. Ignores a
+	 * token of another issuer. Never blocks or fails the request.
+	 */
+	abstract recordPublicApiUse(token: string): void;
 }
 
 export abstract class TrustedSourceGate {

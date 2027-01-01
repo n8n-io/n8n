@@ -2118,7 +2118,7 @@ describe('OAuthServerService', () => {
 			} as OAuthClient;
 
 			oauthClientRepository.findById.mockResolvedValue(client);
-			userConsentRepository.findOne.mockResolvedValue({
+			userConsentRepository.findGrantWithUser.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
 				user: { id: 'user-456', email: 'owner@n8n.io', firstName: 'Owner' },
@@ -2127,15 +2127,20 @@ describe('OAuthServerService', () => {
 
 			await service.deleteClient('client-123', 'user-456');
 
-			expect(tokenService.revokeAllTokensForGrant).toHaveBeenCalledWith('client-123', 'user-456');
+			expect(tokenService.revokeAllTokensForGrant).toHaveBeenCalledWith(
+				'client-123',
+				'user-456',
+				undefined,
+			);
 			expect(authorizationCodeService.deleteForGrant).toHaveBeenCalledWith(
 				'client-123',
 				'user-456',
+				undefined,
 			);
-			expect(userConsentRepository.delete).toHaveBeenCalledWith({
-				clientId: 'client-123',
-				userId: 'user-456',
-			});
+			expect(userConsentRepository.deleteGrant).toHaveBeenCalledWith(
+				{ clientId: 'client-123', userId: 'user-456', isPublicApi: false },
+				{},
+			);
 			expect(oauthClientRepository.deleteIfUnused).toHaveBeenCalledWith('client-123', {});
 			expect(logger.info).not.toHaveBeenCalledWith(
 				'OAuth client deleted after last consent was revoked',
@@ -2150,7 +2155,7 @@ describe('OAuthServerService', () => {
 			} as OAuthClient;
 
 			oauthClientRepository.findById.mockResolvedValue(client);
-			userConsentRepository.findOne.mockResolvedValue({
+			userConsentRepository.findGrantWithUser.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
 				user: { id: 'user-456', email: 'owner@n8n.io', firstName: 'Owner' },
@@ -2159,10 +2164,10 @@ describe('OAuthServerService', () => {
 
 			await service.deleteClient('client-123', 'user-456');
 
-			expect(userConsentRepository.delete).toHaveBeenCalledWith({
-				clientId: 'client-123',
-				userId: 'user-456',
-			});
+			expect(userConsentRepository.deleteGrant).toHaveBeenCalledWith(
+				{ clientId: 'client-123', userId: 'user-456', isPublicApi: false },
+				{},
+			);
 			expect(oauthClientRepository.deleteIfUnused).toHaveBeenCalledWith('client-123', {});
 			expect(logger.info).toHaveBeenCalledWith(
 				'OAuth client deleted after last consent was revoked',
@@ -2182,7 +2187,7 @@ describe('OAuthServerService', () => {
 				firstName: 'Owner',
 			});
 			oauthClientRepository.findById.mockResolvedValue(client);
-			userConsentRepository.findOne.mockResolvedValue({
+			userConsentRepository.findGrantWithUser.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
 				user: owner,
@@ -2207,7 +2212,7 @@ describe('OAuthServerService', () => {
 			} as OAuthClient;
 
 			oauthClientRepository.findById.mockResolvedValue(client);
-			userConsentRepository.findOne.mockResolvedValue({
+			userConsentRepository.findGrantWithUser.mockResolvedValue({
 				userId: 'user-456',
 				clientId: 'client-123',
 				user: { id: 'user-456', email: 'owner@n8n.io', firstName: 'Owner' },
@@ -2227,7 +2232,7 @@ describe('OAuthServerService', () => {
 			} as OAuthClient;
 
 			oauthClientRepository.findById.mockResolvedValue(client);
-			userConsentRepository.findOne.mockResolvedValue({
+			userConsentRepository.findGrantWithUser.mockResolvedValue({
 				userId: 'sa-1',
 				clientId: 'client-123',
 				user: serviceAccount,
@@ -2238,10 +2243,10 @@ describe('OAuthServerService', () => {
 			const revoker = Object.assign(new Person(), { id: 'admin-1', email: 'admin@n8n.io' });
 			await service.deleteClient('client-123', 'sa-1', revoker);
 
-			expect(userConsentRepository.delete).toHaveBeenCalledWith({
-				clientId: 'client-123',
-				userId: 'sa-1',
-			});
+			expect(userConsentRepository.deleteGrant).toHaveBeenCalledWith(
+				{ clientId: 'client-123', userId: 'sa-1', isPublicApi: false },
+				{},
+			);
 			expect(mailer.notifyMcpClientRevoked).not.toHaveBeenCalled();
 		});
 
@@ -2262,7 +2267,7 @@ describe('OAuthServerService', () => {
 			} as OAuthClient;
 
 			oauthClientRepository.findById.mockResolvedValue(client);
-			userConsentRepository.findOne.mockResolvedValue(null);
+			userConsentRepository.findGrantWithUser.mockResolvedValue(null);
 
 			await expect(service.deleteClient('client-123', 'other-user')).rejects.toThrow(
 				'OAuth client with ID client-123 not found',

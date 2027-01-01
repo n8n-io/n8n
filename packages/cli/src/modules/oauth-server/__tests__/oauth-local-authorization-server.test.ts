@@ -1,10 +1,11 @@
-import type { UrlService } from '@n8n/backend-services';
+import type { JwtService, UrlService } from '@n8n/backend-services';
 import type { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { AuthorizationServerMetadataSchema } from '@n8n/inbound-auth';
 import type { JWK } from 'jose';
 import { mock } from 'vitest-mock-extended';
 
 import type { AccessTokenRepository } from '../database/repositories/oauth-access-token.repository';
+import type { OAuthClientUsageService } from '../oauth-client-usage.service';
 import { OAuthServerLocalAuthorizationServer } from '../oauth-local-authorization-server';
 import type { OAuthSigningJwksProvider } from '../oauth-signing-jwks.provider';
 
@@ -26,11 +27,15 @@ describe('OAuthServerLocalAuthorizationServer', () => {
 	const registry = mock<ProtectedResourceRegistry>();
 	const jwksProvider = mock<OAuthSigningJwksProvider>();
 	const accessTokens = mock<AccessTokenRepository>();
+	const jwtService = mock<JwtService>();
+	const clientUsage = mock<OAuthClientUsageService>();
 	const server = new OAuthServerLocalAuthorizationServer(
 		urlService,
 		registry,
 		jwksProvider,
 		accessTokens,
+		jwtService,
+		clientUsage,
 	);
 
 	beforeEach(() => {
@@ -107,6 +112,32 @@ describe('OAuthServerLocalAuthorizationServer', () => {
 			jwksProvider.getPublicJwks.mockResolvedValue([signingJwk]);
 
 			await expect(server.getJwks()).resolves.toEqual({ keys: [signingJwk] });
+		});
+	});
+
+	describe('recordPublicApiUse', () => {
+		const claims = { iss: BASE_URL, sub: 'user-1', client_id: 'client-1', jti: 'token-1' };
+
+		test('records the use of a token that this server signed', () => {
+			jwtService.decodeUnverified.mockReturnValue(claims);
+
+			server.recordPublicApiUse('bearer');
+
+			expect(clientUsage.recordUse).toHaveBeenCalledExactlyOnceWith({
+				userId: 'user-1',
+				clientId: 'client-1',
+				isPublicApi: true,
+				tokenId: 'token-1',
+				accessToken: 'bearer',
+			});
+		});
+
+		test('ignores a token of another issuer', () => {
+			jwtService.decodeUnverified.mockReturnValue({ ...claims, iss: 'https://idp.example' });
+
+			server.recordPublicApiUse('bearer');
+
+			expect(clientUsage.recordUse).not.toHaveBeenCalled();
 		});
 	});
 

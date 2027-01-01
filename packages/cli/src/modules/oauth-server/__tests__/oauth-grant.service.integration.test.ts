@@ -207,7 +207,11 @@ async function seedGrant(userId: string) {
 		},
 		{},
 	);
-	await Container.get(UserConsentRepository).saveGrant(userId, clientId, [], {});
+	await Container.get(UserConsentRepository).saveGrant(
+		{ userId, clientId, isPublicApi: false },
+		[],
+		{},
+	);
 }
 
 async function expectGrantCounts(userId: string, count: number) {

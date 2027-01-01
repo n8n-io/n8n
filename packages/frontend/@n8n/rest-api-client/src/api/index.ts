@@ -1,5 +1,6 @@
 export * from './ai-usage';
 export * from './api-keys';
+export * from './connected-apps';
 export * from './cloudPlans';
 export * from './communityNodes';
 export * from './credentialResolvers';

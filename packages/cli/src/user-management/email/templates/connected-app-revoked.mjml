@@ -1,0 +1,19 @@
+<mjml>
+	<mj-include path="./_common.mjml" />
+	<mj-body>
+		<mj-section padding="0 20px">
+			<mj-column>
+				<mj-include path="./_logo.mjml" />
+				<mj-text font-size="22px" font-weight="400">Access of an app was revoked</mj-text>
+				<mj-text>
+					The access of <b>"{{appName}}"</b> to your account on <b>{{domain}}</b> was revoked by <b>{{revokedBy}}</b> on {{revokedAt}}.
+				</mj-text>
+				<mj-text>
+					The app can no longer use the n8n API on your behalf. If you still need it, you can connect the app again.
+				</mj-text>
+				<mj-button href="{{connectedAppsUrl}}">Manage connected apps</mj-button>
+				<mj-include path="./_footer.mjml" />
+			</mj-column>
+		</mj-section>
+	</mj-body>
+</mjml>

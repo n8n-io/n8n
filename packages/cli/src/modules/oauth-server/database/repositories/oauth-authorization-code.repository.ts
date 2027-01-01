@@ -3,6 +3,7 @@ import { Service } from '@n8n/di';
 import { DataSource, MoreThan } from '@n8n/typeorm';
 
 import { AuthorizationCode } from '../entities/oauth-authorization-code.entity';
+import { type ResourceFilter, whereResource } from '../resource-filter';
 
 class AuthorizationCodeTable extends BaseRepository<AuthorizationCode> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -84,7 +85,10 @@ export class AuthorizationCodeRepository {
 		clientId: string,
 		userId: string,
 		ctx: OperationContext,
+		filter?: ResourceFilter,
 	): Promise<void> {
-		await this.table.managerFor(ctx).delete(AuthorizationCode, { clientId, userId });
+		await this.table
+			.managerFor(ctx)
+			.delete(AuthorizationCode, { clientId, userId, ...whereResource(filter) });
 	}
 }

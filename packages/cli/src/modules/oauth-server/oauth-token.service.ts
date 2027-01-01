@@ -25,6 +25,7 @@ import {
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AccessTokenRepository } from './database/repositories/oauth-access-token.repository';
+import type { ResourceFilter } from './database/resource-filter';
 import type { RefreshToken } from './database/entities/oauth-refresh-token.entity';
 import { RefreshTokenRepository } from './database/repositories/oauth-refresh-token.repository';
 import { OAuthServerConfig } from './oauth-server.config';
@@ -549,13 +550,17 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		}
 	}
 
-	/** Deletes every access and refresh token a user holds for a client. */
-	async revokeAllTokensForGrant(clientId: string, userId: string): Promise<void> {
+	/** Deletes the access and refresh tokens a user holds for a client, for all resources or those in `filter`. */
+	async revokeAllTokensForGrant(
+		clientId: string,
+		userId: string,
+		filter?: ResourceFilter,
+	): Promise<void> {
 		// The user lock makes this wait for a rotation in flight, so the tokens that
 		// rotation adds are deleted too.
 		await this.grantService.runWithUserLock(userId, async (ctx) => {
-			await this.accessTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
-			await this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, ctx);
+			await this.accessTokenRepository.deleteByClientAndUser(clientId, userId, ctx, filter);
+			await this.refreshTokenRepository.deleteByClientAndUser(clientId, userId, ctx, filter);
 		});
 	}
 
