@@ -1,0 +1,19 @@
+packages/@n8n/backend-docs-site/public/package-performance/index.html
+  s_a8d07754121b47::t_abf51a1593d8b7 25-65,70,77-160,169,199,209,217,303,310,312,316-323,325,335,337-339,349,353-354,358,361,366-368,370,377-379,387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b7ebc1bcd3cd102f4962b47ce8e111500aa081bd",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
