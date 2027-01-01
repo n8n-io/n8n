@@ -29,6 +29,8 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { UserError } from '@n8n/errors';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { If } from 'n8n-nodes-base/nodes/If/If.node';
+import { ScheduleTrigger } from 'n8n-nodes-base/nodes/Schedule/ScheduleTrigger.node';
 import type { INode, INodeType } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 import { mock } from 'vitest-mock-extended';
@@ -918,9 +920,65 @@ describe('workflow publication outbox', () => {
 			expect(publishedVersion).toBeNull();
 		});
 
+		test('passes the defaults of action nodes to the activation hook', async () => {
+			const owner = await createOwner();
+			const schedule = new ScheduleTrigger();
+			const condition = new If().getNodeType(2.4);
+			nodeTypes.getByNameAndVersion.mockImplementation((name) =>
+				name === 'n8n-nodes-base.scheduleTrigger' ? schedule : condition,
+			);
+			const workflow = await createWorkflowWithHistory(
+				{
+					nodes: [
+						{
+							id: 'start',
+							name: 'Start',
+							type: 'n8n-nodes-base.scheduleTrigger',
+							typeVersion: 1.2,
+							position: [0, 0],
+							parameters: { rule: { interval: [{ field: 'hours', hoursInterval: 2 }] } },
+						},
+						{
+							id: 'check',
+							name: 'Check',
+							type: 'n8n-nodes-base.if',
+							typeVersion: 2.4,
+							position: [220, 0],
+							parameters: {},
+						},
+					],
+					connections: { Start: { main: [[{ node: 'Check', type: 'main', index: 0 }]] } },
+				},
+				owner,
+			);
+			externalHooks.hasHook.mockImplementation((name) => name === 'workflow.activate');
+			externalHooks.run.mockClear();
+
+			try {
+				await workflowService.activateWorkflow(owner, workflow.id);
+
+				const activation = externalHooks.run.mock.calls.find(
+					([name]) => name === 'workflow.activate',
+				);
+				expect(activation?.[1]?.[0]).toMatchObject({
+					nodes: [
+						{ name: 'Start' },
+						{
+							name: 'Check',
+							parameters: { conditions: { combinator: 'and', options: { caseSensitive: true } } },
+						},
+					],
+				});
+			} finally {
+				externalHooks.hasHook.mockReset();
+				externalHooks.run.mockReset();
+			}
+		});
+
 		test('should index the nodes of the version, not the nodes a hook adds', async () => {
 			const owner = await createOwner();
 			const workflow = await createWorkflowWithHistory({}, owner);
+			externalHooks.hasHook.mockImplementation((name) => name === 'workflow.activate');
 			externalHooks.run.mockImplementation(async (hookName, hookParameters) => {
 				if (hookName !== 'workflow.activate') return;
 				const [candidate] = hookParameters as unknown as [WorkflowEntity];
@@ -937,6 +995,7 @@ describe('workflow publication outbox', () => {
 			try {
 				await workflowService.activateWorkflow(owner, workflow.id);
 			} finally {
+				externalHooks.hasHook.mockReset();
 				externalHooks.run.mockReset();
 			}
 

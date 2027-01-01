@@ -1,13 +1,26 @@
 import type { Mock } from 'vitest';
+import type { WorkflowPublicationDetails } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { OperationContext, Project, User, WorkflowEntity } from '@n8n/db';
+import type { WorkflowsConfig } from '@n8n/config';
+import type {
+	OperationContext,
+	Project,
+	User,
+	WebhookRepository,
+	WorkflowEntity,
+	WorkflowHistory,
+} from '@n8n/db';
+import { FormTrigger } from 'n8n-nodes-base/nodes/Form/FormTrigger.node';
+import type { INode } from 'n8n-workflow';
 import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import type { NodeTypes } from '@/node-types';
 import type { ProjectService } from '@/services/project.service.ee';
-import type { WebhookService } from '@/webhooks/webhook.service';
+import { WebhookService } from '@/webhooks/webhook.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
+import type { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 
 import type { PersistedWorkflowOutcome, PersistedWorkflowPlanItem } from '../workflow-import.types';
 import { WorkflowPublisher } from '../workflow-publisher';
@@ -23,18 +36,24 @@ describe('WorkflowPublisher', () => {
 	const projectRepository = mock<{ existsBy: Mock }>();
 	const projectService = mock<ProjectService>();
 	const workflowService = mock<WorkflowService>();
+	const statusService = mock<WorkflowPublicationStatusService>();
 	const webhookService = mock<WebhookService>();
+	const config = mock<WorkflowsConfig>();
 	let publisher: WorkflowPublisher;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		config.useWorkflowPublicationService = true;
 		webhookService.getStaticWebhookKeys.mockReturnValue([]);
+		webhookService.getRegisteredStaticWebhookKeys.mockResolvedValue(new Map());
 		publisher = new WorkflowPublisher(
 			logger,
 			projectRepository as never,
 			projectService,
 			workflowService,
 			webhookService,
+			statusService,
+			config,
 		);
 	});
 
@@ -274,6 +293,37 @@ describe('WorkflowPublisher', () => {
 		});
 	});
 	describe('applyToPackage', () => {
+		const update = (
+			id: string,
+			path: string,
+			oldPath: string,
+			publishingAction: 'publish' | 'unpublish' = 'publish',
+		): PersistedWorkflowOutcome => {
+			const workflow = mock<WorkflowEntity>({
+				id,
+				versionId: 'v2',
+				activeVersionId: 'v1',
+				activeVersion: mock<WorkflowHistory>({ nodes: [mock<INode>({ name: oldPath })] }),
+				nodes: [mock<INode>({ name: path })],
+			});
+			return {
+				status: 'updated',
+				projectId: 'project-1',
+				sourceWorkflowId: id,
+				workflow,
+				item: {
+					action: 'update',
+					existing: mock<WorkflowEntity>({ id }),
+					entity: workflow,
+					sourceWorkflowId: id,
+					sourceArchived: false,
+					parentFolderId: null,
+					publishingAction,
+					archiveTransition: null,
+				},
+			};
+		};
+
 		const persisted = (sourceWorkflowId: string): PersistedWorkflowOutcome => ({
 			status: 'created',
 			projectId: 'project-1',
@@ -328,6 +378,259 @@ describe('WorkflowPublisher', () => {
 			]);
 			expect(published.get('BRIE')?.publishing).toEqual({ state: 'published' });
 			expect(published.get('CHEDDAR')?.publishing).toEqual({ state: 'published' });
+		});
+
+		it.each([
+			{ action: 'publish', caller: false, versionId: 'v2', state: 'published' },
+			{ action: 'publish', caller: true, versionId: 'v2', state: 'published' },
+			{ action: 'unpublish', caller: false, versionId: 'v1', state: 'unpublished' },
+		] as const)(
+			'waits for the route owner to $action before the next workflow uses its path (caller $caller)',
+			async ({ action, caller, versionId, state }) => {
+				webhookService.getStaticWebhookKeys.mockImplementation(([node]) => [node.name]);
+				let released = false;
+				statusService.waitForPublication.mockImplementationOnce(async (id, version) => {
+					released = id === 'A' && version === versionId;
+					return mock<WorkflowPublicationDetails>({
+						status: action === 'publish' ? 'published' : 'not_published',
+					});
+				});
+				workflowService.deactivateWorkflow.mockResolvedValue(mock<WorkflowEntity>({ id: 'A' }));
+				workflowService.activateWorkflow.mockImplementation(async (_user, id) => {
+					if (id === 'B' && !released) throw new Error('Route still registered');
+					return mock<WorkflowEntity>({ id: String(id), activeVersionId: 'v2' });
+				});
+
+				const published = await publisher.applyToPackage({
+					user,
+					publicApi: false,
+					persisted: [
+						update('A', 'GET two', 'GET one', action),
+						update('B', 'GET one', 'GET three'),
+					],
+					policy: WorkflowPublishingPolicy.MatchSource,
+					subWorkflowRequirements: caller
+						? [{ id: 'external', name: 'External', usedBy: [{ kind: 'workflow', id: 'A' }] }]
+						: undefined,
+				});
+
+				expect(workflowService.republishFromImport).not.toHaveBeenCalled();
+				expect(activationOrder()).toEqual(action === 'publish' ? ['A', 'B'] : ['B']);
+				expect(published.get('A')?.publishing.state).toBe(state);
+				expect(published.get('B')?.publishing.state).toBe('published');
+			},
+		);
+
+		it.each(['v1', 'v2'])(
+			'waits for the live route after a failed publication of %s',
+			async (activeVersionId) => {
+				webhookService.getStaticWebhookKeys.mockImplementation(([node]) => [node.name]);
+				webhookService.getRegisteredStaticWebhookKeys.mockResolvedValueOnce(
+					new Map([['A', ['GET one']]]),
+				);
+				let released = false;
+				statusService.waitForPublication.mockImplementationOnce(async (id, version) => {
+					released = id === 'A' && version === 'v2';
+					return mock<WorkflowPublicationDetails>({ status: 'published' });
+				});
+				workflowService.activateWorkflow.mockImplementation(async (_user, id) => {
+					if (id === 'B' && !released) throw new Error('Route still registered');
+					return mock<WorkflowEntity>({ id: String(id) });
+				});
+
+				const owner = update('A', activeVersionId === 'v1' ? 'GET three' : 'GET two', 'GET two');
+				owner.workflow.activeVersionId = activeVersionId;
+				const target =
+					activeVersionId === 'v1' ? update('B', 'GET one', 'GET four') : persisted('B');
+				target.workflow.id = 'B';
+				target.workflow.nodes = [mock<INode>({ name: 'GET one' })];
+				const published = await publisher.applyToPackage({
+					user,
+					publicApi: false,
+					persisted: [owner, target],
+					policy: WorkflowPublishingPolicy.PublishAll,
+					subWorkflowRequirements: undefined,
+				});
+
+				expect(workflowService.republishFromImport).not.toHaveBeenCalled();
+				expect(published.get('B')?.publishing.state).toBe('published');
+			},
+		);
+
+		it.each([true, false])(
+			'keeps the normal route checks when a live lookup is unavailable (outbox %s)',
+			async (enabled) => {
+				config.useWorkflowPublicationService = enabled;
+				webhookService.getStaticWebhookKeys.mockImplementation(([node]) => [node.name]);
+				webhookService.getRegisteredStaticWebhookKeys.mockRejectedValue(new Error('Read failed'));
+				workflowService.activateWorkflow.mockImplementation(async (_user, id) => {
+					if (id === 'B') throw new Error('Route still registered');
+					return mock<WorkflowEntity>({ id: String(id) });
+				});
+				const published = await publisher.applyToPackage({
+					user,
+					publicApi: false,
+					persisted: [update('A', 'GET two', 'GET one'), update('B', 'GET one', 'GET three')],
+					policy: WorkflowPublishingPolicy.PublishAll,
+					subWorkflowRequirements: undefined,
+				});
+				expect(webhookService.getRegisteredStaticWebhookKeys).toHaveBeenCalledTimes(
+					enabled ? 1 : 0,
+				);
+				expect(published.get('A')?.publishing.state).toBe('published');
+				expect(published.get('B')?.publishing).toEqual({
+					state: 'failed',
+					error: 'Route still registered',
+				});
+			},
+		);
+
+		it('checks the route again when the previous owner cannot unpublish', async () => {
+			webhookService.getStaticWebhookKeys.mockImplementation(([node]) => [node.name]);
+			workflowService.deactivateWorkflow.mockRejectedValueOnce(
+				new ForbiddenError('Cannot unpublish'),
+			);
+			workflowService.activateWorkflow.mockRejectedValueOnce(new Error('Route still registered'));
+
+			const published = await publisher.applyToPackage({
+				user,
+				publicApi: false,
+				persisted: [
+					update('A', 'GET two', 'GET one', 'unpublish'),
+					update('B', 'GET one', 'GET three'),
+				],
+				policy: WorkflowPublishingPolicy.MatchSource,
+				subWorkflowRequirements: undefined,
+			});
+
+			expect(published.get('A')?.publishing).toEqual({
+				state: 'failed',
+				error: 'Cannot unpublish',
+			});
+			expect(published.get('B')?.publishing).toEqual({
+				state: 'failed',
+				error: 'Route still registered',
+			});
+			expect(statusService.waitForPublication).not.toHaveBeenCalled();
+		});
+
+		it('publishes separately if a previous trigger type is no longer installed', async () => {
+			webhookService.getStaticWebhookKeys.mockImplementation(([node]) => {
+				if (node.name === 'missing') throw new Error('Unknown node type');
+				return [node.name];
+			});
+			const published = await publisher.applyToPackage({
+				user,
+				publicApi: false,
+				persisted: [update('A', 'x', 'missing'), update('B', 'y', 'old-b')],
+				policy: WorkflowPublishingPolicy.PublishAll,
+				subWorkflowRequirements: undefined,
+			});
+
+			expect(workflowService.republishFromImport).not.toHaveBeenCalled();
+			expect(activationOrder()).toEqual(['A', 'B']);
+			expect(published.get('A')?.publishing.state).toBe('published');
+		});
+
+		it('rejects a second form on the same path before the worker registers the first', async () => {
+			const trigger = new FormTrigger().getNodeType(2.8);
+			const nodeTypes = mock<NodeTypes>({ getByNameAndVersion: () => trigger });
+			const repository = mock<WebhookRepository>();
+			repository.find.mockResolvedValue([]);
+			const service = new WorkflowPublisher(
+				logger,
+				mock(),
+				projectService,
+				workflowService,
+				new WebhookService(logger, repository, mock(), nodeTypes),
+				statusService,
+				config,
+			);
+			const forms = [update('A', 'x', 'one'), update('B', 'y', 'two')];
+			for (const { workflow } of forms) {
+				workflow.nodes = [
+					{
+						id: workflow.id,
+						name: 'On form submission',
+						type: 'n8n-nodes-base.formTrigger',
+						typeVersion: 2.8,
+						webhookId: workflow.id,
+						parameters: { options: { path: 'shared' } },
+						position: [0, 0],
+					},
+				];
+				workflow.activeVersion = mock<WorkflowHistory>({ nodes: [] });
+			}
+
+			const published = await service.applyToPackage({
+				user,
+				publicApi: false,
+				persisted: forms,
+				policy: WorkflowPublishingPolicy.PublishAll,
+				subWorkflowRequirements: undefined,
+			});
+
+			expect(published.get('A')?.publishing).toEqual({ state: 'published' });
+			expect(published.get('B')?.publishing).toEqual({
+				state: 'failed',
+				error: 'There is a conflict with one of the webhooks.',
+			});
+			expect(activationOrder()).toEqual(['A']);
+			expect(workflowService.republishFromImport).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{
+				scenario: 'keeps a published route and releases the route of a failed update',
+				lastPath: 'y',
+				subWorkflowRequirements: undefined,
+				individual: ['C'],
+				lastState: 'failed',
+			},
+			{
+				scenario: 'publishes a caller with a free route separately after its dependency',
+				lastPath: 'z',
+				subWorkflowRequirements: [
+					{ id: 'B', name: 'B', usedBy: [{ kind: 'workflow' as const, id: 'D' }] },
+				],
+				individual: ['C', 'D'],
+				lastState: 'published',
+			},
+		])('$scenario', async ({ lastPath, subWorkflowRequirements, individual, lastState }) => {
+			const updates = [
+				update('A', 'x', 'old-a'),
+				update('B', 'y', 'old-b'),
+				update('C', 'x', 'old-c'),
+				update('D', lastPath, 'old-d'),
+			];
+			webhookService.getStaticWebhookKeys.mockImplementation(([node]) => [node.name]);
+			workflowService.republishFromImport.mockResolvedValueOnce(
+				new Map([
+					['A', { workflow: updates[0].workflow, error: new Error('Review pending') }],
+					['B', { workflow: updates[1].workflow }],
+				]),
+			);
+
+			const published = await publisher.applyToPackage({
+				user,
+				publicApi: false,
+				persisted: updates,
+				policy: WorkflowPublishingPolicy.PublishAll,
+				subWorkflowRequirements,
+			});
+
+			const batches = workflowService.republishFromImport.mock.calls.map(([, drafts]) =>
+				drafts.map(({ id }) => id),
+			);
+			expect(batches).toEqual([['A', 'B']]);
+			expect(workflowService.republishFromImport).toHaveBeenCalledBefore(
+				workflowService.activateWorkflow,
+			);
+			expect(activationOrder()).toEqual(individual);
+			expect(published.get('A')?.publishing).toEqual({ state: 'failed', error: 'Review pending' });
+			expect(published.get('B')?.publishing.state).toBe('published');
+			expect(published.get('C')?.publishing.state).toBe('published');
+			expect(published.get('D')?.publishing.state).toBe(lastState);
 		});
 
 		it('passes the operation context to each publish', async () => {

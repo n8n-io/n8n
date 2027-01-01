@@ -1,7 +1,8 @@
 import { WorkflowService } from '@/workflows/workflow.service';
 import { ImportOrchestrator } from '../engine/import-orchestrator';
 import { LicenseState } from '@n8n/backend-common';
-import { EventService } from '@n8n/backend-services';
+import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
+import { WorkflowPublishGuardProxy, EventService } from '@n8n/backend-services';
 import {
 	createActiveWorkflow,
 	createTeamProject,
@@ -17,6 +18,8 @@ import { WorkflowsConfig } from '@n8n/config';
 import type { Folder, OperationContext, Project } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import {
+	WorkflowPublicationOutboxRepository,
+	WorkflowPublishHistoryRepository,
 	ProjectRepository,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
@@ -157,6 +160,385 @@ beforeEach(async () => {
 		'SharedCredentials',
 		'SecretsProviderConnection',
 	]);
+});
+
+describe('Package re-publication', () => {
+	beforeEach(async () => {
+		workflowsConfig.useWorkflowPublicationService = true;
+		// Stop at the durable boundary. These tests inspect the pending records.
+		vi.spyOn(Container.get(WorkflowPublicationNotifier), 'requestDrain').mockImplementation(
+			() => {},
+		);
+		await testDb.truncate(['WorkflowPublicationOutbox']);
+	});
+
+	afterEach(() => {
+		workflowsConfig.useWorkflowPublicationService = false;
+	});
+
+	async function publishedTargets(team?: {
+		user: Awaited<ReturnType<typeof createMember>>;
+		project: Project;
+	}) {
+		const user = team?.user ?? (await createOwner());
+		const repo = Container.get(WorkflowRepository);
+		const project =
+			team?.project ??
+			(await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(user.id));
+		const active = await Promise.all(
+			['first', 'second', 'third'].map(async (name) => {
+				const stored = await createActiveWorkflow({ name }, project);
+				await repo.update(stored.id, { sourceWorkflowId: name });
+				return stored;
+			}),
+		);
+		const incoming = active.map(({ name }) =>
+			serializedWorkflow({
+				id: name,
+				name,
+				publishedVersionId: WIRE_VERSION_ID,
+				nodes: [
+					{
+						id: 'trigger',
+						name: 'Schedule Trigger',
+						type: 'n8n-nodes-base.scheduleTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+			}),
+		);
+		return {
+			user,
+			repo,
+			active,
+			incoming,
+			run: async () =>
+				await importPackage({
+					user,
+					projectId: project.id,
+					packageBuffer: await buildImportPackageBuffer(incoming),
+					conflictPolicy: ImportConflictPolicy.NewVersion,
+				}),
+		};
+	}
+
+	it('commits accepted publications together and keeps a refused version live', async () => {
+		const { repo, active, run } = await publishedTargets();
+		const outbox = Container.get(WorkflowPublicationOutboxRepository);
+		const history = Container.get(WorkflowPublishHistoryRepository);
+		const events = vi.spyOn(Container.get(EventService), 'emit');
+		const policy = Container.get(PolicyEnforcementService);
+		const hasChecks = policy.hasChecksFor.bind(policy);
+		vi.spyOn(policy, 'hasChecksFor').mockImplementation(
+			(action) => action === 'workflowPublish' || hasChecks(action),
+		);
+		const check = policy.enforceWorkflowPublish.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowPublish').mockImplementation(async (...args) => {
+			if (args[0].workflow.id === active[1].id) throw new ForbiddenError('Publish refused');
+			return await check(...args);
+		});
+		const observed: Promise<number>[] = [];
+		vi.spyOn(Container.get(WorkflowPublicationNotifier), 'requestDrain').mockImplementation(() => {
+			observed.push(outbox.count());
+		});
+
+		const result = await run();
+
+		expect(result.workflows.map((w) => w.publishing?.state)).toEqual([
+			'published',
+			'failed',
+			'published',
+		]);
+		expect(await Promise.all(observed)).toEqual([2]);
+		for (const [i, old] of active.entries()) {
+			const saved = await repo.findOneByOrFail({ id: old.id });
+			expect(saved.versionId).not.toBe(old.activeVersionId);
+			const records = await outbox.findBy({ workflowId: old.id });
+			if (i === 1) {
+				expect(saved.activeVersionId).toBe(old.activeVersionId);
+				expect(records).toHaveLength(0);
+				continue;
+			}
+			expect(saved.activeVersionId).toBe(saved.versionId);
+			expect(records).toMatchObject([{ publishedVersionId: saved.versionId, status: 'pending' }]);
+			expect(await history.findByVersion(old.id, saved.versionId)).toMatchObject([
+				{ event: 'activated' },
+			]);
+			expect(await history.findByVersion(old.id, old.activeVersionId!)).toContainEqual(
+				expect.objectContaining({ event: 'deactivated' }),
+			);
+			expect(events).toHaveBeenCalledWith(
+				'workflow-activated',
+				expect.objectContaining({
+					workflowId: old.id,
+					previousActiveVersionId: old.activeVersionId,
+					source: 'import',
+				}),
+			);
+		}
+	});
+
+	it('saves and republishes a batch for a team project admin', async () => {
+		const project = await createTeamProject('Team', await createOwner());
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:admin');
+		const { active, run, repo } = await publishedTargets({ user, project });
+
+		const result = await run();
+
+		expect(result.workflows.map((w) => w.publishing?.state)).toEqual([
+			'published',
+			'published',
+			'published',
+		]);
+		for (const { id, activeVersionId } of active) {
+			const saved = await repo.findOneByOrFail({ id });
+			expect(saved.activeVersionId).toBe(saved.versionId);
+			expect(saved.activeVersionId).not.toBe(activeVersionId);
+		}
+	});
+
+	it('reports missing publish access when the project role changes before review', async () => {
+		const project = await createTeamProject('Team', await createOwner());
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:admin');
+		const { run } = await publishedTargets({ user, project });
+		const service = Container.get(WorkflowService);
+		const publish = service.republishFromImport.bind(service);
+		vi.spyOn(service, 'republishFromImport').mockImplementationOnce(async (...args) => {
+			await linkUserToProject(user, project, 'project:viewer');
+			return await publish(...args);
+		});
+
+		const result = await run();
+
+		expect(result.workflows).toHaveLength(3);
+		for (const { publishing } of result.workflows) {
+			expect(publishing).toEqual({
+				state: 'failed',
+				error:
+					'You do not have permission to activate this workflow. Ask the owner to share it with you.',
+			});
+		}
+		expect(await Container.get(WorkflowPublicationOutboxRepository).count()).toBe(0);
+	});
+
+	it('checks the current project role before it commits a publication batch', async () => {
+		const project = await createTeamProject('Team', await createOwner());
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:admin');
+		const { active, run, repo } = await publishedTargets({ user, project });
+		const guard = Container.get(WorkflowPublishGuardProxy);
+		const check = guard.assertCanPublish.bind(guard);
+		vi.spyOn(guard, 'assertCanPublish').mockImplementationOnce(async (...args) => {
+			await linkUserToProject(user, project, 'project:viewer');
+			await check(...args);
+		});
+
+		const result = await run();
+
+		expect(result.workflows.map((w) => w.publishing?.state)).toEqual([
+			'failed',
+			'failed',
+			'failed',
+		]);
+		expect(await Container.get(WorkflowPublicationOutboxRepository).count()).toBe(0);
+		for (const { id, activeVersionId } of active) {
+			const saved = await repo.findOneByOrFail({ id });
+			expect(saved.activeVersionId).toBe(activeVersionId);
+			expect(saved.versionId).not.toBe(activeVersionId);
+		}
+	});
+
+	it('keeps the previous version live when a later credential needs an end-user identity', async () => {
+		const project = await createTeamProject('Team', await createOwner());
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:admin');
+		const credential = await saveOwnedCredential(githubCredentialPayload({ name: 'GitHub' }), {
+			project,
+		});
+		const { active, incoming, run, repo } = await publishedTargets({ user, project });
+		const second = incoming[1];
+		const [request] = serializedWorkflowWithCredential({
+			id: second.id,
+			name: second.name,
+			credentialId: credential.id,
+			credentialName: credential.name,
+		}).nodes;
+		second.nodes.push(request);
+		second.connections['Schedule Trigger'] = {
+			main: [[{ node: request.name, type: 'main', index: 0 }]],
+		};
+		const guard = Container.get(WorkflowPublishGuardProxy);
+		const check = guard.assertCanPublish.bind(guard);
+		vi.spyOn(guard, 'assertCanPublish').mockImplementationOnce(async (...args) => {
+			await Container.get(CredentialsRepository).update(credential.id, { isResolvable: true });
+			await check(...args);
+		});
+
+		const result = await run();
+
+		expect(result.workflows.map((w) => w.publishing?.state)).toEqual([
+			'published',
+			'failed',
+			'published',
+		]);
+		expect(result.workflows[1].publishing).toMatchObject({
+			error: expect.stringContaining('end-user credentials'),
+		});
+		const saved = await repo.findOneByOrFail({ id: active[1].id });
+		expect(saved.activeVersionId).toBe(active[1].activeVersionId);
+		expect(saved.versionId).not.toBe(saved.activeVersionId);
+		expect(
+			await Container.get(WorkflowPublicationOutboxRepository).countBy({ workflowId: saved.id }),
+		).toBe(0);
+	});
+
+	it('honors individual review refusals and keeps publishing the other workflows', async () => {
+		const { active, run, repo } = await publishedTargets();
+		vi.spyOn(Container.get(WorkflowPublishGuardProxy), 'assertCanPublish').mockImplementation(
+			async (id) => {
+				if (id === active[0].id) throw new ForbiddenError('Approval required');
+			},
+		);
+
+		const result = await run();
+
+		expect(result.workflows.map((w) => w.publishing?.state)).toEqual([
+			'failed',
+			'published',
+			'published',
+		]);
+		expect((await repo.findOneByOrFail({ id: active[0].id })).activeVersionId).toBe(
+			active[0].activeVersionId,
+		);
+	});
+
+	it('honors an activation hook registered during publication', async () => {
+		const { active, run, repo } = await publishedTargets();
+		const hooks = Container.get(ExternalHooks);
+		let registered = false;
+		vi.spyOn(hooks, 'hasHook').mockImplementation(
+			(name) => registered && name === 'workflow.activate',
+		);
+		vi.spyOn(hooks, 'run').mockImplementation(async (name) => {
+			if (registered && name === 'workflow.activate') throw new Error('Approval required');
+		});
+		vi.spyOn(Container.get(WorkflowPublishGuardProxy), 'assertCanPublish').mockImplementationOnce(
+			async () => {
+				registered = true;
+			},
+		);
+
+		const result = await run();
+
+		expect(result.workflows.map((w) => w.publishing?.state)).toEqual([
+			'published',
+			'failed',
+			'failed',
+		]);
+		for (const { id, activeVersionId } of active.slice(1)) {
+			expect((await repo.findOneByOrFail({ id })).activeVersionId).toBe(activeVersionId);
+		}
+	});
+
+	it.each(['before', 'during'])('keeps a workflow unpublished %s review', async (when) => {
+		const { active, run, repo } = await publishedTargets();
+		const unpublish = async () => {
+			await repo.update(active[1].id, { activeVersionId: null });
+		};
+		if (when === 'before') {
+			const service = Container.get(WorkflowService);
+			const publish = service.republishFromImport.bind(service);
+			vi.spyOn(service, 'republishFromImport').mockImplementationOnce(async (...args) => {
+				await unpublish();
+				return await publish(...args);
+			});
+		} else {
+			vi.spyOn(Container.get(WorkflowPublishGuardProxy), 'assertCanPublish').mockImplementationOnce(
+				unpublish,
+			);
+		}
+
+		const result = await run();
+
+		expect(result.workflows.map((workflow) => workflow.publishing.state)).toEqual([
+			'published',
+			'failed',
+			'published',
+		]);
+		const outbox = Container.get(WorkflowPublicationOutboxRepository);
+		expect(await outbox.count()).toBe(2);
+		for (const [i, old] of active.entries()) {
+			const saved = await repo.findOneByOrFail({ id: old.id });
+			expect(saved.activeVersionId).toBe(i === 1 ? null : saved.versionId);
+			expect(result.workflows[i].activeVersionId).toBe(saved.activeVersionId);
+			expect(await outbox.countBy({ workflowId: old.id })).toBe(i === 1 ? 0 : 1);
+		}
+	});
+
+	it('keeps each review refusal when the accepted publications roll back', async () => {
+		const { active, run } = await publishedTargets();
+		vi.spyOn(Container.get(WorkflowPublishGuardProxy), 'assertCanPublish').mockImplementation(
+			async (id) => {
+				if (id === active[1].id) throw new ForbiddenError('Approval required');
+			},
+		);
+		vi.spyOn(
+			Container.get(WorkflowPublicationOutboxRepository),
+			'enqueuePublications',
+		).mockRejectedValueOnce(new Error('Outbox unavailable'));
+
+		const result = await run();
+
+		expect(result.workflows.map((workflow) => workflow.publishing)).toEqual([
+			{ state: 'failed', error: 'Outbox unavailable' },
+			{ state: 'failed', error: 'Approval required' },
+			{ state: 'failed', error: 'Outbox unavailable' },
+		]);
+	});
+
+	it('keeps the previous versions live if the outbox write fails', async () => {
+		const { active, run, repo } = await publishedTargets();
+		const outbox = Container.get(WorkflowPublicationOutboxRepository);
+		const history = Container.get(WorkflowPublishHistoryRepository);
+		const count = await history.count();
+		const events = vi.spyOn(Container.get(EventService), 'emit');
+		vi.spyOn(outbox, 'enqueuePublications').mockRejectedValueOnce(new Error('Outbox unavailable'));
+
+		const result = await run();
+
+		expect(result.workflows.map((w) => w.publishing?.state)).toEqual([
+			'failed',
+			'failed',
+			'failed',
+		]);
+		expect(await outbox.count()).toBe(0);
+		expect(await history.count()).toBe(count);
+		expect(events).not.toHaveBeenCalledWith('workflow-activated', expect.anything());
+		for (const old of active) {
+			const saved = await repo.findOneByOrFail({ id: old.id });
+			expect(saved.versionId).not.toBe(old.versionId);
+			expect(saved.activeVersionId).toBe(old.activeVersionId);
+		}
+	});
+
+	it('lets activation hooks observe earlier commits', async () => {
+		const { run } = await publishedTargets();
+		const hooks = Container.get(ExternalHooks);
+		const counts: number[] = [];
+		vi.spyOn(hooks, 'hasHook').mockImplementation((name) => name === 'workflow.activate');
+		vi.spyOn(hooks, 'run').mockImplementation(async (name) => {
+			if (name === 'workflow.activate')
+				counts.push(await Container.get(WorkflowPublicationOutboxRepository).count());
+		});
+
+		await run();
+
+		expect(counts).toEqual([0, 1, 2]);
+	});
 });
 
 describe('Package import batch validation', () => {

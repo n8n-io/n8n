@@ -668,6 +668,33 @@ describe('WorkflowService', () => {
 			return { settings } as unknown as WorkflowEntity;
 		}
 
+		it.each(['update', 'publish'])(
+			'rejects a nested import before a workflow %s',
+			async (action) => {
+				const ctx = { trx: mock<Transaction>() };
+				const user = mock<User>();
+				const workflow = Object.assign(new WorkflowEntity(), {
+					id: 'workflow-1',
+					nodes: [],
+					connections: {},
+				});
+				externalHooksMock.hasHook.mockReturnValue(true);
+				const result =
+					action === 'update'
+						? workflowService.updateWorkflowsFromImport(
+								user,
+								'project-1',
+								[{ workflowId: workflow.id, update: workflow, allowArchivedUpdate: false }],
+								false,
+								ctx,
+							)
+						: workflowService.republishFromImport(user, [workflow], 'project-1', false, ctx);
+
+				await expect(result).rejects.toThrow('Workflow imports must start outside a transaction');
+				expect(eventServiceMock.emit).not.toHaveBeenCalled();
+			},
+		);
+
 		test('saves edits from a hook registered while the import reads the workflows', async () => {
 			const original = setupExistingWorkflow();
 			original.shared = [mock({ role: 'workflow:owner', projectId: 'project-1' })];
@@ -1913,6 +1940,7 @@ describe('WorkflowService', () => {
 			});
 			activeWorkflowManagerMock = mock();
 			externalHooksMock = mock<ExternalHooks>();
+			externalHooksMock.hasHook.mockImplementation((name) => name === 'workflow.activate');
 			eventServiceMock = mock<EventService>();
 			workflowHookContextServiceMock = mock<WorkflowHookContextService>();
 			workflowPublishGuardMock = mock<WorkflowPublishGuardProxy>();

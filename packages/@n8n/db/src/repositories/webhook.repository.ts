@@ -1,5 +1,5 @@
 import { Service } from '@n8n/di';
-import { DataSource, IsNull, Repository } from '@n8n/typeorm';
+import { DataSource, In, IsNull, Repository } from '@n8n/typeorm';
 
 import { WebhookEntity } from '../entities';
 
@@ -24,6 +24,17 @@ export class WebhookRepository extends Repository<WebhookEntity> {
 	 */
 	async findStaticWebhooksByPath(webhookPath: string) {
 		return await this.findBy({ webhookPath, webhookId: IsNull() });
+	}
+
+	async findStaticRouteOwners(
+		paths: string[],
+	): Promise<Array<Pick<WebhookEntity, 'workflowId' | 'method' | 'webhookPath'>>> {
+		if (!paths.length) return [];
+
+		return await this.find({
+			select: ['workflowId', 'method', 'webhookPath'],
+			where: { webhookPath: In(paths), webhookId: IsNull() },
+		});
 	}
 
 	/**

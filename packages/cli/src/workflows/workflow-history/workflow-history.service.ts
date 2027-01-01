@@ -106,6 +106,26 @@ export class WorkflowHistoryService {
 		return versions;
 	}
 
+	/** Read the exact version for each workflow the caller can read. */
+	async getVersionsForPublish(user: User, workflows: WorkflowEntity[]) {
+		const readable = await this.workflowFinderService.findWorkflowIdsWithScopeForUser(
+			workflows.map((w) => w.id),
+			user,
+			['workflow:read'],
+		);
+		const requested = new Map(
+			workflows.filter((w) => readable.has(w.id)).map((w) => [w.id, w.versionId]),
+		);
+		const versions = await this.workflowHistoryRepository.find({
+			where: { workflowId: In([...requested.keys()]), versionId: In([...requested.values()]) },
+		});
+		return new Map(
+			versions
+				.filter((v) => requested.get(v.workflowId) === v.versionId)
+				.map((v) => [v.workflowId, v]),
+		);
+	}
+
 	async getVersion(
 		user: User,
 		workflowId: string,

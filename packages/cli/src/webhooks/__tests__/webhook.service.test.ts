@@ -1,6 +1,9 @@
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { WebhookEntity } from '@n8n/db';
 import type { WebhookRepository } from '@n8n/db';
+import { FormTrigger } from 'n8n-nodes-base/nodes/Form/FormTrigger.node';
+import { Wait } from 'n8n-nodes-base/nodes/Wait/Wait.node';
+import { Webhook } from 'n8n-nodes-base/nodes/Webhook/Webhook.node';
 import type {
 	INode,
 	INodeProperties,
@@ -559,33 +562,26 @@ describe('WebhookService', () => {
 		});
 	});
 
+	it('loads each static path once and groups only the requested methods by owner', async () => {
+		webhookRepository.findStaticRouteOwners.mockResolvedValue([
+			{ workflowId: 'one', method: 'GET', webhookPath: 'first' },
+			{ workflowId: 'one', method: 'POST', webhookPath: 'first' },
+			{ workflowId: 'two', method: 'POST', webhookPath: 'second' },
+		]);
+
+		const keys = new Set(['GET first', 'POST first', 'GET second']);
+		const routes = await webhookService.getRegisteredStaticWebhookKeys(keys);
+
+		expect(webhookRepository.findStaticRouteOwners).toHaveBeenCalledExactlyOnceWith([
+			'first',
+			'second',
+		]);
+		expect(routes).toEqual(new Map([['one', ['GET first', 'POST first']]]));
+	});
+
 	describe('getStaticWebhookKeys()', () => {
-		const webhookNodeType = {
-			description: {
-				properties: [
-					{
-						displayName: 'Path',
-						name: 'path',
-						type: 'string',
-						default: '',
-					},
-					{
-						displayName: 'Method',
-						name: 'httpMethod',
-						type: 'string',
-						default: 'GET',
-					},
-				],
-				webhooks: [
-					{
-						name: 'default',
-						httpMethod: '={{$parameter["httpMethod"]}}',
-						path: '={{$parameter["path"]}}',
-						isFullPath: true,
-					},
-				],
-			},
-		} as INodeType;
+		const webhookNodeType = { description: new Webhook().description };
+		const formTrigger = new FormTrigger();
 
 		const createWebhookNode = (overrides: Partial<INode> = {}) =>
 			({
@@ -616,6 +612,38 @@ describe('WebhookService', () => {
 			['dynamic path', { parameters: { path: '/users/:id', httpMethod: 'GET' } }],
 		] satisfies Array<[string, Partial<INode>]>)('skips a %s', (_name, overrides) => {
 			expect(webhookService.getStaticWebhookKeys([createWebhookNode(overrides)])).toEqual([]);
+		});
+
+		it.each([
+			{
+				typeVersion: 1,
+				parameters: { path: 'start' },
+				keys: ['GET start/n8n-form', 'POST start/n8n-form'],
+			},
+			{ typeVersion: 2.1, parameters: { path: '/start/' }, keys: ['GET start', 'POST start'] },
+			{ typeVersion: 2.8, parameters: {}, keys: ['GET webhook-id', 'POST webhook-id'] },
+			{ typeVersion: 2.8, parameters: { options: { path: '={{ $vars.path }}' } }, keys: [] },
+		])(
+			'returns static form routes for v$typeVersion with $parameters',
+			({ typeVersion, parameters, keys }) => {
+				nodeTypes.getByNameAndVersion.mockReturnValue(formTrigger.getNodeType(typeVersion));
+				const node = createWebhookNode({
+					type: 'n8n-nodes-base.formTrigger',
+					typeVersion,
+					parameters,
+				});
+
+				expect(webhookService.getStaticWebhookKeys([node])).toEqual(keys);
+			},
+		);
+
+		it('ignores restart webhooks when checking if a workflow has unresolved routes', () => {
+			nodeTypes.getByNameAndVersion.mockReturnValue({ description: new Wait().description });
+			const node = createWebhookNode({ type: 'n8n-nodes-base.wait', parameters: {} });
+			const onUnresolved = vi.fn();
+
+			expect(webhookService.getStaticWebhookKeys([node], onUnresolved)).toEqual([]);
+			expect(onUnresolved).not.toHaveBeenCalled();
 		});
 
 		it('skips nodes without a full-path webhook', () => {

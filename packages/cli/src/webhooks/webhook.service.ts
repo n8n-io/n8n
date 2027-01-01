@@ -1,10 +1,12 @@
 import { Logger } from '@n8n/backend-common';
 import type { WebhookEntity } from '@n8n/db';
-import { WebhookRepository } from '@n8n/db';
+import { chunkIds, WebhookRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { HookContext, WebhookContext } from 'n8n-core';
 import {
+	FORM_TRIGGER_NODE_TYPE,
+	FORM_TRIGGER_PATH_IDENTIFIER,
 	isNodeClassInstance,
 	NodeHelpers,
 	resolveWebhookDescriptionField,
@@ -281,6 +283,23 @@ export class WebhookService {
 		return await this.webhookRepository.findBy({ workflowId });
 	}
 
+	/** Group the requested static routes by their current owner. The primary key starts with the path. */
+	async getRegisteredStaticWebhookKeys(keys: ReadonlySet<string>) {
+		const paths = new Set(Array.from(keys, (key) => key.slice(key.indexOf(' ') + 1)));
+		const byWorkflow = new Map<string, string[]>();
+		for (const chunk of chunkIds([...paths])) {
+			const rows = await this.webhookRepository.findStaticRouteOwners(chunk);
+			for (const { workflowId, method, webhookPath } of rows) {
+				const key = `${method} ${webhookPath}`;
+				if (!keys.has(key)) continue;
+				const routes = byWorkflow.get(workflowId) ?? [];
+				routes.push(key);
+				byWorkflow.set(workflowId, routes);
+			}
+		}
+		return byWorkflow;
+	}
+
 	async deleteWorkflowWebhooks(workflowId: string) {
 		const webhooks = await this.webhookRepository.findBy({ workflowId });
 
@@ -346,12 +365,14 @@ export class WebhookService {
 	 * before either is published. Only paths registered verbatim count; the rest get prefixed
 	 * per node or per workflow (see {@link NodeHelpers.getNodeWebhookPath}) and cannot collide.
 	 */
-	getStaticWebhookKeys(nodes: INode[]): string[] {
+	getStaticWebhookKeys(nodes: INode[], onUnresolved?: () => void): string[] {
 		return nodes.flatMap((node) => {
 			if (node.disabled === true || node.webhookId === undefined) return [];
 
 			const { description } = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
-			const webhooks = description.webhooks?.filter(({ isFullPath }) => isFullPath === true);
+			const webhooks = description.webhooks?.filter(
+				({ isFullPath, restartWebhook }) => isFullPath === true && !restartWebhook,
+			);
 			if (!webhooks?.length) return [];
 
 			const parameters =
@@ -364,16 +385,37 @@ export class WebhookService {
 					description,
 				) ?? {};
 
-			const { path, httpMethod } = parameters;
-			if (typeof path !== 'string' || path.startsWith('=')) return [];
+			let path: unknown = parameters.path;
+			let { httpMethod } = parameters;
+			if (node.type === FORM_TRIGGER_NODE_TYPE) {
+				// Form Trigger defines both methods on the node type. Version 2.2 moved the path to Options.
+				httpMethod = webhooks.map((webhook) => webhook.httpMethod);
+				if (node.typeVersion === 1 && typeof path === 'string') {
+					path = `${path}/${FORM_TRIGGER_PATH_IDENTIFIER}`;
+				} else if (!path) {
+					const { options } = parameters;
+					path =
+						(options && typeof options === 'object' && 'path' in options && options.path) ||
+						node.webhookId;
+				}
+			}
+			if (typeof path !== 'string' || path.startsWith('=')) {
+				onUnresolved?.();
+				return [];
+			}
 
 			const webhookPath = this.normalizeWebhookPath(path);
-			if (webhookPath === '' || this.isDynamicWebhookPath(webhookPath)) return [];
+			if (webhookPath === '' || this.isDynamicWebhookPath(webhookPath)) {
+				onUnresolved?.();
+				return [];
+			}
 
-			return [httpMethod]
+			const methods = [httpMethod]
 				.flat()
-				.filter((method): method is string => typeof method === 'string')
-				.map((method) => `${method} ${webhookPath}`);
+				.filter((method): method is string => typeof method === 'string');
+			// Some triggers declare their methods on the node type or use expressions.
+			if (!methods.length || methods.some((method) => method.startsWith('='))) onUnresolved?.();
+			return methods.map((method) => `${method} ${webhookPath}`);
 		});
 	}
 

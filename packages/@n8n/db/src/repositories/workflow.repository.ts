@@ -640,6 +640,39 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return { eligibleIds: [...allowed], conflicts };
 	}
 
+	/** Publish the validated current drafts. Return the IDs that changed or could not be locked. */
+	async republishImportedDrafts(
+		previous: WorkflowEntity[],
+		projectId: string,
+		access: WorkflowImportAccess,
+		ctx: OperationContext,
+	) {
+		if (!ctx.trx) throw new UnexpectedError('Workflow publication requires a transaction');
+		const em = this.managerFor(ctx);
+		const { eligibleIds, conflicts } = await this.lockImportTargets(
+			ctx,
+			projectId,
+			previous,
+			access,
+			'workflow:publish',
+		);
+		if (!eligibleIds.length) return conflicts;
+		const result = await em
+			.createQueryBuilder()
+			.update(WorkflowEntity)
+			.set({
+				activeVersionId: () => '"versionId"',
+				// oxlint-disable-next-line typescript/no-deprecated -- Keep the legacy active column in sync.
+				active: true,
+				updatedAt: () => '"updatedAt"',
+			})
+			.whereInIds(eligibleIds)
+			.execute();
+		if (result.affected !== eligibleIds.length)
+			throw new ConflictError('A workflow changed during publication. Try the import again.');
+		return conflicts;
+	}
+
 	/** Update the locked drafts. The history insert and index refresh use the same transaction. */
 	async updateManyFromImport(
 		entries: Array<{

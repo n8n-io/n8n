@@ -23,6 +23,25 @@ export class WorkflowPublishHistoryRepository extends BaseRepository<WorkflowPub
 		return publication?.id ?? null;
 	}
 
+	/** Record the previous and current versions in publication order for each workflow. */
+	async recordRepublications(
+		userId: string,
+		versions: Array<{
+			workflowId: string;
+			previousActiveVersionId: string;
+			publishedVersionId: string;
+		}>,
+		ctx: OperationContext,
+	) {
+		await this.managerFor(ctx).insert(
+			WorkflowPublishHistory,
+			versions.flatMap(({ workflowId, previousActiveVersionId, publishedVersionId }) => [
+				{ workflowId, versionId: previousActiveVersionId, event: 'deactivated' as const, userId },
+				{ workflowId, versionId: publishedVersionId, event: 'activated' as const, userId },
+			]),
+		);
+	}
+
 	async addRecord(
 		{
 			workflowId,

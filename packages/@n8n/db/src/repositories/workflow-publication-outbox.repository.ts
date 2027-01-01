@@ -119,7 +119,7 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 	): Promise<void> {
 		const enqueueWithManager = async (manager: EntityManager) => {
 			if (this.globalConfig.database.type === 'postgresdb') {
-				await this.enqueueWithPostgresUpsert(workflowId, publishedVersionId, reason, manager);
+				await this.enqueueWithPostgresUpsert([{ workflowId, publishedVersionId }], reason, manager);
 				return;
 			}
 
@@ -139,24 +139,54 @@ export class WorkflowPublicationOutboxRepository extends BaseRepository<Workflow
 		await enqueueWithManager(trx ?? this.manager);
 	}
 
+	/** Enqueue the versions published by one import transaction. A user publish clears retry suppression. */
+	async enqueuePublications(
+		versions: Array<{ workflowId: string; publishedVersionId: string }>,
+		ctx: OperationContext,
+	) {
+		if (!versions.length) return;
+		const manager = this.managerFor(ctx);
+		await manager.delete(WorkflowPublicationRetryState, {
+			workflowId: In(versions.map((v) => v.workflowId)),
+		});
+		if (this.globalConfig.database.type === 'postgresdb') {
+			await this.enqueueWithPostgresUpsert(versions, WorkflowPublicationReason.Publish, manager);
+		} else {
+			for (const { workflowId, publishedVersionId } of versions) {
+				await this.enqueueWithSqliteUpsert(
+					workflowId,
+					publishedVersionId,
+					WorkflowPublicationReason.Publish,
+					manager,
+				);
+			}
+		}
+	}
+
 	private async enqueueWithPostgresUpsert(
-		workflowId: string,
-		publishedVersionId: string,
+		versions: Array<{ workflowId: string; publishedVersionId: string }>,
 		reason: WorkflowPublicationReason,
 		trx: EntityManager,
 	): Promise<void> {
 		const tableName = this.getTableName('workflow_publication_outbox');
 
+		const values = versions.map(
+			(_, i) => `($${3 * i + 1}, $${3 * i + 2}, '${Status.Pending}', $${3 * i + 3})`,
+		);
 		// `createdAt`/`updatedAt` carry DB-level defaults, so the insert omits
 		// them; the conflict path bumps `updatedAt` explicitly.
 		await trx.query(
 			`INSERT INTO ${tableName} ("workflowId", "publishedVersionId", "status", "reason")
-			 VALUES ($1, $2, '${Status.Pending}', $3)
+			 VALUES ${values.join(', ')}
 			 ON CONFLICT ("workflowId", "status") WHERE "status" IN ('${Status.Pending}', '${Status.InProgress}')
 			 DO UPDATE SET "publishedVersionId" = EXCLUDED."publishedVersionId",
 			   "reason" = CASE WHEN ${tableName}."reason" = '${WorkflowPublicationReason.Transfer}' THEN ${tableName}."reason" ELSE EXCLUDED."reason" END,
 			   "updatedAt" = CURRENT_TIMESTAMP(3)`,
-			[workflowId, publishedVersionId, reason],
+			versions.flatMap(({ workflowId, publishedVersionId }) => [
+				workflowId,
+				publishedVersionId,
+				reason,
+			]),
 		);
 	}
 

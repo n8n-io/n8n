@@ -8,6 +8,8 @@ import {
 } from '@n8n/backend-test-utils';
 import {
 	DataSource,
+	SharedWorkflow,
+	WorkflowEntity,
 	WorkflowRepository,
 	WorkflowDependency,
 	WorkflowDependencyRepository,
@@ -51,6 +53,19 @@ async function createWorkflowsWithSameTimestamp() {
 	return { owner, project };
 }
 
+async function createImportBatch() {
+	const { createOwner } = await import('../../shared/db/users.js');
+	const { getPersonalProject } = await import('@n8n/backend-test-utils');
+	const owner = await createOwner();
+	const project = await getPersonalProject(owner);
+	const repo = Container.get(WorkflowRepository);
+	await createWorkflowWithHistory({ id: 'wf-a' }, project);
+	await createWorkflowWithHistory({ id: 'wf-b' }, project);
+	const drafts = await repo.find({ order: { id: 'ASC' } });
+	const access = { user: owner, workflowRoles: [], projectRoles: [] };
+	return { repo, drafts, project, access };
+}
+
 function expectWorkflowsMatch(
 	oldWorkflows: Array<Record<string, unknown> & { id: string }>,
 	newWorkflows: Array<Record<string, unknown> & { id: string }>,
@@ -80,6 +95,90 @@ describe('WorkflowRepository', () => {
 	afterAll(async () => {
 		await testDb.terminate();
 	});
+
+	it('publishes the other draft when a user loses access to one workflow', async () => {
+		const { createMember } = await import('../../shared/db/users.js');
+		const { createTeamProject, linkUserToProject } = await import('@n8n/backend-test-utils');
+		const { repo, drafts, project } = await createImportBatch();
+		const user = await createMember();
+		const team = await createTeamProject('Publishers');
+		await linkUserToProject(user, team, 'project:editor');
+		await shareWorkflowsToProject(drafts, team.id, 'workflow:editor');
+		const access = { user, projectRoles: ['project:editor'], workflowRoles: ['workflow:editor'] };
+		await repo.manager.delete(SharedWorkflow, { workflowId: 'wf-b', projectId: team.id });
+
+		const conflicts = await repo.runInTransaction(
+			{},
+			async (_em, ctx) => await repo.republishImportedDrafts(drafts, project.id, access, ctx),
+		);
+
+		expect(conflicts).toEqual(new Set(['wf-b']));
+		expect(await repo.getActiveIds()).toEqual(['wf-a']);
+	});
+
+	it.runIf(process.env.DB_TYPE === 'postgresdb')(
+		'publishes the whole batch when a trigger count update releases a workflow lock',
+		async ({ onTestFinished }) => {
+			const { repo, drafts, project, access } = await createImportBatch();
+			const db = Container.get(DataSource);
+			const worker = db.createQueryRunner();
+			await worker.startTransaction();
+			onTestFinished(async () => {
+				if (worker.isTransactionActive) await worker.rollbackTransaction();
+				await worker.release();
+			});
+			await worker.manager.update(WorkflowEntity, 'wf-b', {
+				triggerCount: 2,
+				updatedAt: () => '"updatedAt"',
+			});
+
+			const conflicts = await repo.runInTransaction({}, async (em, ctx) => {
+				await em.query("SET LOCAL lock_timeout = '3s'");
+				const [{ pid }] = await em.query<{ pid: number }[]>('SELECT pg_backend_pid() AS pid');
+				// Release the worker only after PostgreSQL confirms that the importer waits for it.
+				const publication = repo.republishImportedDrafts(drafts, project.id, access, ctx);
+				await vi.waitFor(
+					async () => {
+						const [row] = await worker.query(
+							'SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting',
+							[pid],
+						);
+						expect(row.waiting).toBe(true);
+					},
+					{ timeout: 1500, interval: 20 },
+				);
+				await worker.commitTransaction();
+				return await publication;
+			});
+
+			expect(conflicts).toEqual(new Set());
+			expect((await repo.getActiveIds()).sort()).toEqual(['wf-a', 'wf-b']);
+			expect((await repo.findOneByOrFail({ id: 'wf-b' })).triggerCount).toBe(2);
+		},
+	);
+
+	it.runIf(process.env.DB_TYPE === 'postgresdb')(
+		'publishes only the free workflow when a transfer holds the other owner share',
+		async () => {
+			const { repo, drafts, project, access } = await createImportBatch();
+			await Container.get(DataSource).transaction(async (transfer) => {
+				await transfer.delete(SharedWorkflow, { workflowId: 'wf-b', projectId: project.id });
+
+				const conflicts = await repo.runInTransaction({}, async (em, ctx) => {
+					await em.query("SET LOCAL lock_timeout = '1s'");
+					return await repo.republishImportedDrafts(drafts, project.id, access, ctx);
+				});
+
+				expect(conflicts).toEqual(new Set(['wf-b']));
+				await transfer.save(SharedWorkflow, {
+					workflowId: 'wf-b',
+					projectId: project.id,
+					role: 'workflow:owner',
+				});
+			});
+			expect(await repo.getActiveIds()).toEqual(['wf-a']);
+		},
+	);
 
 	describe('getActiveIds', () => {
 		it('should return all active workflow IDs when invoked without maxResults', async () => {

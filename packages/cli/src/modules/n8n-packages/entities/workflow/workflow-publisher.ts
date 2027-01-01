@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { WorkflowsConfig } from '@n8n/config';
 import type { OperationContext, User, WorkflowEntity } from '@n8n/db';
 import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -9,7 +10,8 @@ import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { ProjectService } from '@/services/project.service.ee';
 import { WEBHOOK_CONFLICT_MESSAGE } from '@/webhooks/constants';
 import { WebhookService } from '@/webhooks/webhook.service';
-import { WorkflowService } from '@/workflows/workflow.service';
+import { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
+import { type ImportPublicationResult, WorkflowService } from '@/workflows/workflow.service';
 
 import { orderBySubWorkflowDependencies } from './sub-workflow-ordering';
 import type { PersistedWorkflowOutcome, PersistedWorkflowPlanItem } from './workflow-import.types';
@@ -19,8 +21,22 @@ import {
 	type WorkflowPublishingBlockedReason,
 	type WorkflowPublishingOutcome,
 } from './workflow-publishing-policy.types';
+import { getWorkflowConsumerIds } from '../../spec/requirement-consumers';
 import type { PackageWorkflowRequirement } from '../../spec/requirements.schema';
 import { blockedPublishingOutcome } from '../publishing';
+
+// Limit the work before the publication worker can start the next group of triggers.
+const PUBLICATION_BATCH_SIZE = 25;
+const PUBLICATION_BATCH_NODES = 6_250;
+const PUBLICATION_BATCH_BYTES = 8 * 1024 * 1024;
+// Share the wait limit across all route changes in a package.
+const ROUTE_RELEASE_TIMEOUT_MS = 5_000;
+
+type PendingPublication = {
+	outcome: Exclude<PersistedWorkflowOutcome, { status: 'skipped' }>;
+	webhookKeys: string[];
+	activeKeys: string[];
+};
 
 export interface WorkflowPublishingResult {
 	workflow: WorkflowEntity;
@@ -55,6 +71,8 @@ export class WorkflowPublisher {
 		private readonly projectService: ProjectService,
 		private readonly workflowService: WorkflowService,
 		private readonly webhookService: WebhookService,
+		private readonly publicationStatus: WorkflowPublicationStatusService,
+		private readonly workflowsConfig: WorkflowsConfig,
 	) {}
 
 	/**
@@ -73,36 +91,192 @@ export class WorkflowPublisher {
 	}: PackagePublishingRequest): Promise<PackagePublishingResults> {
 		const results = new Map<string, WorkflowPublishingResult>();
 		const claimedPaths = new Set<string>();
+		const releasing = new Map<string, { workflowId: string; versionId: string }>();
+		let waitRemaining = ROUTE_RELEASE_TIMEOUT_MS;
 
-		for (const outcome of orderBySubWorkflowDependencies(persisted, subWorkflowRequirements)) {
-			if (outcome.status === 'skipped') continue;
-
-			const webhookKeys = this.webhookKeysOnPublish(outcome);
-
-			const result = await this.apply(
-				user,
-				outcome.item,
-				outcome.workflow,
-				outcome.blockedFromPublish,
-				webhookKeys.some((key) => claimedPaths.has(key)),
-				publicApi,
-				ctx,
-			);
-
-			if (result.publishing.state === 'published') {
-				for (const key of webhookKeys) claimedPaths.add(key);
+		const ordered = orderBySubWorkflowDependencies(persisted, subWorkflowRequirements);
+		const callers = new Set(subWorkflowRequirements?.flatMap(getWorkflowConsumerIds));
+		const pending: PendingPublication[] = [];
+		const paths = new Set<string>();
+		let nodes = 0;
+		let bytes = 0;
+		const flush = async () => {
+			let published: Map<string, ImportPublicationResult> | undefined;
+			if (pending.length > 1) {
+				try {
+					published = await this.workflowService.republishFromImport(
+						user,
+						pending.map(({ outcome }) => outcome.workflow),
+						pending[0].outcome.projectId,
+						publicApi,
+						ctx,
+					);
+				} catch (error) {
+					const failure = ensureError(error);
+					published = new Map(
+						pending.map(({ outcome: { workflow } }) => [workflow.id, { workflow, error: failure }]),
+					);
+				}
 			}
+			for (const { outcome, webhookKeys, activeKeys } of pending) {
+				const saved = published?.get(outcome.workflow.id);
+				// An unpublish request names the version to remove in the outbox.
+				const versionId =
+					outcome.item.publishingAction === 'unpublish'
+						? outcome.workflow.activeVersionId
+						: outcome.workflow.versionId;
+				let result: WorkflowPublishingResult;
+				if (saved?.error) {
+					result = this.failed(saved.workflow, 'publish', saved.error.message);
+				} else if (saved) {
+					result = { workflow: saved.workflow, publishing: { state: 'published' } };
+				} else {
+					result = await this.apply(
+						user,
+						outcome.item,
+						outcome.workflow,
+						outcome.blockedFromPublish,
+						webhookKeys.some((key) => claimedPaths.has(key)),
+						publicApi,
+						ctx,
+					);
+				}
+				if (
+					versionId &&
+					(result.publishing.state === 'published' || result.publishing.state === 'unpublished')
+				) {
+					for (const key of webhookKeys) claimedPaths.add(key);
+					for (const key of activeKeys ?? []) {
+						if (!claimedPaths.has(key)) {
+							releasing.set(key, { workflowId: outcome.workflow.id, versionId });
+						}
+					}
+				}
+				// Publication can reload the workflow without its folder.
+				result.workflow.parentFolder =
+					result.workflow.parentFolder ??
+					outcome.workflow.parentFolder ??
+					(outcome.item.action === 'update' ? outcome.item.existing.parentFolder : null) ??
+					null;
+				results.set(outcome.sourceWorkflowId, result);
+			}
+			pending.length = 0;
+			nodes = 0;
+			bytes = 0;
+			paths.clear();
+		};
 
-			// Publish reloads the workflow without parentFolder; restore it for the import summary.
-			result.workflow.parentFolder =
-				result.workflow.parentFolder ??
-				outcome.workflow.parentFolder ??
-				(outcome.item.action === 'update' ? outcome.item.existing.parentFolder : null) ??
-				null;
-			results.set(outcome.sourceWorkflowId, result);
+		const plans = ordered
+			.filter((outcome) => outcome.status !== 'skipped')
+			.map((outcome) => {
+				let unresolved = false;
+				const onUnresolved = () => {
+					unresolved = true;
+				};
+				const webhookKeys = this.webhookKeysOnPublish(outcome, onUnresolved);
+				const { workflow, item } = outcome;
+				// Publish dependencies and contested routes in order. A caller must see its
+				// sub-workflows live, and a failed publication leaves its paths available.
+				const canReleaseRoutes =
+					outcome.status === 'updated' &&
+					workflow.activeVersionId &&
+					(item.publishingAction === 'unpublish' ||
+						(item.publishingAction === 'publish' && !outcome.blockedFromPublish));
+				const activeKeys = canReleaseRoutes
+					? this.activeWebhookKeys(workflow, onUnresolved)
+					: undefined;
+				const independent =
+					item.publishingAction === 'publish' &&
+					workflow.activeVersionId !== workflow.versionId &&
+					!callers.has(outcome.sourceWorkflowId) &&
+					!unresolved &&
+					activeKeys !== undefined;
+				return { outcome, webhookKeys, activeKeys, independent, canReleaseRoutes };
+			});
+
+		// After a failed publication, the live routes can still belong to an older version.
+		const requested = new Set(plans.flatMap((plan) => plan.webhookKeys));
+		const useOutbox = this.workflowsConfig.useWorkflowPublicationService;
+		let registered: Map<string, string[]> | undefined;
+		let lookupFailed = false;
+		if (
+			useOutbox &&
+			requested.size &&
+			plans.length > 1 &&
+			plans.some((plan) => plan.canReleaseRoutes)
+		) {
+			try {
+				registered = await this.webhookService.getRegisteredStaticWebhookKeys(requested);
+			} catch (error) {
+				lookupFailed = true;
+				this.logger.warn(
+					'Could not read the registered routes. Publishing workflows individually.',
+					{
+						error: ensureError(error).message,
+					},
+				);
+			}
 		}
-
+		for (const { outcome, webhookKeys, activeKeys: previous, independent: canBatch } of plans) {
+			const independent = canBatch && !lookupFailed;
+			const { workflow, item } = outcome;
+			const live = registered?.get(workflow.id);
+			const activeKeys = live ? [...new Set([...(previous ?? []), ...live])] : (previous ?? []);
+			const size = item.sourceBytes ?? 0;
+			if (
+				pending.length &&
+				(!independent ||
+					pending[0].outcome.projectId !== outcome.projectId ||
+					pending.length === PUBLICATION_BATCH_SIZE ||
+					nodes + workflow.nodes.length > PUBLICATION_BATCH_NODES ||
+					bytes + size > PUBLICATION_BATCH_BYTES ||
+					webhookKeys.some((key) => paths.has(key) || claimedPaths.has(key)))
+			)
+				await flush();
+			for (const key of webhookKeys) {
+				const prior = releasing.get(key);
+				if (!useOutbox || !prior || waitRemaining <= 0) continue;
+				// The prior commit queued the removal. The normal activation check still
+				// decides if the route is free after the worker finishes or the wait expires.
+				const start = Date.now();
+				try {
+					await this.publicationStatus.waitForPublication(
+						prior.workflowId,
+						prior.versionId,
+						waitRemaining,
+					);
+				} catch (error) {
+					this.logger.warn('Could not read the previous publication status.', {
+						error: ensureError(error).message,
+					});
+				}
+				waitRemaining -= Date.now() - start;
+				releasing.delete(key);
+			}
+			pending.push({ outcome, webhookKeys, activeKeys });
+			if (!independent || webhookKeys.some((key) => claimedPaths.has(key))) {
+				await flush();
+				continue;
+			}
+			for (const key of webhookKeys) paths.add(key);
+			// A later draft may need a route that this workflow will release. Commit the
+			// owner first. The next publication must still check that the worker removed it.
+			for (const key of activeKeys) paths.add(key);
+			nodes += workflow.nodes.length;
+			bytes += size;
+		}
+		await flush();
 		return results;
+	}
+
+	private activeWebhookKeys(workflow: WorkflowEntity, onUnresolved: () => void) {
+		if (!workflow.activeVersion) return;
+		try {
+			return this.webhookService.getStaticWebhookKeys(workflow.activeVersion.nodes, onUnresolved);
+		} catch {
+			// The active version can use a node type that is no longer installed.
+			return undefined;
+		}
 	}
 
 	/**
@@ -113,13 +287,14 @@ export class WorkflowPublisher {
 	 */
 	private webhookKeysOnPublish(
 		outcome: Extract<PersistedWorkflowOutcome, { status: 'created' | 'updated' }>,
+		onUnresolved: () => void,
 	): string[] {
 		if (outcome.blockedFromPublish) return [];
 
 		const action = outcome.item.publishingAction;
 		if (action !== 'publish') return [];
 
-		return this.webhookService.getStaticWebhookKeys(outcome.workflow.nodes);
+		return this.webhookService.getStaticWebhookKeys(outcome.workflow.nodes, onUnresolved);
 	}
 
 	/**

@@ -222,6 +222,8 @@ type ActivateWorkflowOptions = {
 	publishHistory?: PublishHistoryScope;
 };
 
+export type ImportPublicationResult = { workflow: WorkflowEntity; error?: Error };
+
 export type PreparedWorkflowUpdate = {
 	user: User;
 	previousWorkflow: WorkflowEntity;
@@ -1673,6 +1675,307 @@ export class WorkflowService {
 		});
 	}
 
+	/**
+	 * Republish independent package updates. An absent result tells the caller to publish
+	 * individually, with the usual access checks and hook order.
+	 */
+	async republishFromImport(
+		user: User,
+		drafts: WorkflowEntity[],
+		projectId: string,
+		publicApi: PublicApiCaller,
+		ctx: OperationContext = {},
+	): Promise<Map<string, ImportPublicationResult> | undefined> {
+		assertWorkflowImportRoot(ctx);
+		if (
+			!this.globalConfig.workflows.useWorkflowPublicationService ||
+			this.externalHooks.hasHook('workflow.activate')
+		)
+			return;
+
+		const ids = drafts.map((draft) => draft.id);
+		const stored = await this.workflowFinderService.findWorkflowsByIdsForUser(
+			ids,
+			user,
+			['workflow:publish'],
+			{ includeShares: true },
+		);
+		const results = new Map<string, ImportPublicationResult>();
+		const conflict = new ConflictError(
+			'A workflow changed during publication. Try the import again.',
+		);
+		const byId = new Map(stored.map((w) => [w.id, w]));
+		const project = stored
+			.flatMap((w) => w.shared)
+			.find((share) => share.role === 'workflow:owner' && share.projectId === projectId)?.project;
+		const versions = await this.workflowHistoryService.getVersionsForPublish(user, stored);
+		const candidates = [];
+		for (const draft of drafts) {
+			const workflow = byId.get(draft.id);
+			if (!workflow) {
+				const error = new NotFoundError(
+					'You do not have permission to activate this workflow. Ask the owner to share it with you.',
+				);
+				results.set(draft.id, { workflow: draft, error });
+				continue;
+			}
+			const version = versions.get(draft.id);
+			if (
+				!project ||
+				workflow.isArchived ||
+				!workflow.shared.some((s) => s.role === 'workflow:owner' && s.projectId === projectId) ||
+				!version ||
+				!workflow.activeVersionId ||
+				workflow.activeVersionId === version.versionId ||
+				version.versionId !== draft.versionId ||
+				draft.activeVersionId !== workflow.activeVersionId
+			) {
+				results.set(draft.id, { workflow, error: conflict });
+				continue;
+			}
+			candidates.push({ workflow, version, previousActiveVersionId: workflow.activeVersionId });
+		}
+		if (!project || !candidates.length) return results;
+		const prepared: {
+			workflow: WorkflowEntity;
+			activated: WorkflowEntity;
+			nodes: INode[];
+			previousActiveVersionId: string;
+		}[] = [];
+		for (const { workflow, version, previousActiveVersionId } of candidates) {
+			try {
+				const nodes = await this.preparePublication(
+					user,
+					workflow,
+					version,
+					version.versionId,
+					false,
+				);
+				const activated = this.activatedWorkflow(workflow, version, version.versionId);
+				prepared.push({ workflow, activated, nodes, previousActiveVersionId });
+			} catch (error) {
+				results.set(workflow.id, { workflow, error: ensureError(error) });
+			}
+		}
+		if (!prepared.length) return results;
+		// A credential can change during review. Check the current grants and identity
+		// requirements before committing any of the approved versions.
+		const accepted: typeof prepared = [];
+		for (const item of prepared) {
+			const { workflow, nodes } = item;
+			try {
+				await this._validateDynamicCredentials(workflow.id, nodes, workflow.settings);
+				await this._validatePublisherCredentialAccess(workflow.id, user, nodes);
+				accepted.push(item);
+			} catch (error) {
+				results.set(workflow.id, { workflow, error: ensureError(error) });
+			}
+		}
+		if (!accepted.length) return results;
+
+		let publication;
+		try {
+			publication = await this.txRunner.run(ctx, async (trxCtx) => {
+				const conflicts = await this.workflowRepository.republishImportedDrafts(
+					accepted.map((item) => item.workflow),
+					project.id,
+					await this.workflowFinderService.workflowAccessRoles(user, ['workflow:publish'], trxCtx),
+					trxCtx,
+				);
+				const committed = accepted.filter(({ workflow }) => !conflicts.has(workflow.id));
+				if (!committed.length) return { conflicts, committed, indexed: false };
+				const requests = committed.map(({ workflow, previousActiveVersionId }) => ({
+					workflowId: workflow.id,
+					publishedVersionId: workflow.versionId,
+					previousActiveVersionId,
+				}));
+				await this.workflowPublishHistoryRepository.recordRepublications(user.id, requests, trxCtx);
+				await this.outboxRepository.enqueuePublications(requests, trxCtx);
+				const indexed = await this.workflowIndexService.indexPublishedWorkflows(
+					committed.map(({ activated, nodes }) => ({ ...activated, nodes })),
+					trxCtx,
+				);
+				return { conflicts, committed, indexed };
+			});
+		} catch (error) {
+			const failure = ensureError(error);
+			for (const { workflow } of accepted) results.set(workflow.id, { workflow, error: failure });
+			return results;
+		}
+		const { conflicts, committed, indexed } = publication;
+		if (committed.length) this.workflowPublicationNotifier.requestDrain();
+		if (conflicts.size) {
+			// A concurrent unpublish can change the active version in the import summary.
+			try {
+				const current = await this.workflowFinderService.findWorkflowsByIdsForUser(
+					[...conflicts],
+					user,
+					['workflow:read'],
+				);
+				for (const workflow of current) byId.set(workflow.id, workflow);
+			} catch (error) {
+				this.logger.warn('Could not refresh the import summary.', {
+					error: ensureError(error).message,
+				});
+			}
+			for (const id of conflicts) results.set(id, { workflow: byId.get(id)!, error: conflict });
+		}
+		for (const { workflow, activated, nodes } of committed) {
+			try {
+				await this.finishOutboxPublication(
+					user,
+					workflow,
+					activated,
+					nodes,
+					'import',
+					publicApi,
+					ctx,
+					indexed,
+				);
+				await this.workflowMutationHooks.afterWorkflowPublished({
+					workflowId: workflow.id,
+					versionId: workflow.versionId,
+					userId: user.id,
+				});
+				results.set(workflow.id, { workflow: activated });
+			} catch (error) {
+				results.set(workflow.id, { workflow: activated, error: ensureError(error) });
+			}
+		}
+		return results;
+	}
+
+	private activatedWorkflow(
+		workflow: WorkflowEntity,
+		versionToActivate: WorkflowHistory,
+		activeVersionId: string,
+	) {
+		return this.workflowRepository.create({
+			...workflow,
+			// oxlint-disable-next-line typescript/no-deprecated -- Preserve the active field for existing event consumers.
+			active: true,
+			activeVersionId,
+			activeVersion: versionToActivate,
+			nodes: versionToActivate.nodes,
+			connections: versionToActivate.connections,
+		});
+	}
+
+	private async finishOutboxPublication(
+		user: User,
+		workflow: WorkflowEntity,
+		activatedWorkflow: WorkflowEntity,
+		nodesToPublish: INode[],
+		source: WorkflowActionSource,
+		publicApi: PublicApiCaller,
+		ctx: OperationContext,
+		indexed = false,
+	) {
+		const { id: workflowId, activeVersionId: previousActiveVersionId } = workflow;
+		const login = loginOf(ctx);
+		if (previousActiveVersionId) {
+			this.eventService.emit('workflow-deactivated', {
+				user,
+				workflowId,
+				workflow,
+				publicApi,
+				deactivatedVersionId: previousActiveVersionId,
+				source,
+				...login,
+			});
+		}
+
+		// The hook can change `versionToActivate.nodes`; index the nodes that are registered.
+		if (!indexed)
+			await this._indexPublishedVersion(
+				activatedWorkflow,
+				activatedWorkflow.activeVersionId!,
+				nodesToPublish,
+			);
+
+		this.eventService.emit('workflow-activated', {
+			user,
+			workflowId,
+			workflow: activatedWorkflow,
+			previousActiveVersionId: previousActiveVersionId ?? undefined,
+			publicApi,
+			source,
+			...login,
+		});
+	}
+
+	private async preparePublication(
+		user: User,
+		workflow: WorkflowEntity,
+		versionToActivate: WorkflowHistory,
+		versionIdToActivate: string,
+		fromSourceControlPull: boolean,
+	) {
+		const { id: workflowId, activeVersionId: previousActiveVersionId } = workflow;
+		await this._detectWebhookConflicts(workflow, versionToActivate);
+
+		await this._validateNodes(workflowId, versionToActivate.nodes, versionToActivate.connections);
+		await this._validateDynamicCredentials(workflowId, versionToActivate.nodes, workflow.settings);
+		if (versionIdToActivate !== previousActiveVersionId) {
+			await this._validatePublisherCredentialAccess(workflowId, user, versionToActivate.nodes);
+		}
+		await this._validateSubWorkflowReferences(workflowId, versionToActivate.nodes);
+		if (this.globalConfig.workflows.useWorkflowPublicationService) {
+			this._validateTriggerNodeIds(workflowId, versionToActivate);
+		}
+
+		// A hook can change the candidate in place. Keep the nodes that will actually run.
+		const hasActivationHook = this.externalHooks.hasHook('workflow.activate');
+		const nodesToPublish = hasActivationHook
+			? structuredClone(versionToActivate.nodes)
+			: versionToActivate.nodes;
+		if (hasActivationHook) {
+			const candidateWorkflow = this.activatedWorkflow(
+				workflow,
+				versionToActivate,
+				versionIdToActivate,
+			);
+			try {
+				await this.externalHooks.run('workflow.activate', [
+					candidateWorkflow,
+					this.workflowHookContextService,
+					toWorkflowLifecycleHookActor(user),
+				]);
+			} catch (error) {
+				throw new WorkflowActivationBadRequestError(ensureError(error).message, {
+					nodeId: getErrorNodeId(error),
+					description: getErrorDescription(error),
+				});
+			}
+		}
+		// Polices what gets registered — the version row, not the hook's candidate.
+		// Enforced on a same-version republish too.
+		await enforceWorkflowPublishPolicy(
+			this.policyEnforcementService,
+			this.ownershipService,
+			{ id: workflowId, name: workflow.name, nodes: nodesToPublish },
+			{ kind: 'user', user },
+		);
+
+		// re-applying the already-published version (e.g. a settings-only update)
+		// publishes no new version, so the review gate must not block it.
+		//
+		// This check is deliberately not serialized with review mutations: putting
+		// publishing behind the review feature's global lock would slow down a core
+		// workflow operation for every instance. A review opened just after this
+		// passes, or just before an approval's auto-publish reaches it, therefore
+		// races — accepted, because both outcomes degrade gracefully (the approval
+		// stands and auto-publish reports `failed`).`.
+		if (versionIdToActivate !== previousActiveVersionId) {
+			await this.workflowPublishGuard.assertCanPublish(workflowId, {
+				versionId: versionIdToActivate,
+				fromSourceControlPull,
+			});
+		}
+
+		return nodesToPublish;
+	}
+
 	// eslint-disable-next-line complexity
 	private async _activateWorkflow(
 		user: User,
@@ -1750,71 +2053,13 @@ export class WorkflowService {
 			await this._detectConflicts(workflow, options.expectedChecksum);
 		}
 
-		await this._detectWebhookConflicts(workflow, versionToActivate);
-
-		await this._validateNodes(workflowId, versionToActivate.nodes, versionToActivate.connections);
-		await this._validateDynamicCredentials(workflowId, versionToActivate.nodes, workflow.settings);
-		if (versionIdToActivate !== previousActiveVersionId) {
-			await this._validatePublisherCredentialAccess(workflowId, user, versionToActivate.nodes);
-		}
-		await this._validateSubWorkflowReferences(workflowId, versionToActivate.nodes);
-		if (this.globalConfig.workflows.useWorkflowPublicationService) {
-			this._validateTriggerNodeIds(workflowId, versionToActivate);
-		}
-
-		// The candidate below shares this array with the version row, and the hook may
-		// mutate it in place, so snapshot what will actually be registered.
-		const nodesToPublish = structuredClone(versionToActivate.nodes);
-
-		// Run hook before destructive state changes so a rejection leaves
-		// the previous active version running instead of deactivating it.
-		const candidateWorkflow = this.workflowRepository.create({
-			...workflow,
-			// oxlint-disable-next-line typescript/no-deprecated -- Preserve the active field for existing lifecycle hook consumers.
-			active: true,
-			activeVersionId: versionIdToActivate,
-			activeVersion: versionToActivate,
-			nodes: versionToActivate.nodes,
-			connections: versionToActivate.connections,
-		});
-
-		try {
-			await this.externalHooks.run('workflow.activate', [
-				candidateWorkflow,
-				this.workflowHookContextService,
-				toWorkflowLifecycleHookActor(user),
-			]);
-		} catch (error) {
-			throw new WorkflowActivationBadRequestError(ensureError(error).message, {
-				nodeId: getErrorNodeId(error),
-				description: getErrorDescription(error),
-			});
-		}
-
-		// Polices what gets registered — the version row, not the hook's candidate.
-		// Enforced on a same-version republish too.
-		await enforceWorkflowPublishPolicy(
-			this.policyEnforcementService,
-			this.ownershipService,
-			{ id: workflowId, name: workflow.name, nodes: nodesToPublish },
-			{ kind: 'user', user },
+		const nodesToPublish = await this.preparePublication(
+			user,
+			workflow,
+			versionToActivate,
+			versionIdToActivate,
+			options.fromSourceControlPull,
 		);
-
-		// re-applying the already-published version (e.g. a settings-only update)
-		// publishes no new version, so the review gate must not block it.
-		//
-		// This check is deliberately not serialized with review mutations: putting
-		// publishing behind the review feature's global lock would slow down a core
-		// workflow operation for every instance. A review opened just after this
-		// passes, or just before an approval's auto-publish reaches it, therefore
-		// races — accepted, because both outcomes degrade gracefully (the approval
-		// stands and auto-publish reports `failed`).`.
-		if (versionIdToActivate !== previousActiveVersionId) {
-			await this.workflowPublishGuard.assertCanPublish(workflowId, {
-				versionId: versionIdToActivate,
-				fromSourceControlPull: options.fromSourceControlPull,
-			});
-		}
 
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
 			await this._publishViaOutbox(
@@ -1825,40 +2070,16 @@ export class WorkflowService {
 				workflow.updatedAt,
 			);
 
-			if (previousActiveVersionId) {
-				this.eventService.emit('workflow-deactivated', {
-					user,
-					workflowId,
-					workflow,
-					publicApi,
-					deactivatedVersionId: previousActiveVersionId,
-					source,
-					...login,
-				});
-			}
-
-			const activatedWorkflow = this.workflowRepository.create({
-				...workflow,
-				// oxlint-disable-next-line typescript/no-deprecated -- Preserve the active field for existing event consumers.
-				active: true,
-				activeVersionId: versionIdToActivate,
-				activeVersion: versionToActivate,
-				nodes: versionToActivate.nodes,
-				connections: versionToActivate.connections,
-			});
-
-			// The hook can change `versionToActivate.nodes`; index the nodes that are registered.
-			await this._indexPublishedVersion(activatedWorkflow, versionIdToActivate, nodesToPublish);
-
-			this.eventService.emit('workflow-activated', {
+			const activated = this.activatedWorkflow(workflow, versionToActivate, versionIdToActivate);
+			await this.finishOutboxPublication(
 				user,
-				workflowId,
-				workflow: activatedWorkflow,
-				previousActiveVersionId: previousActiveVersionId ?? undefined,
-				publicApi,
+				workflow,
+				activated,
+				nodesToPublish,
 				source,
-				...login,
-			});
+				publicApi,
+				ctx,
+			);
 		} else {
 			if (previousActiveVersionId) {
 				await this.activeWorkflowManager.remove(workflowId);
