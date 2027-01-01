@@ -1,27 +1,42 @@
 packages/@n8n/db/src/repositories/__tests__/workflow-create-content.repository.test.ts
   s_a8d07754121b47::t_d4ec827bec5e99 65-85
+  s_a8d07754121b47::t_2c904e6ed3c0bb 65-85
 packages/@n8n/db/src/repositories/shared-workflow.repository.ts
   s_a8d07754121b47::t_94e0326e028c8b 22-23,500-529,547,560
+  s_a8d07754121b47::t_12ebbf03fb2593 22-23,500-529,547,560
 packages/@n8n/db/src/repositories/workflow.repository.ts
   s_a8d07754121b47::t_b8cf9b6e2784b8 24,29,326,346-351,555-734
+  s_a8d07754121b47::t_ed505c3160134e 24,29,326,346-351,555-734
 packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
   s_a8d07754121b47::t_b1d33bd0ac4ab2 9,12,21,163-597
+  s_a8d07754121b47::t_9a8bd325d2788d 9,12,21,163-597
 packages/cli/src/modules/n8n-packages/entities/workflow/workflow-import-match.service.ts
   s_a8d07754121b47::t_30f053c76fb6fa 61,68-69
+  s_a8d07754121b47::t_e849c20ff072a2 61,68-69
 packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
   s_a8d07754121b47::t_60d7a3e524f10f 49-50,103,331,354-376,470,473-483,486,488-491,494-497,499-500,502-503,506,508,512-519,523
+  s_a8d07754121b47::t_268951a3418060 49-50,103,331,354-376,470,473-483,486,488-491,494-497,499-500,502-503,506,508,512-519,523
 packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
   s_a8d07754121b47::t_94857a792bd15d 14,751-754,756-760,762-763,768,771,1292-1383
+  s_a8d07754121b47::t_aba2aea70fa1ec 14,751-754,756-760,762-763,768,771,1292-1383
 packages/cli/src/workflows/__tests__/workflow.service.test.ts
   s_a8d07754121b47::t_358d62816bf00e 161,642,671-734,1015,1018,1979,2847,3043,3396,3578,3777,3986,4100
+  s_a8d07754121b47::t_8aac0deb3e13de 161,642,671-734,1015,1018,1979,2847,3043,3396,3578,3777,3986,4100
 packages/cli/src/workflows/workflow-finder.service.ts
   s_a8d07754121b47::t_ed610b83c07dd3 246,252,383,417-430
+  s_a8d07754121b47::t_934f7619ef6df3 246,252,383,417-430
 packages/cli/src/workflows/workflow.service.ee.ts
   s_a8d07754121b47::t_8a2896e435ac4d 110-115,131-141,326,334,346-399,415,417-421,431-443,452,463,491,511,548,552
+  s_a8d07754121b47::t_f0239646b91297 110-115,131-141,326,334,346-399,415,417-421,431-443,452,463,491,511,548,552
 packages/cli/src/workflows/workflow.service.ts
   s_a8d07754121b47::t_3cadb43e89f264 36,91,138,287,719-857,865-880,903-905,940-946,949-950,978,990,995,1008-1024,1026-1028,1112-1117,1136,1160-1192,1392-1396,1420
+  s_a8d07754121b47::t_85c6e679f4262e 36,91,138,287,719-857,865-880,903-905,940-946,949-950,978,990,995,1008-1024,1026-1028,1112-1117,1136,1160-1192,1392-1396,1420
+  s_a8d07754121b47::t_d4712e96e455aa 1858
 packages/cli/test/integration/workflows/workflow.service.test.ts
   s_a8d07754121b47::t_7ce8d01798686a 161,254,294,296-299,301
+  s_a8d07754121b47::t_35a452cec07dbb 161,254,294,296-299,301
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-publisher.ts
+  s_a8d07754121b47::t_ffa40508f25560 94,103,106-107
 ---
 {
   "schema_version": "authorship/3.0.0",

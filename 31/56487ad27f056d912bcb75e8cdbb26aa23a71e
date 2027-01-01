@@ -1,5 +1,16 @@
 packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
   s_a8d07754121b47::t_f5c8830c633455 598-629
+  s_a8d07754121b47::t_5d62f49b792260 598-629
+packages/@n8n/db/src/repositories/workflow.repository.ts
+  s_a8d07754121b47::t_3a01e0dbc0bbde 555-565,683,759
+packages/@n8n/db/src/repositories/__tests__/credentials.repository.test.ts
+  s_a8d07754121b47::t_8e057ea14d74ca 99-116
+packages/@n8n/db/src/repositories/credentials.repository.ts
+  s_a8d07754121b47::t_47a6b0360142e4 145-155
+packages/cli/src/__tests__/workflow-helpers.test.ts
+  s_a8d07754121b47::t_86bd1badaf284a 251,254,266-269
+packages/cli/src/workflow-helpers.ts
+  s_a8d07754121b47::t_e3d5610146ea67 277,322
 ---
 {
   "schema_version": "authorship/3.0.0",
