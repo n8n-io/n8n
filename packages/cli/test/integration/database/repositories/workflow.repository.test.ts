@@ -120,13 +120,15 @@ describe('WorkflowRepository', () => {
 		'publishes the whole batch when a trigger count update releases a workflow lock',
 		async ({ onTestFinished }) => {
 			const { repo, drafts, project, access } = await createImportBatch();
-			const db = Container.get(DataSource);
+			// Give the worker its own connection. CI gives the importer one connection.
+			const db = await new DataSource(Container.get(DataSource).options).initialize();
 			const worker = db.createQueryRunner();
-			await worker.startTransaction();
 			onTestFinished(async () => {
 				if (worker.isTransactionActive) await worker.rollbackTransaction();
 				await worker.release();
+				await db.destroy();
 			});
+			await worker.startTransaction();
 			await worker.manager.update(WorkflowEntity, 'wf-b', {
 				triggerCount: 2,
 				updatedAt: () => '"updatedAt"',
@@ -159,9 +161,11 @@ describe('WorkflowRepository', () => {
 
 	it.runIf(process.env.DB_TYPE === 'postgresdb')(
 		'publishes only the free workflow when a transfer holds the other owner share',
-		async () => {
+		async ({ onTestFinished }) => {
 			const { repo, drafts, project, access } = await createImportBatch();
-			await Container.get(DataSource).transaction(async (transfer) => {
+			const db = await new DataSource(Container.get(DataSource).options).initialize();
+			onTestFinished(async () => await db.destroy());
+			await db.transaction(async (transfer) => {
 				await transfer.delete(SharedWorkflow, { workflowId: 'wf-b', projectId: project.id });
 
 				const conflicts = await repo.runInTransaction({}, async (em, ctx) => {
