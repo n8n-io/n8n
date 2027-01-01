@@ -1,0 +1,39 @@
+packages/@n8n/db/src/repositories/webhook.repository.ts
+  s_a8d07754121b47::t_d4b6c034ae0558 2,29-39
+packages/@n8n/db/src/repositories/workflow-publication-outbox.repository.ts
+  s_a8d07754121b47::t_ba804a58a1d65b 122,142-165,167,173-175,180,185-189
+packages/@n8n/db/src/repositories/workflow-publish-history.repository.ts
+  s_a8d07754121b47::t_8f121db8bb468a 26-44
+packages/cli/src/modules/n8n-packages/__tests__/import-package.integration.test.ts
+  s_a8d07754121b47::t_f47bd8ba0514df 4-5,21-22,165-543
+packages/cli/src/modules/n8n-packages/entities/workflow/__tests__/workflow-publisher.test.ts
+  s_a8d07754121b47::t_a23f605e6f95b4 2,4-14,19,21,23,39,41,46,48,55-56,296-326,383-635
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-publisher.ts
+  s_a8d07754121b47::t_946f466b160e50 2,13-14,24,28-40,74-75,94-95,97-167,169-195,197-217,220-268,272-281,290,297
+packages/cli/src/workflows/__tests__/workflow.service.test.ts
+  s_a8d07754121b47::t_45af5f4dd98753 671-697,1943
+packages/cli/src/workflows/workflow-history/workflow-history.service.ts
+  s_a8d07754121b47::t_561d33a4feaace 109-128
+packages/cli/src/workflows/workflow.service.ts
+  s_a8d07754121b47::t_d63dc596a3b23a 225-226,1678-1978,2056-2061,2073-2074,2076-2078,2080-2082
+packages/cli/test/integration/database/repositories/workflow.repository.test.ts
+  s_a8d07754121b47::t_1d721c066eb326 11-12,56-68,99-182
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_a8d07754121b47::t_364a420d99266e 32-33,923-977,981,998
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a85d684e1a5b6b951b5cb08ffdd774d8a63896db",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
