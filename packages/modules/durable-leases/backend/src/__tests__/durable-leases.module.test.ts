@@ -12,7 +12,7 @@ import { DurableLeasesModule } from '../durable-leases.module';
 import { ExpiredLeaseSessionCleanupTask } from '../expired-lease-session-cleanup.task';
 
 const collectorImported = vi.hoisted(() => vi.fn());
-vi.mock('../lease-metrics.service.js', async (importOriginal) => {
+vi.mock('../lease-metrics.collector.js', async (importOriginal) => {
 	collectorImported();
 	return await importOriginal();
 });

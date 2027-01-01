@@ -30,11 +30,12 @@ describe('SafeTestingFlagGate', () => {
 		}
 	});
 
-	it('is on only when the user is in the test variant', async () => {
+	it('is on only for boolean true or the test variant', async () => {
 		await expect(gateWith({ [AGENT_SAFE_TESTING_FLAG]: 'test' }).isEnabled(user)).resolves.toBe(
 			true,
 		);
-		await expect(gateWith({ [AGENT_SAFE_TESTING_FLAG]: true }).isEnabled(user)).resolves.toBe(
+		await expect(gateWith({ [AGENT_SAFE_TESTING_FLAG]: true }).isEnabled(user)).resolves.toBe(true);
+		await expect(gateWith({ [AGENT_SAFE_TESTING_FLAG]: false }).isEnabled(user)).resolves.toBe(
 			false,
 		);
 		await expect(gateWith({ [AGENT_SAFE_TESTING_FLAG]: 'control' }).isEnabled(user)).resolves.toBe(

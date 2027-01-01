@@ -23,7 +23,11 @@ import { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { PromotionsService } from '../promotions.service';
 import { createFixtureGit } from './utils/git-remote-fixture';
-import { expectPushed, insertTokenProvider } from './utils/promotion-fixtures';
+import {
+	expectPushed,
+	giveGenericGitReviews,
+	insertTokenProvider,
+} from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promote-empty-remote-'));
 Container.set(
@@ -32,7 +36,6 @@ Container.set(
 );
 mockInstance(ActiveWorkflowManager);
 setupTestServer({
-	reuseServer: true,
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: ['feat:promotions', 'feat:folders'],
 });
@@ -40,6 +43,7 @@ setupTestServer({
 const environmentRows = () => Container.get(DataSource).getRepository(PromotionEnvironment);
 
 let remoteRoot: string;
+let takeGenericGitReviews: () => void;
 let owner: Person;
 let orders: Project;
 
@@ -60,9 +64,12 @@ beforeEach(async () => {
 	orders = await createTeamProject('Orders', owner);
 	await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, orders);
 	remoteRoot = await mkdtemp(path.join(tmpdir(), 'promote-empty-remote-remote-'));
+	// Only a provider with reviews pushes to a new branch.
+	takeGenericGitReviews = giveGenericGitReviews();
 });
 
 afterEach(async () => {
+	takeGenericGitReviews();
 	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
 	await rm(remoteRoot, { recursive: true, force: true });

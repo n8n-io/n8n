@@ -154,13 +154,29 @@ describe('Linear MCP save_issue', () => {
 		expect(await save({ id: 'ENG-1', assignee: null })).not.toHaveProperty('assignee');
 	});
 
-	it('refuses a title or a description over the limits of the Gym', async () => {
-		expect(await save({ team: 'ENG', title: 'x'.repeat(513) })).toBe(
-			'Error: title is too long (512 bytes at most). Nothing was changed.',
-		);
-		expect(await save({ team: 'ENG', title: 'x', description: 'd'.repeat(1025) })).toBe(
-			'Error: description is too long (1024 bytes at most). Nothing was changed.',
-		);
+	it('reads back 600 characters and saves issue text at the byte limits', async () => {
+		const description = 'x'.repeat(600);
+		await save({ team: 'ENG', title: 'Long', description });
+		expect(toolOutput(await tool('get_issue', { id: 'ENG-1' }))).toMatchObject({ description });
+
+		const input = { title: 'é'.repeat(256), description: 'é'.repeat(8192) };
+		await save({ id: 'ENG-1', ...input });
+		expect(toolOutput(await tool('get_issue', { id: 'ENG-1' }))).toMatchObject(input);
+	});
+
+	it.each([
+		['title', 512],
+		['description', 16_384],
+	] as const)('refuses an oversized %s on create and update', async (field, limit) => {
+		const input = { title: 'New', description: 'New', [field]: 'é'.repeat(limit / 2) + 'x' };
+		const error = `Error: ${field} is too long (${limit} bytes at most). Nothing was changed.`;
+		expect(await save({ team: 'ENG', ...input })).toBe(error);
+		expect(await save({ team: 'ENG', title: 'Old' })).toMatchObject({ id: 'ENG-1' });
+		expect(await save({ id: 'ENG-1', ...input })).toBe(error);
+		expect(toolOutput(await tool('get_issue', { id: 'ENG-1' }))).toMatchObject({
+			title: 'Old',
+			description: null,
+		});
 	});
 
 	it.each([

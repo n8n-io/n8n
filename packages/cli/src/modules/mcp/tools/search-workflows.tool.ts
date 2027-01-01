@@ -3,6 +3,7 @@ import { type User, type WorkflowEntity } from '@n8n/db';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import z from 'zod';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { SEARCH_WORKFLOWS_SORT_BY_VALUES } from '../mcp.types';
 import type {
@@ -47,7 +48,7 @@ const inputSchema = {
 		),
 	folderId: folderIdSchema
 		.refine((id) => id === PROJECT_ROOT || FOLDER_ID_PATTERN.test(id), {
-			message: `Must be a folder id, or "${PROJECT_ROOT}" for the project root`,
+			error: `Must be a folder id, or "${PROJECT_ROOT}" for the project root`,
 		})
 		.optional()
 		.describe(
@@ -218,11 +219,14 @@ export const createSearchWorkflowsTool = (
 						count: 0,
 						error: describeFolderError(error),
 					};
-					return {
-						structuredContent: output,
-						content: [{ type: 'text', text: JSON.stringify(output) }],
-						isError: true,
-					};
+					return rememberToolError(
+						{
+							structuredContent: output,
+							content: [{ type: 'text', text: JSON.stringify(output) }],
+							isError: true,
+						},
+						error,
+					);
 				}
 
 				throw error;

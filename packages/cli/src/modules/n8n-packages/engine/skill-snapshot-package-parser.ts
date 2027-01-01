@@ -30,8 +30,12 @@ export async function parseSkillSnapshotPackage(reader: PackageReader) {
 	return { manifest, skills, agents };
 }
 
-export async function readSkillSnapshots(reader: PackageReader, manifest: PackageManifest) {
-	const skills = await readSkills(reader, manifest);
+export async function readSkillSnapshots(
+	reader: PackageReader,
+	manifest: PackageManifest,
+	looseScope?: SerializedVersionedSkill['scope'],
+) {
+	const skills = await readSkills(reader, manifest, looseScope);
 	validateSkillSnapshotReferences(manifest, skills, []);
 	return skills;
 }
@@ -74,10 +78,14 @@ export function validateSkillSnapshotReferences(
 	}
 }
 
-async function readSkills(reader: PackageReader, manifest: PackageManifest) {
+async function readSkills(
+	reader: PackageReader,
+	manifest: PackageManifest,
+	looseScope?: SerializedVersionedSkill['scope'],
+) {
 	const skills: SerializedVersionedSkill[] = [];
 	for (const entry of manifest.skills ?? []) {
-		const placement = skillPlacement(entry.target, manifest.projects);
+		const placement = skillPlacement(entry.target, manifest.projects, looseScope);
 		const skill = await readSkillFiles(reader, entry.target);
 		if (skill.id !== entry.id) {
 			throw new BadRequestError(

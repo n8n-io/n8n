@@ -84,7 +84,7 @@ test.describe(
 				await expect(n8n.executions.getFilterForm()).toBeVisible();
 			});
 
-			test('keeps left spacing in the Earliest field for placeholder and entered text', async ({
+			test('keeps left spacing in the Earliest and Latest fields for placeholder and entered text', async ({
 				n8n,
 			}) => {
 				const earliestInput = n8n.executions.getFilterStartDateInput();
@@ -102,11 +102,7 @@ test.describe(
 					await getInputLeftTextInset(earliestInput),
 					'Entered text in Earliest must have left spacing inside the field',
 				).toBeGreaterThan(0);
-			});
 
-			test('keeps left spacing in the Latest field for placeholder and entered text', async ({
-				n8n,
-			}) => {
 				const latestInput = n8n.executions.getFilterEndDateInput();
 				await expect(latestInput).toBeVisible();
 

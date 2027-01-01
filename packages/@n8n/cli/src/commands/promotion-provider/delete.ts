@@ -3,7 +3,7 @@ import { Args } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionProviderDelete extends BaseCommand {
-	static override description = 'Delete a promotion provider. A provider in use cannot be deleted.';
+	static override description = 'Delete an unused promotion provider';
 
 	static override examples = ['<%= config.bin %> promotion-provider delete prov-1'];
 

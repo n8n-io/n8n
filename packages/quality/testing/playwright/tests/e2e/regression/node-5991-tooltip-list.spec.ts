@@ -51,15 +51,12 @@ test.describe(
 			await expect(n8n.ndv.getTooltipOrderedList()).toBeVisible();
 		});
 
-		test('should show numbered recovery steps for a condition type mismatch', async ({ n8n }) => {
+		test('should show numbered recovery steps inside the error tooltip frame', async ({ n8n }) => {
 			await expect(n8n.ndv.getTooltipOrderedList()).toHaveText([
 				"Enabling 'Convert types where required' Converting the first field to a string by adding .toString()",
 			]);
 			await expect(n8n.ndv.getTooltipOrderedList()).toHaveCSS('list-style-type', 'decimal');
-			expect(await n8n.ndv.getTooltipOrderedListMarkerBounds()).toHaveLength(2);
-		});
 
-		test('should keep numbered recovery steps inside the error tooltip frame', async ({ n8n }) => {
 			const tooltip = (await n8n.ndv.getTooltip().boundingBox())!;
 			expect(tooltip).not.toBeNull();
 

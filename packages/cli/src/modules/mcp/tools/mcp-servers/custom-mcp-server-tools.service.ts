@@ -254,7 +254,7 @@ const updateToolInput = {
 	inputs: z
 		.record(z.string().min(1).max(256), toolInputSettingSchema)
 		.refine((inputs) => Object.keys(inputs).length <= MCP_SERVER_TOOL_INPUTS_MAX_COUNT, {
-			message: `Send at most ${MCP_SERVER_TOOL_INPUTS_MAX_COUNT} inputs.`,
+			error: `Send at most ${MCP_SERVER_TOOL_INPUTS_MAX_COUNT} inputs.`,
 		})
 		.optional()
 		.describe(

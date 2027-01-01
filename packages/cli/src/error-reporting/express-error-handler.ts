@@ -3,6 +3,7 @@ import type express from 'express';
 
 /** Register after all middleware and routes so Express forwards their errors here. */
 export async function setupSentryExpressErrorHandler(app: express.Application): Promise<void> {
+	// oxlint-disable-next-line typescript/no-deprecated -- Express tracing integration is only active when tracesSampleRate > 0.
 	const { expressErrorHandler } = await import('@sentry/node');
 	// oxlint-disable-next-line typescript/no-deprecated -- Express tracing integration is only active when tracesSampleRate > 0.
 	const sentryErrorHandler = expressErrorHandler();

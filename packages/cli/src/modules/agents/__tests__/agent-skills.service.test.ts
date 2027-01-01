@@ -264,7 +264,7 @@ describe('AgentSkillsService', () => {
 		it('refuses an instance skill without the global skill create permission', async () => {
 			givenAgent({ schema: baseConfig });
 
-			const member = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const member = Object.assign(mock<User>(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
 			await expect(
 				service.createAndAttachSkill(

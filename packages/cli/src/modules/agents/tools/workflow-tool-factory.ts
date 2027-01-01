@@ -69,7 +69,10 @@ import {
 } from '@/workflows/callable/callable-workflow-result';
 import { CallableWorkflowUnavailableError } from '@/workflows/callable/callable-workflow-unavailable.error';
 
-import type { InstrumentToolAdditionalData } from '../evaluation/agent-evaluation.contracts';
+import type {
+	InstrumentToolAdditionalData,
+	SimulateGuardrailCheck,
+} from '../evaluation/agent-evaluation.contracts';
 import {
 	assertInstrumentedRunStaysOnMain,
 	InstrumentedRunUnsupportedError,
@@ -130,6 +133,12 @@ const WAIT_RESUME_SCHEMA = z.object({
 /** Private state carried across the suspension; never shown to the model. */
 const WAIT_CONTINUATION_SCHEMA = z.object({
 	executionId: z.string(),
+	/**
+	 * Set when the parked call relies on the target's caller policy (the workflow
+	 * has no share with the agent's project). The policy permits execution but
+	 * not read access, so the resumed read returns only the final output.
+	 */
+	finalOutputOnly: z.boolean().optional(),
 	/** Input files by binaryDataId, so an unchanged input file keeps its file ID on resume. */
 	inputFiles: z
 		.record(
@@ -231,6 +240,8 @@ export interface WorkflowToolContext {
 	backgroundTasksEnabled?: boolean;
 	/** Eval-only additionalData decoration for the sub-execution — absent on every production path. */
 	instrumentToolAdditionalData?: InstrumentToolAdditionalData;
+	/** Set for a test chat: a guardrail check runs in the simulation. Workflow tools ignore it. */
+	simulateGuardrailCheck?: SimulateGuardrailCheck;
 }
 
 /** {@link WorkflowToolContext} plus fields that only exist once a run does. */
@@ -1159,6 +1170,7 @@ async function buildWorkflowTool(
 		toReference(descriptor),
 		{
 			usePublishedVersion: context.usePublishedWorkflowVersion === true,
+			includeCrossProjectCallable: true,
 		},
 	);
 	if (!workflow) {
@@ -1232,12 +1244,18 @@ function assembleWorkflowTool(
 			let current: Awaited<ReturnType<typeof loadCurrentWorkflow>> | undefined;
 			let result: WorkflowToolExecutionResult;
 			let inputFiles: Map<string, AgentToolOutputFile> | undefined;
+			// A call that relies on the target's caller policy returns only the final
+			// output, even when the tool is configured with `allOutputs`: the policy
+			// permits execution but does not grant read access to the workflow.
+			let effectiveAllOutputs = allOutputs;
 
 			if (pending.success) {
-				result = await extractResult(pending.data.executionId, allOutputs);
+				effectiveAllOutputs = allOutputs && !pending.data.finalOutputOnly;
+				result = await extractResult(pending.data.executionId, effectiveAllOutputs);
 				inputFiles = new Map(Object.entries(pending.data.inputFiles ?? {}));
 			} else {
 				current = await loadCurrentWorkflow(context, reference);
+				effectiveAllOutputs = allOutputs && !current.reliesOnCallerPolicy;
 				if (
 					isRecord(ctx.continuation) &&
 					typeof ctx.continuation.__agentApprovalWorkflowVersion === 'string' &&
@@ -1273,7 +1291,7 @@ function assembleWorkflowTool(
 						agentRun: agentRunOf(context, ctx),
 						abortSignal: ctx.abortSignal,
 					},
-					allOutputs,
+					effectiveAllOutputs,
 					toolName,
 					resolved?.binary,
 				);
@@ -1301,7 +1319,7 @@ function assembleWorkflowTool(
 				reference.workflowId,
 				ctx.abortSignal,
 				async () => {
-					result = await pollIfDueSoon(waiting, allOutputs, ctx.abortSignal);
+					result = await pollIfDueSoon(waiting, effectiveAllOutputs, ctx.abortSignal);
 					ctx.abortSignal?.throwIfAborted();
 					if (result.status === 'waiting' && context.backgroundTasksEnabled) {
 						const backgrounded = await backgroundWaitingExecution(
@@ -1309,7 +1327,7 @@ function assembleWorkflowTool(
 							context,
 							ctx,
 							reference,
-							allOutputs,
+							effectiveAllOutputs,
 							inputFiles,
 						);
 						ctx.abortSignal?.throwIfAborted();
@@ -1325,6 +1343,9 @@ function assembleWorkflowTool(
 					return await ctx.suspend(buildWaitCard(current.workflow.name, result.wait), {
 						continuation: {
 							executionId: result.executionId,
+							// The resume path skips the reload, so the read restriction
+							// must travel with the continuation.
+							...(current.reliesOnCallerPolicy && { finalOutputOnly: true }),
 							// Spread copies are plain objects, which the JSON continuation accepts.
 							...(inputFiles &&
 								inputFiles.size > 0 && {
@@ -1356,6 +1377,7 @@ async function loadCurrentWorkflow(
 ) {
 	const workflow = await context.workflowLoader.loadWorkflow(context.projectId, reference, {
 		usePublishedVersion: context.usePublishedWorkflowVersion === true,
+		includeCrossProjectCallable: true,
 	});
 	if (!workflow) {
 		throw new CallableWorkflowUnavailableError(
@@ -1367,7 +1389,14 @@ async function loadCurrentWorkflow(
 	validateCompatibility(workflow);
 	const { node: triggerNode, triggerType } = detectTriggerNode(workflow);
 
-	return { workflow, triggerNode, triggerType };
+	// Without any share with the agent's project, the lookup could only match
+	// through the caller-policy union, so the caller has no read access to the
+	// workflow. Its runs must return only the final output.
+	const reliesOnCallerPolicy = !workflow.shared?.some(
+		(share) => share.projectId === context.projectId,
+	);
+
+	return { workflow, triggerNode, triggerType, reliesOnCallerPolicy };
 }
 
 // ---------------------------------------------------------------------------

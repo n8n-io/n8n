@@ -73,7 +73,7 @@ const labelsSchema = z
 		critical: z.boolean(),
 	})
 	.refine((labels) => !labels.critical || labels.expected === 'ask', {
-		message: 'a critical case must expect ask',
+		error: 'a critical case must expect ask',
 		path: ['expected'],
 	});
 

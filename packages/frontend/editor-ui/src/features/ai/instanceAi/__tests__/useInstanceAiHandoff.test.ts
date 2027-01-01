@@ -1,3 +1,4 @@
+import { NO_NETWORK_ERROR_CODE, ResponseError } from '@n8n/rest-api-client';
 import { INSTANCE_AI_PREFILL_TYPE_FALLBACK } from '../prefills';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -434,16 +435,34 @@ describe('useInstanceAiHandoff', () => {
 			expect(mocks.captureException).toHaveBeenCalledWith(failure, expect.anything());
 		});
 
-		it('deletes the thread and does not send when the navigation throws', async () => {
-			const error = new Error('Failed to fetch dynamically imported module');
+		it.each([
+			new TypeError('Failed to fetch dynamically imported module'),
+			new ResponseError('Network unavailable', { errorCode: NO_NETWORK_ERROR_CODE }),
+		])('cleans up without reporting a navigation error: $message', async (error) => {
+			stashPendingComposerDraft('thread-1', {
+				text: 'The execution failed.',
+				prefillType: 'handoff_execution_error',
+			});
 			mocks.routerPush.mockRejectedValueOnce(error);
 
-			await start();
+			await expect(start()).resolves.toBe('failed');
 
 			expect(mocks.sendMessage).not.toHaveBeenCalled();
+			expect(getPendingComposerDraft('thread-1')).toBeNull();
 			expect(mocks.deleteThread).toHaveBeenCalledWith('thread-1', { silent: true });
 			expect(mocks.showError).toHaveBeenCalledOnce();
-			expect(mocks.captureException).toHaveBeenCalledWith(error, expect.anything());
+			expect(mocks.captureException).not.toHaveBeenCalled();
+		});
+
+		it('reports a 502 navigation error once with the hand-off source', async () => {
+			const error = new ResponseError('Bad Gateway', { httpStatusCode: 502 });
+			mocks.routerPush.mockRejectedValueOnce(error);
+
+			await expect(start()).resolves.toBe('failed');
+
+			expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(error, {
+				tags: { source: 'instance-ai-handoff' },
+			});
 		});
 
 		it('reports a failed start when the thread cannot be created', async () => {

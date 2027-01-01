@@ -25,7 +25,7 @@ const controller = new EmbedAuthController(
 	eventService,
 );
 
-const mockPerson = mock<Person>({
+const mockPerson = Object.assign(mock<Person>(), {
 	id: '123',
 	email: 'user@example.com',
 	role: GLOBAL_MEMBER_ROLE,

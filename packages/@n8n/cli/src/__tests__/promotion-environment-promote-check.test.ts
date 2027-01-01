@@ -54,7 +54,7 @@ const CHECK: PromotionPromoteCheck = {
 
 const WARNINGS = [
 	'Warnings (1)',
-	'These references point to something that does not exist on the source instance.',
+	'The source instance lacks these resources or you cannot access them.',
 	'  Variable "API_URL": used by Weekly report, Invoices',
 ];
 
@@ -96,7 +96,7 @@ describe('promotion-environment promote-check command', () => {
 		expect(stdout).toEqual([
 			[
 				'Cannot be promoted (2)',
-				'These dependencies are in a personal project. Someone with access must move them to a team project to promote them.',
+				'Ask someone with access to move these dependencies from a personal project to a team project.',
 				'  Credential "My token" (httpHeaderAuth): used by Weekly report, Invoices',
 				'  Workflow "Send alert": used by Weekly report, Invoices',
 				'',

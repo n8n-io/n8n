@@ -11,6 +11,9 @@ const scopeByHandler: Record<string, string> = {
 	updatePolicy: 'executionLimit:update',
 	deletePolicy: 'executionLimit:update',
 	duplicatePolicy: 'executionLimit:update',
+	listProjectsOfPolicy: 'executionLimit:read',
+	assignPolicyToProjects: 'executionLimit:update',
+	unassignPolicyFromProjects: 'executionLimit:update',
 };
 
 describe('ExecutionLimitPoliciesController route metadata', () => {

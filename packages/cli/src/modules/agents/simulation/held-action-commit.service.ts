@@ -207,6 +207,8 @@ export class HeldActionCommitService {
 							toolRegistry: runtime.toolRegistry,
 							guardrailModel: runtime.guardrailModel,
 							guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+							// The test chat simulated the review, so the real write sends the real one.
+							guardrailApproval: runtime.guardrailApproval,
 						},
 					).guardrails?.hooks ?? [];
 
@@ -228,28 +230,16 @@ export class HeldActionCommitService {
 						continue;
 					}
 
-					let notRunError: string | undefined;
-					try {
-						const stopCode = await firstBeforeToolStop(guardrailHooks, {
-							toolCallId: action.actionId,
-							toolName: action.toolName,
-							input: action.input,
-							runId: input.executionId ?? action.actionId,
-						});
-						if (stopCode) notRunError = `Tool call stopped by guardrail: ${stopCode}`;
-					} catch (error) {
-						notRunError = toSafeErrorMessage(error);
-					}
 					// Another main can work on the chat now, so start no more real actions. An action
 					// that already runs cannot be undone: it ends, and its result is saved.
-					if (lockLost.aborted) notRunError = LOCK_LOST_MESSAGE;
-					if (notRunError !== undefined) {
-						notRun(notRunError);
+					if (lockLost.aborted) {
+						notRun(LOCK_LOST_MESSAGE);
 						continue;
 					}
 
-					// Another main can run the same action after this main loses the lock. Claim it only
-					// now, so that main does not take an action that waits in this Run for one that ran.
+					// Another main can run the same action after this main loses the lock. Claim it before
+					// the guardrails, because they can send a review for the write. Claim only this
+					// action, so that main does not take an action that waits in this Run for one that ran.
 					let claim: HeldActionClaim | undefined;
 					try {
 						claim = await this.simulationSessions.claimHeldAction(owner, action.actionId);
@@ -273,9 +263,27 @@ export class HeldActionCommitService {
 						};
 						continue;
 					}
-					// The lock can go during the claim. No `await` between this check and the handler.
-					if (lockLost.aborted) {
-						notRun(LOCK_LOST_MESSAGE);
+
+					let notRunError: string | undefined;
+					// The lock can go during the claim. Then no guardrail runs, so no review goes out.
+					if (!lockLost.aborted) {
+						try {
+							const stopCode = await firstBeforeToolStop(guardrailHooks, {
+								toolCallId: action.actionId,
+								toolName: action.toolName,
+								input: action.input,
+								runId: input.executionId ?? action.actionId,
+							});
+							if (stopCode) notRunError = `Tool call stopped by guardrail: ${stopCode}`;
+						} catch (error) {
+							notRunError = toSafeErrorMessage(error);
+						}
+					}
+					// The lock can also go during the guardrails. No `await` between this check and the
+					// handler.
+					if (lockLost.aborted) notRunError = LOCK_LOST_MESSAGE;
+					if (notRunError !== undefined) {
+						notRun(notRunError);
 						await this.simulationSessions.releaseHeldAction(owner, action.actionId, claim);
 						continue;
 					}

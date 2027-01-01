@@ -76,7 +76,7 @@ properties:
     type: array
     items:
       $ref: promotionMissingDependency.generated.yml
-    description: The confirmed missing dependencies. The branch does not hold them.
+    description: Dependencies you agreed to leave off the branch.
 required:
   - status
   - environmentId

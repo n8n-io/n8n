@@ -552,7 +552,7 @@ describe('AgentSessionTimelineView', () => {
 	it('navigates to the selected session', async () => {
 		const wrapper = await renderTimeline();
 
-		await wrapper.findComponent(AgentSessionTimelineHeader).vm.$emit('session-select', 'thread-c');
+		wrapper.findComponent(AgentSessionTimelineHeader).vm.$emit('session-select', 'thread-c');
 
 		expect(routerPush).toHaveBeenCalledExactlyOnceWith({
 			name: AGENT_SESSION_DETAIL_VIEW,

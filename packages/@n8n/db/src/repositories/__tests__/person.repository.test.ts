@@ -24,12 +24,21 @@ describe('PersonRepository', () => {
 		});
 
 		it('finds a person by id with the role', async () => {
-			await repository.findByIdWithRole('id-1');
+			const person = Object.assign(new Person(), { id: 'id-1' });
+			entityManager.find.mockResolvedValueOnce([person]);
 
-			expect(entityManager.findOne).toHaveBeenCalledWith(Person, {
+			await expect(repository.findByIdWithRole('id-1')).resolves.toBe(person);
+
+			expect(entityManager.find).toHaveBeenCalledWith(Person, {
 				where: { id: 'id-1' },
 				relations: ['role'],
 			});
+		});
+
+		it('returns null when no person has the id', async () => {
+			entityManager.find.mockResolvedValueOnce([]);
+
+			await expect(repository.findByIdWithRole('id-1')).resolves.toBeNull();
 		});
 
 		it('finds a person by id with the auth identities and the role', async () => {
@@ -139,7 +148,7 @@ describe('PersonRepository', () => {
 		it('enables MFA and increments sessionGeneration', async () => {
 			const updated = Object.assign(new Person(), { id: 'id-1', mfaEnabled: true });
 			entityManager.update.mockResolvedValueOnce({ affected: 1, raw: [], generatedMaps: [] });
-			entityManager.findOne.mockResolvedValueOnce(updated);
+			entityManager.find.mockResolvedValueOnce([updated]);
 
 			const result = await repository.enableMfa('id-1');
 
@@ -155,7 +164,7 @@ describe('PersonRepository', () => {
 			expect(updatePayload.sessionGeneration()).toBe(
 				'CASE WHEN "mfaEnabled" THEN "sessionGeneration" ELSE "sessionGeneration" + 1 END',
 			);
-			expect(entityManager.findOne).toHaveBeenCalledWith(Person, {
+			expect(entityManager.find).toHaveBeenCalledWith(Person, {
 				where: { id: 'id-1' },
 				relations: ['role'],
 			});

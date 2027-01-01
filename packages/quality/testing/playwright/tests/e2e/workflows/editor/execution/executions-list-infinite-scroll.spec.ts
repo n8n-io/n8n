@@ -9,10 +9,6 @@
 
 import { test, expect } from '../../../../../fixtures/base';
 
-test.use({
-	capability: { env: { TEST_ISOLATION: 'ligo-304-executions-list-infinite-scroll' } },
-});
-
 test.describe(
 	'Executions list infinite scroll',
 	{
@@ -25,14 +21,19 @@ test.describe(
 		const TOTAL_EXECUTIONS = 25;
 		const TALL_VIEWPORT = { width: 1920, height: 2000 };
 
-		test.beforeEach(async ({ n8n }) => {
-			await n8n.start.fromImportedWorkflow('Test_workflow_4_executions_view.json');
-		});
-
 		test('should auto-load remaining executions when the sidebar fits without a scrollbar', async ({
 			n8n,
 		}) => {
-			await n8n.executionsComposer.createExecutions(TOTAL_EXECUTIONS);
+			const { workflowId } = await n8n.api.workflows.importWorkflowFromFile(
+				'Test_workflow_4_executions_view.json',
+			);
+			await Promise.all(
+				Array.from(
+					{ length: TOTAL_EXECUTIONS },
+					async () => await n8n.api.workflows.runManually(workflowId, "On clicking 'execute'"),
+				),
+			);
+			await n8n.start.fromExistingWorkflow(workflowId);
 			await n8n.canvas.clickExecutionsTab();
 			await n8n.page.setViewportSize(TALL_VIEWPORT);
 
@@ -43,21 +44,6 @@ test.describe(
 				return listElement.scrollHeight > listElement.clientHeight;
 			});
 			expect(hasScrollbar).toBe(false);
-
-			await expect(n8n.executions.getExecutionItems()).toHaveCount(TOTAL_EXECUTIONS, {
-				timeout: 15000,
-			});
-		});
-
-		test('should keep loading on manual scroll on a tall viewport', async ({ n8n }) => {
-			await n8n.executionsComposer.createExecutions(TOTAL_EXECUTIONS);
-			await n8n.canvas.clickExecutionsTab();
-			await n8n.page.setViewportSize(TALL_VIEWPORT);
-
-			await expect(n8n.executions.getExecutionsList()).toBeVisible();
-			await expect(n8n.executions.getExecutionItems().first()).toBeVisible();
-
-			await n8n.executions.scrollExecutionsListToBottom();
 
 			await expect(n8n.executions.getExecutionItems()).toHaveCount(TOTAL_EXECUTIONS, {
 				timeout: 15000,

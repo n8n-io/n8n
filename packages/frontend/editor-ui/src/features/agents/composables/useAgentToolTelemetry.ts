@@ -40,11 +40,14 @@ export function useAgentToolTelemetry(agentId?: MaybeRefOrGetter<string | undefi
 		return resolvedAgentId ? { agent_id: resolvedAgentId } : {};
 	}
 
-	/** Fired when the user clicks Connect on an Available row — a new-ref flow begins. */
-	function trackAddStarted(toolType: AddedToolType) {
+	/** Fired when the user clicks Connect on an Available row, or adds the tools of the Gateway credits card. */
+	function trackAddStarted(
+		toolType: AddedToolType,
+		source: 'manual' | 'gateway_credits_card' = 'manual',
+	) {
 		telemetry.track(TELEMETRY_EVENT.AGENTS.USER_STARTED_ADDING_AGENT_TOOL, {
 			tool_type: toolType,
-			source: 'manual',
+			source,
 			...agentProps(),
 		});
 	}

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { transformWithOxc, type Alias, type Plugin } from 'vite';
 import { mergeConfig } from 'vitest/config';
 import type { InlineConfig } from 'vitest/node';
-import { createVitestConfig } from './node.js';
+import { createVitestConfig, type NodeConfigExtras } from './node.js';
 
 const backendTestUtilsSource = (from: string) => {
 	const req = createRequire(join(from, 'noop.js'));
@@ -54,9 +54,9 @@ export const createVitestConfigWithDecorators = (
 	// identity along), which can break unrelated `instanceof`/`expect.any` checks. Only
 	// packages whose own tests need a specific dep unified should pass it. See
 	// `cjsPinAliases` for the full rationale.
-	{ pinCjs = [] }: { pinCjs?: string[] } = {},
+	extras: NodeConfigExtras = {},
 ) => {
-	const baseConfig = createVitestConfig(options, { pinCjs });
+	const baseConfig = createVitestConfig(options, extras);
 	return mergeConfig(baseConfig, {
 		plugins: [backendTestUtilsSourcePlugin()],
 		resolve: { alias: backendTestUtilsSourceAlias() },

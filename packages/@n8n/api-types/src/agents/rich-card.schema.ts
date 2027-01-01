@@ -72,7 +72,7 @@ export const richCardComponentSchema = z.union([
 		})
 		.strict()
 		.refine((component) => component.fields !== undefined || component.items !== undefined, {
-			message: 'Provide fields or items.',
+			error: 'Provide fields or items.',
 		}),
 	z
 		.object({
@@ -140,7 +140,7 @@ export const richMessageSchema = z
 	})
 	.strict()
 	.refine((message) => message.text !== undefined || message.card !== undefined, {
-		message: 'Provide message.text or message.card.',
+		error: 'Provide message.text or message.card.',
 	})
 	.describe('Generic message payload. Use message.text plus optional message.card only.');
 

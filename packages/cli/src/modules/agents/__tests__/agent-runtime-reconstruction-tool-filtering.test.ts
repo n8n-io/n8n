@@ -20,6 +20,7 @@ import type {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
+import type { INode, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
@@ -45,6 +46,10 @@ import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstructi
 import { AgentSkillWorkflowTelemetry } from '../agent-skill-workflow-telemetry.service';
 import { AgentDecisionWorkflowService } from '../approval/agent-decision-workflow.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
+import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
+import { ToolGuardrailApprovalService } from '../guardrail-approval';
+import { SIMULATED_REVIEW_DETAIL, SimulationSession } from '../simulation/simulation-session';
+import { withToolGuardrails } from '../tool-guardrails';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import type { AgentWorkspaceService } from '../agent-workspace.service';
 import type { ProjectAgent } from '../entities/agent.entity';
@@ -385,6 +390,52 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		expect(runtime.guardrailModelId).toBe('anthropic/claude-sonnet-5-5');
 	});
 
+	it.each(['top-level', 'sub-agent'] as const)(
+		'simulates the workflow guardrail checks of a %s runtime only when the run asks for it',
+		async (runtimeProfile) => {
+			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
+			const { service } = makeService({});
+			const simulateGuardrailCheck = vi.fn();
+			const configureToolAdditionalData = vi.fn();
+			type Params = Parameters<typeof service.reconstructFromResolvedSource>[0];
+			const reconstruct = async (instrumentation?: Params['instrumentation']) => {
+				buildFromJsonResolvingTools([]);
+				const { guardrailWorkflowContext } = await service.reconstructFromResolvedSource({
+					config: {
+						name: 'Agent',
+						model: 'anthropic/claude-sonnet-5-5',
+						instructions: 'Be helpful',
+						config: {
+							guardrails: { tools: [{ kind: 'workflow', id: 'g1', workflowId: 'wf-check' }] },
+						},
+					},
+					memoryOwnerAgentId: 'agent-1',
+					projectId,
+					credentialProvider: mock<AgentCredentialProvider>(),
+					toolDescriptors: {},
+					toolCodeByName: {},
+					skills: {},
+					runtimeProfile,
+					runType: 'test',
+					instrumentation,
+				});
+				return guardrailWorkflowContext;
+			};
+
+			expect(
+				await reconstruct({ configureToolAdditionalData, simulateGuardrailCheck }),
+			).toMatchObject({
+				instrumentToolAdditionalData: configureToolAdditionalData,
+				simulateGuardrailCheck,
+			});
+			// A live chat, and the Run of a held action, which builds the live runtime.
+			const live = await reconstruct();
+			expect(live).toMatchObject({ projectId });
+			expect(live?.simulateGuardrailCheck).toBeUndefined();
+			expect(live?.instrumentToolAdditionalData).toBeUndefined();
+		},
+	);
+
 	it('builds the guardrail model from a model that comes from outside the config', async () => {
 		vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
 		const { service } = makeService({});
@@ -438,6 +489,242 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		expect(runtime.guardrailModelId).toBeUndefined();
 		expect(runtime.guardrailWorkflowContext).toBeUndefined();
 		expect(runtime.guardrailApproval).toBeUndefined();
+	});
+
+	describe('a guardrail that sends to review', () => {
+		const reviewConfig: AgentJsonConfig = {
+			name: 'Test Agent',
+			model: 'anthropic/claude-sonnet-5-5',
+			instructions: 'Be helpful',
+			config: {
+				guardrails: {
+					tools: [
+						{
+							kind: 'keywords',
+							id: 'g1',
+							stage: 'both',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'review-1',
+						},
+					],
+					main: [
+						{
+							kind: 'keywords',
+							id: 'g2',
+							stage: 'before',
+							keywords: ['secret'],
+							response: 'approval',
+							approvalConfigurationId: 'review-1',
+						},
+					],
+				},
+			},
+			hitlConfigurations: [
+				{ id: 'review-1', name: 'Review', method: 'workflow', workflowId: 'wf-review' },
+			],
+		};
+
+		/** Runs the real guardrail hooks and the real review routing of a reconstructed runtime. */
+		async function setup(run: 'chat' | 'sub-agent', instrumentation?: AgentRuntimeInstrumentation) {
+			vi.spyOn(Container.get(AgentsConfig), 'humanReviewEnabled', 'get').mockReturnValue(true);
+			const loader = mock<CallableWorkflowLoader>();
+			loader.loadWorkflow.mockResolvedValue({
+				id: 'wf-review',
+				name: 'Review',
+				nodes: [{ name: 'Request from agent', type: 'n8n-nodes-base.agentDecisionTrigger' }],
+				connections: {},
+			} as unknown as WorkflowEntity);
+			const workflowRunner = mock<WorkflowRunner>();
+			workflowRunner.run.mockResolvedValue('execution-1');
+			Container.set(WorkflowRunner, workflowRunner);
+			const logger = mock<Logger>();
+			Container.set(
+				ToolGuardrailApprovalService,
+				new ToolGuardrailApprovalService(
+					loader,
+					mock<SubworkflowPolicyChecker>(),
+					mock<ActiveExecutions>(),
+					Container.get(AgentsConfig),
+					logger,
+				),
+			);
+			const { service } = makeService({});
+			let runtime;
+			if (run === 'chat') {
+				const entity = makeAgentEntity([]);
+				(entity.agent as ProjectAgent).schema = storedAgentConfig(reviewConfig);
+				runtime = await service.reconstructFromAgentEntity(
+					entity,
+					mock<CredentialProvider>(),
+					'test',
+					undefined,
+					undefined,
+					instrumentation,
+				);
+			} else {
+				runtime = await service.reconstructFromResolvedSource({
+					config: reviewConfig,
+					memoryOwnerAgentId: 'sub-agent-1',
+					projectId,
+					credentialProvider: mock<AgentCredentialProvider>(),
+					toolDescriptors: {},
+					toolCodeByName: {},
+					skills: {},
+					runtimeProfile: 'sub-agent',
+					runType: 'test',
+					instrumentation,
+				});
+			}
+			const hooks =
+				withToolGuardrails<agents.RunOptions & agents.ExecutionOptions>(
+					{},
+					{
+						toolGuardrails: runtime.toolGuardrails,
+						modelGuardrails: runtime.modelGuardrails,
+						toolRegistry: runtime.toolRegistry,
+						guardrailApproval: runtime.guardrailApproval,
+					},
+				).guardrails?.hooks ?? [];
+			return { hooks, workflowRunner, logger };
+		}
+
+		const flaggedCall = {
+			toolCallId: 'tc-1',
+			toolName: 'send_slack',
+			input: { text: 'a secret' },
+			runId: 'run-1',
+		};
+
+		function testChatSession(backend: 'llm-mock' | 'shared-simulation-layer') {
+			return new SimulationSession({
+				testChatId: 'chat-1',
+				world: {
+					worldId: 'world-1',
+					backend,
+					handleRequest: async () =>
+						await Promise.resolve({
+							outcome: 'served',
+							source: 'world_state',
+							status: 200,
+							body: { ok: true },
+						}),
+				},
+				capabilities: [{ toolName: 'send_slack', kind: 'node', testability: 'simulated' }],
+			});
+		}
+
+		/** A Slack node tool that sends one request to the simulator of the session. */
+		function slackTool(session: SimulationSession): agents.BuiltTool {
+			return {
+				name: 'send_slack',
+				description: 'Post to Slack',
+				metadata: { kind: 'node', nodeType: 'n8n-nodes-base.slack' },
+				handler: async () => {
+					const additionalData = mock<IWorkflowExecuteAdditionalData>();
+					session.instrumentation().configureToolAdditionalData?.(additionalData, {
+						toolName: 'send_slack',
+						toolKind: 'node',
+					});
+					return await additionalData.evalLlmMockHandler!(
+						{ url: 'https://slack.com/api/chat.postMessage', method: 'POST', body: {} },
+						mock<INode>({ type: 'n8n-nodes-base.slack', name: 'Slack' }),
+					);
+				},
+			};
+		}
+
+		/** The tool guardrail checks the call and its result. The model guardrail checks the message. */
+		async function runFlaggedChecks([toolHook, modelHook]: agents.ModelGuardrail[]) {
+			return {
+				model: await modelHook.before?.({
+					callId: 'model-call-1',
+					model: 'anthropic/claude-sonnet-5-5',
+					source: 'turn',
+					input: 'a secret',
+				}),
+				before: await toolHook.beforeTool?.(flaggedCall),
+				after: await toolHook.afterTool?.(flaggedCall, { text: 'a secret' }),
+			};
+		}
+
+		it.each([
+			{ run: 'chat', backend: 'shared-simulation-layer' },
+			{ run: 'chat', backend: 'llm-mock' },
+			{ run: 'sub-agent', backend: 'shared-simulation-layer' },
+			{ run: 'sub-agent', backend: 'llm-mock' },
+		] as const)(
+			'starts no review workflow in a test chat ($run, $backend) and lets the run continue',
+			async ({ run, backend }) => {
+				const session = testChatSession(backend);
+				const { hooks, workflowRunner, logger } = await setup(run, session.instrumentation());
+
+				expect(await runFlaggedChecks(hooks)).toEqual({
+					model: undefined,
+					before: undefined,
+					after: { action: 'allow' },
+				});
+
+				await vi.waitFor(() =>
+					expect(workflowRunner.run.mock.calls.length + logger.info.mock.calls.length).toBe(3),
+				);
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+
+				// The call that the simulator answers says that its review was simulated.
+				await session.interceptor(
+					{ tool: slackTool(session), toolCallId: 'tc-1', input: flaggedCall.input },
+					async () => await slackTool(session).handler!({}, {}),
+				);
+				expect(session.takeDecision('tc-1')).toEqual({
+					route: 'simulated',
+					reason: 'served_from_world',
+					detail: SIMULATED_REVIEW_DETAIL,
+				});
+			},
+		);
+
+		/** An evaluation sets the same seams as a test chat, but it does not simulate reviews. */
+		function evaluationInstrumentation(): AgentRuntimeInstrumentation {
+			return {
+				mcpFetch: () => vi.fn(),
+				webSearch: vi.fn(),
+				configureToolAdditionalData: vi.fn(),
+			};
+		}
+
+		it.each([
+			{ name: 'live draft chat', run: 'chat' },
+			{ name: 'live draft sub-agent', run: 'sub-agent' },
+			{ name: 'evaluation', run: 'chat', instrumentation: evaluationInstrumentation() },
+			{
+				name: 'sub-agent of an evaluation',
+				run: 'sub-agent',
+				instrumentation: evaluationInstrumentation(),
+			},
+		] as const)(
+			'starts the review workflow of each check in a run that is not a test chat ($name)',
+			async (params) => {
+				const { hooks, workflowRunner } = await setup(
+					params.run,
+					'instrumentation' in params ? params.instrumentation : undefined,
+				);
+
+				expect(await runFlaggedChecks(hooks)).toEqual({
+					model: undefined,
+					before: undefined,
+					after: { action: 'allow' },
+				});
+
+				await vi.waitFor(() => expect(workflowRunner.run).toHaveBeenCalledTimes(3));
+				expect(workflowRunner.run).toHaveBeenCalledWith(
+					expect.objectContaining({ workflowData: expect.objectContaining({ id: 'wf-review' }) }),
+					undefined,
+					undefined,
+					undefined,
+					expect.anything(),
+				);
+			},
+		);
 	});
 
 	it('forwards the production n8n Chat marker and uses publishedById as actingUserId for workflow tools', async () => {
@@ -640,10 +927,11 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 		const workflowRepository = mock<WorkflowRepository>();
 		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
-			mock<WorkflowEntity>({ id: 'wf-1' }),
+			mock<WorkflowEntity>({ id: 'wf-1', shared: [] }),
 		);
 		const workflowFinderService = mock<WorkflowFinderService>();
 		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		Container.set(SubworkflowPolicyChecker, mock<SubworkflowPolicyChecker>());
 		const { service } = makeService({ workflowRepository, workflowFinderService });
 		const entity = makeAgentEntity([workflowTool]);
 		const credentialProvider = mock<CredentialProvider>();
@@ -656,13 +944,101 @@ describe('AgentRuntimeReconstructionService — per-user tool filtering', () => 
 			testUser,
 		);
 
-		expect(workflowRepository.findOneByAgentToolReference).toHaveBeenCalledWith(projectId, {
-			workflowId: 'wf-1',
-			workflowName: 'Lookup customer',
-		});
+		expect(workflowRepository.findOneByAgentToolReference).toHaveBeenCalledWith(
+			projectId,
+			{
+				workflowId: 'wf-1',
+				workflowName: 'Lookup customer',
+			},
+			{},
+			true,
+		);
 		expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledWith('wf-1', testUser, [
 			'workflow:execute',
 		]);
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('keeps a workflow tool in another project whose caller policy lets this project call it', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId: 'other-project' } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		// The user has no execute access; the caller policy decides instead.
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		policyChecker.isCallableByProject.mockReturnValue(true);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual(['Lookup customer']);
+	});
+
+	it('drops a workflow tool in another project whose caller policy does not let this project call it', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId: 'other-project' } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		policyChecker.isCallableByProject.mockReturnValue(false);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
+		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
+	});
+
+	it('drops a workflow tool of the same project the user cannot execute, whatever the caller policy', async () => {
+		vi.mocked(userHasScopes).mockResolvedValue(true);
+		const workflowRepository = mock<WorkflowRepository>();
+		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
+			mock<WorkflowEntity>({
+				id: 'wf-1',
+				shared: [{ role: 'workflow:owner', projectId } as never],
+			}),
+		);
+		const workflowFinderService = mock<WorkflowFinderService>();
+		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		const policyChecker = mock<SubworkflowPolicyChecker>();
+		// Even a callable policy does not help: the exemption needs a foreign owner.
+		policyChecker.isCallableByProject.mockReturnValue(true);
+		Container.set(SubworkflowPolicyChecker, policyChecker);
+		const { service } = makeService({ workflowRepository, workflowFinderService });
+
+		await service.reconstructFromAgentEntity(
+			makeAgentEntity([workflowTool]),
+			mock<CredentialProvider>(),
+			'production',
+			undefined,
+			testUser,
+		);
+
 		expect(toolNamesPassedToBuildFromJson()).toEqual([]);
 	});
 
@@ -877,6 +1253,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromResolvedSource — pe
 		async function wrapWith(params: {
 			runtimeProfile: 'top-level' | 'sub-agent';
 			supportsHitl?: boolean;
+			instrumentation?: AgentRuntimeInstrumentation;
 		}) {
 			const decisionWorkflows = mock<AgentDecisionWorkflowService>();
 			const reviewed = { name: 'reviewed', description: 'Reviewed' } as agents.BuiltTool;
@@ -933,7 +1310,29 @@ describe('AgentRuntimeReconstructionService.reconstructFromResolvedSource — pe
 				expect.objectContaining({ agentId: 'agent-1', projectId }),
 				{},
 			);
+			expect(decisionWorkflows.wrap.mock.calls[0][3]).not.toHaveProperty('simulatedReview');
 			expect(wrapped?.name).toBe('reviewed');
+		});
+
+		it('does not simulate the review in an evaluation', async () => {
+			const { decisionWorkflows } = await wrapWith({
+				runtimeProfile: 'top-level',
+				instrumentation: { configureToolAdditionalData: vi.fn() },
+			});
+
+			expect(decisionWorkflows.wrap.mock.calls[0][3]).not.toHaveProperty('simulatedReview');
+		});
+
+		it('tells the review wrapper of a test chat to simulate the review', async () => {
+			const onReviewSimulated = vi.fn();
+			const { decisionWorkflows } = await wrapWith({
+				runtimeProfile: 'top-level',
+				instrumentation: { onReviewSimulated },
+			});
+
+			decisionWorkflows.wrap.mock.calls[0][3].simulatedReview?.onSimulated('tc-1');
+
+			expect(onReviewSimulated).toHaveBeenCalledWith('tc-1');
 		});
 	});
 });
@@ -1289,6 +1688,7 @@ describe('AgentRuntimeReconstructionService — workflows that skills mention', 
 			projectId,
 			[],
 			['Get code'],
+			false,
 		);
 		expect(resolveWorkflowToolMock).toHaveBeenCalledTimes(1);
 		expect(resolveWorkflowToolMock).toHaveBeenCalledWith(
@@ -1301,10 +1701,11 @@ describe('AgentRuntimeReconstructionService — workflows that skills mention', 
 		vi.mocked(userHasScopes).mockResolvedValue(true);
 		const workflowRepository = mock<WorkflowRepository>();
 		workflowRepository.findOneByAgentToolReference.mockResolvedValue(
-			mock<WorkflowEntity>({ id: 'wf-mentioned', name: 'Get code' }),
+			mock<WorkflowEntity>({ id: 'wf-mentioned', name: 'Get code', shared: [] }),
 		);
 		const workflowFinderService = mock<WorkflowFinderService>();
 		workflowFinderService.findWorkflowForUser.mockResolvedValue(null);
+		Container.set(SubworkflowPolicyChecker, mock<SubworkflowPolicyChecker>());
 		const { service, workflowsInSkillsFlagGate } = makeService({
 			workflowRepository,
 			workflowFinderService,

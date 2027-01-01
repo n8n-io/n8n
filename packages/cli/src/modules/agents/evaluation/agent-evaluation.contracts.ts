@@ -85,6 +85,31 @@ export interface AgentMcpToolCallSettledContext extends McpToolCallSettledEvent 
 	serverName: string;
 }
 
+/** The guardrail check that a test chat simulates, and the call that it guards. */
+export interface GuardrailCheckCall {
+	guardrailName: string;
+	/** The guarded tool, or `model` for a check of a model call. */
+	toolName: string;
+	/** Absent for a check of a model call. */
+	toolCallId?: string;
+	stage: 'before' | 'after';
+}
+
+/** Runs the workflow of a guardrail check. Throws when the simulation could not serve it. */
+export type SimulateGuardrailCheck = <T>(
+	call: GuardrailCheckCall,
+	run: () => Promise<T>,
+) => Promise<T>;
+
+/**
+ * Set on the review paths of a test chat and its sub-agents. The run takes each human review
+ * as approved and does not start the review workflow, so no reviewer gets a request.
+ */
+export interface SimulatedReview {
+	/** Called for each tool call whose review was simulated. */
+	onSimulated: (toolCallId: string) => void;
+}
+
 /**
  * Optional per-run overrides for how an agent runtime reaches the outside
  * world. Set by the Instance AI eval execution path and by test runs (safe
@@ -127,12 +152,22 @@ export interface AgentRuntimeInstrumentation {
 	 */
 	toolCallInterceptor?: ToolCallInterceptor;
 	/**
+	 * When set, the run and its sub-agents simulate each human review as approved, and call this
+	 * with the ID of the tool call. Set by test chats only: an evaluation starts its reviews.
+	 */
+	onReviewSimulated?: (toolCallId: string) => void;
+	/**
 	 * Leaves out the model provider's own tools (native web search and any
 	 * configured `providerTools`). They run inside the provider's call, where no
 	 * seam can see them. Web search uses the fallback `web_search` tool instead.
 	 * Also applies to sub-agents. Set by test runs.
 	 */
 	disableProviderTools?: boolean;
+	/**
+	 * When set, the check workflows of guardrails run with `configureToolAdditionalData`, and this
+	 * runs around each of them. Set by test chats only: an evaluation runs its checks for real.
+	 */
+	simulateGuardrailCheck?: SimulateGuardrailCheck;
 	/**
 	 * The time `get_environment` reports instead of the real clock. Set by eval
 	 * runs of a case that pins its date. Also applies to sub-agents.

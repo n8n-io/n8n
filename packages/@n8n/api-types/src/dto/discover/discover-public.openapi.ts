@@ -6,10 +6,10 @@ export const discoverQueryFieldDocs = {
 			'Include additional data. Use "schemas" to inline request body schemas per endpoint, eliminating the need to fetch the full OpenAPI spec.',
 	},
 	resource: {
-		description: 'Filter to a specific resource (e.g. "workflow", "tags", "credential").',
+		description: 'Filter to a specific resource (e.g. "workflow", "tags", "credential")',
 	},
 	operation: {
-		description: 'Filter to endpoints with a specific operation (e.g. "read", "create", "list").',
+		description: 'Filter to endpoints with a specific operation (e.g. "read", "create", "list")',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 

@@ -129,9 +129,12 @@ export function routeApproval(
 	if (approval.toolName === DOMAIN_TOOL_IDS.CHANGE_DATA_TABLES) {
 		return routeDataTableChanges(approval.args);
 	}
-	// Going live is the user's decision: the agent then replies and acts for real (TRUST-1197).
-	// Legacy names resolve too, so no alias of the publish tool reaches the judge.
-	if (resolveBuilderToolName(approval.toolName) === AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT) {
+	// Only the user can approve publishing an agent or starting a live test.
+	const toolName = resolveBuilderToolName(approval.toolName);
+	if (
+		toolName === AGENT_BUILDER_TOOL_NAMES.PUBLISH_AGENT ||
+		toolName === AGENT_BUILDER_TOOL_NAMES.CALL_AGENT
+	) {
 		return 'always-ask';
 	}
 	if (

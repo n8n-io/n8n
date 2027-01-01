@@ -118,6 +118,9 @@ describe('MainSidebar', () => {
 
 			const templatesItems = getAllByTestId('main-sidebar-templates');
 			expect(templatesItems.length).toBeGreaterThan(0);
+			const link = templatesItems[0].querySelector('a');
+			expect(link).toHaveAttribute('href', 'https://n8n.io/workflows');
+			expect(link).toHaveAttribute('target', '_blank');
 		});
 
 		it('should show templates menu when experiment is enabled', () => {

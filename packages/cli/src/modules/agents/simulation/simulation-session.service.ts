@@ -7,7 +7,7 @@ import { LockAcquisitionTimeoutError, Logger } from '@n8n/backend-common';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
+import { NotFoundError, OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import { Time } from '@n8n/constants';
@@ -29,7 +29,13 @@ import { instrumentedRunGap } from '../tools/instrumented-run-guard';
 import { findWorkflowToolWorkflows } from '../tools/workflow-tool-workflow-resolver';
 import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
-import { countBy, noBlockedReasons, safeTrack, telemetryBackend } from './safe-testing-telemetry';
+import {
+	countBy,
+	noBlockedReasons,
+	safeTrack,
+	telemetryBackend,
+	telemetrySource,
+} from './safe-testing-telemetry';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import {
 	type HeldActionDescriptor,
@@ -63,6 +69,8 @@ export interface OpenSimulationInput {
 	 * live even with the flag on, so nothing changes until the panel lets users choose.
 	 */
 	testRunRequested?: boolean;
+	/** Aborts when the turn stops. A test world that still opens then stops too. */
+	signal?: AbortSignal;
 }
 
 /**
@@ -230,8 +238,38 @@ export class SimulationSessionService {
 		return (await this.bindingFor(config, params.user)).digest === cached.bindingDigest;
 	}
 
+	/**
+	 * Call it when a turn ends before its agent started, for example because the user stopped it or
+	 * the runtime did not load. The turn stays in the chat as a finished one, and a chat with a
+	 * finished turn and no marker runs live. So a new test chat gets its marker here. Never throws.
+	 * `source` is the run source of the turn, for telemetry only.
+	 */
+	async keepUnstartedTestChat(owner: SessionOwner, source?: string): Promise<void> {
+		const key = sessionKey(owner);
+		const cached = this.sessions.get(key);
+		if (!cached || cached.marked) return;
+		try {
+			// Without the mark of a world: no turn used this one, so a later turn cannot lose it.
+			const saved = await this.threadRepository.markTestChat(owner.testChatId, cached.choice);
+			if (saved && sameChoice(saved.simulator, cached.choice)) {
+				cached.marked = true;
+				if (saved.started) cached.trackStart(source);
+				return;
+			}
+		} catch (error) {
+			this.logger.warn('[SafeTesting] Failed to mark a test chat whose turn did not start', {
+				testChatId: owner.testChatId,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return;
+		}
+		// The turn has no thread, or another main saved a different simulator.
+		this.dropSession(key, cached);
+	}
+
 	async openForDraftRun(input: OpenSimulationInput): Promise<SimulationSession | undefined> {
 		const session = await this.openSession(input);
+		session?.startTurn(input.signal);
 		if (session) await this.tellLostSave(input, session);
 		return session;
 	}
@@ -362,7 +400,14 @@ export class SimulationSessionService {
 		// Overlapping turns of a new chat share one open, so the chat gets one world.
 		const opening = this.opening.get(key);
 		if (opening) {
-			const shared = await opening;
+			let shared: SimulationSession | undefined;
+			try {
+				shared = await opening;
+			} catch (error) {
+				// Only the turn that opened the world stopped, so this turn opens its own.
+				if (error instanceof OpenStoppedError) return await this.openForDraftRun(input);
+				throw error;
+			}
 			const opened = this.sessions.get(key);
 			const sharedBound =
 				opened !== undefined &&
@@ -377,7 +422,13 @@ export class SimulationSessionService {
 			cached && !retry ? this.reuseOrReplace(input, key, cached) : this.openNew(input, cached)
 		).finally(() => this.opening.delete(key));
 		this.opening.set(key, open);
-		return await open;
+		try {
+			return await open;
+		} catch (error) {
+			// The reason of the signal tells the caller that this is a stop and not a failure.
+			if (error instanceof OpenStoppedError) input.signal?.throwIfAborted();
+			throw error;
+		}
 	}
 
 	/** Only for a backend whose world depends on the connections of the draft. */
@@ -553,7 +604,18 @@ export class SimulationSessionService {
 			worldless,
 			lostWorld,
 			replaces,
-		);
+		).catch((error: unknown) => {
+			// The reset still has no new world, so the next turn needs its mark too.
+			const key = sessionKey(input);
+			if (
+				error instanceof OpenStoppedError &&
+				seenReset !== undefined &&
+				!this.resetChats.get(key)
+			) {
+				this.resetChats.set(key, seenReset);
+			}
+			throw error;
+		});
 	}
 
 	/**
@@ -652,8 +714,20 @@ export class SimulationSessionService {
 				world = await backend.openWorld({
 					...worldInput(input, described, choice, input.message),
 					...(lostWorld ? { lostWorld } : {}),
+					...(input.signal ? { signal: input.signal } : {}),
 				});
 			} catch (error) {
+				if (input.signal?.aborted) {
+					// `keepUnstartedTestChat` marks a new test chat from this session, without a world.
+					if (!marked && !worldless) {
+						this.cacheSession(
+							input,
+							{ world: undefined, capabilities },
+							{ marked, choice, createdAt: Date.now(), firstMessage: input.message, generation },
+						);
+					}
+					throw new OpenStoppedError('The turn stopped before its test world opened.');
+				}
 				unavailableDetail =
 					error instanceof SimulatorUnavailableError
 						? error.message
@@ -670,6 +744,7 @@ export class SimulationSessionService {
 		// Keep the same session, so the chat keeps its runtime while the world is missing.
 		if (!world && worldless) {
 			worldless.session.updateCapabilities(capabilities);
+			worldless.session.updateUnavailableDetail(unavailableDetail);
 			this.sessions.touch(sessionKey(input));
 			return worldless.session;
 		}
@@ -702,9 +777,14 @@ export class SimulationSessionService {
 		owner: SessionOwner,
 		init: Pick<
 			SimulationSessionInit,
-			'world' | 'unavailableDetail' | 'capabilities' | 'heldActions' | 'lostWorldDetail'
+			| 'world'
+			| 'unavailableDetail'
+			| 'capabilities'
+			| 'heldActions'
+			| 'simulatedReviews'
+			| 'lostWorldDetail'
 		>,
-		state: Omit<CachedSession, 'session' | 'key'>,
+		state: Omit<CachedSession, 'session' | 'key' | 'trackStart'>,
 	): SimulationSession {
 		const key = sessionKey(owner);
 		const { choice } = state;
@@ -712,7 +792,7 @@ export class SimulationSessionService {
 			testChatId: owner.testChatId,
 			...init,
 			// Runs before each turn's agent starts. Without the marker a later turn could run live.
-			markTestChat: async () => {
+			markTestChat: async (source) => {
 				// Once for each session with a world, in the same statement as the marker. A later
 				// turn without a world, on any main, then knows that the chat lost one.
 				const markWorld = init.world !== undefined && !entry.worldMarked;
@@ -721,19 +801,24 @@ export class SimulationSessionService {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
 				if (markWorld) entry.worldMarked = true;
-				const firstMark = !entry.marked;
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
-				if (!sameChoice(saved, choice)) {
+				if (!sameChoice(saved.simulator, choice)) {
 					this.dropSession(key, entry);
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
-				// After the check: the main that saved the simulator tracks the start, with its world.
-				if (firstMark) this.trackTestRunStarted(owner, init.world, init.capabilities);
+				// Not `entry.marked`: another main can have started the chat after this session opened.
+				if (saved.started) entry.trackStart(source);
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
-		const entry: CachedSession = { session, key, ...state };
+		const entry: CachedSession = {
+			session,
+			key,
+			trackStart: (source) =>
+				this.trackTestRunStarted(owner, source, init.world, init.capabilities),
+			...state,
+		};
 		this.sessions.set(key, entry);
 		return session;
 	}
@@ -871,6 +956,7 @@ export class SimulationSessionService {
 					worldId,
 					choice: entry.choice,
 					heldActions,
+					simulatedReviews: session.listSimulatedReviews(),
 					marked: entry.marked,
 					createdAt: entry.createdAt,
 					firstMessage: entry.firstMessage,
@@ -1041,7 +1127,12 @@ export class SimulationSessionService {
 					if ((await store.revision(key)) === revision) {
 						const session = this.cacheSession(
 							owner,
-							{ world, capabilities, heldActions: saved.heldActions },
+							{
+								world,
+								capabilities,
+								heldActions: saved.heldActions,
+								simulatedReviews: saved.simulatedReviews,
+							},
 							{
 								marked: saved.marked,
 								choice: saved.choice,
@@ -1120,6 +1211,7 @@ export class SimulationSessionService {
 
 	private trackTestRunStarted(
 		input: SessionOwner,
+		source: string | undefined,
 		world: SimulationWorld | undefined,
 		capabilities: ToolTestCapability[],
 	): void {
@@ -1130,6 +1222,8 @@ export class SimulationSessionService {
 			agent_id: input.agentId,
 			project_id: input.projectId,
 			user_id: input.user.id,
+			thread_id: input.testChatId,
+			source: telemetrySource(source),
 			backend: telemetryBackend(world?.backend),
 			world_opened: world !== undefined,
 			simulated_tool_count: capabilities.length - blockedReasons.length,
@@ -1267,7 +1361,12 @@ export class SimulationSessionService {
 		const gaps = new Map<string, string>();
 		const refs = (config.tools ?? []).flatMap((ref) => (ref.type === 'workflow' ? [ref] : []));
 		if (refs.length === 0) return gaps;
-		const workflows = await findWorkflowToolWorkflows(this.workflowRepository, refs, projectId);
+		const workflows = await findWorkflowToolWorkflows(
+			this.workflowRepository,
+			refs,
+			projectId,
+			true,
+		);
 		for (const ref of refs) {
 			const workflow = workflows.get(ref.workflowId ?? ref.workflow);
 			const gap = workflow ? instrumentedRunGap(workflow) : undefined;
@@ -1346,6 +1445,9 @@ export class SimulationSessionService {
 	}
 }
 
+/** The turn stopped while its world opened. */
+class OpenStoppedError extends OperationalError {}
+
 interface ConnectionBinding {
 	digest: string;
 	/** MCP servers whose credential the owner can no longer use. They stay out of the world. */
@@ -1398,6 +1500,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** Tracks the start of the test chat. Call it once, with the first marker. */
+	trackStart: (source?: string) => void;
 	/** True after this session stored on its thread that the chat had a world. */
 	worldMarked?: boolean;
 	/** The simulator of the chat. It does not change for the life of the chat. */
@@ -1442,6 +1546,11 @@ interface SavedTestChatMeta {
 	choice: TestChatSimulatorChoice;
 	/** Held actions live in n8n, not in the world, so they travel with it. */
 	heldActions: HeldActionDescriptor[];
+	/**
+	 * The tool calls whose review was simulated and whose result did not come yet, for example
+	 * because the user must confirm the call. A main before this field saved none.
+	 */
+	simulatedReviews?: string[];
 	marked: boolean;
 	createdAt: number;
 	/** The message that opened the world. A main before this field saved no message. */
@@ -1475,6 +1584,9 @@ function isSavedTestChat(value: unknown): value is SavedTestChat {
 		Object.hasOwn(SIMULATOR_BACKENDS, value.choice.simulator) &&
 		Array.isArray(value.heldActions) &&
 		value.heldActions.every((action) => isRecord(action) && typeof action.actionId === 'string') &&
+		(value.simulatedReviews === undefined ||
+			(Array.isArray(value.simulatedReviews) &&
+				value.simulatedReviews.every((toolCallId) => typeof toolCallId === 'string'))) &&
 		typeof value.marked === 'boolean' &&
 		typeof value.createdAt === 'number' &&
 		(value.firstMessage === undefined || typeof value.firstMessage === 'string') &&

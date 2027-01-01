@@ -320,7 +320,7 @@ describe('EnterpriseWorkflowService', () => {
 			expect(credentialsPermissionChecker.findUnusableInWorkflow).toHaveBeenCalledWith(
 				'workflow-1',
 				['cred-1'],
-				user.id,
+				user,
 			);
 			expect(workflow.usedCredentials).toMatchObject([{ id: 'cred-1', currentUserCanUse: true }]);
 		});

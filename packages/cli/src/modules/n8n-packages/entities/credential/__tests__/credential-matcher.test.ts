@@ -33,7 +33,7 @@ const credentialsService = mock<CredentialsService>();
 const credentialTypes = mock<CredentialTypes>();
 const targetProject = mock<Project>({ id: 'project-target' });
 const targetProjectRef = mock<SlimProject>({ id: targetProject.id });
-const user = mock<User>({ id: 'user-1', role: GLOBAL_OWNER_ROLE });
+const user = Object.assign(mock<User>(), { id: 'user-1', role: GLOBAL_OWNER_ROLE });
 
 function createMatcherFactory(): CredentialMatcherFactory {
 	Container.set(
@@ -89,7 +89,7 @@ describe('IdBasedCredentialMatcher', () => {
 	});
 
 	it('gives no reason for a missing credential when the user cannot read all credentials', async () => {
-		const member = mock<User>({ id: 'member-1', role: GLOBAL_MEMBER_ROLE });
+		const member = Object.assign(mock<User>(), { id: 'member-1', role: GLOBAL_MEMBER_ROLE });
 		const requirement: PackageCredentialRequirement = {
 			id: 'cred-other',
 			name: 'Other',

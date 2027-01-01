@@ -12,5 +12,5 @@ export class CreateApiKeyRequestDto extends UpdateApiKeyRequestDto.extend({
 		.number()
 		.int()
 		.nullable()
-		.refine(isTimeNullOrInFuture, { message: 'Expiration date must be in the future or null' }),
+		.refine(isTimeNullOrInFuture, { error: 'Expiration date must be in the future or null' }),
 }) {}

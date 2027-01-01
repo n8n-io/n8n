@@ -7,9 +7,8 @@ export interface AgentActiveExecutionCount extends AgentMetricsScope {
 }
 
 /**
- * Lightweight bridge so the Prometheus collector can read the executions that
- * run in this process without depending on the agents module. Keyed by
- * execution id, so a repeated stop cannot drive the count below the real value.
+ * Track executions in this process by execution ID. A repeated stop cannot
+ * decrease the count below the actual number of running executions.
  */
 @Service()
 export class AgentExecutionProbe {

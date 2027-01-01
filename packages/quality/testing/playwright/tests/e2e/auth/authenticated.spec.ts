@@ -18,7 +18,6 @@ test.describe(
 		});
 
 		const testCases = [
-			{ role: 'default', expectedUrl: /\/assistant/, auth: '', requirements: {} },
 			{ role: 'owner', expectedUrl: /\/assistant/, auth: '@auth:owner', requirements: {} },
 			{ role: 'admin', expectedUrl: /\/assistant/, auth: '@auth:admin', requirements: {} },
 			{

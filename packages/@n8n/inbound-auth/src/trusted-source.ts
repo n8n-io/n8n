@@ -65,7 +65,7 @@ export const TrustedSourceMetadataSchema = z.object({
 		.array(DiscoveryDocumentSchema)
 		.refine(
 			(documents) => new Set(documents.map((document) => document.kind)).size === documents.length,
-			{ message: 'one document per kind' },
+			{ error: 'one document per kind' },
 		),
 });
 export type TrustedSourceMetadata = z.infer<typeof TrustedSourceMetadataSchema>;

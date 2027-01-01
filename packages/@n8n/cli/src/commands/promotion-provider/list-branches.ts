@@ -3,8 +3,7 @@ import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionProviderListBranches extends BaseCommand {
-	static override description =
-		'List the branches of a repository on a GitLab provider, with the default branch marked.';
+	static override description = 'List GitLab branches and identify the default branch';
 
 	static override examples = [
 		'<%= config.bin %> promotion-provider list-branches prov-1 acme/flows',
@@ -15,14 +14,14 @@ export default class PromotionProviderListBranches extends BaseCommand {
 		id: Args.string({ description: 'Provider ID', required: true }),
 		repository: Args.string({
 			description:
-				'Repository fullPath or id, as list-repositories prints it, or the remote.repositoryPath of an environment. Do not URL-encode it.',
+				"Repository path or ID from list-repositories, or remote.repositoryPath from an environment. Don't URL-encode it.",
 			required: true,
 		}),
 	};
 
 	static override flags = {
 		...BaseCommand.baseFlags,
-		search: Flags.string({ description: 'Only branches whose name matches' }),
+		search: Flags.string({ description: 'Filter by branch name' }),
 		limit: Flags.integer({ description: 'Maximum number of results' }),
 	};
 

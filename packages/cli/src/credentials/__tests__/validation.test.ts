@@ -11,8 +11,8 @@ import {
 	validateAccessToReferencedSecretProviders,
 } from '../validation';
 
-const ownerUser = mock<User>({ id: 'owner-id', role: GLOBAL_OWNER_ROLE });
-const memberUser = mock<User>({ id: 'member-id', role: GLOBAL_MEMBER_ROLE });
+const ownerUser = Object.assign(mock<User>(), { id: 'owner-id', role: GLOBAL_OWNER_ROLE });
+const memberUser = Object.assign(mock<User>(), { id: 'member-id', role: GLOBAL_MEMBER_ROLE });
 
 describe('Credentials Validation', () => {
 	const projectId = 'project-id';

@@ -28,6 +28,7 @@ import {
 } from '@n8n/db';
 import { AgentsConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	combineScopes,
 	getAuthPrincipalScopes,
@@ -172,6 +173,12 @@ export class ProjectService {
 		);
 	}
 
+	private get knowledgeCollectionCatalogService() {
+		return import('@/modules/knowledge/collections/knowledge-collection-catalog.service.js').then(
+			({ KnowledgeCollectionCatalogService }) => Container.get(KnowledgeCollectionCatalogService),
+		);
+	}
+
 	private get connectionStatusProxy() {
 		return import('@/credentials/credential-connection-status-proxy.js').then(
 			({ CredentialConnectionStatusProxy }) => Container.get(CredentialConnectionStatusProxy),
@@ -222,6 +229,13 @@ export class ProjectService {
 			);
 		}
 
+		const isKnowledgeActive = this.moduleRegistry.isActive('knowledge');
+		const knowledgeProjectDeletionService = isKnowledgeActive
+			? await this.knowledgeProjectDeletionService
+			: undefined;
+		const knowledgeCollectionCatalogService =
+			targetProject && isKnowledgeActive ? await this.knowledgeCollectionCatalogService : undefined;
+
 		const ownedCredentials = await this.sharedCredentialsRepository.find({
 			where: { projectId: project.id, role: 'credential:owner' },
 			relations: { credentials: true },
@@ -261,71 +275,95 @@ export class ProjectService {
 			);
 		}
 
-		// 1. delete or migrate workflows owned by this project
-		if (targetProject) {
-			await this.sharedWorkflowRepository.makeOwner(workflowIds, targetProject.id);
-		} else {
-			for (const sharedWorkflow of ownedSharedWorkflows) {
-				await workflowService.delete(user, sharedWorkflow.workflowId, true, { publicApi }, ctx);
+		const shouldPrepareCollectionTransfer =
+			!!targetProject && !!knowledgeCollectionCatalogService && !!knowledgeProjectDeletionService;
+
+		if (shouldPrepareCollectionTransfer) {
+			// Refuse new collections before the check. Then a collection that someone creates
+			// during the delete cannot move without the check.
+			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
+		}
+
+		try {
+			if (shouldPrepareCollectionTransfer && targetProject) {
+				await this.assertCanMoveCollections(
+					user,
+					project.id,
+					targetProject.id,
+					knowledgeCollectionCatalogService,
+				);
 			}
-		}
 
-		// 2. delete credentials owned by this project
-		if (targetProject) {
-			await this.sharedCredentialsRepository.makeOwner(
-				ownedCredentials.map((sc) => sc.credentialsId),
-				targetProject.id,
-			);
-		} else {
-			for (const sharedCredential of ownedCredentials) {
-				await credentialsService.delete(user, sharedCredential.credentials.id, {}, ctx);
-			}
-		}
-
-		// 3. Move folders over to the target project, before deleting the project else cascading will delete workflows
-		if (targetProject) {
-			await this.folderRepository.transferAllFoldersToProject(project.id, targetProject.id);
-		}
-
-		// 4. delete shared credentials into this project
-		// Cascading deletes take care of this.
-
-		// 5. delete shared workflows into this project
-		// Cascading deletes take care of this.
-
-		// 6. delete or migrate associated data tables
-		if (this.moduleRegistry.isActive('data-table')) {
-			const dataTableService = await this.dataTableService;
-
+			// 1. delete or migrate workflows owned by this project
 			if (targetProject) {
-				await dataTableService.transferDataTablesByProjectId(project.id, targetProject.id);
+				await this.sharedWorkflowRepository.makeOwner(workflowIds, targetProject.id);
 			} else {
-				await dataTableService.deleteDataTableByProjectId(project.id);
+				for (const sharedWorkflow of ownedSharedWorkflows) {
+					await workflowService.delete(user, sharedWorkflow.workflowId, true, { publicApi }, ctx);
+				}
 			}
-		}
 
-		// 7. delete secrets providers connections that are owned by this project
-		if (this.moduleRegistry.isActive('external-secrets')) {
-			const secretsProvidersConnectionsService = await this.secretsProvidersConnectionsService;
-			await secretsProvidersConnectionsService.cleanupConnectionsForProjectDeletion(project.id);
-		}
+			// 2. delete credentials owned by this project
+			if (targetProject) {
+				await this.sharedCredentialsRepository.makeOwner(
+					ownedCredentials.map((sc) => sc.credentialsId),
+					targetProject.id,
+				);
+			} else {
+				for (const sharedCredential of ownedCredentials) {
+					await credentialsService.delete(user, sharedCredential.credentials.id, {}, ctx);
+				}
+			}
 
-		// 8. Remove agent data before project removal cascades delete its records.
-		if (this.moduleRegistry.isActive('agents')) {
-			await (await this.agentProjectCleanupService).cleanupProject(project.id, {
-				actor: user,
-				transferId: targetProject?.id,
-				ctx,
-			});
+			// 3. Move folders over to the target project, before deleting the project else cascading will delete workflows
+			if (targetProject) {
+				await this.folderRepository.transferAllFoldersToProject(project.id, targetProject.id);
+			}
+
+			// 4. delete shared credentials into this project
+			// Cascading deletes take care of this.
+
+			// 5. delete shared workflows into this project
+			// Cascading deletes take care of this.
+
+			// 6. delete or migrate associated data tables
+			if (this.moduleRegistry.isActive('data-table')) {
+				const dataTableService = await this.dataTableService;
+
+				if (targetProject) {
+					await dataTableService.transferDataTablesByProjectId(project.id, targetProject.id);
+				} else {
+					await dataTableService.deleteDataTableByProjectId(project.id);
+				}
+			}
+
+			// 7. delete secrets providers connections that are owned by this project
+			if (this.moduleRegistry.isActive('external-secrets')) {
+				const secretsProvidersConnectionsService = await this.secretsProvidersConnectionsService;
+				await secretsProvidersConnectionsService.cleanupConnectionsForProjectDeletion(project.id);
+			}
+
+			// 8. Remove agent data before project removal cascades delete its records.
+			if (this.moduleRegistry.isActive('agents')) {
+				await (await this.agentProjectCleanupService).cleanupProject(project.id, {
+					actor: user,
+					transferId: targetProject?.id,
+					ctx,
+				});
+			}
+		} catch (error) {
+			// The project stays when a step before step 9 fails, so accept new collections
+			// and uploads again.
+			if (shouldPrepareCollectionTransfer) {
+				await knowledgeProjectDeletionService.cancelProjectDeletion(project.id);
+			}
+
+			throw error;
 		}
 
 		// 8b. From now on, refuse uploads to the knowledge collections of the project. After the
 		// agents step, so that a failed agents cleanup does not leave uploads refused.
-		const isKnowledgeActive = this.moduleRegistry.isActive('knowledge');
-		const knowledgeProjectDeletionService = isKnowledgeActive
-			? await this.knowledgeProjectDeletionService
-			: undefined;
-
+		// A delete that moves the collections started this before step 1.
 		if (knowledgeProjectDeletionService) {
 			await knowledgeProjectDeletionService.beginProjectDeletion(project.id);
 		}
@@ -337,14 +375,25 @@ export class ProjectService {
 
 		// 9. Delete the project and its deletion markers in one transaction.
 		const deletion = { projectId: project.id, userId: user.id, loginId: loginOf(ctx).loginId };
-		const { afterProjectDeleted, knowledgeFilesStoredOutsideDatabase } = await this.txRunner.run(
-			{},
-			async (ctx) => {
+		const { afterProjectDeleted, afterCollectionsMoved, knowledgeFilesStoredOutsideDatabase } =
+			await this.txRunner.run({}, async (ctx) => {
 				// Let the modules act in this transaction. Their callback runs after the commit.
 				const afterProjectDeletedCallback = await this.projectMutationHooks.beforeProjectDeleted(
 					deletion,
 					ctx,
 				);
+
+				// Move the knowledge collections in this transaction. Then the delete below
+				// deletes none of them, also a collection that someone created after the checks above.
+				const afterCollectionsMovedCallback =
+					targetProject && knowledgeCollectionCatalogService
+						? await knowledgeCollectionCatalogService.transferAllInProject(
+								project.id,
+								targetProject.id,
+								ctx,
+								{ sourceIsBeingDeleted: true },
+							)
+						: async () => {};
 
 				// Delete the knowledge content in the database and the upload marker.
 				const knowledgeFilesStoredOutsideDatabase = knowledgeProjectDeletionService
@@ -363,12 +412,22 @@ export class ProjectService {
 				// Give the work that must wait for the commit to the code below.
 				return {
 					afterProjectDeleted: afterProjectDeletedCallback,
+					afterCollectionsMoved: afterCollectionsMovedCallback,
 					knowledgeFilesStoredOutsideDatabase,
 				};
-			},
-		);
+			});
 
-		await afterProjectDeleted();
+		// The delete is already saved. If this work fails, we only log the error.
+		for (const afterCommit of [afterCollectionsMoved, afterProjectDeleted]) {
+			try {
+				await afterCommit();
+			} catch (error) {
+				this.logger.error('Module work after a project delete failed', {
+					projectId,
+					error: ensureError(error),
+				});
+			}
+		}
 
 		// Delete the content on disk, in S3 or in Azure only now, after the commit.
 		// Must be outside the transaction because a failed transaction keeps the file
@@ -418,6 +477,45 @@ export class ProjectService {
 			removalType: migrateToProject !== undefined ? 'transfer' : 'delete',
 			targetProjectId: migrateToProject,
 		});
+	}
+
+	/**
+	 * To move knowledge collections, the user needs permission to edit agents in the
+	 * target project. We check this only when the project has collections to move.
+	 */
+	private async assertCanMoveCollections(
+		user: User,
+		projectId: string,
+		targetProjectId: string,
+		catalogService: Awaited<ProjectService['knowledgeCollectionCatalogService']>,
+	) {
+		const hasCollectionsToMove = await catalogService.hasSharedCollections(projectId);
+
+		if (!hasCollectionsToMove) {
+			return;
+		}
+
+		// A single collection move needs this permission in both projects, so the delete does too.
+		const canEditAgentsInSource = await this.getProjectWithScope(user, projectId, ['agent:update']);
+
+		if (!canEditAgentsInSource) {
+			throw new ForbiddenError(
+				"Can't move the knowledge collections of this project. You need permission to edit agents in this project.",
+			);
+		}
+
+		const canEditAgentsInTarget = await this.getProjectWithScope(user, targetProjectId, [
+			'agent:update',
+		]);
+
+		if (!canEditAgentsInTarget) {
+			throw new ForbiddenError(
+				"Can't move the knowledge collections of this project. You need permission to edit agents in the target project.",
+			);
+		}
+
+		// Check this before anything moves. Then step 9 cannot fail after steps 1 to 8 are done.
+		await catalogService.assertCanReceiveCollections(targetProjectId);
 	}
 
 	/** A transfer moves every owned workflow and credential, so the user needs the move scope on each. */

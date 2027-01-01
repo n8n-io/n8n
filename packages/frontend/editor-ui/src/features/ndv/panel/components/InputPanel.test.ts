@@ -3,6 +3,7 @@ import {
 	createTestTaskData,
 	createTestWorkflow,
 	createTestWorkflowExecutionResponse,
+	defaultNodeDescriptions,
 } from '@/__tests__/mocks';
 import { createComponentRenderer } from '@/__tests__/render';
 import InputPanel, { type Props } from './InputPanel.vue';
@@ -16,6 +17,7 @@ import {
 	type RedactionInfo,
 } from 'n8n-workflow';
 import { useI18n } from '@n8n/i18n';
+import userEvent from '@testing-library/user-event';
 import { setActivePinia } from 'pinia';
 import { computed, shallowRef } from 'vue';
 import { WorkflowDocumentStoreKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
@@ -25,6 +27,7 @@ import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
+import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 
 vi.mock('@/app/stores/workflowDocument.store', async () => {
@@ -45,6 +48,8 @@ const nodes = [
 	createTestNode({ id: 'node2', name: 'Node 2' }),
 	createTestNode({ name: 'Agent' }),
 	createTestNode({ name: 'Tool' }),
+	createTestNode({ name: 'Nested tool' }),
+	createTestNode({ name: 'After agent' }),
 ];
 
 const render = (
@@ -67,6 +72,16 @@ const render = (
 		[nodes[3].name]: {
 			[NodeConnectionTypes.AiMemory]: [
 				[{ node: nodes[2].name, type: NodeConnectionTypes.AiMemory, index: 0 }],
+			],
+		},
+		[nodes[4].name]: {
+			[NodeConnectionTypes.AiTool]: [
+				[{ node: nodes[3].name, type: NodeConnectionTypes.AiTool, index: 0 }],
+			],
+		},
+		[nodes[2].name]: {
+			[NodeConnectionTypes.Main]: [
+				[{ node: nodes[5].name, type: NodeConnectionTypes.Main, index: 0 }],
 			],
 		},
 	};
@@ -197,4 +212,34 @@ describe('InputPanel', () => {
 		expect(await findByTestId('radio-button-mapping')).not.toBeChecked();
 		expect(await findByTestId('radio-button-debugging')).toBeChecked();
 	});
+
+	it('says that the node has no input when no node is connected to it', async () => {
+		const { findByText } = render({
+			activeNodeName: nodes[0].name,
+			currentNodeName: undefined,
+			displayMode: 'table',
+		});
+		useNodeTypesStore().setNodeTypes(defaultNodeDescriptions);
+
+		expect(await findByText('No input connected')).toBeInTheDocument();
+	});
+
+	it.each(['Tool', 'Nested tool'])(
+		'offers only the nodes before the root node as the input of %s',
+		async (activeNodeName) => {
+			const { findByTestId, findAllByTestId } = render({
+				activeNodeName,
+				currentNodeName: undefined,
+				displayMode: 'json',
+			});
+
+			await userEvent.click((await findByTestId('ndv-input-select')).querySelector('input')!);
+
+			const options = await findAllByTestId('ndv-input-option');
+			expect(options.map((option) => option.querySelector('span')?.textContent?.trim())).toEqual([
+				'Node 2',
+				'Node 1',
+			]);
+		},
+	);
 });

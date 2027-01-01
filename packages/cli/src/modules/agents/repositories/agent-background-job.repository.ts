@@ -69,6 +69,7 @@ export type BackgroundJobGroupItem = Pick<
 	| 'title'
 	| 'status'
 	| 'createdAt'
+	| 'updatedAt'
 	| 'settledAt'
 	| 'notifiedAt'
 	| 'pauseRequestId'
@@ -205,6 +206,7 @@ export class AgentBackgroundJobRepository {
 				'title',
 				'status',
 				'createdAt',
+				'updatedAt',
 				'settledAt',
 				'notifiedAt',
 				'pauseRequestId',

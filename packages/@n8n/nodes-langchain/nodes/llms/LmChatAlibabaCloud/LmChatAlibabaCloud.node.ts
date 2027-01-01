@@ -327,7 +327,10 @@ export class LmChatAlibabaCloud implements INodeType {
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
 			baseURL,
-			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			fetch: withoutHostEnvHeaders(
+				this.helpers.withGatewayCreditsBackup('alibabaCloudApi', aiClientFetch),
+				bearerAuthHeaders(credentials.apiKey),
+			),
 			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(

@@ -56,27 +56,6 @@ it.each(['missing', 'another Skill', 'another project', 'unreadable'] as const)(
 	},
 );
 
-it('explains how to fix a Skill name with outer spaces before export', async () => {
-	const skills = mock<SkillService>();
-	const access = mock<SkillAccessService>();
-	access.accessCheck.mockResolvedValue(() => true);
-	const invalid = { ...saved, skill: { ...saved.skill, name: ' Guide ' } };
-	skills.findForExport.mockResolvedValue({
-		latest: new Map([['guide', invalid]]),
-		pinned: new Map(),
-	});
-	const writer = new CapturingWriter();
-	await expect(
-		new SkillExporter(skills, access).export({
-			user: mock<User>(),
-			writer,
-			agents: [],
-			skillIds: ['guide'],
-		}),
-	).rejects.toThrow('Skill "guide" has a name with leading or trailing whitespace.');
-	expect(writer.files).toEqual([]);
-});
-
 it('keeps the pinned snapshot when the current Skill is also selected', async () => {
 	const skills = mock<SkillService>();
 	const access = mock<SkillAccessService>();
@@ -98,6 +77,7 @@ it('keeps the pinned snapshot when the current Skill is also selected', async ()
 		agents: [{ projectId: 'project', skills: [{ id: 'guide', versionId }] }],
 		skillIds: ['guide'],
 	});
+	expect(writer.files[0].path).toBe('skills/guide-guide/skill.json');
 	expect(JSON.parse(writer.files[1].content)).toMatchObject({ currentVersionId });
 	expect(JSON.parse(writer.files[0].content)).toMatchObject({
 		snapshots: expect.arrayContaining([
@@ -105,6 +85,70 @@ it('keeps the pinned snapshot when the current Skill is also selected', async ()
 			{ versionId: currentVersionId, skill: current.skill, frontmatter: null },
 		]),
 	});
+});
+
+async function exportPinnedDependency(
+	writer: CapturingWriter,
+	pinNames: string[],
+	projectTargetsById?: Map<string, string>,
+) {
+	const skills = mock<SkillService>();
+	const access = mock<SkillAccessService>();
+	access.accessCheck.mockResolvedValue(() => true);
+	const pins = pinNames.map((name, index) => {
+		const id = `01900000-0000-4000-8000-00000000001${index}`;
+		return {
+			...saved,
+			id: 'global',
+			versionId: id,
+			snapshotId: id,
+			target: { projectId: null },
+			skill: { ...saved.skill, name },
+		};
+	});
+	skills.findForExport.mockResolvedValue({
+		latest: new Map([['guide', saved]]),
+		pinned: new Map(pins.map((pin) => [pin.versionId, pin])),
+	});
+	return await new SkillExporter(skills, access).export({
+		user: mock<User>(),
+		writer,
+		skillIds: ['guide'],
+		agents: pins.map(({ id, versionId }) => ({
+			projectId: 'project',
+			skills: [{ id, versionId }],
+		})),
+		projectTargetsById,
+	});
+}
+
+it('rejects a loose export when the last pinned name conflicts with another Skill', async () => {
+	const writer = new CapturingWriter();
+	await expect(exportPinnedDependency(writer, ['Other', 'Guide'])).rejects.toThrow('same name');
+	expect(writer.files).toEqual([]);
+});
+
+it('allows a loose export when only the first pinned name conflicts with another Skill', async () => {
+	const { entries } = await exportPinnedDependency(new CapturingWriter(), ['Guide', 'Other']);
+	expect(entries.map(({ name }) => name)).toEqual(['Guide', 'Other']);
+});
+
+it('rejects a loose Skill with the same name as a pinned Agent dependency before writing', async () => {
+	const writer = new CapturingWriter();
+	await expect(exportPinnedDependency(writer, ['GUIDE'])).rejects.toThrow('same name');
+	expect(writer.files).toEqual([]);
+});
+
+it('keeps same-name project and Global Skills in separate directories in a project package', async () => {
+	const { entries } = await exportPinnedDependency(
+		new CapturingWriter(),
+		['GUIDE'],
+		new Map([['project', 'projects/ops']]),
+	);
+	expect(entries.map(({ target }) => target)).toEqual([
+		'projects/ops/skills/guide-guide',
+		'skills/guide-global',
+	]);
 });
 
 it('refuses an explicitly selected Skill outside the exported projects', async () => {
