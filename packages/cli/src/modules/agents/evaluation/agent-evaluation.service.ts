@@ -1,9 +1,11 @@
 import { raceWithAbort, throwIfAborted, type JSONObject } from '@n8n/agents';
 import {
+	AGENTS_APPROVALS_FLAG,
 	applyAgentConfigOverrides,
 	type InstanceAiEvalAgentPinnedClock,
 	type InstanceAiEvalAgentRunOptions,
 } from '@n8n/api-types';
+import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 import { TransactionRunner, type User } from '@n8n/db';
 import { UserError } from '@n8n/errors';
@@ -64,6 +66,7 @@ function evalRunOptions(runtime: ReconstructedAgentRuntime): AgentEvaluationRunt
 		};
 		return withToolGuardrails(withBudgetGuardrail(options, budgetInput), {
 			toolGuardrails: runtime.toolGuardrails,
+			modelGuardrails: runtime.modelGuardrails,
 			toolRegistry: runtime.toolRegistry,
 			guardrailModel: runtime.guardrailModel,
 			guardrailModelId: runtime.guardrailModelId,
@@ -315,6 +318,17 @@ export class AgentEvaluationService {
 			: undefined;
 		if (knowledgeOffReason) {
 			skippedFeatures.push({ feature: 'knowledge', reason: knowledgeOffReason });
+		}
+		// Without approvals the runtime drops the guardrails, so a check of them would fail with no cause.
+		const { tools, main } = config.config?.guardrails ?? {};
+		if (
+			(tools?.length || main?.length) &&
+			!(await isHumanReviewEnabled(Container.get(AgentsConfig)))
+		) {
+			skippedFeatures.push({
+				feature: 'guardrails',
+				reason: `Guardrails do not run on this instance. Set N8N_AGENTS_MODULES=approval or the feature flag ${AGENTS_APPROVALS_FLAG}.`,
+			});
 		}
 		const detached = Object.assign(new Agent(), saved, { schema: pruned.config, integrations: [] });
 		const evalWakeupTimers = createEvalWakeupTimerStore();
