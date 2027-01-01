@@ -69,7 +69,11 @@ export class InstanceAiModule implements ModuleInterface {
 		Container.get(AssistantCloudBrowserTelemetryService);
 		await import('./instance-ai.controller.js');
 		await import('./assistant.controller.js');
-		await import('./assistant-usage/assistant-usage.controller.js');
+		const { InsightsSourceRegistry } = await import('@n8n/backend-services');
+		const { AssistantInsightsSource } = await import(
+			'./assistant-usage/assistant-insights.source.js'
+		);
+		Container.get(InsightsSourceRegistry).register(Container.get(AssistantInsightsSource));
 		await import('./mcp/instance-ai-mcp-connection.controller.js');
 		// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		await import('./unpublished-workflows-reminder/unpublished-workflows-reminder.controller.js');

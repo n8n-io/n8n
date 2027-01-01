@@ -1,5 +1,30 @@
 import { z } from 'zod';
 
+export const ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS = [
+	'conversations:asc',
+	'conversations:desc',
+	'messages:asc',
+	'messages:desc',
+	'workflowsCreated:asc',
+	'workflowsCreated:desc',
+	'agentsCreated:asc',
+	'agentsCreated:desc',
+	'dataTablesCreated:asc',
+	'dataTablesCreated:desc',
+	'tokens:asc',
+	'tokens:desc',
+] as const;
+
+export type AssistantUsageProjectsSortBy = (typeof ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS)[number];
+
+export const ASSISTANT_USAGE_USERS_SORT_OPTIONS = [
+	...ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS,
+	'lastUsedAt:asc',
+	'lastUsedAt:desc',
+] as const;
+
+export type AssistantUsageUsersSortBy = (typeof ASSISTANT_USAGE_USERS_SORT_OPTIONS)[number];
+
 /** Resources that the Assistant created. A resource counts once, however often it was built. */
 const createdCountsShape = {
 	workflowsCreated: z.number(),
