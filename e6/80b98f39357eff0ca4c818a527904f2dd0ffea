@@ -1,0 +1,21 @@
+packages/workflow/src/node-helpers.ts
+  s_a8d07754121b47::t_77af5a8a9d8d36 815-817,836,842,858,902-907,909-912,914-937,944-945,963,992
+packages/workflow/test/workflow-parameter-defaults.test.ts
+  s_a8d07754121b47::t_5431cc690e0ab3 1-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e680b98f39357eff0ca4c818a527904f2dd0ffea",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
