@@ -1,6 +1,6 @@
 {
   "name": "n8n-monorepo",
-  "version": "3.8.5",
+  "version": "3.8.6",
   "private": true,
   "engines": {
     "node": ">=26.0.0",

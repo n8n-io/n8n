@@ -1,3 +1,11 @@
+## [3.8.6](https://github.com/n8n-io/n8n/compare/n8n@3.8.5...n8n@3.8.6) (2027-01-01)
+
+
+### Bug Fixes
+
+* **ai-builder:** Keep Assistant browser task reports complete when they are slightly too long ([#49068](https://github.com/n8n-io/n8n/issues/49068)) ([fa9da36](https://github.com/n8n-io/n8n/commit/fa9da362e1bb4d4a8500174db5ede1d0ee74904e))
+
+
 ## [3.8.5](https://github.com/n8n-io/n8n/compare/n8n@3.8.4...n8n@3.8.5) (2026-12-31)
 
 
