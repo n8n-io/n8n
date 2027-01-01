@@ -4,9 +4,9 @@ import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-/** Git reports a failed TLS verification differently per libcurl TLS backend. */
+/** libcurl words a failed certificate check differently per version and TLS library. */
 export const TLS_VERIFICATION_ERROR =
-	/SSL certificate problem|server certificate verification failed/;
+	/SSL certificate (?:problem|OpenSSL verify result|verification failed)|server (?:certificate )?verification failed/;
 
 /**
  * An HTTPS server with a self-signed certificate that answers every request

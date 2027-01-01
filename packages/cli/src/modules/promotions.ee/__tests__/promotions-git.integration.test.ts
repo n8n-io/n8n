@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { startSelfSignedGitServer } from '@test/self-signed-git-server';
+import { startSelfSignedGitServer, TLS_VERIFICATION_ERROR } from '@test/self-signed-git-server';
 
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
 import { PromotionLockLostError } from '../promotion-environment-lock.service';
@@ -79,10 +79,7 @@ describe('Promotion Git TLS trust', () => {
 	};
 
 	it('rejects a self-signed certificate without GIT_SSL_CAINFO', async () => {
-		// libcurl words a failed certificate check differently per version and TLS library.
-		await expect(listRemote()).rejects.toThrow(
-			/SSL certificate (?:problem|OpenSSL verify result)|server (?:certificate )?verification failed/,
-		);
+		await expect(listRemote()).rejects.toThrow(TLS_VERIFICATION_ERROR);
 	});
 
 	it('trusts the certificate when GIT_SSL_CAINFO names it', async () => {
@@ -131,9 +128,7 @@ describe('Promotion Git TLS trust', () => {
 	it('keeps the shared HTTPS config, which Source Control uses, away from SSL_CERT_DIR', async () => {
 		await useCertificatesDir();
 
-		await expect(listRemote()).rejects.toThrow(
-			/SSL certificate (?:problem|OpenSSL verify result)|server (?:certificate )?verification failed/,
-		);
+		await expect(listRemote()).rejects.toThrow(TLS_VERIFICATION_ERROR);
 	});
 
 	it('explains an untrusted certificate with a fixed message', async () => {
