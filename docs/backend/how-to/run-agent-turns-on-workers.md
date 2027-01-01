@@ -1,6 +1,6 @@
 ---
 title: Run agent turns on workers
-last_reviewed: 2026-12-17
+last_reviewed: 2026-12-30
 ---
 
 # Run agent turns on workers
@@ -25,7 +25,7 @@ An agent turn inside a workflow, such as a Message an Agent node, runs where the
 
 A worker with the setting advertises that it runs agent turns once it pulls jobs. When no worker advertises it, or a main does not have the setting, that main runs every turn itself. During a rollout, a main and its workers that differ in the setting never leave turns waiting: the turns run on mains.
 
-The limits, the busy rejections and the metrics below apply with or without the setting.
+The limits and busy rejections below apply with or without the setting.
 
 Discord and WhatsApp stay on mains because their connections live there. The Assistant and its cloud browser only exist on mains.
 
@@ -39,10 +39,11 @@ Discord and WhatsApp stay on mains because their connections live there. The Ass
 
 These limits are fixed:
 
-- At most 200 turns wait to start. Over that, n8n rejects new chats and channel calls as busy, with a `Retry-After` time.
-- A chat or a channel call waits at most 60 seconds for its turn to start. Scheduled tasks and workflow runs wait up to 5 minutes.
+- The limit is 200 waiting turns per main, or 200 waiting jobs in the shared queue for workers. At the limit, n8n rejects new chats and channel calls as busy, with a `Retry-After` time.
+- A main waits up to 10 seconds for room to accept a chat message. Once saved, the message can wait longer than 60 seconds.
+- An app chat or a webhook channel call waits up to 60 seconds for its turn to start. Scheduled tasks and workflow runs wait up to 5 minutes.
 - One main keeps at most 200 live chat streams. Over that, the chat loads the reply when it is ready.
-- Above `N8N_MEMORY_GUARD_HOLD_LEVEL` (default `0.8`), a main starts no new turns and opens no new live streams. This check runs even when the memory guard is off.
+- At or above `N8N_MEMORY_GUARD_HOLD_LEVEL` (default `0.8`), a main opens no new live streams. If it already runs a turn, it also holds new turns. This check runs even when the memory guard is off.
 
 `N8N_AGENTS_TURN_TIMEOUT` stops a turn that runs longer than the given number of seconds. The default of `0` means no limit.
 
@@ -52,7 +53,7 @@ Use database or S3 storage for binary data, so that workers can read agent files
 
 A turn spends most of its time waiting for the model. A worker with one CPU core and 1 GB of memory runs 30 turns with room left for tools. Give workers more CPU before you raise their concurrency.
 
-Add workers when turns wait. The `n8n_agent_turn_queue_jobs{state="waiting"}` metric stays above zero while all workers are full. Mains need little room for agent work once workers run the turns.
+Add workers when turns wait. Check `n8n_agent_turn_queue_jobs{state="waiting"}` for jobs that wait in the shared queue. Mains need little room for agent work once workers run the turns.
 
 ## Restarts
 
@@ -60,7 +61,7 @@ On shutdown, a worker stops pulling agent jobs and waits for its running turns. 
 
 ## Metrics
 
-With Prometheus metrics on, each process exports these metrics. Each name starts with `N8N_METRICS_PREFIX`.
+With Prometheus metrics on, each metric name starts with `N8N_METRICS_PREFIX`. A process reports job counts if it has the agent queue open.
 
 | Metric | Meaning |
 |---|---|

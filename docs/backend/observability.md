@@ -1,6 +1,6 @@
 ---
 title: Observability
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: ivov
 ---
 
@@ -41,7 +41,7 @@ To see the events of a local instance, run `pnpm telemetry:sink`, and start the 
 
 ## Metrics, logs, traces
 
-- **Metrics:** With `N8N_METRICS=true`, each process serves Prometheus metrics at `/metrics`. To add a metric, add a [collector](../../packages/cli/src/metrics/prometheus). Do not label a metric with workflow or instance IDs, because each new label value creates a new time series.
+- **Metrics:** With `N8N_METRICS=true`, each process serves Prometheus metrics at `/metrics`. For a module metric, add the collector class to the list that `prometheusMetrics()` returns in the module. For a built-in metric, register the class in the [list of collectors](../../packages/cli/src/metrics/prometheus/built-in-collectors.ts). Do not label a metric with workflow or instance IDs, because each new label value creates a new time series.
 - **Logs:** Add a scope for your service to `LOG_SCOPES`, and give its logger that scope. At debug level, `N8N_LOG_SCOPES` then shows only the lines of the scopes that it names.
 - **Traces:** The `otel` module sends OpenTelemetry traces of workflow and node executions. Set `N8N_OTEL_ENABLED=true` to send them.
 

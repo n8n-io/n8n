@@ -1,6 +1,6 @@
 ---
 title: Write a database migration
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: ivov
 ---
 
@@ -18,7 +18,7 @@ After a release, you cannot edit a migration, i.e. only a new migration can fix 
 - **Every process migrates at startup.** Mains, workers, and webhook processes run pending migrations when they start. A process is not ready until its migrations finish.
 - **PostgreSQL migrates one instance at a time.** Each instance waits for a lock before it runs the migrations.
 - **On PostgreSQL, all pending migrations share one transaction.** If one migration fails, n8n undoes all of them, and the schema stays as it was before the upgrade.
-- **On SQLite, each migration has its own transaction.** If one migration fails, the migrations before it stay applied.
+- **On SQLite, each migration has its own transaction by default.** If one migration fails, the migrations before it stay applied.
 - **Old code ignores new migrations.** After a downgrade, n8n does not undo migrations that it does not know. To undo a migration, run `db:revert` before the downgrade.
 - **Engine v2 has its own migrations.** They live in `packages/@n8n/engine/src/database/migrations/` and target a separate database. This page does not cover them.
 
@@ -86,7 +86,7 @@ export class CreateAgentPublishHistory1793035273653 implements ReversibleMigrati
 
 Use `IrreversibleMigration` only when `up()` deletes the data that `down()` needs.
 
-Do not write transaction code in a migration. n8n already runs each migration in a transaction.
+Do not write transaction code in a migration. By default, n8n manages the transaction. On SQLite, a migration with `transaction = false` can commit batches separately. If it fails, the completed batches stay in the database.
 
 In a migration, import application code only as types, and copy any helper you need into the file. Imported code can change later, and the migration must keep working.
 

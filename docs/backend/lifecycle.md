@@ -1,6 +1,6 @@
 ---
 title: Lifecycle
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: ivov
 ---
 
@@ -57,9 +57,10 @@ A node type name starts with the package name, e.g. `n8n-nodes-base.webhook`. A 
 
 At startup, a process reads only the list of node types and credential types in each package. The process loads a class only when n8n first needs it.
 
-n8n has two ways to block a node type:
+n8n can block a node type in several ways:
 
 - With `NODES_EXCLUDE`, no process loads the node type, so a workflow that uses the node fails.
+- A hardening rule can exclude a node type or keep it loaded but prevent users from adding or changing the node.
 - With a [policy](authorization.md#policies), the node type stays loaded, and n8n refuses the action on the workflow. A policy can also block a credential type.
 
 ## Shutdown

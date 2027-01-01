@@ -1,6 +1,6 @@
 ---
 title: Persistence
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: ivov
 ---
 
@@ -37,7 +37,7 @@ Files in items (e.g. a PDF that a node downloads) are **binary data**. An item h
 
 <!-- contact: dariacodes -->
 
-Users can create small tables in a project, called **data tables**. n8n creates each data table at runtime as a real table in the n8n database, outside the migrations. Only data table nodes can reach these tables.
+Users can create small tables in a project, called **data tables**. n8n creates each data table at runtime as a real table in the n8n database, outside the migrations. Both the Data Table node and version 2 of the n8n node can read and write these tables.
 
 ## Quiz
 

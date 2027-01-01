@@ -1,6 +1,6 @@
 ---
 title: How n8n runs
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: ivov
 ---
 
@@ -46,21 +46,21 @@ Alongside the main, processes that run the CLI command `n8n worker` are called *
 
 Processes that run the CLI command `n8n webhook` are called **webhook processes**. A webhook process only receives production webhook calls and adds their jobs to the queue. Busy instances run several of them behind a load balancer. This setup takes in more webhook calls and keeps that load off the main that serves the editor.
 
-In queue mode, workers run workflow executions. With the temporary opt-in `N8N_AGENTS_RUN_ON_WORKERS=true` on mains and workers, workers also run agent turns. The main sends agent turns to the `agent-turns` queue whenever a worker can take them. When no worker can, the main runs them itself. In every mode, a main limits the agent turns that it accepts and rejects the others as busy. See [Run agent turns on workers](how-to/run-agent-turns-on-workers.md).
+In queue mode, workers run workflow executions. With the temporary opt-in `N8N_AGENTS_RUN_ON_WORKERS=true` on mains and workers, workers also run agent turns. While an agent worker is registered, the main sends eligible turns to the `agent-turns` queue. Otherwise, the main runs them itself. In every mode, a main limits the agent turns that it accepts and rejects the others as busy. See [Run agent turns on workers](how-to/run-agent-turns-on-workers.md).
 
 | Work with engine v1 | Regular mode:<br>main | Queue mode:<br>main | Queue mode:<br>worker | Queue mode:<br>webhook process |
 |---|---|---|---|---|
 | Serve the editor and the APIs | yes | yes | no | no |
 | Receive production webhooks | yes | yes | no | yes |
-| Run workflow executions | yes | no | yes | no |
+| Run workflow executions | yes | for [workflow tools with test or evaluation hooks](agent-turn.md#tools) | yes | no |
 | Fire schedules and poll other services | yes | yes | no | no |
-| Run agent turns | yes | yes, without workers that run them | only with `N8N_AGENTS_RUN_ON_WORKERS=true` | no |
+| Run agent turns | yes | yes, for turns that workers do not handle | only with `N8N_AGENTS_RUN_ON_WORKERS=true` | no |
 
 ## Multi-main
 
 With one main, a stopped main takes down the editor, the APIs, the schedules and polling triggers, and the agent turns. **Multi-main** runs several mains behind a load balancer for higher availability.
 
-Several mains cause a new problem: some work must happen exactly once. If two mains held the same trigger connection, e.g. to a mailbox, each new email would start two executions. Therefore one main is the **leader**, and only the leader keeps trigger connections open. Schedules and pollers need no leader, because any main starts each due run from a job in the database. A poll can run more than once, so pollers do not get the exactly-once guarantee. If you turn off durable polling with `N8N_SCHEDULER_POLL_TRIGGERS_ENABLED=false`, only the leader runs pollers. The leader holds a key in Redis that expires after a few seconds and renews it while it runs. If the leader dies, another main takes the key.
+Several mains cause a new problem: some work must happen exactly once. If two mains held the same trigger connection, e.g. to a mailbox, each new email would start two executions. One main is the **leader**. By default, only the leader keeps trigger connections open. With durable leases, any main can claim a **lease** for a configured trigger. The lease lets that main hold the connection even if it is not the leader. Schedules and pollers need no leader, because any main starts each due run from a job in the database. A poll can run more than once, so pollers do not get the exactly-once guarantee. If you turn off durable polling with `N8N_SCHEDULER_POLL_TRIGGERS_ENABLED=false`, only the leader runs pollers. The leader holds a key in Redis that expires after a few seconds and renews it while it runs. If the leader dies, another main takes the key.
 
 Mains and workers broadcast changes over [Redis pubsub](https://redis.io/docs/latest/develop/pubsub/). For example, you publish a workflow through a main that is not the leader. That main broadcasts a command, and the leader starts the triggers.
 
@@ -148,7 +148,7 @@ Upgrading an n8n instance must not change what a saved workflow does. Common way
    - B. It writes the result only into the job in Redis.
    - C. It sends the result to the editor over websocket.
    - D. It saves the result to the database and reports completion through the queue.
-3. In multi-main, the leader dies. What happens to the triggers that keep a connection open?
+3. In multi-main without trigger leases, the leader dies. What happens to the triggers that keep a connection open?
    - A. They stop until an admin picks a new leader.
    - B. Every main opens their connections.
    - C. Another main becomes the leader and opens their connections.

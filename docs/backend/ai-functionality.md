@@ -1,6 +1,6 @@
 ---
 title: AI functionality
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: Cadiac
 ---
 
@@ -28,7 +28,7 @@ An **AI agent** answers questions and takes actions in other services, e.g. Slac
 
 Like a workflow, an AI agent has a draft and a published version. Triggers start only the published version.
 
-An AI agent runs on the main process, outside the workflow engine. By contrast, the **AI Agent node** runs inside a workflow execution.
+An AI agent runs outside the workflow engine, on a main by default. In queue mode, [workers can run agent turns](how-to/run-agent-turns-on-workers.md). By contrast, the **AI Agent node** runs inside a workflow execution.
 
 ## n8n Assistant
 

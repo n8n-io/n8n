@@ -1,6 +1,6 @@
 ---
 title: Workflow publication
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: tomi
 ---
 
@@ -27,7 +27,7 @@ sequenceDiagram
 
 ## Versions
 
-A workflow has a **draft**, which is the last saved version, and a **published version**, which runs in production. Publishing makes the draft the published version. n8n keeps each saved version in the workflow history, so a user can publish an older version again.
+A workflow has a **draft**, which is the last saved version, and a **published version**, which runs in production. Publishing makes the draft the published version. A user can publish an older version from the workflow history. n8n can prune intermediate versions that an MCP client saved, even if the client named them.
 
 ## Checks
 
@@ -45,7 +45,7 @@ A 200 therefore means that the version is published, not that the triggers are l
 
 ## Trigger start
 
-The leader starts the triggers. In regular mode, the main is also the leader. If the leader stops before it finishes, another main picks up the task. When a main becomes the leader (e.g. at startup), it starts the triggers of every published workflow in the same way.
+By default, the leader starts the triggers. In regular mode, the main is also the leader. If the leader stops before it finishes, another main picks up the task. When a main becomes the leader (e.g. at startup), it starts the triggers of every published workflow in the same way.
 
 The leader compares the old and new versions: it stops removed triggers, starts new ones, and leaves the rest running. Each kind of trigger runs in its own way:
 
@@ -53,7 +53,7 @@ The leader compares the old and new versions: it stops removed triggers, starts 
 |---|---|
 | Webhook | Instance sends each call for its path and method to the workflow. No two workflows can share a path and method |
 | Poller | Any main polls the source at each due time, from a job in the database. A poll can run more than once. With `N8N_SCHEDULER_POLL_TRIGGERS_ENABLED=false`, the leader polls on in-memory timers |
-| Trigger that holds a connection (e.g. to a message queue) | Leader keeps the connection open |
+| Trigger that holds a connection (e.g. to a message queue) | The leader keeps the connection open by default. With a [lease](how-n8n-runs.md#multi-main), the main that holds the lease keeps it open |
 | Schedule | Any main starts each due run, from a job in the database |
 
 Your workflow has a webhook trigger, so after the publication, each call to its production URL starts an execution. [Workflow execution](workflow-execution.md) follows one of these calls.

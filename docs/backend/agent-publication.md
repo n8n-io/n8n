@@ -1,6 +1,6 @@
 ---
 title: Agent publication
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: bjorger
 ---
 
@@ -14,11 +14,9 @@ sequenceDiagram
     participant E as Editor<br/>(browser)
     participant M as Any main
     participant DB as Database
-    participant O as Other mains
     E->>M: POST<br/>.../agents/v2/:id/publish
     M->>M: check user, lock,<br/>agent version
     M->>DB: publish agent version
-    M-)O: ask to clear cached agent
     M->>M: start triggers
     M-->>E: 200
 ```
@@ -41,7 +39,7 @@ If any check fails, the previous version stays published.
 
 The main saves the agent version as the published version. If another user published the agent at the same moment, the main answers 409, and the user must try again.
 
-Each main keeps the agents that it ran recently in a cache, ready to answer. The main therefore asks the other mains over pubsub to clear the agent from their caches. The next message on any main then reaches the new version.
+For each run, n8n builds a fresh agent runtime from the database. The next production message therefore reaches the new version.
 
 ## Agent triggers
 
@@ -53,7 +51,9 @@ The main starts the triggers of the published version, and asks the other mains 
 |---|---|
 | Chat integration | On every main, or only on the leader if the integration polls or keeps a connection open |
 | API channel | On the main that receives the HTTP request |
-| Schedule | On the leader |
+| Schedule | By default, any main can claim the next run from the database |
+
+The trigger starts the turn. In queue mode, a [worker can run the turn](how-to/run-agent-turns-on-workers.md).
 
 In your session from [Start here](README.md), your agent had no triggers, so the main started nothing.
 

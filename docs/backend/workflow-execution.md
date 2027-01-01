@@ -1,6 +1,6 @@
 ---
 title: Workflow execution
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: ivov
 ---
 
@@ -28,13 +28,13 @@ When your call arrives, the main looks up which workflow has a webhook with the 
 
 ## Start
 
-Every execution starts the same way, whether a webhook call, a schedule, a manual execution, a retry, another workflow, or an agent started it. n8n creates the execution in the database, and then runs it in the main in regular mode, or on a worker in queue mode.
+Every execution starts the same way, whether a webhook call, a schedule, a manual execution, a retry, another workflow, or an agent started it. n8n creates the execution in the database. In regular mode, the main runs it. In queue mode, a worker runs it by default.
 
 ## Engine
 
 The engine keeps a stack of nodes that are ready to run. It takes a node, runs it with its input items, and adds the nodes that come next to the stack. It stops when the stack is empty. Therefore, the engine runs one branch to its end before it starts the next. Workflows from before n8n 1.0 keep the old breadth-first order, because the order is a setting of each workflow.
 
-In your execution, the Webhook node turned the request into one item, with the request body under `body`. The Edit Fields node then evaluated its expression `'Hello, ' + $json.body.name` for this item, in a sandbox, and output one item, `{"greeting":"Hello, Nathan"}`.
+In your execution, the Webhook node turned the request into one item, with the request body under `body`. The Edit Fields node then evaluated its expression `'Hello, ' + $json.body.name` directly in the n8n process. It returned one item, `{"greeting":"Hello, Nathan"}`.
 
 In other workflows, a node that calls a service gets its credential, decrypted only for this execution. A Code node sends its code to a **task runner**, a separate process for user code.
 
@@ -55,7 +55,7 @@ Your call took the simplest path. Other executions differ from it in these commo
 - **Manual execution:** When you clicked **Execute**, the main listened for a single call to the test URL. A manual execution can also use **pinned data**, i.e. fixed output saved on a node, to test the next nodes without the real call. Production executions ignore pinned data. When a user runs one node, the editor sends the run data that it already has. The engine then runs only the nodes on the path to that node whose input changed. In queue mode, a worker always runs the manual execution, and a main relays the progress.
 - **Queue mode:** The main or webhook process that takes the call keeps the HTTP request open. When the worker sends the result back through the queue, that process answers.
 - **Wait:** A Wait node pauses an execution. A short wait stays in memory, and a longer wait saves the execution to the database until the leader resumes it. A call to a resume URL can also end a wait, which is how forms and human-in-the-loop approvals work.
-- **Sub-workflow:** An Execute Workflow node starts a child execution in the same process as the parent. By default, the parent waits for its result. An agent can also call a workflow as a tool. This starts a separate execution, which runs on a worker in queue mode.
+- **Sub-workflow:** An Execute Workflow node starts a child execution in the same process as the parent. By default, the parent waits for its result. An agent can also call a workflow as a tool. This starts a separate execution. In queue mode, a worker runs it unless [test or evaluation hooks](agent-turn.md#tools) keep it on the main.
 
 A message to an agent starts an [agent turn](agent-turn.md) instead.
 

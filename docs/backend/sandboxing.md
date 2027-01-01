@@ -1,6 +1,6 @@
 ---
 title: Sandboxing
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-30
 contact: despairblue
 ---
 
@@ -15,7 +15,7 @@ Users can write code in n8n in three places:
 n8n runs arbitrary code in these sandboxes:
 
 - [V8 isolates](https://github.com/laverdet/isolated-vm) for expressions on the backend, and for custom tools of agents
-- [QuickJS](https://bellard.org/quickjs/), for expressions in the frontend (in rollout)
+- [QuickJS](https://bellard.org/quickjs/), for expressions in the frontend
 - Task runners for Code nodes
 - Remote sandboxes for code that the n8n Assistant writes
 
@@ -23,9 +23,9 @@ This page explains how each sandbox protects the n8n process from this code.
 
 ## Expressions
 
-By default, n8n runs each expression in a [V8 isolate](https://github.com/laverdet/isolated-vm), i.e. a separate JavaScript heap with its own memory limit. The legacy engine used to run expressions inside the n8n process.
+By default, the backend and the frontend evaluate simple expressions directly, without a sandbox. One example is the [greeting](workflow-execution.md#engine) that reads a name and adds it to a string.
 
-The frontend still evaluates expressions with the legacy engine, but is moving to [QuickJS](https://bellard.org/quickjs/). An expression can therefore give one result in the frontend and another on the backend.
+For other expressions, the backend defaults to a [V8 isolate](https://github.com/laverdet/isolated-vm), a separate JavaScript heap with its own memory limit. The frontend defaults to [QuickJS](https://bellard.org/quickjs/). An expression can therefore give one result in the frontend and another on the backend.
 
 ## Code node
 
@@ -39,7 +39,7 @@ By default (`N8N_RUNNERS_MODE=internal`), the runner is a child process of n8n i
 
 A **custom tool** is a function that a user writes for an agent to call. The `agents` module runs each custom tool in a pool of V8 isolates.
 
-Unlike a task runner, an isolate runs inside the n8n process. If a custom tool runs out of memory, n8n discards its isolate, and the main keeps running.
+Unlike a task runner, an isolate runs inside the n8n process. If a custom tool runs out of memory, n8n discards its isolate, and the process keeps running.
 
 ## n8n Assistant
 
@@ -50,11 +50,11 @@ The [n8n Assistant](ai-functionality.md#n8n-assistant) writes the source code of
 ## Quiz
 
 1. A user sees one value in the expression preview, and the backend gives another value. What is a likely cause?
-   - A. The frontend evaluates with the legacy engine, and the backend runs the expression in an isolate.
+   - A. The frontend uses QuickJS, and the backend uses a V8 isolate.
    - B. The frontend caches old run data.
    - C. The task runner changes the value.
    - D. The database rounds the value.
-2. In queue mode, where does a Code node run?
+2. In queue mode, where does a Code node run for a production webhook call?
    - A. In a task runner next to the main.
    - B. In the isolate pool of the main.
    - C. In a task runner next to the worker.
@@ -68,8 +68,8 @@ The [n8n Assistant](ai-functionality.md#n8n-assistant) writes the source code of
 <details>
 <summary>Answers</summary>
 
-1. A. The frontend still uses the legacy engine, and the two engines can give different results.
-2. C. A runner sits next to the process that runs the workflow. In queue mode, that process is a worker.
+1. A. QuickJS and V8 can give different results for the same expression.
+2. C. A runner sits next to the process that runs the workflow. For this webhook call, that process is a worker.
 3. B. The `agents` module runs custom tools in a pool of V8 isolates, not in task runners.
 
 </details>
