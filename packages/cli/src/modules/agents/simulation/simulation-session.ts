@@ -839,7 +839,7 @@ function isToolCallFallbackReason(value: unknown): value is ToolCallFallbackReas
 
 /** Shown on a call that the LLM mock answered in place of the AI Gym. */
 export const FALLBACK_DETAIL =
-	'The test world cannot answer this call, so an LLM made up the reply. A later read in this chat may not show what this call wrote.';
+	"The test world cannot answer this call, so the agent's model made up the reply. A later read in this chat may not show what this call wrote.";
 
 /** Shown on a call that a human review covers. The test chat never contacts the reviewer. */
 export const SIMULATED_REVIEW_DETAIL =

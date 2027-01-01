@@ -53,6 +53,8 @@ import type { SimulationSession } from '../simulation-session';
 import { SimulationSessionService } from '../simulation-session.service';
 import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 import type { SimulationBackend } from '../tool-simulation.contracts';
+import type { TestChatModelService } from '../test-chat-model.service';
+import { simulatorModel } from './simulator-model.fixture';
 
 const mockGetBase = vi.fn();
 vi.mock('@/workflow-execute-additional-data', () => ({
@@ -225,6 +227,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 			mock<CredentialsFinderService>(),
 			mock<TelemetryProxy>(),
 			simulatorFlag,
+			mock<TestChatModelService>({ forChat: () => simulatorModel() }),
 		);
 	}
 

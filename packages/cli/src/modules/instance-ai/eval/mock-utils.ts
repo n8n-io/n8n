@@ -78,6 +78,7 @@ export async function generateJson<T>(
 			});
 			const result = await agent.generate(userPrompt, {
 				providerOptions: { anthropic: { maxTokens: 4096 } },
+				...(model?.guardrails && { guardrails: await model.guardrails() }),
 				abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 			});
 			const parsed = jsonParse<unknown>(extractJsonCandidate(extractText(result)), {

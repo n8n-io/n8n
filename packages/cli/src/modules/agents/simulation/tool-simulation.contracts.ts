@@ -1,3 +1,4 @@
+import type { FetchFn, GuardrailsOptions, ModelConfig } from '@n8n/agents';
 import type {
 	ToolCallEvidence,
 	ToolCallFallbackReason,
@@ -74,6 +75,28 @@ export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';
 export interface SimulatorScope {
 	/** The AI Gym providers of the chat, for example `['slack']`. Absent: all of them. */
 	providers?: string[];
+	/** Absent: no model can make up a reply. */
+	model?: SimulatorModel;
+}
+
+/**
+ * The model that makes up replies: the model and the credential of the agent under test. A backend
+ * asks for it at each use. It must not store or log the resolved model, because it holds a key.
+ */
+export interface SimulatorModel {
+	/** Whether the user can use the model and its credential now. Calls no model. */
+	isUsable(): Promise<boolean>;
+	/** Checks the access of the user again. Throws when the user cannot use the model. */
+	resolve(): Promise<ModelConfig>;
+	fetch: FetchFn;
+	/** The model gets no reasoning setting that the agent does not send. */
+	plain: true;
+	/** Whether the budget of the agent allows one more call. */
+	hasBudget(): Promise<boolean>;
+	/** Each model call must run with these. They add its cost to the budget of the agent. */
+	guardrails(): Promise<GuardrailsOptions | undefined>;
+	/** Runs model calls so that their usage counts for the agent, apart from its own runs. */
+	run<T>(call: () => Promise<T>): Promise<T>;
 }
 
 export interface OpenWorldInput extends SimulatorScope {
@@ -81,12 +104,13 @@ export interface OpenWorldInput extends SimulatorScope {
 	ownerId: string;
 	testChatId: string;
 	agent: SimulatedAgent;
+	model: SimulatorModel;
 	/**
 	 * Aborts when the turn that opens the world stops. Then `openWorld` rejects and spends no more
 	 * model tokens. The signal is for the open only: a world lives longer than the turn.
 	 */
 	signal?: AbortSignal;
-	/** Can seed the world. */
+	/** Can seed the world. Empty when a guardrail of the agent checks the input of its model. */
 	firstMessage: string;
 	/** Set when this world replaces a world of earlier turns that the chat lost. */
 	lostWorld?: WorldLostReason;
@@ -122,6 +146,12 @@ export interface SimulationWorld {
  * as the detail of each blocked call.
  */
 export class SimulatorUnavailableError extends OperationalError {}
+
+export {
+	AGENT_BUDGET_SPENT_DETAIL,
+	AGENT_MODEL_FAILED_DETAIL,
+	AGENT_MODEL_UNUSABLE_DETAIL,
+} from '@n8n/api-types';
 
 /**
  * A served reply must be one a real service could send. Anything else is a broken backend, so the

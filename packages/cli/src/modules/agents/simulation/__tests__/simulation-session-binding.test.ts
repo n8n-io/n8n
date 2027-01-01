@@ -25,6 +25,8 @@ import type {
 	SimulationBackend,
 	SimulationWorld,
 } from '../tool-simulation.contracts';
+import type { TestChatModelService } from '../test-chat-model.service';
+import { simulatorModel } from './simulator-model.fixture';
 
 vi.mock('../../json-config/agent-document', () => ({
 	toAgentDocument: (schema: AgentJsonConfig) => schema,
@@ -158,6 +160,7 @@ function setup({ dependsOnConnections = true }: { dependsOnConnections?: boolean
 		mock<TestChatSimulatorFlag>({
 			pick: vi.fn().mockResolvedValue({ simulator: 'llm-mock' }),
 		}),
+		mock<TestChatModelService>({ forChat: () => simulatorModel() }),
 	);
 
 	const owner = mock<User>({ id: 'user-1' });
@@ -224,6 +227,7 @@ describe('SimulationSessionService connection binding', () => {
 			expect(Object.keys(opened[0]).sort()).toEqual([
 				'agent',
 				'firstMessage',
+				'model',
 				'ownerId',
 				'testChatId',
 			]);

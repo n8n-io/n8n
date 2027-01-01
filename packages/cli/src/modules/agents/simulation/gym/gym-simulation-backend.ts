@@ -13,6 +13,7 @@ import { SharedWork } from '@/utils/shared-work';
 import { safeTrack } from '../safe-testing-telemetry';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
+	AGENT_MODEL_FAILED_DETAIL,
 	type OpenWorldInput,
 	type OutboundRequest,
 	type SimulatedAgent,
@@ -49,7 +50,7 @@ export const GYM_CALL_TIMEOUT_MS = 30_000;
 
 /**
  * A call that the LLM mock answers in place of the Gym, and that does not settle in this time, is
- * reported as unavailable. It is the time limit of the first model call of the LLM mock, so its
+ * reported as unavailable. The LLM mock opens its world on the first such call, with the same limit. It is the time limit of the first model call of the LLM mock, so its
  * retries cannot hold the tool call. An LLM mock world that still opens then stops too.
  */
 export const LLM_MOCK_CALL_TIMEOUT_MS = 120_000;
@@ -194,9 +195,13 @@ export class GymSimulationBackend implements SimulationBackend {
 			kind: tool.kind,
 			testability: 'simulated',
 		} as const;
-		if (PER_REQUEST_KINDS.has(tool.kind)) return simulated;
+		// Each request can go to any host, so the LLM mock can answer some of them.
+		const perRequest = this.fallback()
+			? { ...simulated, mayUseAgentModel: true as const }
+			: simulated;
+		if (PER_REQUEST_KINDS.has(tool.kind)) return perRequest;
 		if (tool.kind === 'node' && tool.nodeType) {
-			if (HTTP_REQUEST_NODE_TYPES.has(tool.nodeType)) return simulated;
+			if (HTTP_REQUEST_NODE_TYPES.has(tool.nodeType)) return perRequest;
 			if (await gym.vendorForNodeType(tool.nodeType, providers)) return simulated;
 			return unsupportedTool(tool, `The test world does not have ${tool.nodeType} yet.`);
 		}
@@ -700,10 +705,10 @@ export class GymSimulationBackend implements SimulationBackend {
 		const { scope } = world;
 		// A lookup gets only what the world holds, so the LLM mock never fills a dropdown.
 		if (!fallback || call.lookup) return unserved;
-		// One deadline for the whole fallback, so an LLM mock that does not answer cannot hold the
-		// tool call. A stopped run ends the wait at once.
+		// A deadline, so an LLM mock that does not answer cannot hold the tool call. A stopped run
+		// ends the wait at once.
 		const deadline = new AbortController();
-		const timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
+		let timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
 		const timedOut = () => {
 			this.logger.warn('The LLM mock did not answer a test chat call in time', {
 				agentId: scope.input.agent.agentId,
@@ -728,9 +733,18 @@ export class GymSimulationBackend implements SimulationBackend {
 					agentId: scope.input.agent.agentId,
 					error: error instanceof Error ? error.message : String(error),
 				});
-				return { outcome: 'unavailable', detail: 'The LLM mock could not start.' };
+				return {
+					outcome: 'unavailable',
+					detail:
+						error instanceof SimulatorUnavailableError
+							? error.message
+							: 'The LLM mock could not start.',
+				};
 			}
 			if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
+			// A slow model can use much of the limit to open the world. The reply gets its own limit.
+			clearTimeout(timer);
+			timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
 			let reply: SimulatedReply;
 			try {
 				reply = await untilSettled(
@@ -921,7 +935,7 @@ const TIMED_OUT: SimulatedReply = {
 
 const LLM_MOCK_TIMED_OUT: SimulatedReply = {
 	outcome: 'unavailable',
-	detail: `The LLM mock did not answer within ${LLM_MOCK_CALL_TIMEOUT_MS / 1000} seconds.`,
+	detail: AGENT_MODEL_FAILED_DETAIL,
 };
 
 const KIND_GAPS: Partial<Record<SimulatedTool['kind'], string>> = {

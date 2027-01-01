@@ -35,7 +35,7 @@ export interface GenerateAgentScenarioSeedOptions {
 	timeZone?: string;
 	/** A model chosen by the host, for example the model of an agent test chat. */
 	model?: MockModel;
-	/** Ends the generation, with no more attempts. */
+	/** Ends the generation, with no more attempts. It replaces the time limit of an attempt. */
 	signal?: AbortSignal;
 }
 
@@ -143,10 +143,8 @@ export async function generateAgentScenarioSeed(
 			});
 			const result = await agent.generate(userPrompt, {
 				providerOptions: { anthropic: { maxTokens: 8192 } },
-				abortSignal: AbortSignal.any([
-					AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
-					...(options.signal ? [options.signal] : []),
-				]),
+				...(options.model?.guardrails && { guardrails: await options.model.guardrails() }),
+				abortSignal: options.signal ?? AbortSignal.timeout(SEED_LLM_TIMEOUT_MS),
 			});
 
 			const seed = parseSeed(extractText(result));

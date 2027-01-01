@@ -23,6 +23,8 @@ import {
 	type SimulationWorld,
 	SimulatorUnavailableError,
 } from '../tool-simulation.contracts';
+import type { TestChatModelService } from '../test-chat-model.service';
+import { simulatorModel } from './simulator-model.fixture';
 
 /** The detail a session without a world gives each blocked call. */
 const detailOf = (session: unknown) =>
@@ -144,6 +146,7 @@ function setup({
 		mock<CredentialsFinderService>(),
 		telemetry,
 		simulatorFlag,
+		mock<TestChatModelService>({ forChat: () => simulatorModel() }),
 	);
 	return {
 		service,
@@ -507,6 +510,30 @@ describe('SimulationSessionService', () => {
 		);
 	});
 
+	it.each([
+		['before', ''],
+		['both', ''],
+		[undefined, ''],
+		['after', 'Post the release note'],
+	])(
+		'gives the simulator no message that a guardrail of the agent still has to check (stage %s)',
+		async (stage, firstMessage) => {
+			const backend = llmBackend();
+			const pii = { id: 'g1', kind: 'pii', type: 'all', ...(stage && { stage }) };
+			const { service } = setup({
+				backend,
+				agentConfig: {
+					...config,
+					config: { ...config.config, guardrails: { main: [pii] } },
+				} as unknown as AgentJsonConfig,
+			});
+
+			await service.openForDraftRun(openInput);
+
+			expect(backend.openWorld).toHaveBeenCalledWith(expect.objectContaining({ firstMessage }));
+		},
+	);
+
 	it('blocks every call with simulator_unavailable when no backend is registered', async () => {
 		const { service } = setup();
 
@@ -606,6 +633,7 @@ describe('SimulationSessionService', () => {
 					expect.objectContaining({ toolName: 'web_search' }),
 				],
 			}),
+			expect.anything(),
 		);
 	});
 
@@ -626,6 +654,7 @@ describe('SimulationSessionService', () => {
 			expect.objectContaining({
 				tools: expect.not.arrayContaining([expect.objectContaining({ toolName: 'create-ticket' })]),
 			}),
+			expect.anything(),
 		);
 	});
 

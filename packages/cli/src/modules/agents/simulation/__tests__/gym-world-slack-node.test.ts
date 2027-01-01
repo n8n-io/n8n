@@ -26,6 +26,7 @@ import {
 	type GymRequest,
 } from '../gym/agent-simulation-gym';
 import { GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { simulatorModel } from './simulator-model.fixture';
 
 const mockGetBase = vi.fn();
 vi.mock('@/workflow-execute-additional-data', () => ({
@@ -152,6 +153,7 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 			testChatId: 'chat-1',
 			world: await backend.openWorld({
 				ownerId: 'user-1',
+				model: simulatorModel(),
 				testChatId: 'chat-1',
 				agent,
 				firstMessage: '',

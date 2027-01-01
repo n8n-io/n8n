@@ -107,6 +107,18 @@ const REASONS_BY_ROUTE: Record<ToolCallRoute, readonly ToolCallReason[]> = {
 	blocked: blockedReasonSchema.options,
 };
 
+/** Shown on a call that the model of the agent could not simulate. */
+export const AGENT_MODEL_FAILED_DETAIL =
+	"Couldn't simulate this tool because the agent's model didn't respond. Nothing was sent. Check the agent's model and credential, then send your message again.";
+
+/** Shown on a call that the agent's model does not answer, because the budget of the agent is spent. */
+export const AGENT_BUDGET_SPENT_DETAIL =
+	"Couldn't simulate this tool because the agent's budget is used up. Nothing was sent. Raise the budget in the agent's settings to continue.";
+
+/** Shown before the run on a tool that needs the model of the agent, when the user cannot use it. */
+export const AGENT_MODEL_UNUSABLE_DETAIL =
+	"Simulating this tool needs the agent's model. Check the agent's model and credential.";
+
 export const toolCallSimulationSchema = z
 	.object({
 		route: toolCallRouteSchema,
@@ -164,7 +176,12 @@ const toolTestCapabilityBase = {
 
 /** A simulated tool has no reason. A blocked tool always says why. */
 export const toolTestCapabilitySchema = z.discriminatedUnion('testability', [
-	z.object({ ...toolTestCapabilityBase, testability: z.literal('simulated') }),
+	z.object({
+		...toolTestCapabilityBase,
+		testability: z.literal('simulated'),
+		/** Set when the model of the agent can make up replies of this tool, which uses its tokens. */
+		mayUseAgentModel: z.literal(true).optional(),
+	}),
 	z.object({
 		...toolTestCapabilityBase,
 		testability: z.literal('blocked'),
