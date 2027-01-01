@@ -15,6 +15,37 @@ export function stampItemIndexOnError(error: unknown, itemIndex: number): unknow
 }
 
 /**
+ * The item that the node works on. A credential field can be an expression on the item (the
+ * user token of the Agent ID credential). Without the item, core resolves it for item 0.
+ * ponytail: the index reaches the OneDrive and SharePoint transports through this map, not
+ * through about 50 call signatures. Pass it as an argument when these nodes get their own PRs.
+ */
+const currentItemIndexes = new WeakMap<object, number>();
+
+export function setCurrentItemIndex(context: object, itemIndex: number): void {
+	currentItemIndexes.set(context, itemIndex);
+}
+
+export function getCurrentItemIndex(context: object): number | undefined {
+	return currentItemIndexes.get(context);
+}
+
+/**
+ * True when the credential gives an app-only token: the Service Principal credential, and the
+ * Agent ID credential when it acts as the agent identity. Its other flows give a delegated token.
+ */
+export function isAppOnlyCredential(
+	credentialType: string,
+	credentials: { flow?: unknown },
+): boolean {
+	if (credentialType === 'microsoftEntraServicePrincipalApi') return true;
+	return (
+		credentialType === 'microsoftEntraAgentIdApi' &&
+		(credentials.flow === undefined || credentials.flow === 'autonomous')
+	);
+}
+
+/**
  * Overridable throw-site copy for {@link validateUserTargetId}. Messages are static
  * (they never interpolate the id) so a caller only swaps wording — e.g. Outlook uses
  * "mailbox" phrasing. Defaults to the To Do "target ID" copy.

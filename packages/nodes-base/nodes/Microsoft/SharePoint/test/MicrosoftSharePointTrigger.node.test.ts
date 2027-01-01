@@ -14,7 +14,7 @@ import { MicrosoftSharePointTrigger } from '../MicrosoftSharePointTrigger.node';
 import { getDrives } from '../drive';
 import { getLists } from '../list';
 import { getSites } from '../site';
-import { microsoftApiRequest, SERVICE_PRINCIPAL_AUTH } from '../transport';
+import { AGENT_ID_AUTH, microsoftApiRequest, SERVICE_PRINCIPAL_AUTH } from '../transport';
 import { microsoftApiRequestDelta } from '../transport/delta';
 import type { SharePointEvent } from '../trigger/changes';
 import type { PollState } from '../trigger/state';
@@ -62,10 +62,11 @@ describe('Microsoft SharePoint Trigger', () => {
 		expect(description.hidden).toBeUndefined();
 	});
 
-	it('declares its own credential pair, independent of the action node', () => {
+	it('declares its own credentials, independent of the action node', () => {
 		expect(description.credentials?.map((c) => c.name)).toEqual([
 			'microsoftOAuth2Api',
 			SERVICE_PRINCIPAL_AUTH,
+			AGENT_ID_AUTH,
 		]);
 	});
 
@@ -79,10 +80,11 @@ describe('Microsoft SharePoint Trigger', () => {
 		expect((auth.options ?? []).map((o) => ('value' in o ? o.value : undefined))).toEqual([
 			'microsoftOAuth2Api',
 			SERVICE_PRINCIPAL_AUTH,
+			AGENT_ID_AUTH,
 		]);
 	});
 
-	it.each(['microsoftOAuth2Api', SERVICE_PRINCIPAL_AUTH])(
+	it.each(['microsoftOAuth2Api', SERVICE_PRINCIPAL_AUTH, AGENT_ID_AUTH])(
 		'gates the %s credential behind its own authentication value',
 		(name) => {
 			const credential = description.credentials?.find((c) => c.name === name);

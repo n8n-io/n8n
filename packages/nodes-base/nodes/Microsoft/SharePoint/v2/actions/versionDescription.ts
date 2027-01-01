@@ -5,7 +5,7 @@ import { NodeConnectionTypes } from 'n8n-workflow';
 import * as file from './file';
 import * as item from './item';
 import * as list from './list';
-import { SERVICE_PRINCIPAL_AUTH } from '../../transport';
+import { AGENT_ID_AUTH, SERVICE_PRINCIPAL_AUTH } from '../../transport';
 
 export const versionDescription: INodeTypeDescription = {
 	displayName: 'Microsoft SharePoint',
@@ -48,6 +48,15 @@ export const versionDescription: INodeTypeDescription = {
 				},
 			},
 		},
+		{
+			name: AGENT_ID_AUTH,
+			required: true,
+			displayOptions: {
+				show: {
+					authentication: [AGENT_ID_AUTH],
+				},
+			},
+		},
 	],
 	properties: [
 		{
@@ -67,6 +76,12 @@ export const versionDescription: INodeTypeDescription = {
 					value: SERVICE_PRINCIPAL_AUTH,
 					description:
 						'App-only access via a Microsoft Entra app registration with admin-consented SharePoint application permissions',
+				},
+				{
+					name: 'Microsoft Entra Agent ID',
+					value: AGENT_ID_AUTH,
+					description:
+						'Access as a Microsoft Entra agent identity. In the credential, set "Acts As" to the user account of the agent.',
 				},
 			],
 			default: 'microsoftOAuth2Api',

@@ -12,6 +12,7 @@ import {
 	type MicrosoftGraphContext,
 	type MicrosoftGraphCredentialType,
 	type MicrosoftGraphPathSegment,
+	AGENT_ID_AUTH,
 	rewriteNotFound,
 	SERVICE_PRINCIPAL_AUTH,
 	SP_HIDE,
@@ -23,6 +24,7 @@ import { TEAMS_FORBIDDEN_HINTS } from './forbiddenHints';
 // Thin facade over the shared Microsoft Graph transport kernel: operations,
 // listSearch and the Trigger all import the transport from this path.
 export {
+	AGENT_ID_AUTH,
 	SERVICE_PRINCIPAL_AUTH,
 	SP_HIDE,
 	type MicrosoftGraphPathSegment,

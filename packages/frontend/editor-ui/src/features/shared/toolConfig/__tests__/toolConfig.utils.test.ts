@@ -106,4 +106,28 @@ describe('omitOperationOptions', () => {
 		expect(operationProperty?.options).toHaveLength(2);
 		expect(operationProperty?.default).toBe('sendAndWait');
 	});
+
+	it('removes options from the named properties only, when names are given', () => {
+		const description = makeDescription();
+		description.properties.push({
+			displayName: 'Authentication',
+			name: 'authentication',
+			type: 'options',
+			options: [
+				{ name: 'Bearer Auth', value: 'bearerAuth' },
+				{ name: 'Send', value: 'post' },
+			],
+			default: 'post',
+		});
+
+		const result = omitOperationOptions(description, ['post'], ['authentication']);
+
+		const authentication = result.properties.find((property) => property.name === 'authentication');
+		expect(authentication?.options).toEqual([{ name: 'Bearer Auth', value: 'bearerAuth' }]);
+		expect(authentication?.default).toBe('bearerAuth');
+		// The operation with the same value stays.
+		expect(result.properties.find((property) => property.name === 'operation')?.options).toEqual(
+			makeDescription().properties[2].options,
+		);
+	});
 });

@@ -76,6 +76,15 @@ export class MicrosoftOneDriveTrigger implements INodeType {
 					},
 				},
 			},
+			{
+				name: 'microsoftEntraAgentIdApi',
+				required: true,
+				displayOptions: {
+					show: {
+						authentication: ['microsoftEntraAgentIdApi'],
+					},
+				},
+			},
 		],
 		polling: true,
 		inputs: [],
@@ -102,6 +111,12 @@ export class MicrosoftOneDriveTrigger implements INodeType {
 						value: 'microsoftEntraServicePrincipalApi',
 						description:
 							'App-only access via a Microsoft Entra app registration. Choose which user or drive to watch under "Access As".',
+					},
+					{
+						name: 'Microsoft Entra Agent ID',
+						value: 'microsoftEntraAgentIdApi',
+						description:
+							'Access as a Microsoft Entra agent identity. Choose which user or drive to watch under "Access As".',
 					},
 				],
 				default: 'microsoftOneDriveOAuth2Api',

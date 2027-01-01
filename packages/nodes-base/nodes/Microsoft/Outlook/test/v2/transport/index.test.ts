@@ -61,6 +61,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
 				'microsoftOutlookOAuth2Api',
 				expect.objectContaining({ uri: nextLink }),
+				undefined,
+				0,
 			);
 		});
 
@@ -115,6 +117,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 					uri: requestUrl`https://graph.microsoft.us/v1.0/me/messages`,
 					json: true,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -132,6 +136,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -148,6 +154,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -164,6 +172,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -180,6 +190,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -196,6 +208,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.us/v1.0/me/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -212,6 +226,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://dod-graph.microsoft.us/v1.0/me/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -228,6 +244,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://microsoftgraph.chinacloudapi.cn/v1.0/me/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 	});
@@ -244,6 +262,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
 				'microsoftOutlookOAuth2Api',
 				expect.objectContaining({ uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages` }),
+				undefined,
+				0,
 			);
 		});
 
@@ -258,6 +278,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
 				'microsoftOAuth2Api',
 				expect.objectContaining({ uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages` }),
+				undefined,
+				0,
 			);
 			// generic OAuth2 must never reach the Service Principal credential
 			expect(mockRequestWithAuthentication).not.toHaveBeenCalledWith(
@@ -283,6 +305,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/shared@example.com/messages`,
 				}),
+				undefined,
+				0,
 			);
 			// shared-mailbox OAuth2 must never reach the Service Principal credential
 			expect(mockRequestWithAuthentication).not.toHaveBeenCalledWith(
@@ -326,6 +350,28 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 					method: 'GET',
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/messages`,
 				}),
+				undefined,
+				0,
+			);
+		});
+
+		it('should target /users/{mailbox} with the Agent ID credential, which is app-only too', async () => {
+			setupSP({ mailbox: 'user@example.com' });
+			mockExecuteFunctions.getNodeParameter.mockImplementation((name: string) => {
+				if (name === 'authentication') return 'microsoftEntraAgentIdApi';
+				if (name === 'mailbox') return 'user@example.com';
+				return undefined;
+			});
+
+			await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/messages`, 0);
+
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(
+				'microsoftEntraAgentIdApi',
+				expect.objectContaining({
+					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/messages`,
+				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -341,6 +387,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -354,6 +402,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/11111111-1111-1111-1111-111111111111/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -367,6 +417,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user_contoso.com%23EXT%23@tenant.onmicrosoft.com/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -380,6 +432,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/joe%5Esmith@contoso.com/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -393,6 +447,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.us/v1.0/users/user@example.com/messages`,
 				}),
+				undefined,
+				0,
 			);
 		});
 
@@ -497,6 +553,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user1@example.com/messages`,
 				}),
+				undefined,
+				0,
 			);
 			expect(mockRequestWithAuthentication).toHaveBeenNthCalledWith(
 				2,
@@ -504,6 +562,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user2@example.com/messages`,
 				}),
+				undefined,
+				1,
 			);
 		});
 
@@ -577,6 +637,8 @@ describe('MicrosoftOutlookV2 - microsoftApiRequest', () => {
 				expect.objectContaining({
 					uri: requestUrl`https://graph.microsoft.com/v1.0/users/user2@example.com/messages/MSG1/$value`,
 				}),
+				undefined,
+				1,
 			);
 		});
 	});

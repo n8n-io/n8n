@@ -11,7 +11,7 @@ import {
 
 import { getTools } from './loadOptions';
 import type { McpToolIncludeMode } from './types';
-import { credentials, transportSelect } from '../shared/descriptions';
+import { mcpClientToolCredentials, transportSelect } from '../shared/descriptions';
 import { buildMcpToolkit, executeMcpTool, type ResolvedMcpConfig } from '../shared/runtime';
 import type { McpAuthenticationOption, McpServerTransport } from '../shared/types';
 
@@ -80,7 +80,7 @@ export class McpClientTool implements INodeType {
 		},
 		inputs: [],
 		outputs: [{ type: NodeConnectionTypes.AiTool, displayName: 'Tools' }],
-		credentials,
+		credentials: mcpClientToolCredentials,
 		properties: [
 			getConnectionHintNoticeField([NodeConnectionTypes.AiAgent]),
 			{
@@ -171,6 +171,11 @@ export class McpClientTool implements INodeType {
 						value: 'mcpOAuth2Api',
 					},
 					{
+						name: 'Microsoft Entra Agent ID',
+						value: 'microsoftEntraAgentIdApi',
+						description: 'Sign in as a Microsoft Entra agent identity or as its user account',
+					},
+					{
 						name: 'Multiple Headers Auth',
 						value: 'multipleHeadersAuth',
 					},
@@ -204,6 +209,7 @@ export class McpClientTool implements INodeType {
 							'headerAuth',
 							'bearerAuth',
 							'mcpOAuth2Api',
+							'microsoftEntraAgentIdApi',
 							'oAuth2Api',
 							'multipleHeadersAuth',
 						],

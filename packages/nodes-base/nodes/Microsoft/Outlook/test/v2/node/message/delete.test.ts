@@ -22,6 +22,8 @@ describe('Microsoft Outlook V2 - message:delete', () => {
 				method: 'DELETE',
 				uri: requestUrl`https://graph.microsoft.com/v1.0/me/messages/AAMkAGI2%2FmailFolders%3Fx=1`,
 			}),
+			undefined,
+			0,
 		);
 	});
 });
