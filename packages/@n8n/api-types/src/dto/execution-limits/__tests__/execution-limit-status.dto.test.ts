@@ -1,4 +1,3 @@
-import type { ExecutionUsageSource } from '../execution-usage.dto';
 import {
 	InstanceExecutionLimitStatusDto,
 	ListProjectExecutionLimitStatusQueryDto,
@@ -7,13 +6,14 @@ import {
 	toInstanceExecutionLimitStatus,
 	toProjectExecutionLimitStatus,
 	toProjectExecutionLimitStatusListItem,
+	type ExecutionUsageSource,
 } from '../execution-limit-status.dto';
 
 const POLICY_ID = '0195f3a2-8c41-7d2e-9b6a-3f1e2d4c5b6a';
 const RESETS_AT = '2026-12-07T00:00:00.000Z';
 
 const makeUsage = (executions: number): ExecutionUsageSource => ({
-	period: { unit: 'week', firstDay: '2026-11-30', resetsAt: new Date(RESETS_AT) },
+	period: { unit: 'week', resetsAt: new Date(RESETS_AT) },
 	executions,
 });
 
