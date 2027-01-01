@@ -69,8 +69,8 @@ export type StepInputSources = ItemSource[][];
 
 /**
  * Appends entries to the journal of the step that runs. The engine labels each
- * entry with the step, the attempt and the round. Each call is one insert,
- * separate from the write of the step result, so the entries stay whatever
+ * entry with the step, the attempt and the round. A call does not share a
+ * transaction with the write of the step result, so the entries stay whatever
  * status the step ends in. A failed insert rejects the promise. The executor
  * must await each call before its run ends. The engine does not wait for a
  * pending call.

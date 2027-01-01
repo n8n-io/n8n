@@ -11,7 +11,7 @@ import type { StalenessThresholds } from '../execution/staleness';
 import type { StepJournalStore } from '../execution/step-journal-store';
 import type { StepStore } from '../execution/step-store';
 
-/** The engine's own persistence, for hosts that must read the data it writes. */
+/** The engine's own persistence. */
 export interface EngineStores {
 	executionStore: ExecutionStore;
 	stepStore: StepStore;
