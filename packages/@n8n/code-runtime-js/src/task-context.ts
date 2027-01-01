@@ -1,5 +1,7 @@
 import { type Context, createContext, runInContext } from 'node:vm';
 
+import { rejectToolGlobal } from './unsupported-helpers';
+
 /** Node.js globals that user code can use. A new context lacks them. */
 function getNativeGlobals() {
 	return {
@@ -24,8 +26,18 @@ function getNativeGlobals() {
  * Isolates the globals and built-ins of a task from other tasks. Objects passed
  * in from the process, e.g. `Buffer` and `globals`, stay shared.
  */
-export function createTaskContext(globals: Record<string, unknown> = {}): Context {
-	return createContext({ __isExecutionContext: true, ...getNativeGlobals(), ...globals });
+export function createTaskContext(
+	globals: Record<string, unknown> = {},
+	nodeType?: string,
+): Context {
+	const context = createContext({
+		__isExecutionContext: true,
+		...getNativeGlobals(),
+		...globals,
+	});
+	rejectToolGlobal(context, nodeType);
+
+	return context;
 }
 
 /** Runs user code as the body of an async function in the context of a task. */
