@@ -21,12 +21,12 @@ import type {
 } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { PROJECT_ROOT, type IWorkflowSettings, type WorkflowEngineType } from 'n8n-workflow';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { ConflictError, NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 
 import type { ActivityProjectScope } from './activity-event.repository';
 import { BaseRepository } from './base-repository';
 import { FolderRepository } from './folder.repository';
-import { SharedWorkflowRepository } from './shared-workflow.repository';
+import { SharedWorkflowRepository, type WorkflowImportAccess } from './shared-workflow.repository';
 import { runWorkflowContentWrite } from './workflow-content-write-context';
 import {
 	WebhookEntity,
@@ -323,6 +323,7 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			includeParentFolder?: boolean;
 			includeActiveVersion?: boolean;
 			includeTags?: boolean;
+			includeShares?: boolean;
 		},
 	): Promise<WorkflowEntity[]> {
 		const accessible = this.sharedWorkflowRepository.buildSharedWorkflowIdsSubquery(user, {
@@ -342,7 +343,12 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 			if (options.includeActiveVersion) {
 				qb.leftJoinAndSelect('workflow.activeVersion', 'activeVersion');
 			}
-			workflows.push(...(await getWithWorkflowCollections(qb, { tags: options.includeTags })));
+			workflows.push(
+				...(await getWithWorkflowCollections(qb, {
+					tags: options.includeTags,
+					shared: options.includeShares ? { project: true } : undefined,
+				})),
+			);
 		}
 
 		return workflows;
@@ -544,6 +550,168 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	async createContent(workflow: WorkflowEntity, ctx: OperationContext): Promise<WorkflowEntity> {
 		assertClearedFor(ctx.policyCleared, 'workflowSave', workflowContentSubject(workflow));
 		return await runWorkflowContentWrite(async () => await this.managerFor(ctx).save(workflow));
+	}
+
+	private async lockPostgresImportTargets(query: SelectQueryBuilder<WorkflowEntity>) {
+		// Wait for workflow writes such as trigger counts and index updates. Recheck
+		// ownership separately because a transfer can lock the shares first.
+		const rows = await query.setLock('for_no_key_update', undefined, ['workflow']).getMany();
+		const owners = await query
+			.clone()
+			.select('workflow.id', 'id')
+			.setLock('pessimistic_read', undefined, ['owner'])
+			.setOnLocked('skip_locked')
+			.getRawMany<{ id: string }>();
+		const owned = new Set(owners.map(({ id }) => id));
+		return rows.filter(({ id }) => owned.has(id));
+	}
+
+	private async lockImportTargets(
+		ctx: OperationContext,
+		projectId: string,
+		previous: WorkflowEntity[],
+		access: WorkflowImportAccess,
+	) {
+		const em = this.managerFor(ctx);
+		const ids = previous.map(({ id }) => id);
+		if (new Set(ids).size !== ids.length)
+			throw new ConflictError('A workflow occurs more than once in the import batch.');
+		// Check the state that the user and the policy could edit. Acquire locks in ID order.
+		const lock = em
+			.createQueryBuilder(WorkflowEntity, 'workflow')
+			.select([
+				'workflow.id',
+				'workflow.versionId',
+				'workflow.versionCounter',
+				'workflow.updatedAt',
+				'workflow.activeVersionId',
+				'workflow.isArchived',
+			])
+			.innerJoin(
+				'workflow.shared',
+				'owner',
+				'owner.projectId = :projectId AND owner.role = :role',
+				{ projectId, role: 'workflow:owner' },
+			)
+			.where('workflow.id IN (:...ids)', { ids })
+			.orderBy('workflow.id');
+		const rows =
+			this.globalConfig.database.type === 'postgresdb'
+				? await this.lockPostgresImportTargets(lock)
+				: await lock.getMany();
+		const locked = new Map(rows.map((w) => [w.id, w]));
+		for (const old of previous) {
+			const current = locked.get(old.id);
+			if (
+				!current ||
+				current.versionId !== old.versionId ||
+				current.versionCounter !== old.versionCounter ||
+				current.updatedAt.getTime() !== old.updatedAt.getTime() ||
+				current.activeVersionId !== old.activeVersionId ||
+				current.isArchived !== old.isArchived
+			) {
+				throw new ConflictError('A workflow changed during import. Try the import again.');
+			}
+		}
+
+		// A user's role can change during preparation or while we wait for the locks.
+		const allowed = await this.sharedWorkflowRepository.lockImportAccess(ids, access, ctx);
+		if (ids.some((id) => !allowed.has(id))) {
+			throw new NotFoundError(
+				'You do not have permission to update this workflow. Ask the owner to share it with you.',
+			);
+		}
+	}
+
+	/** Update the locked drafts. The history insert and index refresh use the same transaction. */
+	async updateManyFromImport(
+		entries: Array<{
+			previousWorkflow: WorkflowEntity;
+			workflow: WorkflowEntity;
+			cleared: PolicyCleared<'workflowSave'>;
+			tagIds?: string[];
+		}>,
+		projectId: string,
+		access: WorkflowImportAccess,
+		ctx: OperationContext,
+	) {
+		if (!entries.length) return;
+		const ids = entries.map(({ workflow, previousWorkflow, cleared }) => {
+			assertClearedFor(cleared, 'workflowSave', { type: 'workflow', id: workflow.id });
+			if (!workflow.id || workflow.id !== previousWorkflow.id)
+				throw new UnexpectedError('Workflow ID changed');
+			return workflow.id;
+		});
+		if (!ctx.trx) throw new UnexpectedError('Workflow batch updates require a transaction');
+		const em = this.managerFor(ctx);
+		await this.lockImportTargets(
+			ctx,
+			projectId,
+			entries.map((entry) => entry.previousWorkflow),
+			access,
+		);
+		const postgres = this.globalConfig.database.type === 'postgresdb';
+		const parameters: Record<string, unknown> = {};
+		const values: QueryDeepPartialEntity<WorkflowEntity> = { updatedAt: new Date() };
+		// Only package fields can change. Omit unchanged large JSON values from the statement.
+		for (const column of [
+			'name',
+			'description',
+			'versionId',
+			'settings',
+			'nodes',
+			'connections',
+			'nodeGroups',
+		] as const) {
+			const json = column !== 'name' && column !== 'description' && column !== 'versionId';
+			const cases: string[] = [];
+			for (const [i, { workflow, previousWorkflow }] of entries.entries()) {
+				const next = workflow[column];
+				if (next === undefined || next === previousWorkflow[column]) continue;
+				const value = json ? JSON.stringify(next) : next;
+				if (column === 'settings' && value === JSON.stringify(previousWorkflow.settings)) continue;
+				const key = column + i;
+				parameters['id' + i] = workflow.id;
+				parameters[key] = value;
+				cases.push(`WHEN :id${i} THEN :${key}${json && postgres ? '::json' : ''}`);
+			}
+			if (cases.length) values[column] = () => `CASE "id" ${cases.join(' ')} ELSE "${column}" END`;
+		}
+		const result = await runWorkflowContentWrite(
+			async () =>
+				await em
+					.createQueryBuilder()
+					.update(WorkflowEntity)
+					.set(values)
+					.whereInIds(ids)
+					.setParameters(parameters)
+					.execute(),
+		);
+		if (result.affected !== ids.length)
+			throw new ConflictError('A workflow changed during import. Try the import again.');
+
+		const tagged = entries.filter((entry) => entry.tagIds !== undefined);
+		if (tagged.length) {
+			await em.delete(WorkflowTagMapping, { workflowId: In(tagged.map((e) => e.workflow.id)) });
+			const links = tagged.flatMap(({ workflow, tagIds }) =>
+				(tagIds ?? []).map((tagId) => ({ workflowId: workflow.id, tagId })),
+			);
+			for (const batch of chunkIds(links)) await em.insert(WorkflowTagMapping, batch);
+		}
+		// Read trigger-generated counters and all tags, including those omitted by the package.
+		const saved = await em.find(WorkflowEntity, {
+			where: { id: In(ids) },
+			select: { id: true, versionCounter: true, updatedAt: true },
+			relations: { tags: true },
+		});
+		const byId = new Map(saved.map((row) => [row.id, row]));
+		for (const { workflow } of entries) {
+			const row = byId.get(workflow.id);
+			if (!row) throw new UnexpectedError('Missing workflow after update');
+			workflow.updatedAt = row.updatedAt;
+			workflow.versionCounter = row.versionCounter;
+			workflow.tags = row.tags;
+		}
 	}
 
 	/** Insert new workflows with preset IDs. Check each clearance before the first write. */

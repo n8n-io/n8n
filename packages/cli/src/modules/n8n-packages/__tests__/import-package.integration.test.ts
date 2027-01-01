@@ -6,8 +6,10 @@ import {
 	createActiveWorkflow,
 	createTeamProject,
 	createWorkflow,
+	linkUserToProject,
 	mockInstance,
 	randomCredentialPayload,
+	shareWorkflowWithProjects,
 	testDb,
 	testModules,
 } from '@n8n/backend-test-utils';
@@ -16,6 +18,7 @@ import type { Folder, OperationContext, Project } from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import {
 	ProjectRepository,
+	SharedCredentialsRepository,
 	SharedWorkflowRepository,
 	subscribers,
 	WorkflowHistoryRepository,
@@ -157,6 +160,441 @@ beforeEach(async () => {
 });
 
 describe('Package import batch validation', () => {
+	async function prepareReimport(ids = ['first', 'second']) {
+		const user = await createOwner();
+		const workflows = ids.map((id) => serializedWorkflow({ id, name: id }));
+		await importPackage({
+			user,
+			packageBuffer: await buildImportPackageBuffer(workflows),
+			idPolicy: WorkflowIdPolicy.Source,
+		});
+		for (const workflow of workflows) {
+			workflow.name += ' edited';
+			workflow.nodes[0].parameters = { message: 'Changed' };
+		}
+		return {
+			user,
+			packageBuffer: await buildImportPackageBuffer(workflows),
+			conflictPolicy: ImportConflictPolicy.NewVersion,
+		};
+	}
+
+	it('does not save earlier updates or emit their events if a later policy check fails', async () => {
+		const request = await prepareReimport();
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowSave')
+			.mockImplementationOnce(check)
+			.mockRejectedValueOnce(new ForbiddenError('Save refused'));
+		const events = vi.spyOn(Container.get(EventService), 'emit');
+
+		await expect(importPackage(request)).rejects.toThrow('Save refused');
+
+		expect((await Container.get(WorkflowRepository).findOneByOrFail({ id: 'first' })).name).toBe(
+			'first',
+		);
+		expect(await Container.get(WorkflowHistoryRepository).count()).toBe(2);
+		expect(events).not.toHaveBeenCalledWith('workflow-saved', expect.anything());
+	});
+
+	it('keeps the first 25 updates if the next group cannot be saved', async () => {
+		const ids = Array.from({ length: 27 }, (_, i) => String(i + 100));
+		const request = await prepareReimport(ids);
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		let checked = 0;
+		vi.spyOn(policy, 'enforceWorkflowSave').mockImplementation(async (...args) => {
+			if (++checked === ids.length) throw new ForbiddenError('Save refused');
+			return await check(...args);
+		});
+
+		await expect(importPackage(request)).rejects.toThrow('Save refused');
+
+		const workflows = await Container.get(WorkflowRepository).find();
+		expect(workflows.filter(({ name }) => name.endsWith(' edited'))).toHaveLength(25);
+		expect(await Container.get(WorkflowHistoryRepository).count()).toBe(ids.length + 25);
+	});
+
+	it('rolls back the drafts if the history insert fails', async () => {
+		const request = await prepareReimport();
+		const repo = Container.get(WorkflowRepository);
+		const history = Container.get(WorkflowHistoryRepository);
+		const before = await repo.find({ order: { id: 'ASC' } });
+		const events = vi.spyOn(Container.get(EventService), 'emit');
+		vi.spyOn(history, 'insertImportedVersions').mockRejectedValueOnce(new Error('History failed'));
+
+		await expect(importPackage(request)).rejects.toThrow('History failed');
+
+		expect(await repo.find({ order: { id: 'ASC' } })).toEqual(before);
+		expect(await history.count()).toBe(2);
+		expect(events).not.toHaveBeenCalledWith('workflow-saved', expect.anything());
+	});
+
+	it.each(['create', 'update'])('rejects a credential rename during a batch %s', async (action) => {
+		const user = await createOwner();
+		const project = await createTeamProject('Team', user);
+		const incoming = [];
+		for (const name of ['First', 'Second', 'Third']) {
+			if (action === 'update') await seedExistingWorkflow(project, name, name);
+			const credential = await saveOwnedCredential(githubCredentialPayload({ name }), { project });
+			incoming.push(
+				serializedWorkflowWithCredential({
+					id: name,
+					name: name + ' changed',
+					credentialId: credential.id,
+					credentialName: name,
+				}),
+			);
+		}
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowSave').mockImplementationOnce(async (...args) => {
+			await Container.get(CredentialsRepository).update({ name: 'Third' }, { name: 'Renamed' });
+			return await check(...args);
+		});
+
+		await expect(
+			importPackage({
+				user,
+				projectId: project.id,
+				packageBuffer: await buildImportPackageBuffer(incoming),
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+			}),
+		).rejects.toThrow('A credential changed during import');
+		const workflows = await Container.get(WorkflowRepository).find();
+		expect(workflows).toHaveLength(action === 'create' ? 0 : 3);
+		for (const workflow of workflows) expect(workflow.name).not.toContain('changed');
+	});
+
+	it('uses the current credential name when an earlier batch saved before a rename', async () => {
+		const user = await createOwner();
+		const project = await createTeamProject('Team', user);
+		await seedExistingWorkflow(project, 'First', 'first');
+		const later = [];
+		for (const name of ['Second', 'Third']) {
+			const credential = await saveOwnedCredential(githubCredentialPayload({ name }), { project });
+			later.push(
+				serializedWorkflowWithCredential({
+					id: name,
+					name,
+					credentialId: credential.id,
+					credentialName: name,
+				}),
+			);
+		}
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowSave').mockImplementationOnce(async (...args) => {
+			await Container.get(CredentialsRepository).update({ name: 'Third' }, { name: 'Renamed' });
+			return await check(...args);
+		});
+
+		const result = await importPackage({
+			user,
+			projectId: project.id,
+			packageBuffer: await buildImportPackageBuffer([
+				serializedWorkflow({ id: 'first', name: 'First change' }),
+				...later,
+			]),
+			conflictPolicy: ImportConflictPolicy.NewVersion,
+		});
+
+		const saved = await Container.get(WorkflowRepository).findOneByOrFail({
+			id: result.workflows[2].localId,
+		});
+		expect(saved.nodes[0].credentials?.[PACKAGE_GITHUB_CREDENTIAL_TYPE]?.name).toBe('Renamed');
+	});
+
+	it('keeps an edit made after the import read the stored drafts', async () => {
+		const request = await prepareReimport();
+		const repo = Container.get(WorkflowRepository);
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowSave').mockImplementationOnce(async (...args) => {
+			await repo.update('first', { name: 'Concurrent edit', versionId: 'new-version' });
+			return await check(...args);
+		});
+
+		await expect(importPackage(request)).rejects.toThrow('A workflow changed during import');
+
+		expect((await repo.findOneByOrFail({ id: 'first' })).name).toBe('Concurrent edit');
+		expect((await repo.findOneByOrFail({ id: 'second' })).name).toBe('second');
+		expect(await Container.get(WorkflowHistoryRepository).count()).toBe(2);
+	});
+
+	it.each(['workflow.update', 'workflow.afterUpdate'] as const)(
+		'keeps prior edits visible to the %s hook',
+		async (hookName) => {
+			const request = await prepareReimport();
+			const hooks = Container.get(ExternalHooks);
+			const counts: number[] = [];
+			vi.spyOn(hooks, 'hasHook').mockImplementation((name) => name === hookName);
+			vi.spyOn(hooks, 'run').mockImplementation(async (name) => {
+				if (name === hookName) counts.push(await Container.get(WorkflowHistoryRepository).count());
+			});
+
+			await importPackage(request);
+
+			expect(counts).toEqual(hookName === 'workflow.update' ? [2, 3] : [3, 4]);
+		},
+	);
+
+	it('persists the order of parameter keys without adding a version for the order alone', async () => {
+		const user = await createOwner();
+		const workflows = ['first', 'second'].map((id) => serializedWorkflow({ id, name: id }));
+		workflows[0].nodes[0].parameters = { a: 1, b: 2 };
+		await importPackage({ user, packageBuffer: await buildImportPackageBuffer(workflows) });
+		workflows[0].nodes[0].parameters = { b: 2, a: 1 };
+
+		await importPackage({
+			user,
+			packageBuffer: await buildImportPackageBuffer(workflows),
+			conflictPolicy: ImportConflictPolicy.NewVersion,
+		});
+
+		const saved = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'first' });
+		expect(Object.keys(saved.nodes[0].parameters)).toEqual(['b', 'a']);
+		expect(await Container.get(WorkflowHistoryRepository).count()).toBe(2);
+	});
+
+	it('checks the current project role before it commits a draft batch', async () => {
+		const project = await createTeamProject('Team', await createOwner());
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:editor');
+		const first = await seedExistingWorkflow(project, 'First', 'first');
+		const second = await seedExistingWorkflow(project, 'Second', 'second');
+		const packageBuffer = await buildImportPackageBuffer([
+			serializedWorkflow({ id: 'first', name: 'First change' }),
+			serializedWorkflow({ id: 'second', name: 'Second change' }),
+		]);
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowSave').mockImplementationOnce(async (...args) => {
+			await linkUserToProject(user, project, 'project:viewer');
+			return await check(...args);
+		});
+
+		await expect(
+			importPackage({
+				user,
+				projectId: project.id,
+				packageBuffer,
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+			}),
+		).rejects.toThrow('You do not have permission to update this workflow');
+
+		const repo = Container.get(WorkflowRepository);
+		for (const { id, name, versionId } of [first, second]) {
+			expect(await repo.findOneByOrFail({ id })).toMatchObject({ name, versionId });
+		}
+	});
+
+	it('checks a later workflow after a credential share ends', async ({ onTestFinished }) => {
+		licenseMocker.enable('feat:sharing');
+		onTestFinished(() => licenseMocker.reset());
+		const owner = await createOwner();
+		const project = await createTeamProject('Team', owner);
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:editor');
+		const credential = await saveOwnedCredential(githubCredentialPayload({ name: 'GitHub' }), {
+			user: owner,
+		});
+		await shareCredentialWithProjects(credential, [project]);
+		await seedExistingWorkflow(project, 'First', 'first');
+		const second = await seedExistingWorkflow(project, 'Second', 'second');
+		const packageBuffer = await buildImportPackageBuffer([
+			serializedWorkflow({ id: 'first', name: 'First change' }),
+			serializedWorkflowWithCredential({
+				id: 'second',
+				name: 'Second change',
+				credentialId: credential.id,
+				credentialName: credential.name,
+			}),
+		]);
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		vi.spyOn(policy, 'enforceWorkflowSave').mockImplementationOnce(async (...args) => {
+			await Container.get(SharedCredentialsRepository).delete({
+				projectId: project.id,
+				credentialsId: credential.id,
+			});
+			return await check(...args);
+		});
+
+		await expect(
+			importPackage({
+				user,
+				projectId: project.id,
+				packageBuffer,
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+			}),
+		).rejects.toThrow("You don't have access to the credentials");
+		const saved = await Container.get(WorkflowRepository).findOneByOrFail({ id: second.id });
+		expect(saved.versionId).toBe(second.versionId);
+		expect(saved.nodes).toEqual(second.nodes);
+	});
+
+	it('saves a shared workflow before a later update can change its credential access', async ({
+		onTestFinished,
+	}) => {
+		licenseMocker.enable('feat:sharing');
+		onTestFinished(() => licenseMocker.reset());
+		const owner = await createOwner();
+		const project = await createTeamProject('Team', owner);
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:editor');
+		const credential = await saveOwnedCredential(githubCredentialPayload({ name: 'GitHub' }), {
+			user: owner,
+		});
+		await shareCredentialWithProjects(credential, [project]);
+		const first = await seedExistingWorkflow(project, 'First', 'first');
+		await shareWorkflowWithProjects(first, [{ project: await createTeamProject('Other', owner) }]);
+		const second = await seedExistingWorkflow(project, 'Second', 'second');
+		const packageBuffer = await buildImportPackageBuffer([
+			serializedWorkflowWithCredential({
+				id: 'first',
+				name: 'First change',
+				credentialId: credential.id,
+				credentialName: credential.name,
+			}),
+			serializedWorkflow({ id: 'second', name: 'Second change' }),
+		]);
+		const policy = Container.get(PolicyEnforcementService);
+		const check = policy.enforceWorkflowSave.bind(policy);
+		const repo = Container.get(WorkflowRepository);
+		let savedCredentialId: string | undefined | null;
+		vi.spyOn(policy, 'enforceWorkflowSave').mockImplementation(async (...args) => {
+			if (args[0].workflow.id === second.id) {
+				const saved = await repo.findOneByOrFail({ id: first.id });
+				savedCredentialId = saved.nodes[0]?.credentials?.[PACKAGE_GITHUB_CREDENTIAL_TYPE]?.id;
+				await Container.get(SharedCredentialsRepository).delete({
+					projectId: project.id,
+					credentialsId: credential.id,
+				});
+			}
+			return await check(...args);
+		});
+
+		await importPackage({
+			user,
+			projectId: project.id,
+			packageBuffer,
+			conflictPolicy: ImportConflictPolicy.NewVersion,
+		});
+
+		expect(savedCredentialId).toBe(credential.id);
+		expect((await repo.findOneByOrFail({ id: second.id })).name).toBe('Second change');
+	});
+
+	it('uses the current project role for saves after reactivation', async () => {
+		const project = await createTeamProject('Team', await createOwner());
+		const user = await createMember();
+		await linkUserToProject(user, project, 'project:editor');
+		const first = await createActiveWorkflow({ name: 'First' }, project);
+		const repo = Container.get(WorkflowRepository);
+		await repo.update(first.id, { sourceWorkflowId: 'first' });
+		const second = await seedExistingWorkflow(project, 'Second', 'second');
+		const packageBuffer = await buildImportPackageBuffer([
+			serializedWorkflow({ id: 'first', name: 'Changed', settings: { timezone: 'Asia/Tokyo' } }),
+			serializedWorkflow({ id: 'second', name: 'Later' }),
+		]);
+		const service = Container.get(WorkflowService);
+		const activate = service.activateWorkflow.bind(service);
+		vi.spyOn(service, 'activateWorkflow').mockImplementationOnce(async (...args) => {
+			const published = await activate(...args);
+			await linkUserToProject(user, project, 'project:viewer');
+			return published;
+		});
+
+		await expect(
+			importPackage({
+				user,
+				projectId: project.id,
+				packageBuffer,
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+			}),
+		).rejects.toThrow('You do not have permission to update this workflow');
+
+		expect((await repo.findOneByOrFail({ id: first.id })).name).toBe('Changed');
+		expect((await repo.findOneByOrFail({ id: second.id })).name).toBe('Second');
+	});
+
+	it('stops before the next update if a live settings change fails to reactivate', async () => {
+		const user = await createOwner();
+		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(user.id);
+		const active = await createActiveWorkflow({ name: 'First' }, project);
+		const repo = Container.get(WorkflowRepository);
+		await repo.update(active.id, { sourceWorkflowId: 'first' });
+		const second = await seedExistingWorkflow(project, 'Second', 'second');
+		const packageBuffer = await buildImportPackageBuffer([
+			serializedWorkflow({ id: 'first', name: 'Changed', settings: { timezone: 'Asia/Tokyo' } }),
+			serializedWorkflow({ id: 'second', name: 'Later' }),
+		]);
+		vi.spyOn(Container.get(WorkflowService), 'activateWorkflow').mockRejectedValueOnce(
+			new Error('Reactivation failed'),
+		);
+
+		await expect(
+			importPackage({ user, packageBuffer, conflictPolicy: ImportConflictPolicy.NewVersion }),
+		).rejects.toThrow('Reactivation failed');
+
+		expect((await repo.findOneByOrFail({ id: active.id })).name).toBe('Changed');
+		expect((await repo.findOneByOrFail({ id: second.id })).name).toBe('Second');
+	});
+
+	it('updates a published draft by lineage and keeps target data on a rename', async () => {
+		const user = await createOwner();
+		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(user.id);
+		const active = await createActiveWorkflow({ name: 'Published' }, project);
+		const repo = Container.get(WorkflowRepository);
+		await repo.update(active.id, { sourceWorkflowId: 'source-active' });
+		const first = serializedWorkflow({
+			id: 'source-draft',
+			name: 'Draft',
+			description: 'Original',
+		});
+		await importPackage({ user, packageBuffer: await buildImportPackageBuffer([first]) });
+		const target = {
+			settings: { timezone: 'Europe/Berlin' },
+			pinData: { 'Manual Trigger': [{ json: { test: true } }] },
+			staticData: { global: { count: 10 } },
+		};
+		await repo.update(first.id, target);
+		const draft = await repo.findOneByOrFail({ id: first.id });
+		const events = vi.spyOn(Container.get(EventService), 'emit');
+		const history = Container.get(WorkflowHistoryRepository);
+		const count = await history.count();
+
+		const result = await importPackage({
+			user,
+			packageBuffer: await buildImportPackageBuffer([
+				serializedWorkflow({ id: 'source-active', name: 'Updated draft' }),
+				serializedWorkflow({ id: first.id, name: 'Renamed' }),
+			]),
+			conflictPolicy: ImportConflictPolicy.NewVersion,
+		});
+
+		expect(result.workflows.map((w) => w.localId)).toEqual([active.id, first.id]);
+		const saved = await repo.findOneByOrFail({ id: active.id });
+		expect(saved.activeVersionId).toBe(active.activeVersionId);
+		expect(saved.versionId).not.toBe(active.versionId);
+		expect(await history.count()).toBe(count + 1);
+		const renamed = {
+			...target,
+			id: first.id,
+			name: 'Renamed',
+			description: null,
+			versionId: draft.versionId,
+		};
+		expect(await repo.findOneByOrFail({ id: first.id })).toMatchObject(renamed);
+		const saves = events.mock.calls.filter(([name]) => name === 'workflow-saved');
+		expect(saves).toHaveLength(2);
+		expect(saves[0][1]).toMatchObject({
+			workflow: { id: active.id, activeVersion: { versionId: active.activeVersionId } },
+		});
+		expect(saves[1][1]).toMatchObject({ workflow: renamed });
+	});
+
 	it.each(['workflow.create', 'workflow.afterCreate'] as const)(
 		'keeps prior writes visible to the %s hook',
 		async (hookName) => {

@@ -243,18 +243,13 @@ export class WorkflowFinderService {
 		options: {
 			includeParentFolder?: boolean;
 			includeTags?: boolean;
+			includeShares?: boolean;
 			includeActiveVersion?: boolean;
 		} = {},
 	): Promise<WorkflowEntity[]> {
 		if (workflowIds.length === 0) return [];
 
-		// A user with these scopes globally reaches every workflow, so needs no roles.
-		const [projectRoles, workflowRoles] = hasGlobalScope(user, scopes, { mode: 'allOf' })
-			? [[], []]
-			: await Promise.all([
-					this.roleService.rolesWithScope('project', scopes),
-					this.roleService.rolesWithScope('workflow', scopes),
-				]);
+		const { projectRoles, workflowRoles } = await this.workflowAccessRoles(user, scopes);
 
 		// One read per workflow, with the access check in the same statement, rather than one
 		// read per share the workflow is reachable through.
@@ -385,6 +380,7 @@ export class WorkflowFinderService {
 			includeActiveVersion?: boolean;
 			includeParentFolder?: boolean;
 			includeArchived?: boolean;
+			metadataOnly?: boolean;
 		} = {},
 	): Promise<WorkflowEntity[]> {
 		if (sourceWorkflowIds.length === 0) return [];
@@ -418,6 +414,20 @@ export class WorkflowFinderService {
 						},
 					},
 				],
+				// An update reads the current graph with workflow:update access at save time.
+				select: options.metadataOnly
+					? {
+							workflowId: true,
+							workflow: {
+								id: true,
+								name: true,
+								isArchived: true,
+								sourceWorkflowId: true,
+								activeVersionId: true,
+								parentFolder: { id: true },
+							},
+						}
+					: undefined,
 				relations: { workflow: workflowRelations },
 			});
 

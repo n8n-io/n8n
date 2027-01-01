@@ -274,6 +274,101 @@ describe('WorkflowIndexService Integration', () => {
 		});
 	});
 
+	describe('indexUpdatedWorkflows', () => {
+		it('reuses current drafts and replaces only the changed draft at its stored version', async () => {
+			const changed = await createWorkflow({ id: 'changed' });
+			const unchanged = await createWorkflow({ id: 'unchanged' });
+			await workflowDependencyRawRepo.insert({
+				workflowId: changed.id,
+				workflowVersionId: 1,
+				publishedVersionId: 'published',
+				dependencyType: 'nodeType',
+				dependencyKey: 'live',
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
+			const retained = await workflowDependencyRawRepo.find({
+				where: [{ workflowId: unchanged.id }, { publishedVersionId: 'published' }],
+				order: { id: 'ASC' },
+			});
+
+			await workflowRepository.runInTransaction({}, async (em, ctx) => {
+				changed.nodes = ['first', 'second'].map((id) => ({
+					...changed.nodes[0],
+					id,
+					type: 'n8n-nodes-base.set',
+				}));
+				unchanged.name = 'New name';
+				await em.save([changed, unchanged]);
+				// SQLite returns the version from before its AFTER UPDATE trigger.
+				changed.versionCounter = 1;
+				expect(await workflowIndexService.indexUpdatedWorkflows([changed, unchanged], ctx)).toBe(
+					true,
+				);
+			});
+
+			const draft = {
+				workflowId: 'changed',
+				workflowVersionId: 2,
+				publishedVersionId: null,
+				dependencyKey: 'n8n-nodes-base.set',
+			};
+			expect(await workflowDependencyRawRepo.find({ order: { id: 'ASC' } })).toEqual([
+				...retained,
+				expect.objectContaining({ ...draft, dependencyInfo: { nodeId: 'first', nodeVersion: 1 } }),
+				expect.objectContaining({ ...draft, dependencyInfo: { nodeId: 'second', nodeVersion: 1 } }),
+			]);
+		});
+
+		it('repairs missing drafts, old index versions and workflow versions above the stored one', async () => {
+			const missing = await createWorkflow({ id: 'missing', nodes: [] });
+			const old = await createWorkflow({ id: 'old' });
+			const ahead = await createWorkflow({ id: 'ahead' });
+			await workflowDependencyRawRepo.update({ workflowId: old.id }, { indexVersionId: 1 });
+			await workflowDependencyRawRepo.update({ workflowId: ahead.id }, { workflowVersionId: 99 });
+
+			await workflowRepository.runInTransaction({}, async (_em, ctx) => {
+				expect(await workflowIndexService.indexUpdatedWorkflows([missing, old, ahead], ctx)).toBe(
+					true,
+				);
+			});
+
+			const rows = await workflowDependencyRawRepo.find({ order: { workflowId: 'ASC' } });
+			expect(
+				rows.map((row) => [
+					row.workflowId,
+					row.dependencyType,
+					row.workflowVersionId,
+					row.indexVersionId,
+				]),
+			).toEqual([
+				['ahead', 'nodeType', 1, WORKFLOW_DEPENDENCY_INDEX_VERSION],
+				['missing', 'workflowIndexed', 1, WORKFLOW_DEPENDENCY_INDEX_VERSION],
+				['old', 'nodeType', 1, WORKFLOW_DEPENDENCY_INDEX_VERSION],
+			]);
+		});
+
+		it('restores the previous draft on failure so the save event can retry', async () => {
+			const changed = await createWorkflow();
+			const original = await workflowDependencyRawRepo.find();
+
+			await workflowRepository.runInTransaction({}, async (em, ctx) => {
+				changed.settings = { errorWorkflow: 'handler' };
+				await em.save(changed);
+				Object.defineProperty(changed, 'nodes', {
+					get() {
+						throw new Error('Cannot read nodes');
+					},
+				});
+				expect(await workflowIndexService.indexUpdatedWorkflows([changed], ctx)).toBe(false);
+			});
+
+			expect(await workflowDependencyRawRepo.find()).toEqual(original);
+			expect(await workflowRepository.findOneByOrFail({ id: changed.id })).toMatchObject({
+				settings: { errorWorkflow: 'handler' },
+			});
+		});
+	});
+
 	describe('workflow-created event', () => {
 		it('should index a new workflow with a single node', async () => {
 			const owner = await createOwner();

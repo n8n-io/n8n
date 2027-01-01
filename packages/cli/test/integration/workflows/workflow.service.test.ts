@@ -158,6 +158,7 @@ beforeAll(async () => {
 		Container.get(WorkflowIndexService), // workflowIndexService
 		Container.get(WorkflowVersionedSettingsService), // WorkflowVersionedSettingsService
 		workflowCustomFields,
+		Container.get(TransactionRunner),
 	);
 });
 
@@ -250,7 +251,7 @@ describe('update()', () => {
 		expect(externalHooks.run).not.toHaveBeenCalled();
 	});
 
-	test('completes an ordinary save that resumes after a transactional save', async () => {
+	test('keeps the new draft version when an earlier rename finishes last', async () => {
 		const owner = await createOwner();
 		const workflow = await createWorkflowWithHistory({ nodes: [], connections: {} }, owner);
 		const prepared = createDeferredPromise();
@@ -290,11 +291,14 @@ describe('update()', () => {
 			);
 			await workflowService.finishUpdate(update, saved);
 			resume.resolve();
-			await ordinarySave;
+			const renamed = await ordinarySave;
 			const current = await workflowRepository.findOneByOrFail({ id: workflow.id });
-			expect(saved.nodes).toEqual([candidateNode('Suggested')]);
-			expect(current.versionId).toBe(workflow.versionId);
+			const version = await workflowHistoryService.findVersion(workflow.id, current.versionId);
+			expect(saved.versionId).not.toBe(workflow.versionId);
+			expect(renamed.versionId).toBe(saved.versionId);
+			expect(current.versionId).toBe(saved.versionId);
 			expect(current.nodes).toEqual([candidateNode('Suggested')]);
+			expect(version?.nodes).toEqual(current.nodes);
 			expect(current.name).toBe('Ordinary edit');
 		} finally {
 			resume.resolve();

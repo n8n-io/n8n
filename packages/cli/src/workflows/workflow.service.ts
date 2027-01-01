@@ -33,6 +33,7 @@ import type {
 import {
 	isStringArray,
 	SharedWorkflow,
+	TransactionRunner,
 	WorkflowEntity,
 	FolderRepository,
 	WorkflowTagMappingRepository,
@@ -87,6 +88,7 @@ import { NodeGroupRulesFlagGate } from './node-group-rules-flag-gate';
 
 import { getEnabledTriggerNodes } from './triggers/enabled-trigger-nodes';
 import {
+	assertWorkflowImportRoot,
 	getErrorDescription,
 	getErrorNodeId,
 	getRequiredRedactionScopes,
@@ -133,6 +135,7 @@ import { toUserLike } from '@/utils/to-user-like';
 import { WEBHOOK_CONFLICT_MESSAGE } from '@/webhooks/constants';
 import { WebhookService } from '@/webhooks/webhook.service';
 import { getBase as getWorkflowExecutionData } from '@/workflow-execute-additional-data';
+import type { WorkflowTamperingBatch } from './workflow.service.ee';
 import * as WorkflowHelpers from '@/workflow-helpers';
 import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 
@@ -281,6 +284,7 @@ export class WorkflowService {
 		private readonly workflowIndexService: WorkflowIndexService,
 		private readonly WorkflowVersionedSettingsService: WorkflowVersionedSettingsService,
 		private readonly customFieldValues: CustomFieldValuesProxyService,
+		private readonly txRunner: TransactionRunner,
 	) {}
 
 	/**
@@ -712,6 +716,145 @@ export class WorkflowService {
 		return await this.finishUpdate(prepared, saved);
 	}
 
+	private hasUpdateHooks() {
+		return (
+			this.externalHooks.hasHook('workflow.update') ||
+			this.externalHooks.hasHook('workflow.afterUpdate')
+		);
+	}
+
+	/** Save consecutive updates to workflows that belong to one import target. */
+	async updateWorkflowsFromImport(
+		user: User,
+		projectId: string,
+		entries: {
+			workflowId: string;
+			update: WorkflowEntity;
+			tagIds?: string[];
+			allowArchivedUpdate: boolean;
+		}[],
+		publicApi: PublicApiCaller,
+		ctx: OperationContext = {},
+	) {
+		assertWorkflowImportRoot(ctx);
+		const options = (entry: (typeof entries)[number]): WorkflowUpdateOptions => ({
+			publicApi,
+			source: 'import',
+			allowUnresolvedErrorWorkflow: true,
+			allowArchivedUpdate: entry.allowArchivedUpdate,
+			tagIds: entry.tagIds,
+		});
+		const updateIndividually = async (items: typeof entries) => {
+			const results: WorkflowEntity[] = [];
+			for (const entry of items) {
+				entry.update.nodes = structuredClone(entry.update.nodes);
+				entry.update.connections = structuredClone(entry.update.connections);
+				results.push(await this.update(user, entry.update, entry.workflowId, options(entry), ctx));
+			}
+			return results;
+		};
+		// An update hook can change the next workflow or read the result of the previous update.
+		if (this.hasUpdateHooks()) return await updateIndividually(entries);
+
+		const ids = entries.map(({ workflowId }) => workflowId);
+		const stored = await this.workflowFinderService.findWorkflowsByIdsForUser(
+			ids,
+			user,
+			['workflow:update'],
+			{ includeShares: true, includeActiveVersion: true },
+		);
+		const byId = new Map(stored.map((w) => [w.id, w]));
+		const updates = entries.map(({ workflowId, update }) => {
+			const workflow = byId.get(workflowId);
+			if (!workflow?.shared.some((s) => s.role === 'workflow:owner' && s.projectId === projectId)) {
+				throw new NotFoundError(
+					'You do not have permission to update this workflow. Ask the owner to share it with you.',
+				);
+			}
+			return { stored: workflow, update };
+		});
+		const credentials = await WorkflowHelpers.cacheImportCredentialNames(
+			entries.map(({ update }) => update),
+		);
+		let tampering: WorkflowTamperingBatch | undefined;
+		if (this.licenseState.isSharingLicensed()) {
+			const { EnterpriseWorkflowService } = await import('./workflow.service.ee.js');
+			tampering = await Container.get(EnterpriseWorkflowService).prepareTamperingBatch(
+				user,
+				projectId,
+				updates,
+			);
+		}
+		const prepared: PreparedWorkflowUpdate[] = [];
+		for (const [i, { stored: previous, update }] of updates.entries()) {
+			// A hook can register while the import reads or prepares workflows.
+			if (this.hasUpdateHooks()) break;
+			const item = await this.prepareUpdateInternal(
+				user,
+				update,
+				previous.id,
+				options(entries[i]),
+				ctx,
+				{
+					previous,
+					projectId,
+					credentials,
+					tampering,
+				},
+			);
+			prepared.push(item);
+			// A shared workflow uses its own credential grants. The final project check
+			// cannot recheck them, so save it before preparing another workflow.
+			if (tampering && previous.shared.length > 1) break;
+			// Reactivation must succeed before the next save. After this commit, check
+			// access and credentials again for each remaining workflow.
+			if (item.settingsChanged && previous.activeVersionId) break;
+		}
+		await WorkflowHelpers.assertImportCredentialNamesCurrent(
+			prepared.map(({ workflow }) => workflow),
+			credentials,
+		);
+		const saved = prepared.length
+			? await this.saveImportUpdates(user, projectId, prepared, ctx, tampering)
+			: [];
+		return saved.concat(await updateIndividually(entries.slice(prepared.length)));
+	}
+
+	private async saveImportUpdates(
+		user: User,
+		projectId: string,
+		prepared: PreparedWorkflowUpdate[],
+		ctx: OperationContext,
+		tampering?: WorkflowTamperingBatch,
+	) {
+		// The shares are only for authorization. The saved event has tags and the active version.
+		const workflows = prepared.map(({ workflow, previousWorkflow }) => {
+			Reflect.deleteProperty(workflow, 'shared');
+			Reflect.deleteProperty(previousWorkflow, 'activeVersion');
+			return workflow;
+		});
+		await tampering?.assertCurrentAccess(workflows);
+		const draftIndexed = await this.txRunner.run(ctx, async (trxCtx) => {
+			await this.workflowRepository.updateManyFromImport(
+				prepared.map(({ previousWorkflow, workflow, cleared, options: { tagIds } }) => ({
+					previousWorkflow,
+					workflow,
+					cleared,
+					tagIds,
+				})),
+				projectId,
+				await this.workflowFinderService.workflowAccessRoles(user, ['workflow:update'], trxCtx),
+				trxCtx,
+			);
+			const versions = prepared.filter((p) => p.saveNewVersion).map((p) => p.workflow);
+			if (versions.length)
+				await this.workflowHistoryService.saveImportedVersions(user, versions, 'import', trxCtx);
+			return await this.workflowIndexService.indexUpdatedWorkflows(workflows, trxCtx);
+		});
+		for (const item of prepared) await this.finishUpdate(item, item.workflow, draftIndexed);
+		return workflows;
+	}
+
 	/** Prepare before opening a transaction. Only save the returned data through savePreparedUpdate. */
 	async prepareUpdate(
 		user: User,
@@ -719,6 +862,22 @@ export class WorkflowService {
 		workflowId: string,
 		options: WorkflowUpdateOptions = {},
 		ctx: OperationContext = {},
+	): Promise<PreparedWorkflowUpdate> {
+		return await this.prepareUpdateInternal(user, workflowUpdateData, workflowId, options, ctx);
+	}
+
+	private async prepareUpdateInternal(
+		user: User,
+		workflowUpdateData: WorkflowEntity,
+		workflowId: string,
+		options: WorkflowUpdateOptions,
+		ctx: OperationContext,
+		batch?: {
+			previous: WorkflowEntity;
+			projectId: string;
+			credentials: WorkflowHelpers.ReplaceInvalidCredentialsCache;
+			tampering?: WorkflowTamperingBatch;
+		},
 	): Promise<PreparedWorkflowUpdate> {
 		const {
 			expectedChecksum,
@@ -741,9 +900,9 @@ export class WorkflowService {
 			allowMissingCredentialIds,
 			customFields,
 		} = options;
-		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
-			'workflow:update',
-		]);
+		const workflow =
+			batch?.previous ??
+			(await this.workflowFinderService.findWorkflowForUser(workflowId, user, ['workflow:update']));
 
 		if (!workflow) {
 			this.logger.warn('User attempted to update a workflow without permissions', {
@@ -778,11 +937,17 @@ export class WorkflowService {
 		}
 
 		// check credentials for old format - scope to the workflow's owner project
-		const ownerProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
+		const ownerProjectId =
+			batch?.projectId ?? (await this.ownershipService.getWorkflowProjectCached(workflowId)).id;
+		const credentials =
+			batch?.credentials ??
+			(source === 'import' && !allowMissingCredentialIds?.size
+				? await WorkflowHelpers.cacheImportCredentialNames([workflowUpdateData])
+				: undefined);
 		await WorkflowHelpers.replaceInvalidCredentials(
 			workflowUpdateData,
-			ownerProject.id,
-			undefined,
+			ownerProjectId,
+			credentials,
 			allowMissingCredentialIds,
 		);
 
@@ -810,7 +975,7 @@ export class WorkflowService {
 				// credential renamed since that version still matches.
 				const normalizedVersion = await WorkflowHelpers.replaceInvalidCredentials(
 					{ ...workflowUpdateData, nodes: structuredClone(restoredVersion.nodes) },
-					ownerProject.id,
+					ownerProjectId,
 				);
 				restoredNodes = normalizedVersion.nodes;
 			}
@@ -822,11 +987,12 @@ export class WorkflowService {
 				user,
 				restoredNodes,
 				{ readOnlyNodeEdits, unsentNodeFields, allowMissingCredentialIds },
+				...(batch?.tampering ? [batch.tampering] : []),
 			);
 		}
 
 		await this.applyRestoredVersionSettings(workflow, workflowUpdateData, options);
-		await this.prepareSettingsUpdate(user, workflow, workflowUpdateData, ownerProject.id);
+		await this.prepareSettingsUpdate(user, workflow, workflowUpdateData, ownerProjectId);
 
 		// A version-scoped change saves a new version. Only a live change republishes the active version.
 		const settingsChange = compareWorkflowSettings(
@@ -839,9 +1005,27 @@ export class WorkflowService {
 		const hasNodesKey = 'nodes' in workflowUpdateData;
 		const hasConnectionsKey = 'connections' in workflowUpdateData;
 		const hasNodeGroupsKey = 'nodeGroups' in workflowUpdateData;
-		const nodesChanged = hasNodesKey && !isEqual(workflowUpdateData.nodes, workflow.nodes);
+		// History ignores key order. Only omit a database write when the JSON also has
+		// the same order. Check one node at a time to bound the temporary strings.
+		let reuseNodes = Boolean(batch);
+		const nodesChanged =
+			hasNodesKey &&
+			(batch && Array.isArray(workflow.nodes)
+				? workflowUpdateData.nodes.length !== workflow.nodes.length ||
+					workflowUpdateData.nodes.some((node, i) => {
+						const stored = workflow.nodes[i];
+						if (JSON.stringify(node) === JSON.stringify(stored)) return false;
+						reuseNodes = false;
+						return !isEqual(node, stored);
+					})
+				: !isEqual(workflowUpdateData.nodes, workflow.nodes));
+		const reuseConnections =
+			batch &&
+			JSON.stringify(workflowUpdateData.connections) === JSON.stringify(workflow.connections);
 		const connectionsChanged =
-			hasConnectionsKey && !isEqual(workflowUpdateData.connections, workflow.connections);
+			hasConnectionsKey &&
+			!reuseConnections &&
+			!isEqual(workflowUpdateData.connections, workflow.connections);
 		const nodeGroupsChanged =
 			hasNodeGroupsKey && !isEqual(workflowUpdateData.nodeGroups, workflow.nodeGroups);
 		const structureChanged = nodesChanged || connectionsChanged || nodeGroupsChanged;
@@ -925,6 +1109,12 @@ export class WorkflowService {
 			);
 		}
 
+		// A hook that registered during validation can change fields the batch does not write.
+		// Stop before it runs. The next import will use individual updates.
+		if (batch && this.externalHooks.hasHook('workflow.update')) {
+			throw new ConflictError('A workflow update hook was registered. Try the import again.');
+		}
+
 		// Run external hook after all validation has passed, right before persisting
 		await this.externalHooks.run('workflow.update', [
 			workflowUpdateData,
@@ -943,7 +1133,7 @@ export class WorkflowService {
 					nodes: workflowUpdateData.nodes ?? workflow.nodes,
 				},
 				storedWorkflow: { id: workflow.id, name: workflow.name, nodes: workflow.nodes },
-				projectId: ownerProject.id,
+				projectId: ownerProjectId,
 			},
 			{ kind: 'user', user },
 		);
@@ -967,6 +1157,39 @@ export class WorkflowService {
 			workflowUpdateData,
 			fieldsToUpdate,
 		) as QueryDeepPartialEntity<WorkflowEntity>;
+		if (batch) {
+			// The importer can leave an unchanged graph in place. Keep IDs added during preparation.
+			if (
+				reuseNodes &&
+				!nodesChanged &&
+				workflowUpdateData.nodes.every(
+					(node, i) =>
+						node.id === workflow.nodes[i].id && node.webhookId === workflow.nodes[i].webhookId,
+				)
+			)
+				delete updatePayload.nodes;
+			if (reuseConnections) delete updatePayload.connections;
+			if (
+				!nodeGroupsChanged &&
+				JSON.stringify(workflowUpdateData.nodeGroups) === JSON.stringify(workflow.nodeGroups)
+			)
+				delete updatePayload.nodeGroups;
+			// Match the ORM. A field without a value leaves the stored column intact.
+			for (const key of Object.keys(updatePayload) as (keyof WorkflowEntity)[]) {
+				if (updatePayload[key] === undefined) delete updatePayload[key];
+			}
+		} else if (
+			!saveNewVersion &&
+			!autosaved &&
+			!publishIfActive &&
+			updatePayload.nodes === undefined &&
+			updatePayload.connections === undefined &&
+			updatePayload.nodeGroups === undefined &&
+			updatePayload.settings === undefined
+		) {
+			// A metadata edit can finish after another save. Keep the current draft version.
+			delete updatePayload.versionId;
+		}
 
 		const versionIdToPublish =
 			workflow.activeVersionId && publishIfActive ? workflowUpdateData.versionId : null;
@@ -1166,7 +1389,11 @@ export class WorkflowService {
 	}
 
 	/** Run once after the save transaction commits. */
-	async finishUpdate(prepared: PreparedWorkflowUpdate, updatedWorkflow: WorkflowEntity) {
+	async finishUpdate(
+		prepared: PreparedWorkflowUpdate,
+		updatedWorkflow: WorkflowEntity,
+		draftIndexed?: boolean,
+	) {
 		const { user, previousWorkflow: workflow, versionIdToPublish, settingsChanged, ctx } = prepared;
 		const workflowId = workflow.id;
 		const { tagIds, source, publicApi, apiKeyScopes, aiBuilderAssisted } = prepared.options;
@@ -1190,6 +1417,7 @@ export class WorkflowService {
 		this.eventService.emit('workflow-saved', {
 			user,
 			workflow: updatedWorkflow,
+			...(draftIndexed ? { draftIndexed } : {}),
 			publicApi,
 			previousWorkflow: workflow,
 			aiBuilderAssisted,

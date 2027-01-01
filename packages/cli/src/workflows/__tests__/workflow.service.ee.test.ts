@@ -7,11 +7,11 @@ import type {
 	Project,
 	SharedWorkflow,
 	User,
-	WorkflowEntity,
 	WorkflowHistoryRepository,
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import { WorkflowEntity } from '@n8n/db';
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import type { EntityManager, UpdateResult } from '@n8n/typeorm';
 import type { INode, IWorkflowBase } from 'n8n-workflow';
@@ -748,20 +748,27 @@ describe('EnterpriseWorkflowService', () => {
 			expect(result.nodes[0]).toEqual(edited);
 		});
 
-		it('still restores a node whose credential the user could not use before', () => {
+		it.each([
+			{ source: 'a credential list', credentials: accessible },
+			{ source: 'a prepared ID set', credentials: new Set(['team-cred']) },
+		])('restores only the read-only node with $source', ({ credentials }) => {
 			const previous = httpNode({ httpHeaderAuth: { id: 'foreign-cred', name: 'Theirs' } });
-			const previousVersion = { nodes: [previous] } as unknown as IWorkflowBase;
+			const previousVersion = mock<IWorkflowBase>({ nodes: [previous] });
+			const editable = {
+				...httpNode({ httpHeaderAuth: { id: 'team-cred', name: 'Team' } }),
+				id: 'new-1',
+			};
 			const newVersion = {
-				nodes: [{ ...previous, parameters: { url: 'https://changed.test' } }],
-			} as unknown as IWorkflowBase;
+				nodes: [{ ...previous, parameters: { url: 'https://changed.test' } }, editable],
+			};
 
 			const result = service.validateWorkflowCredentialUsage(
 				newVersion,
 				previousVersion,
-				accessible,
+				credentials,
 			);
 
-			expect(result.nodes[0].parameters).toEqual({ url: '' });
+			expect(result.nodes).toEqual([previous, editable]);
 		});
 
 		it('restores a read-only node whose credential is swapped for another the user cannot use', () => {
@@ -1280,6 +1287,98 @@ describe('EnterpriseWorkflowService', () => {
 			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
 				mock({ id: 'own-cred' }),
 			]);
+		});
+
+		describe('package updates in one project', () => {
+			const owned = (workflowId: string) =>
+				mock<SharedWorkflow>({ workflowId, projectId: 'team', role: 'workflow:owner' });
+			const edit = (id: string, credentialId: string) => ({
+				stored: Object.assign(new WorkflowEntity(), {
+					id,
+					nodes: [httpNode(credentialId)],
+					shared: [owned(id)],
+				}),
+				update: { nodes: [httpNode(credentialId, 'https://changed.test')] },
+			});
+
+			it('applies one project check to editable and read-only nodes and keeps the stored definition', async () => {
+				const editable = edit('w1', 'own-cred');
+				const readOnly = edit('w2', 'foreign-cred');
+				const batch = await service.prepareTamperingBatch(user, 'team', [editable, readOnly]);
+
+				await service.preventTampering(editable.update, 'w1', user, [], {}, batch);
+				await service.preventTampering(readOnly.update, 'w2', user, [], {}, batch);
+
+				expect(editable.update.nodes[0].parameters).toEqual({ url: 'https://changed.test' });
+				expect(readOnly.update.nodes[0].parameters).toEqual({ url: 'https://v1.test' });
+				expect(
+					credentialsService.getCredentialsAUserCanUseInAWorkflow,
+				).toHaveBeenCalledExactlyOnceWith(user, { projectId: 'team' });
+				expect(workflowRepository.get).not.toHaveBeenCalled();
+			});
+
+			it('checks the workflow history when a node switches back to an earlier credential', async () => {
+				const { stored, update } = edit('w1', 'own-cred');
+				update.nodes = [httpNode('foreign-cred')];
+				workflowHistoryRepository.findNewestVersionNodes.mockResolvedValue([
+					version('v1', [httpNode('foreign-cred')]),
+				]);
+				const batch = await service.prepareTamperingBatch(user, 'team', [{ stored, update }]);
+
+				await service.preventTampering(update, 'w1', user, [], {}, batch);
+
+				expect(update.nodes[0].credentials?.httpHeaderAuth.id).toBe('foreign-cred');
+				expect(workflowHistoryRepository.findNewestVersionNodes).toHaveBeenCalledWith('w1', 20);
+			});
+
+			it('rejects a new node with a credential the user cannot access', async () => {
+				const { stored, update } = edit('w1', 'own-cred');
+				update.nodes.push({ ...httpNode('foreign-cred'), id: 'node-2' });
+				workflowHistoryRepository.findNewestVersionNodes.mockResolvedValue([]);
+				const batch = await service.prepareTamperingBatch(user, 'team', [{ stored, update }]);
+
+				await expect(service.preventTampering(update, 'w1', user, [], {}, batch)).rejects.toThrow(
+					BadRequestError,
+				);
+			});
+
+			it('checks the workflow when another project also has access', async () => {
+				const shared = edit('w1', 'other-project-cred');
+				shared.stored.shared.push(
+					mock<SharedWorkflow>({ workflowId: 'w1', projectId: 'other', role: 'workflow:editor' }),
+				);
+				credentialsService.getCredentialsAUserCanUseInAWorkflow.mockImplementation(
+					async (_, target) => ('workflowId' in target ? [mock({ id: 'other-project-cred' })] : []),
+				);
+				const batch = await service.prepareTamperingBatch(user, 'team', [shared]);
+
+				await service.preventTampering(shared.update, 'w1', user, [], {}, batch);
+
+				expect(shared.update.nodes[0].parameters).toEqual({ url: 'https://changed.test' });
+				expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
+					workflowId: 'w1',
+				});
+			});
+
+			it.each(['different user', 'different update', 'second use'])(
+				'checks access again for a %s',
+				async (scenario) => {
+					const { stored, update } = edit('w1', 'own-cred');
+					const batch = await service.prepareTamperingBatch(user, 'team', [{ stored, update }]);
+					if (scenario === 'second use')
+						await service.preventTampering(update, 'w1', user, [], {}, batch);
+					const caller =
+						scenario === 'different user'
+							? mock<User>({ id: 'alice', role: { scopes: [] } })
+							: user;
+					const submitted = scenario === 'different update' ? { ...update } : update;
+					credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+
+					await service.preventTampering(submitted, 'w1', caller, [], {}, batch);
+
+					expect(submitted.nodes[0].parameters).toEqual({ url: 'https://v1.test' });
+				},
+			);
 		});
 
 		describe('with credentials that a package import leaves unresolved', () => {
