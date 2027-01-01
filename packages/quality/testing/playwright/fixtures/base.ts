@@ -44,7 +44,7 @@ type TestFixtures = EnvironmentTestFixtures & {
 	/** An isolated API client with its own cookies, signed in as the test's role. */
 	api: ApiHelpers;
 	baseURL: string;
-	/** Reset (with `@db:reset`), default features, then one sign-in. */
+	/** Reset (with `@db:reset`, also after the test), default features, then one sign-in. */
 	session: StorageState;
 	setupRequirements: (requirements: TestRequirements) => Promise<void>;
 	/** Type-safe service helpers (mailpit, gitea, proxy, observability, etc.) */
@@ -152,9 +152,12 @@ export const test = base.extend<
 	// --- Test: known state, identity, and clients ---
 
 	session: async ({ environment }, use, { tags }) => {
-		if (wantsReset(tags)) await environment.reset();
+		const resets = wantsReset(tags);
+		if (resets) await environment.reset();
 		await environment.applyDefaults();
 		await use(await signIn(environment.url, roleFromTags(tags)));
+		// The next spec can share the stack, so leave no users, MFA or settings behind
+		if (resets) await environment.reset();
 	},
 
 	baseURL: async ({ environment: { editorUrl } }, use) => await use(editorUrl),

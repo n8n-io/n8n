@@ -15,15 +15,15 @@ export default class PromotionEnvironmentList extends BaseCommand {
 	static override flags = {
 		...BaseCommand.baseFlags,
 		scope: Flags.string({
-			description: 'Only environments of this scope',
+			description: 'Filter by scope',
 			options: ['instance', 'projects'],
 		}),
 		direction: Flags.string({
-			description: 'Only environments of this direction',
+			description: 'Filter by direction',
 			options: ['apply', 'promote'],
 		}),
 		provider: Flags.string({
-			description: 'Only environments that use this provider',
+			description: 'Filter by provider ID',
 			aliases: ['provider-id'],
 		}),
 		limit: Flags.integer({ description: 'Maximum number of results' }),

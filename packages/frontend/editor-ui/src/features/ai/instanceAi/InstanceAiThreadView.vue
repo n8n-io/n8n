@@ -71,6 +71,9 @@ import InstanceAiFixWithAiPanel from './components/InstanceAiFixWithAiPanel.vue'
 import InstanceAiSetupPanel from './components/setupPanel/InstanceAiSetupPanel.vue';
 import { useSetupPanelWorkflow } from '@/features/ai/instanceAi/composables/useSetupPanelWorkflow';
 import InstanceAiTestAgentPanel from './components/InstanceAiTestAgentPanel.vue';
+import InstanceAiGatewayActionsOffer from './components/InstanceAiGatewayActionsOffer.vue';
+import { useGatewayActionsOffer } from './composables/useGatewayActionsOffer';
+import { useGatewayActionsCard } from './composables/useGatewayActionsCard';
 import InstanceAiTestAgentPreviewPanel from './components/InstanceAiTestAgentPreviewPanel.vue';
 import InstanceAiPreviewTabBar from './components/InstanceAiPreviewTabBar.vue';
 import InstanceAiViewHeader from './components/InstanceAiViewHeader.vue';
@@ -218,6 +221,29 @@ const forceAgentWorthTesting = computed(
 // Passed the local runtime because this component provides the thread rather
 // than inheriting it, so the composable's own `useThread()` inject would fail.
 const isAgentWorking = useIsAgentWorking(thread);
+
+// --- Gateway credits actions offer (under a build reply, for actions that fit) ---
+const gatewayActionsOffer = useGatewayActionsOffer({
+	artifactTurns: () => thread.artifactTurns,
+	requestText: () => thread.messages.findLast((message) => message.role === 'user')?.content ?? '',
+	isStreaming: () => isAgentWorking.value,
+	canSend: () => !creditsStore.isOutOfCredits && instanceAiSettingsStore.isWorkflowBuilderAvailable,
+	attachedSlugs: () => store.composerGatewayActionSlugs,
+	hiddenSlugs: () => store.menuGatewayActionSlugs,
+});
+
+const {
+	active: activeGatewayActionsOffer,
+	dismiss: dismissGatewayActionsOffer,
+	addAll: addAllGatewayActions,
+} = useGatewayActionsCard(gatewayActionsOffer, async (text, attachments) => {
+	conversationRef.value?.resetScroll();
+	return await thread.sendMessage(text, {
+		authorship: { kind: 'prefill', prefillType: 'gateway_actions_offer' },
+		pushRef: rootStore.pushRef,
+		attachments,
+	});
+});
 
 // The agent the builder actually persisted in this thread. Absent until then,
 // which is what keeps the suggestion from firing mid-build.
@@ -1064,6 +1090,14 @@ function handleNewThreadClick() {
 								:failed-count="activeFixWithAiOffer.errors.length"
 								@fix-with-ai="handleFixWithAiFromOffer"
 								@dismiss="dismissFixWithAiOffer"
+							/>
+						</Transition>
+						<Transition name="confirmation-slide">
+							<InstanceAiGatewayActionsOffer
+								v-if="activeGatewayActionsOffer"
+								:chips="activeGatewayActionsOffer.chips"
+								@add-all="addAllGatewayActions"
+								@dismiss="dismissGatewayActionsOffer"
 							/>
 						</Transition>
 						<Transition name="confirmation-slide">

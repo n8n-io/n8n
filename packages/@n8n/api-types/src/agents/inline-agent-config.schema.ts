@@ -32,7 +32,7 @@ const InlineSkillIdSchema = z
 	.max(64)
 	.regex(/^[A-Za-z0-9_-]+$/)
 	.refine((id) => !['__proto__', 'constructor', 'prototype'].includes(id), {
-		message: 'Reserved skill id',
+		error: 'Reserved skill id',
 	});
 
 // zod 4 `z.record` drops an own `__proto__` key without checking it, so the key schema above never
@@ -41,7 +41,7 @@ const InlineAgentSkillBodiesSchema = z
 	.custom<unknown>(
 		(value) => !(typeof value === 'object' && value !== null && Object.hasOwn(value, '__proto__')),
 		{
-			message: 'Reserved skill id',
+			error: 'Reserved skill id',
 		},
 	)
 	.pipe(z.record(InlineSkillIdSchema, agentSkillSchema));
@@ -75,7 +75,7 @@ export const InlineAgentJsonConfigSchema = AgentJsonConfigBaseSchema.pick({
 							!Object.values(permissions.tools ?? {}).includes('require_approval'))
 					);
 				}),
-			{ message: 'MCP tool approval is not available for inline agents' },
+			{ error: 'MCP tool approval is not available for inline agents' },
 		),
 	})
 	.strict();
@@ -146,7 +146,7 @@ export const RunnableInlineAgentConfigSchema = z
 		config: InlineAgentJsonConfigSchema.extend({
 			model: AgentModelSchema,
 			credential: z.string().refine((value) => value.trim().length > 0, {
-				message: 'Credential is required',
+				error: 'Credential is required',
 			}),
 		}),
 		skills: InlineAgentSkillBodiesSchema.optional(),

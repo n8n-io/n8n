@@ -8,6 +8,7 @@ import {
 	WAIT_MS,
 	chainsOf,
 	isReady,
+	joinBackports,
 	upgradesCovered,
 	nodeMismatch,
 	planAlerts,
@@ -427,19 +428,38 @@ describe('planAlerts for the package upgrades', () => {
 		assert.equal(none.get('ALPINE_IMAGE').size, 0);
 	});
 
-	it('alerts when the upgrades PR stays open for 48 hours', () => {
-		const pr = {
-			number: 45006,
-			url: 'https://github.com/n8n-io/n8n/pull/45006',
-			branch: 'base-image-refresh/upgrades',
-			createdAt: ago(WAIT_MS),
-			ready: true,
-			failedChecks: [],
+	it('reads the covered packages of the runners from their own PR', async () => {
+		const bake = (alpine, python) =>
+			`variable "ALPINE_UPGRADES" { default = "${alpine}" }\nvariable "PYTHON_ALPINE_UPGRADES" {\n  default = "${python}"\n}\n`;
+		const bakes = {
+			base: bake('busybox>=1.38.0-r13', ''),
+			runners: bake('', 'sqlite-libs>=3.54.1-r1'),
 		};
-		assert.deepEqual(planAlerts([], {}, { now, prs: [pr] }).alerts, [
-			'<https://github.com/n8n-io/n8n/pull/45006|#45006> is open for 2 days without a merge.',
-		]);
+		const prs = [
+			{ branch: 'base-image-refresh/upgrades', sha: 'base' },
+			{ branch: 'base-image-refresh/runners-upgrades', sha: 'runners' },
+		];
+		const covered = await upgradesCovered(bake('', 'zlib>=1.4-r0'), prs, async (sha) => bakes[sha]);
+		assert.deepEqual([...covered.get('PYTHON_IMAGE')].sort(), ['sqlite-libs', 'zlib']);
+		assert.deepEqual([...covered.get('ALPINE_IMAGE')], ['busybox']);
 	});
+
+	const upgradesBranches = ['base-image-refresh/upgrades', 'base-image-refresh/runners-upgrades'];
+	for (const branch of upgradesBranches) {
+		it(`alerts when the PR of ${branch} stays open for 48 hours`, () => {
+			const pr = {
+				number: 45006,
+				url: 'https://github.com/n8n-io/n8n/pull/45006',
+				branch,
+				createdAt: ago(WAIT_MS),
+				ready: true,
+				failedChecks: [],
+			};
+			assert.deepEqual(planAlerts([], {}, { now, prs: [pr] }).alerts, [
+				'<https://github.com/n8n-io/n8n/pull/45006|#45006> is open for 2 days without a merge.',
+			]);
+		});
+	}
 });
 
 describe('planAlerts for a Node update that waits', () => {
@@ -542,9 +562,18 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 		]);
 	});
 
+	it('alerts at once on a PR that needs a review, because auto-merge does not take it', () => {
+		const prs = [pr('base-image-refresh/python', { createdAt: ago(0), ready: false })];
+		const { alerts, state } = planAlerts([], {}, { now, prs });
+		assert.deepEqual(alerts, [
+			'<https://github.com/n8n-io/n8n/pull/45000|#45000> waits for a review.',
+		]);
+		assert.deepEqual(planAlerts([], state, { now: now + DAY, prs }).alerts, []);
+	});
+
 	it('alerts when the daily, the review, the Node or the rebuild PR stays open for 48 hours', () => {
 		const old = { createdAt: ago(WAIT_MS + DAY) };
-		const young = planAlerts([], {}, { now, prs: [pr('base-image-refresh/review')] });
+		const young = planAlerts([], {}, { now, prs: [pr('base-image-refresh/daily')] });
 		const review = planAlerts([], {}, { now, prs: [pr('base-image-refresh/review', old)] });
 		const daily = planAlerts([], {}, { now, prs: [pr('base-image-refresh/daily', old)] });
 		const node = planAlerts([], {}, { now, prs: [pr('base-image-refresh/node', old)] });
@@ -598,6 +627,190 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 		assert.equal(
 			stopped.alerts[0],
 			'The chain stopped: `build-base-image.yml` published `fffffff` more than 48 hours ago (<https://github.com/n8n-io/n8n/actions/runs/4|run>), but `RUNTIME_IMAGE`, `DEBIAN_RUNTIME_IMAGE` still pin older images.',
+		);
+	});
+});
+
+const mergedPr = (extra = {}) => ({
+	number: 48888,
+	url: 'https://github.com/n8n-io/n8n/pull/48888',
+	title: 'build: Update Python to 3.15.3',
+	mergedAt: ago(60 * 60 * 1000),
+	labels: ['Backport to v2', 'Backport to Beta'],
+	noBackport: false,
+	backports: [],
+	...extra,
+});
+const copy = (number, branch, extra = {}) => ({
+	number,
+	url: `https://github.com/n8n-io/n8n/pull/${number}`,
+	branch,
+	state: 'open',
+	draft: false,
+	createdAt: ago(60 * 60 * 1000),
+	failedChecks: [],
+	...extra,
+});
+const source = '<https://github.com/n8n-io/n8n/pull/48888|#48888>';
+
+describe('planAlerts for the backports', () => {
+	const alertsOf = (pr, state = {}, at = now) =>
+		planAlerts([], state, { now: at, merged: { prs: [pr] } }).alerts;
+
+	it('alerts at once on a backport with conflicts, then again after 7 days', () => {
+		const pr = mergedPr({ labels: [], backports: [copy(49000, '2.x', { draft: true })] });
+		const first = planAlerts([], {}, { now, merged: { prs: [pr] } });
+		const conflict = `<https://github.com/n8n-io/n8n/pull/49000|#49000>, the backport of ${source} to \`2.x\`, has conflicts. Resolve them and merge the PR, or close it.`;
+		assert.deepEqual(first.alerts, [conflict]);
+		assert.deepEqual(alertsOf(pr, first.state, now + DAY), []);
+		assert.deepEqual(alertsOf(pr, first.state, now + REPEAT_MS), [conflict]);
+	});
+
+	it('does not repeat an alert early after a run that could not read the merged PRs', () => {
+		const conflict = mergedPr({ labels: [], backports: [copy(49000, '2.x', { draft: true })] });
+		const unlabelled = mergedPr({ number: 48861, labels: [], noBackport: true });
+		const merged = { prs: [conflict, unlabelled] };
+		const first = planAlerts([], {}, { now, merged });
+		assert.equal(first.alerts.length, 2);
+		// A failed lookup gives an empty list (see collect).
+		const failed = planAlerts([], first.state, { now: now + DAY, merged: [] });
+		assert.deepEqual(planAlerts([], failed.state, { now: now + 2 * DAY, merged }).alerts, []);
+	});
+
+	it('alerts at once on a backport with failed checks', () => {
+		const backports = [copy(49001, 'release-candidate/3.7.x', { failedChecks: ['E2E'] })];
+		assert.deepEqual(alertsOf(mergedPr({ labels: [], backports })), [
+			`<https://github.com/n8n-io/n8n/pull/49001|#49001>, the backport of ${source} to \`3.7.x\`, has failed checks: E2E.`,
+		]);
+	});
+
+	it('alerts on a backport that is open for 48 hours, and not before', () => {
+		const pr = (createdAt) =>
+			mergedPr({ labels: [], backports: [copy(49000, '2.x', { createdAt })] });
+		assert.deepEqual(alertsOf(pr(ago(DAY))), []);
+		assert.deepEqual(alertsOf(pr(ago(WAIT_MS))), [
+			`<https://github.com/n8n-io/n8n/pull/49000|#49000>, the backport of ${source} to \`2.x\`, is open for 2 days without a merge.`,
+		]);
+	});
+
+	it('alerts when a label has no backport PR 48 hours after the merge', () => {
+		const pr = (mergedAt) =>
+			mergedPr({ mergedAt, backports: [copy(49000, '2.x', { state: 'merged' })] });
+		assert.deepEqual(alertsOf(pr(ago(DAY))), []);
+		assert.deepEqual(alertsOf(pr(ago(WAIT_MS))), [
+			`${source} has 2 backport labels, but 1 backport PR. Beta and Stable share one PR while they are the same release. Otherwise, run "Util: Backport pull request changes" for it.`,
+		]);
+		// The lookup of the closed backports covers only 14 days.
+		assert.deepEqual(alertsOf(pr(ago(15 * DAY))), []);
+	});
+
+	it('alerts on a merged PR that got no backport labels because a Dockerfile changed', () => {
+		assert.deepEqual(alertsOf(mergedPr({ labels: [], noBackport: true })), [
+			`${source} merged without backport labels, because a Dockerfile changed. A person decides how the release branches get these images.`,
+		]);
+	});
+});
+
+describe('planAlerts for the merged PRs', () => {
+	it('lists each PR that merged since the last run one time, with the state of its backports', () => {
+		const pr = mergedPr({
+			backports: [
+				copy(49000, '2.x', { state: 'merged' }),
+				copy(48999, 'release-candidate/3.8.x'),
+				copy(49001, 'release-candidate/3.7.x', { state: 'closed' }),
+			],
+		});
+		const old = mergedPr({ number: 1, mergedAt: ago(3 * DAY), labels: [] });
+		const first = planAlerts([], { lastRun: ago(DAY) }, { now, merged: { prs: [pr, old] } });
+		assert.deepEqual(first.news, [
+			`${source} build: Update Python to 3.15.3. Backports: \`2.x\` merged (<https://github.com/n8n-io/n8n/pull/49000|#49000>), \`3.8.x\` open (<https://github.com/n8n-io/n8n/pull/48999|#48999>), \`3.7.x\` closed (<https://github.com/n8n-io/n8n/pull/49001|#49001>).`,
+		]);
+		const second = planAlerts([], first.state, { now: now + DAY, merged: { prs: [pr, old] } });
+		assert.deepEqual(second.news, []);
+	});
+
+	it('tells when a PR has no backport', () => {
+		const news = (pr) => planAlerts([], {}, { now, merged: { prs: [pr] } }).news;
+		assert.match(news(mergedPr({ labels: [] }))[0], /3\.15\.3\. No backport labels\.$/);
+		assert.match(news(mergedPr())[0], /3\.15\.3\. No backport PR yet\.$/);
+	});
+
+	it('lists a PR in the next run when this run could not read the merged PRs', () => {
+		// A failed lookup gives an empty list (see collect).
+		const failed = planAlerts([], { lastRun: ago(DAY) }, { now, merged: [] });
+		const next = planAlerts([], failed.state, { now: now + DAY, merged: { prs: [mergedPr()] } });
+		assert.equal(next.news.length, 1);
+	});
+});
+
+describe('joinBackports', () => {
+	const pull = (number, mergedAt, extra = {}) => ({
+		number,
+		html_url: `https://github.com/n8n-io/n8n/pull/${number}`,
+		title: 'build: Update Python to 3.15.3',
+		merged_at: mergedAt,
+		labels: [{ name: 'Backport to v2' }, { name: 'cla-signed' }],
+		body: '',
+		...extra,
+	});
+	const issue = (number, of, branch, extra = {}) => ({
+		number,
+		html_url: `https://github.com/n8n-io/n8n/pull/${number}`,
+		state: 'open',
+		draft: false,
+		created_at: ago(DAY),
+		pull_request: { merged_at: null },
+		body: `# Description\nBackport of #${of} to \`${branch}\`.\n\n# Original description\nBackport of #1 to \`9.x\`.`,
+		...extra,
+	});
+
+	it('gives each merged refresh PR its backports', () => {
+		const [pr, ...rest] = joinBackports(
+			[pull(48888, ago(DAY)), pull(48000, null)],
+			[
+				issue(49000, 48888, '2.x', { state: 'closed', pull_request: { merged_at: ago(0) } }),
+				issue(49001, 48888, 'release-candidate/3.7.x', { state: 'closed' }),
+				issue(49004, 48626, '2.x'),
+			],
+			now,
+		);
+		assert.deepEqual(rest, []);
+		assert.deepEqual(pr.labels, ['Backport to v2']);
+		assert.deepEqual(
+			pr.backports.map(({ number, branch, state }) => [number, branch, state]),
+			[
+				[49000, '2.x', 'merged'],
+				[49001, 'release-candidate/3.7.x', 'closed'],
+			],
+		);
+	});
+
+	it('keeps an old PR only while a backport of it is open', () => {
+		const old = ago(30 * DAY);
+		const prs = joinBackports(
+			[pull(46903, old), pull(46877, old)],
+			[
+				issue(46920, 46903, '2.x', { draft: true }),
+				issue(46900, 46877, '2.x', { state: 'closed' }),
+			],
+			now,
+		);
+		assert.deepEqual(
+			prs.map(({ number }) => number),
+			[46903],
+		);
+	});
+
+	it('reads from the body that a PR got no backport labels', () => {
+		const body = 'Intro\n\n**Backport labels: no.** The Dockerfile changed.\n';
+		// The oldest merge comes first.
+		const prs = joinBackports([pull(1, ago(DAY), { body }), pull(2, ago(2 * DAY))], [], now);
+		assert.deepEqual(
+			prs.map(({ number, noBackport }) => [number, noBackport]),
+			[
+				[2, false],
+				[1, true],
+			],
 		);
 	});
 });
@@ -656,6 +869,17 @@ describe('renderAlerts', () => {
 				'• `ALPINE_IMAGE`: one.',
 				'• `DEBIAN_IMAGE`: two.',
 			].join('\n'),
+		);
+	});
+
+	it('puts the merged PRs in their own section, also without an alert', () => {
+		const options = { runUrl: 'https://x/1', news: ['#1 merged.'] };
+		const merged =
+			'*Base image refresh: merged since the last run* (<https://x/1|run>)\n• #1 merged.';
+		assert.equal(renderAlerts([], options), merged);
+		assert.equal(
+			renderAlerts(['Look.'], options),
+			`*Base image refresh needs a person* (<https://x/1|run>)\n• Look.\n\n${merged}`,
 		);
 	});
 });

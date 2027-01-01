@@ -4,7 +4,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionProviderListRepositories extends BaseCommand {
 	static override description =
-		'List the repositories that the token of a GitLab provider can access. Use remoteUrl as the remote of an environment.';
+		'List GitLab repositories where the token owner has at least the Developer role\n\n' +
+		'Use remoteUrl to configure a promotion environment.';
 
 	static override examples = [
 		'<%= config.bin %> promotion-provider list-repositories prov-1',
@@ -15,7 +16,7 @@ export default class PromotionProviderListRepositories extends BaseCommand {
 
 	static override flags = {
 		...BaseCommand.baseFlags,
-		search: Flags.string({ description: 'Only repositories whose name or namespace matches' }),
+		search: Flags.string({ description: 'Filter by repository name or namespace' }),
 		limit: Flags.integer({ description: 'Maximum number of results' }),
 	};
 

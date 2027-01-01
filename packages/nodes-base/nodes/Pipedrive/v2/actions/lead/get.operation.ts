@@ -8,6 +8,8 @@ import { requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '../../../../../utils/utilities';
 import { pipedriveApiRequest } from '../../transport';
+import { nestRootCustomFields, resolveCustomFieldsV2 } from '../../helpers';
+import { loadLeadCustomProperties } from './customProperties';
 
 const properties: INodeProperties[] = [
 	{
@@ -33,8 +35,16 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 	const items = this.getInputData();
 	const returnData: INodeExecutionData[] = [];
 
+	const {
+		customProperties,
+		error: customPropertiesError,
+		resolveOutput,
+	} = await loadLeadCustomProperties.call(this);
+
 	for (let i = 0; i < items.length; i++) {
 		try {
+			if (customPropertiesError) throw customPropertiesError;
+
 			const leadId = this.getNodeParameter('leadId', i) as string;
 
 			const responseData = await pipedriveApiRequest.call(
@@ -50,6 +60,16 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 				this.helpers.returnJsonArray(responseData.data as IDataObject),
 				{ itemData: { item: i } },
 			);
+
+			if (customProperties && resolveOutput) {
+				for (const item of executionData) {
+					// v1 returns custom fields at the root; nest them so the shared
+					// resolver can map keys/IDs to human-readable names.
+					nestRootCustomFields(customProperties, item);
+					resolveCustomFieldsV2(customProperties, item);
+				}
+			}
+
 			returnData.push(...executionData);
 		} catch (error) {
 			if (this.continueOnFail()) {

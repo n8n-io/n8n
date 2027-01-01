@@ -87,7 +87,7 @@ export {
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
-	type AfterUserDeleted,
+	type AfterCommitCallback,
 	type ProjectOwnershipTransferHandler,
 	type UserDeletionActor,
 	type UserDeletionContext,

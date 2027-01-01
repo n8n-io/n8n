@@ -184,7 +184,6 @@
     "dotenv": "catalog:",
     "nock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "pg": "catalog:",
     "tsx": "catalog:",
     "tsrs": "catalog:",

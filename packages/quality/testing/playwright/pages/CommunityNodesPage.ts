@@ -59,14 +59,6 @@ export class CommunityNodesPage extends BasePage {
 		return this.page.getByTestId('install-community-package-button');
 	}
 
-	getActionDropdown(): Locator {
-		return this.page.locator('.action-dropdown-container').getByRole('button');
-	}
-
-	getUninstallAction(): Locator {
-		return this.actionDropdown.getAction('uninstall');
-	}
-
 	getUpdateButton(packageName?: string): Locator {
 		const card = packageName
 			? this.getCommunityCard(packageName)
@@ -76,10 +68,6 @@ export class CommunityNodesPage extends BasePage {
 
 	getConfirmUpdateButton(): Locator {
 		return this.getConfirmModal().getByRole('button', { name: 'Confirm update' });
-	}
-
-	getConfirmUninstallButton(): Locator {
-		return this.getConfirmModal().getByRole('button', { name: 'Confirm uninstall' });
 	}
 
 	// Simple actions
@@ -99,24 +87,12 @@ export class CommunityNodesPage extends BasePage {
 		await this.getInstallPackageButton().click();
 	}
 
-	async clickActionDropdown(): Promise<void> {
-		await this.getActionDropdown().click();
-	}
-
-	async clickUninstallAction(): Promise<void> {
-		await this.getUninstallAction().click();
-	}
-
 	async clickUpdateButton(packageName?: string): Promise<void> {
 		await this.getUpdateButton(packageName).click();
 	}
 
 	async clickConfirmUpdate(): Promise<void> {
 		await this.getConfirmUpdateButton().click();
-	}
-
-	async clickConfirmUninstall(): Promise<void> {
-		await this.getConfirmUninstallButton().click();
 	}
 
 	// Helper methods for common workflows
@@ -128,21 +104,8 @@ export class CommunityNodesPage extends BasePage {
 		await this.clickInstallPackageButton();
 	}
 
-	async installPackage(packageName: string): Promise<void> {
-		await this.submitInstall(packageName);
-
-		// Wait for install modal to close
-		await this.getInstallModal().waitFor({ state: 'hidden' });
-	}
-
 	async updatePackage(packageName?: string): Promise<void> {
 		await this.clickUpdateButton(packageName);
 		await this.clickConfirmUpdate();
-	}
-
-	async uninstallPackage(): Promise<void> {
-		await this.clickActionDropdown();
-		await this.clickUninstallAction();
-		await this.clickConfirmUninstall();
 	}
 }

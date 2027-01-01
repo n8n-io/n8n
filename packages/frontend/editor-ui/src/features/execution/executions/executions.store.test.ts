@@ -7,7 +7,8 @@ import { useExecutionsStore } from './executions.store';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 
-vi.mock('@n8n/rest-api-client', () => ({
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/rest-api-client')>()),
 	makeRestApiRequest: vi.fn(),
 }));
 

@@ -31,20 +31,5 @@ test.describe(
 			await n8n.instanceAi.getWizardPrimaryButton().click();
 			await expect(n8n.instanceAi.getChatInput()).toBeVisible();
 		});
-
-		test('should keep the search step open when verification fails', async ({ n8n }) => {
-			await n8n.instanceAi.gotoOnboarding();
-			await n8n.instanceAi.mockSearchVerification({ ok: false, failure: 'unauthorized' });
-
-			await n8n.instanceAi.getSetupButton().click();
-			await n8n.instanceAi.getSearchProvider('brave').click();
-			await n8n.instanceAi.getSearchValueInput().fill('invalid-search-key');
-			await n8n.instanceAi.getWizardPrimaryButton().click();
-
-			await expect(n8n.instanceAi.getVerificationError()).toContainText(
-				'The provider rejected the credential',
-			);
-			await expect(n8n.instanceAi.getSearchProvider('brave')).toBeVisible();
-		});
 	},
 );

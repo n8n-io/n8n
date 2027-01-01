@@ -51,7 +51,6 @@
     "@testing-library/user-event": "catalog:frontend",
     "@types/lodash": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "pinia": "catalog:frontend",
     "tsdown": "catalog:",
     "tsrs": "catalog:",

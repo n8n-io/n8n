@@ -72,10 +72,6 @@ export class DataTableView extends BasePage {
 		return this.page.getByTestId('resources-list-pagination').getByTestId('pagination-next');
 	}
 
-	async clickDataTableProjectTab() {
-		await this.clickByTestId('tab-project-data-tables');
-	}
-
 	async clickEmptyStateButton() {
 		await this.getEmptyStateActionBoxButton().click();
 	}

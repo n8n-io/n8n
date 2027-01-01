@@ -22,13 +22,6 @@ export class WorkflowsPage extends BasePage {
 		await workflowItem.getByTestId('workflow-card-actions').getByRole('button').click();
 	}
 
-	/**
-	 * This is the new workflow button on the workflows page, visible when there are no workflows.
-	 */
-	async clickNewWorkflowButtonFromOverview() {
-		await this.clickByTestId('new-workflow-card');
-	}
-
 	async clickNewWorkflowButtonFromProject() {
 		await this.clickByTestId('add-resource-workflow');
 	}
@@ -54,7 +47,7 @@ export class WorkflowsPage extends BasePage {
 	async deleteWorkflow(workflowItem: Locator) {
 		await this.openWorkflowCardActions(workflowItem);
 		await this.actionDropdown.getAction('delete').click();
-		await this.page.getByRole('button', { name: 'delete' }).click();
+		await this.baseModal.clickButton('Yes, delete');
 	}
 
 	async search(searchTerm: string) {
@@ -72,6 +65,10 @@ export class WorkflowsPage extends BasePage {
 		await this.page.getByRole('menuitem', { name: 'Share...' }).click();
 	}
 
+	getArchivedLabel(workflowItem: Locator) {
+		return workflowItem.getByTestId('workflow-card-archived');
+	}
+
 	getArchiveMenuItem() {
 		return this.page.getByRole('menuitem', { name: 'Archive' });
 	}
@@ -84,7 +81,7 @@ export class WorkflowsPage extends BasePage {
 	async unpublishWorkflow(workflowItem: Locator) {
 		await this.openWorkflowCardActions(workflowItem);
 		await this.page.getByRole('menuitem', { name: 'Unpublish' }).click();
-		await this.page.getByRole('button', { name: 'Unpublish' }).click();
+		await this.baseModal.clickButton('Unpublish');
 	}
 
 	async openFilters() {
@@ -179,8 +176,17 @@ export class WorkflowsPage extends BasePage {
 		return this.page.getByTestId('moveFolder-modal');
 	}
 
+	async closeMoveFolderModal() {
+		await this.moveFolderModal().getByRole('button', { name: /close/i }).click();
+	}
+
 	moveFolderDropdown() {
 		return this.moveFolderModal().getByTestId('move-to-folder-dropdown').getByRole('combobox');
+	}
+
+	/** Focus opens the list. A click can hit the project list, which opens when the modal gets focus. */
+	async openMoveFolderDropdown() {
+		await this.moveFolderDropdown().focus();
 	}
 
 	moveFolderOption(folderName: string) {

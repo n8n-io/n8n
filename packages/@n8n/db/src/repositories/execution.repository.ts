@@ -321,6 +321,77 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		);
 	}
 
+	/**
+	 * Logs executions with missing filesystem data and a retained bundle folder. On Cloud, the
+	 * usual cause is the pruner that deletes old files, and keeps folders, when the disk is over
+	 * its quota. This loss is expected, so it does not go to the error reporter.
+	 */
+	logMissingFilesystemData(executions: ExecutionEntity[]) {
+		if (executions.length === 0) return;
+
+		this.logger.info('Found executions with missing filesystem data and retained bundle folders', {
+			executionIds: executions.map(({ id }) => id),
+			executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+		});
+	}
+
+	/**
+	 * Reports executions with missing filesystem data and a retained bundle folder, on a
+	 * deployment where no pruner is known to run. A retained folder agrees with a removal of the
+	 * file outside n8n, but it does not prove it. Thus this goes to the error reporter at warning
+	 * level, in an issue of its own.
+	 */
+	reportMissingFilesystemData(executions: ExecutionEntity[]) {
+		if (executions.length === 0) return;
+
+		this.errorReporter.error(
+			new UnexpectedError(
+				'Found executions with missing filesystem data and retained bundle folders',
+				{
+					extra: {
+						executionIds: executions.map(({ id }) => id),
+						executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+					},
+				},
+			),
+			{ level: 'warning', fingerprint: ['executions-without-fs-bundle'] },
+		);
+	}
+
+	/**
+	 * Logs executions whose data an object store no longer has. On Cloud with Azure storage, the
+	 * usual cause is the pruner that deletes old blobs when the store is over its quota. This loss
+	 * is expected, so it does not go to the error reporter.
+	 */
+	logMissingObjectStoreData(executions: ExecutionEntity[]) {
+		if (executions.length === 0) return;
+
+		this.logger.info('Found executions whose data the object store no longer has', {
+			executionIds: executions.map(({ id }) => id),
+			executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+		});
+	}
+
+	/**
+	 * Reports executions whose data an object store (S3 or Azure) no longer has, where no pruner is
+	 * known to run. n8n cannot tell if the store removed the data on purpose or
+	 * if the data was lost. Thus this goes to the error reporter at warning level, in an issue of
+	 * its own.
+	 */
+	reportMissingObjectStoreData(executions: ExecutionEntity[]) {
+		if (executions.length === 0) return;
+
+		this.errorReporter.error(
+			new UnexpectedError('Found executions whose data the object store no longer has', {
+				extra: {
+					executionIds: executions.map(({ id }) => id),
+					executions: executions.slice(0, MAX_REPORTED_INVALID_EXECUTIONS).map(toReportedRow),
+				},
+			}),
+			{ level: 'warning', fingerprint: ['executions-without-object-store-data'] },
+		);
+	}
+
 	private serializeAnnotation(annotation: ExecutionEntity['annotation']) {
 		if (!annotation) return null;
 

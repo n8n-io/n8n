@@ -41,7 +41,7 @@ describe('data table lifecycle', () => {
 			const handler = handlers.getAll().find(({ resource }) => resource === 'data-table');
 			expect(handler).toBeDefined();
 			const trx = mock<EntityManager>();
-			await handler?.transferAll('source', 'target', trx);
+			await handler?.transferAll('source', 'target', trx, {});
 			expect(tables.transferDataTableByProjectId).toHaveBeenCalledWith('source', 'target', trx);
 			await handler?.deleteAll('source');
 			expect(service.deleteDataTableByProjectId).toHaveBeenCalledWith('source');

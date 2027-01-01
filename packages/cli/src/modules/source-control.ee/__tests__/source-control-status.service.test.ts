@@ -17,6 +17,8 @@ import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
+import type { CredentialsService } from '@/credentials/credentials.service';
+
 import { ForbiddenError } from '@n8n/errors';
 
 import type { SourceControlContextFactory } from '../source-control-context.factory';
@@ -31,9 +33,9 @@ import { SourceControlContext } from '../types/source-control-context';
 import type { SourceControlWorkflowVersionId } from '../types/source-control-workflow-version-id';
 
 // Reuse typed user mocks at module scope to avoid performance issues related to recreating nested proxy mocks per test
-const globalAdminUser = mock<User>({ role: GLOBAL_ADMIN_ROLE });
-const globalAdminUserWithId = mock<User>({ id: '1', role: GLOBAL_ADMIN_ROLE });
-const globalMemberUser = mock<User>({ role: GLOBAL_MEMBER_ROLE });
+const globalAdminUser = Object.assign(mock<User>(), { role: GLOBAL_ADMIN_ROLE });
+const globalAdminUserWithId = Object.assign(mock<User>(), { id: '1', role: GLOBAL_ADMIN_ROLE });
+const globalMemberUser = Object.assign(mock<User>(), { role: GLOBAL_MEMBER_ROLE });
 
 describe('getStatus', () => {
 	const gitService = mock<SourceControlGitService>();
@@ -52,6 +54,7 @@ describe('getStatus', () => {
 	);
 	const sourceControlContextFactory = mock<SourceControlContextFactory>();
 	const eventService = mock<EventService>();
+	const credentialsService = mock<CredentialsService>();
 	const sourceControlStatusService = new SourceControlStatusService(
 		mockLogger(),
 		gitService,
@@ -62,10 +65,13 @@ describe('getStatus', () => {
 		folderRepository,
 		workflowRepository,
 		eventService,
+		credentialsService,
 	);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+
+		credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([]);
 
 		sourceControlContextFactory.createContext.mockImplementation(
 			async (user) => new SourceControlContext(user, [], []),
@@ -195,7 +201,7 @@ describe('getStatus', () => {
 		});
 
 		it('requires the user to have permission to read the rows', async () => {
-			const user = mock<User>({
+			const user = Object.assign(mock<User>(), {
 				role: {
 					...GLOBAL_ADMIN_ROLE,
 					scopes: GLOBAL_ADMIN_ROLE.scopes.filter((scope) => scope.slug !== 'dataTable:readRow'),
@@ -1450,20 +1456,46 @@ describe('getStatus', () => {
 	});
 
 	describe('credentials', () => {
+		const createCredential = (
+			overrides: Partial<StatusExportableCredential> = {},
+		): StatusExportableCredential =>
+			({
+				id: 'cred1',
+				name: 'Test Credential',
+				type: 'testApi',
+				data: {},
+				filename: '/mock/n8n/git/credentials/cred1.json',
+				...overrides,
+			}) as StatusExportableCredential;
+
+		it('should report a pulled credential as in sync when a default field is missing locally', async () => {
+			const credential = createCredential({ type: 'githubAppApi', data: { appId: '' } });
+			credentialsService.getCredentialTypePropertiesWithParents.mockReturnValue([
+				{
+					displayName: 'GitHub Server',
+					name: 'server',
+					type: 'string',
+					default: 'https://api.github.com',
+				},
+			]);
+			sourceControlImportService.getLocalCredentialsFromDb.mockResolvedValue([credential]);
+			sourceControlImportService.getRemoteCredentialsFromFiles.mockResolvedValue([
+				{ ...credential, data: { appId: '', server: '' } },
+			]);
+
+			const result = await sourceControlStatusService.getStatus(globalAdminUser, {
+				direction: 'pull',
+				verbose: false,
+				preferLocalVersion: false,
+			});
+
+			expect(result).not.toEqual(
+				expect.arrayContaining([expect.objectContaining({ type: 'credential' })]),
+			);
+		});
+
 		describe('owner changes', () => {
 			const user = globalAdminUser;
-
-			const createCredential = (
-				overrides: Partial<StatusExportableCredential> = {},
-			): StatusExportableCredential =>
-				({
-					id: 'cred1',
-					name: 'Test Credential',
-					type: 'testApi',
-					data: {},
-					filename: '/mock/n8n/git/credentials/cred1.json',
-					...overrides,
-				}) as StatusExportableCredential;
 
 			describe('team project ownership changes (detected)', () => {
 				it('should detect when team project changes', async () => {

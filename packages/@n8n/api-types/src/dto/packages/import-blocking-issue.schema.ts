@@ -533,7 +533,7 @@ export const importBlockingIssueSchema = z
 			(issue.kind === 'task-id') === (issue.sourceTaskId !== undefined),
 		{
 			path: ['sourceTaskId'],
-			message: 'Task ID conflicts require sourceTaskId. Other conflicts must omit it.',
+			error: 'Task ID conflicts require sourceTaskId. Other conflicts must omit it.',
 		},
 	)
 	.meta({ id: 'ImportBlockingIssue' });

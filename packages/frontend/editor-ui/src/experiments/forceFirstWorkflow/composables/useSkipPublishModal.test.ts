@@ -14,7 +14,7 @@ const showError = vi.fn();
 
 const document = {
 	versionId: 'v2',
-	activeVersion: { versionId: 'v1' } as { versionId: string } | undefined,
+	isSavedContentPublished: false,
 	workflowTriggerNodes: [{}] as unknown[],
 	hasPublishBlockingIssues: false,
 	publicationStatus: undefined as string | undefined,
@@ -58,7 +58,7 @@ describe('useSkipPublishModal', () => {
 		publishWorkflow.mockResolvedValue({ success: true, errorHandled: false });
 
 		document.versionId = 'v2';
-		document.activeVersion = { versionId: 'v1' };
+		document.isSavedContentPublished = false;
 		document.workflowTriggerNodes = [{}];
 		document.hasPublishBlockingIssues = false;
 		document.publicationStatus = undefined;
@@ -103,7 +103,7 @@ describe('useSkipPublishModal', () => {
 		{ reason: 'there is no trigger', change: () => (document.workflowTriggerNodes = []) },
 		{
 			reason: 'there is nothing new to publish',
-			change: () => (document.activeVersion = { versionId: 'v2' }),
+			change: () => (document.isSavedContentPublished = true),
 		},
 	])('leaves the dialog open when $reason, so it can say why', async ({ change }) => {
 		change();
@@ -118,7 +118,7 @@ describe('useSkipPublishModal', () => {
 	});
 
 	it('publishes again after a failed publication', async () => {
-		document.activeVersion = { versionId: 'v2' };
+		document.isSavedContentPublished = true;
 		document.publicationStatus = 'failed';
 		const { uiStore, scope } = setUp();
 

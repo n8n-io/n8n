@@ -1169,7 +1169,7 @@ export class WorkflowRunner {
 							resultData: {
 								runData: {},
 								lastNodeExecuted: jobResult.lastNodeExecuted,
-								error: jobResult.error,
+								error: jobResult.error as ExecutionError | undefined,
 								metadata: jobResult.metadata,
 								failedBeforeStart: jobResult.failedBeforeStart,
 							},

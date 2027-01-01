@@ -13,6 +13,8 @@ const testUserFolder = mkdtempSync(join(tmpdir(), 'n8n-core-test-'));
 
 process.env.N8N_USER_FOLDER = testUserFolder;
 
+const removeTestUserFolder = () => rmSync(testUserFolder, { recursive: true, force: true });
+
 afterAll(() => {
 	if (originalUserFolder === undefined) {
 		delete process.env.N8N_USER_FOLDER;
@@ -20,8 +22,9 @@ afterAll(() => {
 		process.env.N8N_USER_FOLDER = originalUserFolder;
 	}
 
-	rmSync(testUserFolder, { recursive: true, force: true });
+	removeTestUserFolder();
+	process.off('exit', removeTestUserFolder);
 });
 
 // Best-effort cleanup for runs interrupted before afterAll executes (SIGINT/worker kill).
-process.on('exit', () => rmSync(testUserFolder, { recursive: true, force: true }));
+process.on('exit', removeTestUserFolder);

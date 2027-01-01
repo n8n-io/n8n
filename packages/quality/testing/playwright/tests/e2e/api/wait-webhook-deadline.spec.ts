@@ -2,7 +2,7 @@ import flatted from 'flatted';
 
 import { test, expect } from '../../../fixtures/base';
 
-// Manual Trigger -> Wait (resume on webhook call, limit: after 5 seconds) -> After (NoOp)
+// Manual Trigger -> Wait (resume on webhook call, limit: after 2 seconds) -> After (NoOp)
 const WORKFLOW_FILE = 'wait-webhook-deadline.json';
 const TRIGGER_NAME = 'Manual';
 

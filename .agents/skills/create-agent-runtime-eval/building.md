@@ -204,9 +204,10 @@ Write 1–3 scenarios. Each tests one behavior the user built the Agent for.
 - `successCriteria`: optional, one or two sentences, not graded.
 - `approvals`: what the user answers when a tool asks for approval.
   `"approve"` (the default) grants every request, `"deny"` refuses every
-  one, and `{ "deny": ["delete_card"] }` refuses only the listed tools. Use
-  the tool names the Agent calls. Set it on the scenario, or on one session to
-  replace the scenario's policy there. See
+  one, and `{ "deny": ["Trello_delete_card"] }` refuses only the listed tools.
+  Use the tool names the Agent calls: an MCP tool has its server name in
+  front. Set it on the scenario, or on one session to replace the scenario's
+  policy there. See
   [Grade a denied approval](SKILL.md#grade-a-denied-approval).
 
 Tool outbound calls go through the LLM mock. Data Tables are real. Say in

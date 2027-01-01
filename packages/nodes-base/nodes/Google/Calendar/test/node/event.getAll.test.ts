@@ -201,12 +201,13 @@ describe('Google Calendar Node', () => {
 			mockExecuteFunctions.getNodeParameter.mockReturnValueOnce('2024-12-20T00:00:00'); //timeMin
 			mockExecuteFunctions.getNodeParameter.mockReturnValueOnce(''); //timeMax
 
+			const futureYear = new Date().getFullYear() + 2;
 			response = [
 				{
 					recurrence: ['RRULE:FREQ=DAILY;COUNT=5'],
 					created: '2024-12-25T00:00:00',
 					recurringEventId: '1',
-					start: { dateTime: '2027-12-25T00:00:00' },
+					start: { dateTime: `${futureYear}-12-25T00:00:00` },
 				},
 			];
 

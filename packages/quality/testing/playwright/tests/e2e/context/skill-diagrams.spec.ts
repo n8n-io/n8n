@@ -2,14 +2,11 @@ import { nanoid } from 'nanoid';
 
 import { test, expect } from '../../../fixtures/base';
 
-test.use({
-	capability: {
-		env: { N8N_ENABLED_MODULES: 'agents', TEST_ISOLATION: 'skill-diagrams' },
-	},
-});
-
 test.describe('Skill diagrams', { annotation: [{ type: 'owner', description: 'Context' }] }, () => {
-	test('renders valid Mermaid and shows invalid Mermaid as code', async ({ n8n, api }) => {
+	test('renders valid Mermaid and shows invalid Mermaid as code under the enforced content security policy', async ({
+		n8n,
+		api,
+	}) => {
 		const instructions = '```mermaid\nflowchart LR\naccTitle: Review flow\nA --> B\n```';
 		const invalidDiagram = 'flowchart LR\nA --> [';
 		const referencePath = 'references/reference.md';
@@ -30,6 +27,11 @@ test.describe('Skill diagrams', { annotation: [{ type: 'owner', description: 'Co
 			baseSkillHash: skill.skillHash,
 			description: 'Review a change.',
 		});
+
+		// A policy that only reports does not block the scripts of the diagram sandbox.
+		expect(await api.securitySettings.getEnforcedContentSecurityPolicy()).toContain(
+			"'strict-dynamic'",
+		);
 
 		await n8n.start.fromHome();
 		const skills = n8n.settingsSkills;

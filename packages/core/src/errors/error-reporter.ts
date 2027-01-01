@@ -89,6 +89,7 @@ const RELEASE_EXPIRATION_WARNING =
 	'Error tracking disabled because this release is older than 6 weeks.';
 
 const SENTRY_MAX_VALUE_LENGTH = 500;
+const MAX_TEXT_REDACTION_INPUT_LENGTH = 2_000;
 
 export const MAX_SEEN_ERRORS = 1000;
 
@@ -189,6 +190,18 @@ export function normalizeFrameFilename(filename: string): string {
 	return filename
 		.replace(PNPM_NESTED_FRAME_RE, 'app:///')
 		.replace(N8N_CLI_INSTALL_PREFIX, 'app:///');
+}
+
+function scrubExceptionValues(event: Sentry.Event) {
+	for (const exception of event.exception?.values ?? []) {
+		const { value } = exception;
+		if (typeof value !== 'string') continue;
+
+		exception.value =
+			value.length > MAX_TEXT_REDACTION_INPUT_LENGTH
+				? DEFAULT_PLACEHOLDER
+				: redactText(value, EVENT_REDACTION_OPTIONS).text.slice(0, SENTRY_MAX_VALUE_LENGTH);
+	}
 }
 
 function isIgnoredSqliteError(error: unknown) {
@@ -495,6 +508,9 @@ export class ErrorReporter {
 			],
 		});
 
+		// Scrub complete values before Sentry truncates them. beforeSend also covers later changes.
+		client?.on('preprocessEvent', scrubExceptionValues);
+
 		// Sentry sends a span that ends after its transaction as a transaction of its own.
 		client?.on('spanEnd', (span) => {
 			if (this.replacedRootSpans.has(sentry.getRootSpan(span))) {
@@ -778,13 +794,7 @@ export class ErrorReporter {
 			event.logentry.message = redactText(event.logentry.message, EVENT_REDACTION_OPTIONS).text;
 		}
 
-		if (event.exception?.values) {
-			for (const exception of event.exception.values) {
-				if (typeof exception.value === 'string') {
-					exception.value = redactText(exception.value, EVENT_REDACTION_OPTIONS).text;
-				}
-			}
-		}
+		scrubExceptionValues(event);
 
 		if (event.tags) {
 			event.tags = redactDeep(event.tags, TAG_REDACTION_OPTIONS).value as ErrorEvent['tags'];

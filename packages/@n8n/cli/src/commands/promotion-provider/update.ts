@@ -4,7 +4,8 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionProviderUpdate extends BaseCommand {
 	static override description =
-		'Update a promotion provider from JSON. Sending `auth` replaces the credentials of every environment that uses the provider.';
+		'Update a promotion provider from JSON\n\n' +
+		'Including auth replaces the credentials for every environment that uses this provider.';
 
 	static override examples = [
 		'echo \'{"name":"GitHub (deploy)"}\' | <%= config.bin %> promotion-provider update prov-1 --stdin',

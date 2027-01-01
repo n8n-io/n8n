@@ -75,7 +75,7 @@ import type { InstanceAiSettingsService } from '../instance-ai-settings.service'
 import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 import type { WorkflowTemplatesService } from '../workflow-templates.service';
 
-const user = mock<User>({ id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+const user = Object.assign(mock<User>(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 
 const workflowService = mock<WorkflowService>();
 

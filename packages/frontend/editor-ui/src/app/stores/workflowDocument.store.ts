@@ -22,6 +22,7 @@ import {
 	type NodeRemovedPayload,
 } from './workflowDocument/useWorkflowDocumentNodes';
 import { useWorkflowDocumentVersionData } from './workflowDocument/useWorkflowDocumentVersionData';
+import { useWorkflowDocumentSavedContent } from './workflowDocument/useWorkflowDocumentSavedContent';
 import { useWorkflowDocumentViewport } from './workflowDocument/useWorkflowDocumentViewport';
 import { useWorkflowDocumentConnections } from './workflowDocument/useWorkflowDocumentConnections';
 import { useWorkflowDocumentGraph } from './workflowDocument/useWorkflowDocumentGraph';
@@ -220,6 +221,10 @@ export function useWorkflowDocumentStore(id: WorkflowDocumentId) {
 		const workflowDocumentParentFolder = useWorkflowDocumentParentFolder();
 		const workflowDocumentUsedCredentials = useWorkflowDocumentUsedCredentials();
 		const workflowDocumentVersionData = useWorkflowDocumentVersionData();
+		const workflowDocumentSavedContent = useWorkflowDocumentSavedContent({
+			versionId: workflowDocumentVersionData.versionId,
+			activeVersion: workflowDocumentActive.activeVersion,
+		});
 		const workflowDocumentViewport = useWorkflowDocumentViewport();
 		const workflowDocumentNodeMetadata = useWorkflowDocumentNodeMetadata();
 		const { onStateDirty: onNodesStateDirty, ...workflowDocumentNodes } = useWorkflowDocumentNodes({
@@ -382,6 +387,7 @@ export function useWorkflowDocumentStore(id: WorkflowDocumentId) {
 				name: workflow.name ?? null,
 				description: workflow.description ?? null,
 			});
+			workflowDocumentSavedContent.setSavedContent(workflow);
 			workflowDocumentNodes.setNodes(workflow.nodes ?? []);
 			workflowDocumentConnections.setConnections(workflow.connections ?? {});
 			workflowDocumentPinData.setPinData(workflow.pinData ?? {});
@@ -509,6 +515,7 @@ export function useWorkflowDocumentStore(id: WorkflowDocumentId) {
 			...workflowDocumentParentFolder,
 			...workflowDocumentUsedCredentials,
 			...workflowDocumentVersionData,
+			...workflowDocumentSavedContent,
 			...workflowDocumentViewport,
 			...workflowDocumentNodes,
 			...workflowDocumentConnections,

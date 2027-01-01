@@ -211,7 +211,7 @@ function buildHook(
 			value: unknown,
 		): Promise<GuardrailDecision | undefined> => {
 			if (!covers(ctx.toolName)) return stage === 'after' ? { action: 'allow' } : undefined;
-			const result = await check(ctx.toolName, value, stage);
+			const result = await check(ctx.toolName, value, stage, ctx.toolCallId);
 			if (result.executionFailed) return { action: 'stop', code };
 			if (!result.tripwireTriggered) return stage === 'after' ? { action: 'allow' } : undefined;
 			if (response === 'approval') {

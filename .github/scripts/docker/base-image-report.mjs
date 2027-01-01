@@ -8,9 +8,9 @@
  * its fix (see statusOf), from the result of the refresh run in
  * base-image-candidates.mjs.
  *
- * Usage: node base-image-report.mjs --candidates <json> --out <dir> [--upgrades <json>]
- * --upgrades is the plan of base-image-upgrades.mjs (--plan). Without it, the
- * report does not show the states of the package upgrades.
+ * Usage: node base-image-report.mjs --candidates <json> --out <dir> [--upgrades <json>]...
+ * --upgrades is a plan of base-image-upgrades.mjs (--plan), one for each group.
+ * Without a plan, the report does not show the states of its package upgrades.
  * Needs git, docker buildx and trivy. Writes one JSON for each image to --out, and
  * a summary to $GITHUB_STEP_SUMMARY.
  */
@@ -30,7 +30,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { UPGRADES_BRANCH, branchOf, collectPullRequests } from './base-image-alerts.mjs';
+import { branchOf, collectPullRequests, upgradesBranchOf } from './base-image-alerts.mjs';
 import {
 	PLATFORMS,
 	SEVERITIES,
@@ -126,9 +126,10 @@ const has = (findings, key) => findings.some((finding) => keyOf(finding) === key
  * - `no-upstream-fix`: the newest digest of the pinned tag still has it, and the OS repository has no fix.
  * - `needs-rebuild`: a build of the base fixes it: the base installs the package, or the
  *   upgrades list on master has it, and the next build of the base and its chain PR take it.
+ *   For the Alpine runners image, the next build of the image takes the list.
  *
- * The upgrades PR of the base also gives `pr-open`, with its link. `upgrades`
- * holds the states of the upgrades of each OS image (see upgradeState).
+ * An upgrades PR also gives `pr-open`, with its link. `upgrades` holds the
+ * states of the upgrades of each OS image (see upgradeState).
  *
  * After a refresh PR of the OS pin merges, the base pin of the image lags the
  * OS pin (see baseLag) until the chain PR pins the new base. While that chain
@@ -150,11 +151,12 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains
 		return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
 	}
 	// An open upgrades PR comes before a digest that waits: it moves the fix first.
-	const upgrade = image.base && upgrades?.find((state) => state.source === image.base);
+	const osImage = image.base ?? image.runtime;
+	const upgrade = upgrades?.find((state) => state.source === osImage);
 	if (upgrade?.pr.includes(key)) {
 		return {
 			status: 'pr-open',
-			link: prs.find((pr) => pr.branch === UPGRADES_BRANCH)?.url ?? null,
+			link: prs.find((pr) => pr.branch === upgradesBranchOf(osImage))?.url ?? null,
 		};
 	}
 	for (const result of sources) {
@@ -357,18 +359,17 @@ async function main() {
 		options: {
 			candidates: { type: 'string' },
 			out: { type: 'string' },
-			upgrades: { type: 'string' },
+			upgrades: { type: 'string', multiple: true, default: [] },
 		},
 	});
 	if (!values.candidates || !values.out) throw new Error('--candidates and --out are required');
 
 	const results = JSON.parse(readFileSync(values.candidates, 'utf8'));
 	const prs = await collectPullRequests();
-	// The rebuild job can fail before it writes the plan. Then the report has no upgrade states.
-	const upgrades =
-		values.upgrades && existsSync(values.upgrades)
-			? JSON.parse(readFileSync(values.upgrades, 'utf8'))
-			: undefined;
+	// The rebuild job can fail before it writes a plan. Then the report has no states of that plan.
+	const upgrades = values.upgrades
+		.filter((file) => existsSync(file))
+		.flatMap((file) => JSON.parse(readFileSync(file, 'utf8')));
 	const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
 	const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 	const trivy = execFileSync('trivy', ['--version', '--format', 'json'], { encoding: 'utf8' });

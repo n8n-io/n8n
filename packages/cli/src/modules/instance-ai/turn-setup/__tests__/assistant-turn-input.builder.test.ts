@@ -17,6 +17,7 @@ import {
 	buildThreadContextBlock,
 } from '../../internal-messages';
 import type { AssistantTurnEnvironment } from '../assistant-turn-environment.factory';
+import type { AssistantRunningTask } from '../assistant-turn-runtime';
 // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 import { resolveUnpublishedWorkflowsReminderHandoff } from '../../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
 
@@ -813,7 +814,7 @@ async function buildOpeningTurn(
 		user?: User;
 		resumeReason?: string;
 		handoffContext?: Record<string, unknown>;
-		runningTasks?: Array<{ role: string; taskId: string }>;
+		runningTasks?: AssistantRunningTask[];
 	} = {},
 ) {
 	const conversationHistory = {
@@ -868,6 +869,43 @@ describe('AssistantTurnInputBuilder — running background tasks', () => {
 		expect(fullMessage).toContain(
 			'<running-tasks>\n[Running task — Check flight prices]: taskId=job-1\n</running-tasks>\n\nIs it done yet?',
 		);
+	});
+
+	it('says what a browser task does now, on which site and since when', async () => {
+		vi.useFakeTimers({ now: new Date('2026-09-01T10:12:00Z'), toFake: ['Date'] });
+		try {
+			const statusChangedAt = new Date('2026-09-01T10:00:00Z');
+			const { fullMessage } = await buildOpeningTurn(createMemory({}), {
+				message: 'What is it doing?',
+				runningTasks: [
+					{
+						role: 'Compare prices',
+						taskId: 'job-1',
+						cloudBrowserState: {
+							status: 'waitingForSignIn',
+							statusChangedAt,
+							hostname: 'example.com',
+						},
+					},
+					{
+						role: 'Find a hotel',
+						taskId: 'job-2',
+						cloudBrowserState: { status: 'working', statusChangedAt },
+					},
+				],
+			});
+
+			expect(fullMessage).toContain(
+				[
+					'<running-tasks>',
+					'[Running task — Compare prices]: taskId=job-1, state=waitingForSignIn, hostname=example.com, since=12m ago',
+					'[Running task — Find a hotel]: taskId=job-2, state=working, since=12m ago',
+					'</running-tasks>',
+				].join('\n'),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('adds no block when no task runs', async () => {

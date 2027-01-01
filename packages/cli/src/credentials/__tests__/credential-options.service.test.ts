@@ -37,7 +37,7 @@ describe('CredentialOptionsService', () => {
 		externalSecretsConfig,
 		secretProviderAccess,
 	);
-	const user = mock<User>({ id: 'user-id', role: GLOBAL_OWNER_ROLE });
+	const user = Object.assign(mock<User>(), { id: 'user-id', role: GLOBAL_OWNER_ROLE });
 	const stored = mock<CredentialsEntity>({
 		id: 'saved-id',
 		name: 'Vertex',
@@ -179,7 +179,7 @@ describe('CredentialOptionsService', () => {
 	it.each([false, true])(
 		'enforces instance credential access for an owner: %s',
 		async (isOwner) => {
-			const actor = mock<User>({
+			const actor = Object.assign(mock<User>(), {
 				id: 'actor',
 				role: isOwner ? GLOBAL_OWNER_ROLE : GLOBAL_MEMBER_ROLE,
 			});

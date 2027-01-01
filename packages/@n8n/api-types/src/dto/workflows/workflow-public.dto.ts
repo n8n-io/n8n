@@ -29,7 +29,7 @@ import { tagPublicSchema } from '../tag/tag-public.dto';
 // `.meta()` only describes the field in the published spec. It does not change what the check
 // above accepts, so the docs can be exact while validation stays permissive.
 const nodesPublicSchema = z
-	.custom<INode[]>((value) => Array.isArray(value), { message: 'Nodes must be an array' })
+	.custom<INode[]>((value) => Array.isArray(value), { error: 'Nodes must be an array' })
 	.meta(nodesOpenApi);
 
 const connectionsPublicSchema = objectGuardSchema<IConnections>(
@@ -38,7 +38,7 @@ const connectionsPublicSchema = objectGuardSchema<IConnections>(
 
 const nodeGroupsPublicSchema = z
 	.custom<IWorkflowGroup[]>((value) => Array.isArray(value), {
-		message: 'Node groups must be an array',
+		error: 'Node groups must be an array',
 	})
 	.meta(nodeGroupsOpenApi);
 

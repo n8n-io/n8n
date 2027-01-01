@@ -24,7 +24,10 @@ import { isRecord } from '@n8n/utils/is-record';
 import type { EvalLlmMockHandler, EvalMockHttpResponse, EvalNodeMockHandler } from 'n8n-core';
 import type { IHttpRequestOptions, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
-import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
+import type {
+	AgentRuntimeInstrumentation,
+	GuardrailCheckCall,
+} from '../evaluation/agent-evaluation.contracts';
 import { InstrumentedRunUnsupportedError } from '../tools/instrumented-run-guard';
 import { nodeSimulationGap } from './non-http-node-types';
 import { redactOutboundRequest } from './outbound-redaction';
@@ -132,14 +135,16 @@ export type BeginCommitActionResult =
 type ReplySource = 'world_state' | 'made_up';
 
 interface ActiveToolCall {
-	toolCallId: string;
+	/** Absent in the guardrail check of a model call. */
+	toolCallId?: string;
 	toolName: string;
 	sources: ReplySource[];
 	/** Only known values, so nothing large a backend sends is kept until the call ends. */
 	evidence: Set<ToolCallEvidence>;
 	/** The reason of the first request that the LLM mock answered in place of the AI Gym. */
 	fallbackReason?: ToolCallFallbackReason;
-	actionMode: ToolActionMode;
+	/** Absent in a guardrail check, so that a write in the check never counts as a held write. */
+	actionMode?: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
 	/** Aborts when the run stops. */
@@ -164,8 +169,8 @@ export interface SimulationSessionInit {
 	unavailableDetail?: string;
 	/** Keyed by tool name (MCP: server name). */
 	capabilities: ToolTestCapability[];
-	/** Stores the test chat marker. Runs before each turn starts. */
-	markTestChat?: () => Promise<void>;
+	/** Stores the test chat marker. Runs before each turn starts, with the source of the turn. */
+	markTestChat?: (source?: string) => Promise<void>;
 	/** When true, safe read-only HTTP calls may pass through while writes stay held. Default: false. */
 	allowReadThrough?: boolean;
 	/** The held actions of a world that another main saved. */
@@ -236,9 +241,12 @@ export class SimulationSession {
 		for (const toolCallId of init.simulatedReviews ?? []) this.recordSimulatedReview(toolCallId);
 	}
 
-	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
-	async markTestChat(): Promise<void> {
-		await this.markTestChatFn?.();
+	/**
+	 * Store that this chat is a test chat before the turn runs, so a later turn never runs live.
+	 * `source` is the run source of the turn, for telemetry only.
+	 */
+	async markTestChat(source?: string): Promise<void> {
+		await this.markTestChatFn?.(source);
 		this.admittedTurnCount++;
 	}
 
@@ -504,7 +512,71 @@ export class SimulationSession {
 				additionalData.evalLlmMockHandler = this.createHttpHandler(context.toolName);
 				additionalData.evalNodeMockHandler = this.nodeGuard;
 			},
+			simulateGuardrailCheck: async (call, run) => await this.runGuardrailCheck(call, run),
 		};
+	}
+
+	/**
+	 * Runs the check workflow of a guardrail in the world of this chat. It has its own record, so
+	 * its requests change neither the route of the guarded call nor the held actions. Throws when
+	 * the simulation could not serve the check, also when the workflow went on after the error:
+	 * its answer then does not count.
+	 */
+	private async runGuardrailCheck<T>(
+		{ guardrailName, toolName, toolCallId, stage }: GuardrailCheckCall,
+		run: () => Promise<T>,
+	): Promise<T> {
+		const active: ActiveToolCall = {
+			...(toolCallId ? { toolCallId } : {}),
+			toolName,
+			sources: [],
+			evidence: new Set(),
+		};
+		let result: T | undefined;
+		let failure: { error: unknown } | undefined;
+		try {
+			result = await this.activeCalls.run(active, run);
+		} catch (error) {
+			failure = { error };
+			if (!active.blocked && error instanceof InstrumentedRunUnsupportedError) {
+				active.blocked = blocked('not_simulatable', error.message);
+			}
+		}
+		if (!active.blocked) {
+			if (failure) throw failure.error;
+			return result as T;
+		}
+
+		const { reason, detail: cause } = active.blocked;
+		const effect =
+			stage === 'before'
+				? 'this call was stopped'
+				: 'the agent did not get the result of this call';
+		const detail =
+			`The guardrail check "${guardrailName}" cannot run in a test chat, so ${effect}. ${cause ?? ''}`.trim();
+		// The guardrail stop carries only a code, so the route of the call tells the user the cause.
+		if (toolCallId && stage === 'before') {
+			this.recordDecision(toolCallId, blocked(reason, detail));
+		} else if (toolCallId) {
+			// The tool already ran, so the call is not blocked and keeps its route. A local tool, or a
+			// tool that sent no request, has no route. Only the log then tells the cause.
+			const ran = this.decisions.get(toolCallId);
+			if (ran) {
+				this.recordDecision(toolCallId, {
+					...ran,
+					detail: ran.detail ? `${ran.detail} ${detail}` : detail,
+				});
+			}
+		}
+		Container.get(Logger).warn('[SafeTesting] A guardrail check could not run in a test chat', {
+			testChatId: this.testChatId,
+			guardrailName,
+			toolName,
+			stage,
+			reason,
+			detail: cause,
+		});
+		throw new OperationalError(detail);
 	}
 
 	/**
@@ -605,7 +677,7 @@ export class SimulationSession {
 					await this.world.handleRequest(request, {
 						toolCallId: active?.toolCallId,
 						toolName: active?.toolName ?? 'unknown',
-						...(active ? { actionMode: active.actionMode } : {}),
+						...(active?.actionMode ? { actionMode: active.actionMode } : {}),
 						...(nodeType ? { nodeType } : {}),
 						...(signal ? { signal } : {}),
 					}),

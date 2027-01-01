@@ -120,11 +120,31 @@ OS image comes. It does not run a full `apk upgrade` or `apt-get upgrade`:
 A change of these build args builds the base again, and the chain PR pins it.
 When a new digest of the OS image has the fix, the package leaves the list.
 
-The Alpine runners image builds on `PYTHON_IMAGE`, not on `n8nio/base`. A person
-writes its list, `PYTHON_ALPINE_UPGRADES`, with the same format and the same
-package gate. Remove a package when a new digest of `PYTHON_IMAGE` has the fix.
-The next build of the runners image takes a change of the list. No pin PR is
-necessary.
+The Alpine runners image builds on `PYTHON_IMAGE`, not on `n8nio/base`. The
+refresh writes its list, `PYTHON_ALPINE_UPGRADES`, with the same format and the
+same package gate, from the findings of `PYTHON_IMAGE`. It leaves out the
+packages that the Dockerfile removes with `apk del apk-tools`. If you change that
+command, update `removes` in `base-image-upgrades.mjs`. The list has its own PR
+(`base-image-refresh/runners-upgrades`), because it can go to a release branch,
+and the lists of `n8nio/base` cannot. The next build of the runners image takes a
+change of the list. No pin PR is necessary. A package leaves the list on master
+when `PYTHON_IMAGE` has the fix. The backport labels copy the removal to the
+release branches too. If the backport of `PYTHON_IMAGE` stops, that branch can lose
+the fix. `#updates-security` gets an alert for the stopped backport.
+
+The refresh sets the backport labels of its PRs, and `backport.yml` copies each
+merged PR to the release branches:
+
+- The digest, Node and Python PRs and the upgrades PR of the runners get
+  `Backport to v2`, `Backport to Beta` and `Backport to Stable`. 3.7 has no
+  `PYTHON_ALPINE_UPGRADES`, because its runners build runs `apk upgrade`. Close
+  the backport of the runners upgrades to 3.7.
+- The chain and rebuild PRs get the same labels only when the Dockerfiles in
+  `docker/images/n8n-base` or `docker/images/node-pc` did not change between the
+  old pin and the new pin. Otherwise the PR body tells the reason, and a person
+  decides how the release branches get the images.
+- The upgrades PR of `n8nio/base` gets no label, because its lists exist only on
+  master.
 
 Update Python and distroless pins in one PR. The refresh checks the distroless
 signature and the SLSA provenance of Docker Official Images on both platforms.
