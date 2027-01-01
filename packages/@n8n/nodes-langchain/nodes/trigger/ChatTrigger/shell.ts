@@ -31,6 +31,13 @@ export function buildInnerFrameSrc(req: Request): string {
 	return `${path}?${params.toString()}`;
 }
 
+/** Adds the page's query to the chat webhook URL, without the shell's internal flag. */
+export function appendPageQuery(webhookUrl: string, req: Request): string {
+	const params = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
+	params.delete(CHAT_SHELL_INNER_PARAM);
+	return params.size > 0 ? `${webhookUrl}?${params.toString()}` : webhookUrl;
+}
+
 /** Query flag that asks the `setup` GET for the token-refresh leg instead of a page. */
 export const CHAT_REFRESH_PARAM = 'n8nChatRefresh';
 
