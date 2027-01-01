@@ -812,8 +812,9 @@ function getParameterResolveOrder(
 	parameterDependencies: IParameterDependencies,
 ): number[] {
 	const executionOrder: number[] = [];
-	const indexToResolve = Array.from({ length: nodePropertiesArray.length }, (_, k) => k);
-	const resolvedParameters: string[] = [];
+	const indexToResolve: number[] = [];
+	for (let i = 0; i < nodePropertiesArray.length; i++) indexToResolve.push(i);
+	const resolvedParameters = new Set<string>();
 
 	let index: number;
 	let property: INodeProperties;
@@ -832,13 +833,13 @@ function getParameterResolveOrder(
 		if (parameterDependencies[property.name].length === 0) {
 			// Does not have any dependencies so simply add
 			executionOrder.push(index);
-			resolvedParameters.push(property.name);
+			resolvedParameters.add(property.name);
 			continue;
 		}
 
 		// Parameter has dependencies
 		for (const dependency of parameterDependencies[property.name]) {
-			if (!resolvedParameters.includes(dependency)) {
+			if (!resolvedParameters.has(dependency)) {
 				if (!Object.hasOwn(parameterDependencies, dependency)) {
 					// Not a parameter of this level (e.g. a `/root.path`), so it cannot be
 					// resolved here. `displayParameter` looks the value up later and hides
@@ -854,7 +855,7 @@ function getParameterResolveOrder(
 
 		// All dependencies got found so add
 		executionOrder.push(index);
-		resolvedParameters.push(property.name);
+		resolvedParameters.add(property.name);
 
 		if (indexToResolve.length < lastIndexLength) {
 			lastIndexReduction = iterations;
@@ -889,7 +890,6 @@ type GetNodeParametersOptions = {
  * @param {boolean} returnNoneDisplayed If also values which should not be displayed should be returned
  * @param {GetNodeParametersOptions} options Optional properties
  */
-// eslint-disable-next-line complexity
 export function getNodeParameters(
 	nodePropertiesArray: INodeProperties[],
 	nodeValues: INodeParameters | null,
@@ -899,33 +899,50 @@ export function getNodeParameters(
 	nodeTypeDescription: INodeTypeDescription | null,
 	options?: GetNodeParametersOptions,
 ): INodeParameters | null {
-	let { nodeValuesRoot, parameterDependencies } = options ?? {};
-	const { onlySimpleTypes = false, dataIsResolved = false, parentType } = options ?? {};
-	if (parameterDependencies === undefined) {
-		parameterDependencies = getParameterDependencies(nodePropertiesArray);
+	// Both passes use the same definitions. A provider can change them on the next lookup.
+	const seen = new Set<string>();
+	const duplicateNames = new Set<string>();
+	for (const { name } of nodePropertiesArray) {
+		if (seen.has(name)) duplicateNames.add(name);
+		seen.add(name);
 	}
+	const order = getParameterResolveOrder(
+		nodePropertiesArray,
+		options?.parameterDependencies ?? getParameterDependencies(nodePropertiesArray),
+	);
 
-	// Get the parameter names which get used multiple times as for this
-	// ones we have to always check which ones get displayed and which ones not
-	const duplicateParameterNames: string[] = [];
-	const parameterNames: string[] = [];
-	for (const nodeProperties of nodePropertiesArray) {
-		if (parameterNames.includes(nodeProperties.name)) {
-			if (!duplicateParameterNames.includes(nodeProperties.name)) {
-				duplicateParameterNames.push(nodeProperties.name);
-			}
-		} else {
-			parameterNames.push(nodeProperties.name);
-		}
-	}
+	return resolveNodeParameters(
+		{ properties: nodePropertiesArray, order, duplicateNames },
+		nodeValues,
+		returnDefaults,
+		returnNoneDisplayed,
+		node,
+		nodeTypeDescription,
+		options,
+	);
+}
+
+// eslint-disable-next-line complexity
+function resolveNodeParameters(
+	plan: { properties: INodeProperties[]; order: number[]; duplicateNames: Set<string> },
+	nodeValues: INodeParameters | null,
+	returnDefaults: boolean,
+	returnNoneDisplayed: boolean,
+	node: Pick<INode, 'typeVersion'> | null,
+	nodeTypeDescription: INodeTypeDescription | null,
+	options?: GetNodeParametersOptions,
+): INodeParameters | null {
+	const { properties: nodePropertiesArray, order, duplicateNames } = plan;
+	let { nodeValuesRoot } = options ?? {};
+	const { onlySimpleTypes = false, dataIsResolved = false, parentType } = options ?? {};
 
 	const nodeParameters: INodeParameters = {};
 	const nodeParametersFull: INodeParameters = {};
 
 	let nodeValuesDisplayCheck = nodeParametersFull;
 	if (!dataIsResolved && !returnNoneDisplayed) {
-		nodeValuesDisplayCheck = getNodeParameters(
-			nodePropertiesArray,
+		nodeValuesDisplayCheck = resolveNodeParameters(
+			plan,
 			nodeValues,
 			true,
 			true,
@@ -936,7 +953,6 @@ export function getNodeParameters(
 				dataIsResolved: true,
 				nodeValuesRoot,
 				parentType,
-				parameterDependencies,
 			},
 		) as INodeParameters;
 	}
@@ -944,12 +960,7 @@ export function getNodeParameters(
 	nodeValuesRoot = nodeValuesRoot || nodeValuesDisplayCheck;
 
 	// Go through the parameters in order of their dependencies
-	const parameterIterationOrderIndex = getParameterResolveOrder(
-		nodePropertiesArray,
-		parameterDependencies,
-	);
-
-	for (const parameterIndex of parameterIterationOrderIndex) {
+	for (const parameterIndex of order) {
 		const nodeProperties = nodePropertiesArray[parameterIndex];
 		if (
 			!nodeValues ||
@@ -978,7 +989,7 @@ export function getNodeParameters(
 		if (!['collection', 'fixedCollection'].includes(nodeProperties.type)) {
 			// Is a simple property so can be set as it is
 
-			if (duplicateParameterNames.includes(nodeProperties.name)) {
+			if (duplicateNames.has(nodeProperties.name)) {
 				if (
 					!displayParameter(
 						nodeValuesDisplayCheck,
