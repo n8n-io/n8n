@@ -20,7 +20,7 @@ import { NodeTypes } from '@/node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
-import { fakeResolveBaseName, indexVersion } from './shared/workflow-index';
+import { fakeResolveBaseName, indexNewDraft, indexVersion } from './shared/workflow-index';
 
 const nodeTypes = mockInstance(NodeTypes);
 
@@ -92,6 +92,18 @@ describe('GET /node-type-policies/usage', () => {
 
 		expect(response.body.data).toEqual({
 			[NOTION]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+		});
+	});
+
+	test('a later draft replaces all uses from a batch import', async () => {
+		const workflow = await createWorkflow({ nodes: [] }, projectA);
+		await indexNewDraft(workflow, 'nodeType', [NOTION, NOTION, SLACK, SLACK]);
+		await indexVersion(workflow, null, 'nodeType', [SLACK]);
+
+		const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);
+
+		expect(response.body.data).toEqual({
+			[SLACK]: { uses: 1, workflows: 1, activeWorkflows: 0, projects: 1 },
 		});
 	});
 
@@ -176,14 +188,15 @@ describe('GET /node-type-policies/usage', () => {
 
 	describe('tool variants', () => {
 		test('counts the variants in the entry of their base type, and a workflow once', async () => {
-			await draftWorkflow(projectA, [GMAIL, GMAIL_TOOL]);
+			const draft = await createWorkflow({ nodes: [] }, projectA);
+			await indexNewDraft(draft, 'nodeType', [GMAIL, GMAIL_TOOL, GMAIL_TOOL]);
 			await activeWorkflow(projectB, [GMAIL_HITL_TOOL]);
 
 			const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);
 
 			expect(response.body.data).toEqual({
-				[GMAIL]: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 2 },
-				[GMAIL_TOOL]: { uses: 1, workflows: 1, activeWorkflows: 0, projects: 1 },
+				[GMAIL]: { uses: 4, workflows: 2, activeWorkflows: 1, projects: 2 },
+				[GMAIL_TOOL]: { uses: 2, workflows: 1, activeWorkflows: 0, projects: 1 },
 				[GMAIL_HITL_TOOL]: { uses: 1, workflows: 1, activeWorkflows: 1, projects: 1 },
 			});
 		});

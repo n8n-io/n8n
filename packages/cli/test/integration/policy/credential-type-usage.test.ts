@@ -20,7 +20,7 @@ import { createCredentials } from '@test-integration/db/credentials';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
-import { indexDraft, indexVersion } from './shared/workflow-index';
+import { indexDraft, indexNewDraft, indexVersion } from './shared/workflow-index';
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['type-availability-policies'],
@@ -61,8 +61,8 @@ describe('GET /credential-type-policies/usage', () => {
 		const bitlyOne = await credential('bitlyApi');
 		const bitlyTwo = await credential('bitlyApi');
 
-		const inactive = await createWorkflow({}, projectA);
-		await indexVersion(inactive, null, 'credentialId', [bitlyOne.id, bitlyTwo.id]);
+		const inactive = await createWorkflow({ nodes: [] }, projectA);
+		await indexNewDraft(inactive, 'credentialId', [bitlyOne.id, bitlyTwo.id, bitlyOne.id]);
 
 		const published = await createActiveWorkflow({}, projectA);
 		await indexVersion(published, published.activeVersionId, 'credentialId', [bitlyOne.id]);
@@ -72,7 +72,7 @@ describe('GET /credential-type-policies/usage', () => {
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);
 
 		expect(response.body.data).toEqual({
-			bitlyApi: { uses: 3, workflows: 2, activeWorkflows: 1, projects: 1 },
+			bitlyApi: { uses: 4, workflows: 2, activeWorkflows: 1, projects: 1 },
 		});
 	});
 

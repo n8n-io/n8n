@@ -1,8 +1,19 @@
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { WorkflowsConfig } from '@n8n/config';
-import type { CredentialDependencyInfo, IWorkflowDb } from '@n8n/db';
-import { WorkflowDependencies, WorkflowDependencyRepository, WorkflowRepository } from '@n8n/db';
+import type {
+	CredentialDependencyInfo,
+	IWorkflowDb,
+	OperationContext,
+	WorkflowEntity,
+} from '@n8n/db';
+import {
+	FoldTransactionLostError,
+	WorkflowDependencies,
+	WorkflowDependencyRepository,
+	WorkflowRepository,
+	withSavepoint,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ErrorReporter, SpanStatus, Tracing } from 'n8n-core';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
@@ -53,10 +64,12 @@ export class WorkflowIndexService {
 			this.logger.info('Building workflow dependency index...');
 			await this.buildIndex().catch((e) => this.errorReporter.error(e));
 		});
-		this.eventService.on('workflow-created', async ({ workflow }) => {
+		this.eventService.on('workflow-created', async ({ workflow, draftIndexed }) => {
+			if (draftIndexed) return;
 			await this.updateIndexForDraft(workflow);
 		});
-		this.eventService.on('workflow-saved', async ({ workflow }) => {
+		this.eventService.on('workflow-saved', async ({ workflow, draftIndexed }) => {
+			if (draftIndexed) return;
 			await this.updateIndexForDraft(workflow);
 		});
 		this.eventService.on('workflow-deleted', async ({ workflowId }) => {
@@ -178,6 +191,74 @@ export class WorkflowIndexService {
 		return { processedCount, notIndexedCount };
 	}
 
+	async indexNewWorkflows(workflows: IWorkflowBase[], ctx: OperationContext): Promise<boolean> {
+		return await this.indexBatch(workflows, ctx, 'create');
+	}
+
+	/** Call after the import transaction has locked and saved all workflows in the batch. */
+	async indexUpdatedWorkflows(
+		workflows: WorkflowEntity[],
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.indexBatch(workflows, ctx, 'update');
+	}
+
+	/** Call after the transaction sets each active version. Supply the published nodes. */
+	async indexPublishedWorkflows(
+		workflows: WorkflowEntity[],
+		ctx: OperationContext,
+	): Promise<boolean> {
+		if (workflows.some((workflow) => !workflow.activeVersionId)) return false;
+		return await this.indexBatch(workflows, ctx, 'publish');
+	}
+
+	/** If indexing fails, the caller can retry each workflow after commit. */
+	private async indexBatch(
+		workflows: IWorkflowBase[],
+		ctx: OperationContext,
+		operation: 'create' | 'update' | 'publish',
+	): Promise<boolean> {
+		if (workflows.length === 0) return true;
+		let savepointCreated = false;
+		try {
+			await withSavepoint(ctx, 'workflow_index', async (indexCtx) => {
+				savepointCreated = true;
+				let stale: Map<string, number> | undefined;
+				if (operation === 'update') {
+					stale = await this.dependencyRepository.clearStaleDraftsForLockedWorkflows(
+						workflows.map(({ id }) => id),
+						indexCtx,
+					);
+					if (stale.size === 0) return;
+				} else if (operation === 'publish') {
+					await this.dependencyRepository.clearPublishedDependenciesForLockedWorkflows(
+						workflows.map(({ id }) => id),
+						indexCtx,
+					);
+				}
+
+				const rows = workflows.flatMap((workflow) => {
+					if (stale && !stale.has(workflow.id)) return [];
+					const dependencies = new WorkflowDependencies(
+						workflow.id,
+						stale?.get(workflow.id) ?? workflow.versionCounter,
+						operation === 'publish' ? workflow.activeVersionId : null,
+					);
+					this.collectDependencies(dependencies, workflow.nodes, workflow.settings);
+					return dependencies.dependencies;
+				});
+				await this.dependencyRepository.insertBatchDependencies(rows, indexCtx);
+			});
+			return true;
+		} catch (error) {
+			// Retry after commit only if the database restored the savepoint.
+			if (!savepointCreated || error instanceof FoldTransactionLostError) throw error;
+			this.logger.warn(`Could not index dependencies in the workflow ${operation} transaction.`);
+			this.errorReporter.warn(ensureError(error));
+			return false;
+		}
+	}
+
 	/** @returns `false` if the index rows could not be written */
 	async updateIndexForDraft(workflow: IWorkflowBase): Promise<boolean> {
 		const dependencyUpdates = new WorkflowDependencies(
@@ -277,37 +358,7 @@ export class WorkflowIndexService {
 				},
 			},
 			async (span) => {
-				nodes.forEach((node) => {
-					this.addNodeTypeDependencies(node, dependencyUpdates);
-					// A node with unexpected content must not stop the indexing of the workflow,
-					// or of the workflows after it in `buildIndex`. Lists that filter by node type
-					// read this index.
-					try {
-						this.addCredentialDependencies(node, dependencyUpdates);
-						this.addDataTableDependencies(node, dependencyUpdates);
-						this.addWorkflowCallDependencies(node, dependencyUpdates);
-						this.addWebhookPathDependencies(node, dependencyUpdates);
-					} catch (e) {
-						const error = ensureError(e);
-						this.logger.warn(
-							`Failed to index node ${node.id} of workflow ${workflowId}: ${error.message}`,
-						);
-						this.errorReporter.warn(error);
-					}
-				});
-
-				this.addErrorWorkflowDependency(settings, dependencyUpdates);
-
-				this.removeOverlongKeys(dependencyUpdates);
-
-				// If no dependencies were extracted, add a placeholder to mark the workflow as indexed
-				if (dependencyUpdates.dependencies.length === 0) {
-					dependencyUpdates.add({
-						dependencyType: 'workflowIndexed',
-						dependencyKey: WORKFLOW_INDEXED_PLACEHOLDER_KEY,
-						dependencyInfo: null,
-					});
-				}
+				this.collectDependencies(dependencyUpdates, nodes, settings);
 
 				let updated: boolean;
 				try {
@@ -334,6 +385,44 @@ export class WorkflowIndexService {
 		);
 	}
 
+	private collectDependencies(
+		dependencyUpdates: WorkflowDependencies,
+		nodes: INode[],
+		settings?: IWorkflowSettings,
+	) {
+		nodes.forEach((node) => {
+			this.addNodeTypeDependencies(node, dependencyUpdates);
+			// A node with unexpected content must not stop the indexing of the workflow,
+			// or of the workflows after it in `buildIndex`. Lists that filter by node type
+			// read this index.
+			try {
+				this.addCredentialDependencies(node, dependencyUpdates);
+				this.addDataTableDependencies(node, dependencyUpdates);
+				this.addWorkflowCallDependencies(node, dependencyUpdates);
+				this.addWebhookPathDependencies(node, dependencyUpdates);
+			} catch (e) {
+				const error = ensureError(e);
+				this.logger.warn(
+					`Failed to index node ${node.id} of workflow ${dependencyUpdates.workflowId}: ${error.message}`,
+				);
+				this.errorReporter.warn(error);
+			}
+		});
+
+		this.addErrorWorkflowDependency(settings, dependencyUpdates);
+
+		this.removeOverlongKeys(dependencyUpdates);
+
+		// If no dependencies were extracted, add a placeholder to mark the workflow as indexed
+		if (dependencyUpdates.dependencies.length === 0) {
+			dependencyUpdates.add({
+				dependencyType: 'workflowIndexed',
+				dependencyKey: WORKFLOW_INDEXED_PLACEHOLDER_KEY,
+				dependencyInfo: null,
+			});
+		}
+	}
+
 	/**
 	 * Remove the rows with a key that is too long for the `dependencyKey` column, for example
 	 * a long webhook path or a long expression in a workflow selector. Postgres rejects such a
@@ -344,7 +433,8 @@ export class WorkflowIndexService {
 		for (let i = dependencies.length - 1; i >= 0; i--) {
 			const { dependencyKey, dependencyType } = dependencies[i];
 			// Postgres counts characters (code points), not UTF-16 code units.
-			if (typeof dependencyKey !== 'string') continue;
+			if (typeof dependencyKey !== 'string' || dependencyKey.length <= MAX_DEPENDENCY_KEY_LENGTH)
+				continue;
 			if ([...dependencyKey].length <= MAX_DEPENDENCY_KEY_LENGTH) continue;
 			this.logger.warn(
 				`Not indexing a ${dependencyType} dependency of workflow ${workflowId}, because its key is longer than ${MAX_DEPENDENCY_KEY_LENGTH} characters`,

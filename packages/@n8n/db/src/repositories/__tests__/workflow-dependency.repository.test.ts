@@ -20,6 +20,24 @@ import {
 	WorkflowDependencyRepository,
 } from '../workflow-dependency.repository';
 
+describe('WorkflowDependencies', () => {
+	it('keeps one row per use of the same type even when a node has no ID', () => {
+		const draft = new WorkflowDependencies('wf', 1);
+		const addNode = (dependencyInfo: Record<string, unknown>) =>
+			draft.add({ dependencyType: 'nodeType', dependencyKey: 'type', dependencyInfo });
+
+		addNode({ nodeId: 'a', nodeVersion: 1 });
+		addNode({ nodeVersion: 1 });
+		addNode({ nodeId: 'b', nodeVersion: 1 });
+
+		expect(draft.dependencies.map((row) => row.dependencyInfo)).toEqual([
+			{ nodeId: 'a', nodeVersion: 1 },
+			{ nodeVersion: 1 },
+			{ nodeId: 'b', nodeVersion: 1 },
+		]);
+	});
+});
+
 describe('WorkflowDependencyRepository', () => {
 	const entityManager = mockEntityManager(WorkflowDependency);
 	const transactionRunner = mock<TransactionRunner>();
