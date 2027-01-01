@@ -1,5 +1,5 @@
 import type { BaseDocumentCompressor } from '@langchain/core/retrievers/document_compressors';
-import { VectorStore } from '@langchain/core/vectorstores';
+import type { VectorStore } from '@langchain/core/vectorstores';
 import { ContextualCompressionRetriever } from '@langchain/classic/retrievers/contextual_compression';
 import {
 	NodeConnectionTypes,
@@ -86,7 +86,7 @@ export class RetrieverVectorStore implements INodeType {
 
 		let retriever = null;
 
-		if (vectorStore instanceof VectorStore) {
+		if ('asRetriever' in vectorStore) {
 			retriever = vectorStore.asRetriever(topK);
 		} else {
 			retriever = new ContextualCompressionRetriever({

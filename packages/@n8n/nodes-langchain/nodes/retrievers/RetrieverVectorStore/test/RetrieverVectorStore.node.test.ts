@@ -1,4 +1,6 @@
 import { ContextualCompressionRetriever } from '@langchain/classic/retrievers/contextual_compression';
+import { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
+import type { BaseRetriever } from '@langchain/core/retrievers';
 import type { BaseDocumentCompressor } from '@langchain/core/retrievers/document_compressors';
 import { VectorStore } from '@langchain/core/vectorstores';
 import type { ISupplyDataFunctions } from 'n8n-workflow';
@@ -6,6 +8,12 @@ import { NodeConnectionTypes } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
 import { RetrieverVectorStore } from '../RetrieverVectorStore.node';
+
+// The published node loads LangChain through CommonJS. The connected store uses ESM.
+vi.mock(
+	'@langchain/core/vectorstores',
+	async () => await import(require.resolve('@langchain/core/vectorstores')),
+);
 
 const mockLogger = {
 	debug: vi.fn(),
@@ -50,20 +58,25 @@ describe('RetrieverVectorStore', () => {
 			expect(result).toHaveProperty('response', { test: 'retriever' });
 		});
 
-		it('should create a retriever with custom topK parameter', async () => {
-			const mockVectorStore = Object.create(VectorStore.prototype) as VectorStore;
-			mockVectorStore.asRetriever = vi.fn().mockReturnValue({ test: 'retriever' });
-
-			mockContext.getNodeParameter.mockImplementation((param, _itemIndex, defaultValue) => {
-				if (param === 'topK') return 10;
-				return defaultValue;
+		it('retrieves the closest document from an ESM vector store', async () => {
+			const store = new MemoryVectorStore({
+				embedDocuments: async () => [
+					[1, 0],
+					[0, 1],
+				],
+				embedQuery: async () => [0, 1],
 			});
-			mockContext.getInputConnectionData.mockResolvedValue(mockVectorStore);
+			await store.addDocuments([
+				{ pageContent: 'first', metadata: {} },
+				{ pageContent: 'second', metadata: {} },
+			]);
+			mockContext.getNodeParameter.mockReturnValue(1);
+			mockContext.getInputConnectionData.mockResolvedValue(store);
 
-			const result = await retrieverNode.supplyData.call(mockContext, 0);
+			const { response } = await retrieverNode.supplyData.call(mockContext, 0);
+			const documents = await (response as BaseRetriever).invoke('query');
 
-			expect(mockVectorStore.asRetriever).toHaveBeenCalledWith(10);
-			expect(result).toHaveProperty('response', { test: 'retriever' });
+			expect(documents.map((doc) => doc.pageContent)).toEqual(['second']);
 		});
 
 		it('should create a ContextualCompressionRetriever when input contains reranker and vectorStore', async () => {
