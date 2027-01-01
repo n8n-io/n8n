@@ -1,0 +1,19 @@
+packages/cli/src/webhooks/__tests__/webhook.service.test.ts
+  s_a8d07754121b47::t_2b8ca5f9613ca0 248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "58192f240a9a377a2c5bb5a2668832de25822bc4",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
