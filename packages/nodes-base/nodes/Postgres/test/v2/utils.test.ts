@@ -697,6 +697,36 @@ describe('Test PostgresV2, convertArraysToPostgresFormat', () => {
 		expect(item).toEqual(referenceItem);
 	});
 
+	it('should escape backslashes in string and json arrays and format null elements as SQL NULL', () => {
+		const item = {
+			text_array: ['foo\\', 'C:\\Users\\alice', null],
+			jsonb_array: [{ a: 'x"y' }, null],
+		};
+		const schema: ColumnInfo[] = [
+			{
+				column_name: 'text_array',
+				data_type: 'ARRAY',
+				is_nullable: 'YES',
+				udt_name: '_text',
+				column_default: null,
+			},
+			{
+				column_name: 'jsonb_array',
+				data_type: 'ARRAY',
+				is_nullable: 'YES',
+				udt_name: '_jsonb',
+				column_default: null,
+			},
+		];
+
+		const result = convertArraysToPostgresFormat(item, schema, node, 0);
+
+		expect(result).toEqual({
+			text_array: '{"foo\\\\","C:\\\\Users\\\\alice",NULL}',
+			jsonb_array: '{"{\\"a\\":\\"x\\\\\\"y\\"}",NULL}',
+		});
+	});
+
 	describe('where clause handling', () => {
 		const validOperations = [
 			'equal',
