@@ -9,6 +9,7 @@ import { OperationalError } from '@n8n/errors';
 import { EventEmitter } from 'node:events';
 import { setImmediate as setImmediateP, setTimeout as setTimeoutP } from 'timers/promises';
 
+import { isDatabaseConnectionError } from '../utils/is-database-connection-error';
 import { computeBackoff } from './backoff';
 import type { DbConnectionMetrics } from './db-connection-metrics';
 
@@ -23,6 +24,8 @@ type ObtainMasterConnection = PostgresDriver['obtainMasterConnection'];
  */
 const POOL_TORN_DOWN_MESSAGE = 'Cannot use a pool after calling end on the pool';
 const DRIVER_NOT_CONNECTED_MESSAGE = 'Driver not Connected';
+
+const POOL_EXHAUSTED_MESSAGE = 'timeout exceeded when trying to connect';
 
 // pg types via TypeORM's `pg` typings, so no direct `pg` dependency. PoolClient is
 // taken from connect's callback arg since the overloaded `connect` defeats ReturnType.
@@ -210,7 +213,11 @@ export class DbConnectionMonitor {
 		} catch (error) {
 			this.setConnected(false);
 			const { message } = ensureError(error);
-			if (!(error instanceof OperationalError) && !this.isRecoverableConnectionError(error)) {
+			if (
+				!(error instanceof OperationalError) &&
+				!this.isRecoverableConnectionError(error) &&
+				(!isDatabaseConnectionError(error) || message === POOL_EXHAUSTED_MESSAGE)
+			) {
 				this.errorReporter.error(error);
 			}
 
@@ -302,7 +309,7 @@ export class DbConnectionMonitor {
 			);
 			// Only the ping timeout means "pool busy". A rejection from pg-pool itself (refused
 			// connection, failed auth, server at max connections) is a connection error: it is
-			// reported and probed like any other, and the probe decides whether it counts.
+			// probed like any other, and the probe decides whether it counts.
 			if (error instanceof OperationalError) {
 				throw new PooledConnectionUnavailableError(error);
 			}

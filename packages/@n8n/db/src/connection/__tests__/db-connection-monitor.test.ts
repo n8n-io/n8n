@@ -175,6 +175,34 @@ describe('DbConnectionMonitor', () => {
 			);
 		});
 
+		test.each([
+			['connect ECONNREFUSED 127.0.0.1:5432', 'ECONNREFUSED'],
+			['getaddrinfo ENOTFOUND postgres', 'ENOTFOUND'],
+		])('should not report "%s" to error reporter', async (message, code) => {
+			// @ts-expect-error readonly property
+			dataSource.isInitialized = true;
+			pool.connect.mockRejectedValue(Object.assign(new Error(message), { code }));
+
+			// @ts-expect-error private property
+			await monitor.ping();
+
+			expect(errorReporter.error).not.toHaveBeenCalled();
+			expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(message));
+			expect(onConnectedChange).toHaveBeenLastCalledWith(false);
+		});
+
+		it('should report an exhausted pool to error reporter', async () => {
+			// @ts-expect-error readonly property
+			dataSource.isInitialized = true;
+			const error = new Error('timeout exceeded when trying to connect');
+			pool.connect.mockRejectedValue(error);
+
+			// @ts-expect-error private property
+			await monitor.ping();
+
+			expect(errorReporter.error).toHaveBeenCalledWith(error);
+		});
+
 		test.each(['Cannot use a pool after calling end on the pool', 'Driver not Connected'])(
 			'should not report recoverable ping error "%s" to error reporter',
 			async (message) => {
@@ -662,7 +690,9 @@ describe('DbConnectionMonitor', () => {
 			// max connections). That says nothing about busy slots, so the probe decides as usual.
 			// @ts-expect-error readonly property
 			dataSource.isInitialized = true;
-			const connectError = new Error('connect ECONNREFUSED');
+			const connectError = Object.assign(new Error('connect ECONNREFUSED'), {
+				code: 'ECONNREFUSED',
+			});
 			pool.connect.mockRejectedValue(connectError);
 			const recoverSpy = vi
 				// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -672,7 +702,7 @@ describe('DbConnectionMonitor', () => {
 			// @ts-expect-error private property
 			await monitor.ping();
 
-			expect(errorReporter.error).toHaveBeenCalledWith(connectError);
+			expect(errorReporter.error).not.toHaveBeenCalled();
 			expect(postgres.Client).toHaveBeenCalledOnce();
 			// The probe answered, so the failure counts.
 			// @ts-expect-error private property
