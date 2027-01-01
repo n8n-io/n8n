@@ -19,7 +19,7 @@ import type {
 	NodeTypeAndVersion,
 } from 'n8n-workflow';
 import * as a from 'node:assert';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { BlockList, isIPv6 } from 'node:net';
 
 import { WebhookAuthorizationError } from './error';
@@ -289,6 +289,12 @@ export const checkResponseModeConfiguration = (context: IWebhookFunctions) => {
 	}
 };
 
+function safeCompareStrings(provided: string, expected: string): boolean {
+	const providedHash = createHash('sha256').update(provided).digest();
+	const expectedHash = createHash('sha256').update(expected).digest();
+	return timingSafeEqual(providedHash, expectedHash);
+}
+
 export async function validateWebhookAuthentication(
 	ctx: IWebhookFunctions,
 	authPropertyName: string,
@@ -323,20 +329,19 @@ export async function validateWebhookAuthentication(
 			if (
 				!expectedAuthToken ||
 				typeof authToken !== 'string' ||
-				expectedAuthToken.length !== authToken.length ||
-				!timingSafeEqual(Buffer.from(expectedAuthToken), Buffer.from(authToken))
+				!safeCompareStrings(authToken, expectedAuthToken)
 			) {
 				throw new WebhookAuthorizationError(403);
 			}
 
 			recordConsumedAuth(req, ['x-auth-token']);
-		} else if (
-			providedAuth.name !== expectedAuth.user ||
-			providedAuth.pass !== expectedAuth.password
-		) {
-			// Provided authentication data is wrong
-			throw new WebhookAuthorizationError(401, 'Authentication data is wrong!');
 		} else {
+			const isUserValid = safeCompareStrings(providedAuth.name, String(expectedAuth.user));
+			const isPasswordValid = safeCompareStrings(providedAuth.pass, String(expectedAuth.password));
+			if (!isUserValid || !isPasswordValid) {
+				// Provided authentication data is wrong
+				throw new WebhookAuthorizationError(401, 'Authentication data is wrong!');
+			}
 			recordConsumedAuth(req, ['authorization']);
 		}
 	} else if (authentication === 'bearerAuth') {
@@ -350,7 +355,10 @@ export async function validateWebhookAuthentication(
 			throw new WebhookAuthorizationError(500, 'No authentication data defined on node!');
 		}
 
-		if (headers.authorization !== `Bearer ${expectedToken}`) {
+		if (
+			typeof headers.authorization !== 'string' ||
+			!safeCompareStrings(headers.authorization, `Bearer ${expectedToken}`)
+		) {
 			throw new WebhookAuthorizationError(403);
 		}
 
@@ -368,10 +376,12 @@ export async function validateWebhookAuthentication(
 		}
 		const headerName = (expectedAuth.name as string).toLowerCase();
 		const expectedValue = expectedAuth.value as string;
+		const headerValue = (headers as IDataObject)[headerName];
 
 		if (
 			!headers.hasOwnProperty(headerName) ||
-			(headers as IDataObject)[headerName] !== expectedValue
+			typeof headerValue !== 'string' ||
+			!safeCompareStrings(headerValue, expectedValue)
 		) {
 			// Provided authentication data is wrong
 			throw new WebhookAuthorizationError(403);

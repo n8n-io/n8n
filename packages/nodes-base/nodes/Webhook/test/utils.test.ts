@@ -618,6 +618,38 @@ describe('Webhook Utils', () => {
 			});
 		});
 
+		it('should return 403 when x-auth-token has matching character length but multi-byte UTF-8 characters', async () => {
+			const node = {
+				id: 'node-789',
+				webhookId: 'webhook-456',
+				type: 'n8n-nodes-base.formTrigger',
+			} as INode;
+			const credentials = {
+				user: 'admin',
+				password: 'password',
+			};
+			const expectedLength = generateBasicAuthToken(node, credentials).length;
+			const headers = {
+				'x-auth-token': `${'a'.repeat(expectedLength - 1)}\u00e9`,
+			};
+			const ctx: Partial<IWebhookFunctions> = {
+				getNode: vi.fn().mockReturnValue(node),
+				getCredentials: vi.fn().mockResolvedValue(credentials),
+				getNodeParameter: vi.fn().mockReturnValue('basicAuth'),
+				getRequestObject: vi.fn().mockReturnValue({
+					headers,
+				}),
+				getHeaderData: vi.fn().mockReturnValue(headers),
+			};
+
+			await expect(
+				validateWebhookAuthentication(ctx as IWebhookFunctions, 'authentication'),
+			).rejects.toMatchObject({
+				responseCode: 403,
+				message: 'Authorization data is wrong!',
+			});
+		});
+
 		it('should successfully pass if basicAuth is enabled and provided auth token data is correct', async () => {
 			const node = {
 				id: 'node-789',
