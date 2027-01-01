@@ -83,14 +83,14 @@ export const chatModelTypePrompt = async () =>
 					hint: 'Chat model for OpenAI-compatible providers',
 				},
 				{
-					label: 'Custom',
+					label: 'Custom (deprecated)',
 					value: 'custom',
-					hint: 'Custom chat model implementation',
+					hint: 'Does not run in n8n Agents. Use OpenAI compatible.',
 				},
 				{
-					label: 'Custom Example',
+					label: 'Custom Example (deprecated)',
 					value: 'customExample',
-					hint: 'OpenAI chat model example implementation',
+					hint: 'Does not run in n8n Agents. Use OpenAI compatible.',
 				},
 			],
 			initialValue: 'openaiCompatible',
