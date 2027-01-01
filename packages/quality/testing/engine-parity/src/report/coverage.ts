@@ -47,9 +47,11 @@ export class CoverageReport {
 		if (this.seen.has(key)) return false;
 		this.seen.add(key);
 		this.cases += 1;
-		for (const irNode of [...parityCase.ir.triggers, ...parityCase.ir.nodes]) {
-			this.nodes[irNode.catalogId] = (this.nodes[irNode.catalogId] ?? 0) + 1;
-			this.combinators[irNode.via] = (this.combinators[irNode.via] ?? 0) + 1;
+		for (const ir of [parityCase.ir, ...Object.values(parityCase.ir.subWorkflows ?? {})]) {
+			for (const { catalogId, via } of [...ir.triggers, ...ir.nodes]) {
+				this.nodes[catalogId] = (this.nodes[catalogId] ?? 0) + 1;
+				this.combinators[via] = (this.combinators[via] ?? 0) + 1;
+			}
 		}
 		if (discardCodes.length > 0) {
 			this.discarded += 1;
