@@ -16,14 +16,29 @@ export function getConnectedNodes(
 	connectionType: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN' = NodeConnectionTypes.Main,
 	depth = -1,
 ): string[] {
-	return collectConnectedNodes(
-		connections,
-		nodeName,
-		connectionType,
-		depth,
-		new Set<string>(),
-		new Map<string, string[]>(),
-	);
+	return collectConnectedNodes(connections, nodeName, connectionType, depth, new Set<string>(), {
+		memo: new Map(),
+	});
+}
+
+/**
+ * Include the start nodes and all their connections. Publication only checks membership.
+ * Use the same traversal as execution, but skip the ordered list for each descendant.
+ */
+export function getConnectedNodeNames(
+	connections: IConnections,
+	starts: Iterable<string>,
+	connectionType: NodeConnectionType | 'ALL_NON_MAIN',
+): Set<string> {
+	const names = new Set<string>();
+	const path = new Set<string>();
+	const state = { memo: new Map<string, string[]>(), names };
+
+	for (const start of starts) {
+		names.add(start);
+		collectConnectedNodes(connections, start, connectionType, -1, path, state);
+	}
+	return names;
 }
 
 function collectConnectedNodes(
@@ -32,7 +47,7 @@ function collectConnectedNodes(
 	connectionType: NodeConnectionType | 'ALL' | 'ALL_NON_MAIN',
 	depth: number,
 	currentPath: Set<string>,
-	memo: Map<string, string[]>,
+	state: { memo: Map<string, string[]>; names?: Set<string> },
 ): string[] {
 	if (depth === 0) {
 		// Reached max depth
@@ -48,7 +63,7 @@ function collectConnectedNodes(
 	// so cache by both. With unlimited depth (-1) the key is stable, so every
 	// node is expanded exactly once.
 	const memoKey = `${depth}:${nodeName}`;
-	const cached = memo.get(memoKey);
+	const cached = state.memo.get(memoKey);
 	if (cached !== undefined) {
 		return cached;
 	}
@@ -87,6 +102,20 @@ function collectConnectedNodes(
 					return;
 				}
 
+				addNodes = collectConnectedNodes(
+					connections,
+					connection.node,
+					connectionType,
+					newDepth,
+					currentPath,
+					state,
+				);
+
+				if (state.names) {
+					state.names.add(connection.node);
+					return;
+				}
+
 				// A node can be both a direct connection and a transitive descendant
 				// via another branch (a shortcut diamond). If it was already collected
 				// through a sibling branch, move it to the front instead of adding a
@@ -96,15 +125,6 @@ function collectConnectedNodes(
 					returnNodes.splice(existingIndex, 1);
 				}
 				returnNodes.unshift(connection.node);
-
-				addNodes = collectConnectedNodes(
-					connections,
-					connection.node,
-					connectionType,
-					newDepth,
-					currentPath,
-					memo,
-				);
 
 				for (i = addNodes.length; i--; i > 0) {
 					// Because nodes can have multiple parents it is possible that
@@ -126,7 +146,7 @@ function collectConnectedNodes(
 	});
 
 	currentPath.delete(nodeName);
-	memo.set(memoKey, returnNodes);
+	state.memo.set(memoKey, returnNodes);
 
 	return returnNodes;
 }
