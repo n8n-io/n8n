@@ -1,0 +1,37 @@
+packages/@n8n/db/src/repositories/__tests__/workflow-create-content.repository.test.ts
+  s_a8d07754121b47::t_1e054a0a9b4d1b 65-85
+packages/@n8n/db/src/repositories/shared-workflow.repository.ts
+  s_a8d07754121b47::t_55e95763859777 22-23,500-529,547,560
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-import-match.service.ts
+  s_a8d07754121b47::t_937676135e93e2 61,68-69
+packages/cli/src/modules/n8n-packages/entities/workflow/workflow-importer.ts
+  s_a8d07754121b47::t_f13ca7786c6937 49-50,103,331,354-376,470,473-483,486,488-491,494-497,499-500,502-503,506,508,512-519,523
+packages/cli/src/workflows/__tests__/workflow.service.ee.test.ts
+  s_a8d07754121b47::t_260b77592f80e6 14,751-754,756-760,762-763,768,771,1292-1383
+packages/cli/src/workflows/__tests__/workflow.service.test.ts
+  s_a8d07754121b47::t_ee61e1daef1278 161,642,671-734,1015,1018,1979,2847,3043,3396,3578,3777,3986,4100
+packages/cli/src/workflows/workflow-finder.service.ts
+  s_a8d07754121b47::t_5560623ad46866 246,252,383,417-430
+packages/cli/src/workflows/workflow.service.ee.ts
+  s_a8d07754121b47::t_1c71976976b310 110-115,131-141,326,334,346-399,415,417-421,431-443,452,463,491,511,548,552
+packages/cli/src/workflows/workflow.service.ts
+  s_a8d07754121b47::t_0a3f7ec46087b6 36,91,138,287,719-857,865-880,903-905,940-946,949-950,978,990,995,1008-1024,1026-1028,1112-1117,1136,1160-1192,1392-1396,1420
+packages/cli/test/integration/workflows/workflow.service.test.ts
+  s_a8d07754121b47::t_de5d48294be6a5 161,254,294,296-299,301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4aafc89ae1aa7ccd5beafa97fc50a8785d78d575",
+  "prompts": {},
+  "sessions": {
+    "s_a8d07754121b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccfb-64b1-7231-be33-f364c1c3121e",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
