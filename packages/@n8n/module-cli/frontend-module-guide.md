@@ -438,7 +438,7 @@ list is wrong.
 
 ### The no-cross-module rule: what a tool stops, and what it does not
 
-Read this section with care. Three different mechanisms have the name "the boundary".
+Four mechanisms protect this boundary. Two stop an accidental import, and two stop a deliberate one.
 
 **Two mechanisms stop an accidental cross-module import.**
 
@@ -454,7 +454,7 @@ Error: Failed to resolve import "@n8n/frontend-module-instance-registry" from "s
 
 The typecheck also fails, because the shared tsconfig base has no module `paths`.
 
-**Neither mechanism stops a deliberate cross-module import.** Add the sibling to your
+**Neither of these two stops a deliberate cross-module import.** Add the sibling to your
 `dependencies`, and pnpm makes a symlink to it. Modules are source-only
 (`"main": "src/index.ts"`), so node resolution finds the sibling and uses no alias. The tsconfig
 base says the same:
@@ -462,24 +462,39 @@ base says the same:
 > `paths` lists the L0-L2 packages a module consumes from source. Module packages are absent
 > from it on purpose, which stops an *accidental* cross-module import — but it is not a
 > boundary: `paths` is additive, so once a module declares another module as a dependency,
-> pnpm symlinks it and the import typechecks clean. No lint rule enforces the boundary yet.
+> pnpm symlinks it and the import typechecks clean. Two checks enforce the boundary: the
+> `@n8n/oxlint-config/frontend-module` layer (imports) and the code-health rule
+> `frontend-module-boundary` (`package.json`).
 >
 > — `packages/@n8n/typescript-config/tsconfig.frontend-module.json`
 
-The section below tells you about the missing rule.
+**Two checks stop a deliberate import. Both fail CI.**
 
-**`pnpm boundaries:check` does not close the gap either.** It runs `turbo boundaries` against a
+- **Lint.** The Oxlint layer `@n8n/oxlint-config/frontend-module` rejects an import of
+  `@n8n/frontend-module-*` or `@/…`, including a type-only import. `@n8n/frontend-module-sdk` is
+  allowed.
+- **Manifest.** The code-health rule `frontend-module-boundary` rejects `@n8n/frontend-module-*`
+  and `n8n-editor-ui` in each dependency section of the `package.json` of a module. It also
+  rejects an alias of one of them, such as `"roles-ui": "workspace:@n8n/frontend-module-roles@*"`.
+  The SDK is allowed. A lint disable comment cannot silence this check.
+
+Both messages tell you the fix. Move the shared code to an L0 to L2 package, such as `@n8n/stores`
+or `@n8n/composables`, or use a contribution surface or a capability of the SDK.
+
+The lint rule does not see two forms. Other checks stop them:
+
+- An inline type, such as `import('@n8n/frontend-module-mcp').T`. The typecheck fails until the
+  module declares the dependency, and then the manifest check fails.
+- A relative path into another package. `pnpm boundaries:check` fails.
+
+No lint or boundary check reports a style block that loads a style of the shell, such as
+`@use '@/app/css/variables'`.
+Reviewers, look for this form.
+
+**`pnpm boundaries:check` alone does not hold the boundary.** It runs `turbo boundaries` against a
 baseline in the repository (`.boundaries-baseline.json`). The count of issues can only decrease.
 `turbo boundaries` reports an *undeclared* dependency or a reach-in import. It accepts a declared
 dependency by design.
-
-The alias split changes an accidental import from a silent success into two clear failures. It
-does not stop a person who wants that import. A `no-restricted-imports` rule in the Oxlint config
-would stop it, and that rule **is not in the repository yet**. **CAT-3692** tracks it.
-
-Until that rule lands, the boundary is the responsibility of the reviewer. Reviewers, look for a
-new `@n8n/frontend-module-*` entry in the `dependencies` of a module. That entry is the only
-signal. After a module declares the dependency, every check passes.
 
 ## Stores
 
@@ -748,8 +763,9 @@ pnpm --filter @n8n/frontend-module-my-feature lint:fix        # oxlint --fix, th
 A module does not use ESLint. Two tools lint it:
 
 - **Oxlint** lints the TypeScript files and the `<script>` blocks of the SFCs.
-  `oxlint.config.mts` extends `@n8n/oxlint-config/frontend`. Its type-aware rules run on
-  `.ts` files only, not on SFC scripts.
+  `oxlint.config.mts` extends `@n8n/oxlint-config/frontend-module`. That layer adds the import
+  boundary to `@n8n/oxlint-config/frontend`. Its type-aware rules run on `.ts` files only, not on
+  SFC scripts.
 - **Vize** (`vize lint`) lints the Vue templates and the SFC structure. `vize-lint.config.mjs`
   exports the shared config from `@n8n/oxlint-config/vize`. Do not rename this file to
   `vize.config.*`: Vize does not read that name as a `-c` file.
@@ -878,19 +894,15 @@ frontend half.
    command-bar host reads that registry. `locales`, `shortcuts`, `banners` and `setup` are types,
    and no file reads them (**CAT-3685**). Until that work lands, cross-feature code stays in the
    shell.
-2. **No tool stops a deliberate cross-module import.** The Oxlint `no-restricted-imports` rule is
-   **CAT-3692**. The alias split stops an accident in a test run. The tsconfig base stops one at
-   typecheck. `turbo boundaries` reports only an *undeclared* dependency. A declared dependency
-   clears all three. This rule must land before the second extraction.
-3. **Per-module i18n.** A module keeps its strings in the central `en.json` of `@n8n/i18n` today.
+2. **Per-module i18n.** A module keeps its strings in the central `en.json` of `@n8n/i18n` today.
    The target is the `locales` descriptor field with per-module key types. The central `en.json` is
    the accepted alternative, but it must not become permanent.
-4. **One build-time chunk for each module.** After the descriptors are import-light, the manifest
+3. **One build-time chunk for each module.** After the descriptors are import-light, the manifest
    can become a static map of dynamic imports. Vite then emits one chunk for each module. The
    decision point is the end of wave 2, with bundle data. The team decided against a module load
    at run time.
-5. **Updating `OWNERS` is a manual step.** An addition to the CLI is a small and clear follow-up.
-6. **`@n8n/module-cli` has no `lint` script.** Type-aware lint on a package with no types gives
+4. **Updating `OWNERS` is a manual step.** An addition to the CLI is a small and clear follow-up.
+5. **`@n8n/module-cli` has no `lint` script.** Type-aware lint on a package with no types gives
    only `no-unsafe-*` noise. Ten other `@n8n/*` packages ship in the same way, and Biome still
    formats this one. Review this decision if the CLI grows past a few hundred lines.
 

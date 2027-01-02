@@ -10,6 +10,7 @@ import { EditorFeatureFoldersRule } from './rules/editor-feature-folders.rule.js
 import { EncryptionBoundaryRule } from './rules/encryption-boundary.rule.js';
 import { EndpointScopeCoverageRule } from './rules/endpoint-scope-coverage.rule.js';
 import { ExperimentalIsolationRule } from './rules/experimental-isolation.rule.js';
+import { FrontendModuleBoundaryRule } from './rules/frontend-module-boundary.rule.js';
 import { KnowledgeModuleBoundaryRule } from './rules/knowledge-module-boundary.rule.js';
 import { LintConfigLayeringRule } from './rules/lint-config-layering.rule.js';
 import { MigrationBackportRule } from './rules/migration-backport.rule.js';
@@ -35,6 +36,7 @@ export { EditorFeatureFoldersRule } from './rules/editor-feature-folders.rule.js
 export { EncryptionBoundaryRule } from './rules/encryption-boundary.rule.js';
 export { EndpointScopeCoverageRule } from './rules/endpoint-scope-coverage.rule.js';
 export { ExperimentalIsolationRule } from './rules/experimental-isolation.rule.js';
+export { FrontendModuleBoundaryRule } from './rules/frontend-module-boundary.rule.js';
 export { KnowledgeModuleBoundaryRule } from './rules/knowledge-module-boundary.rule.js';
 export { LintConfigLayeringRule } from './rules/lint-config-layering.rule.js';
 export { MigrationBackportRule } from './rules/migration-backport.rule.js';
@@ -181,6 +183,11 @@ const defaultRuleSettings: RuleSettingsMap = {
 		severity: 'error',
 		options: {},
 	},
+	'frontend-module-boundary': {
+		enabled: true,
+		severity: 'error',
+		options: {},
+	},
 	'subpath-purity': {
 		enabled: true,
 		severity: 'error',
@@ -267,6 +274,7 @@ export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<Code
 	runner.registerRule(new EndpointScopeCoverageRule());
 	runner.registerRule(new SubpathPurityRule());
 	runner.registerRule(new ExperimentalIsolationRule());
+	runner.registerRule(new FrontendModuleBoundaryRule());
 	runner.applySettings(mergeSettings(defaultRuleSettings, settings));
 	return runner;
 }

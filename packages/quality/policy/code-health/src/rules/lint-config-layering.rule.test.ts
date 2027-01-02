@@ -126,6 +126,16 @@ export default defineConfig(backendConfig, {
 			expect(await analyze()).toEqual([]);
 		});
 
+		it('an oxlint config that extends the frontend module layer', async () => {
+			writePackage(
+				'packages/a',
+				null,
+				"import { frontendModuleConfig } from '@n8n/oxlint-config/frontend-module';\nexport default defineConfig({ extends: [frontendModuleConfig] });\n",
+			);
+
+			expect(await analyze()).toEqual([]);
+		});
+
 		it('an oxlint relaxation scoped to paths via overrides', async () => {
 			writePackage(
 				'packages/a',
@@ -180,6 +190,17 @@ export default defineConfig({
 
 			expect(await analyze()).toEqual([
 				'packages/a/oxlint.config.mts:1 packages/a does not extend a shared oxlint layer.',
+			]);
+		});
+
+		it('an ESLint config that extends the Oxlint-only frontend module layer', async () => {
+			writePackage(
+				'packages/a',
+				"import { frontendModuleConfig } from '@n8n/eslint-config/frontend-module';\nexport default defineConfig(frontendModuleConfig);\n",
+			);
+
+			expect(await analyze()).toEqual([
+				'packages/a/eslint.config.mjs:1 packages/a does not extend a shared ESLint layer.',
 			]);
 		});
 

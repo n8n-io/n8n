@@ -18,6 +18,8 @@ const CONFIG_FILENAMES = ['eslint.config.mjs', 'eslint.config.js', 'eslint.confi
 const OXLINT_CONFIG_FILENAMES = ['oxlint.config.mts', 'oxlint.config.ts'];
 
 const LAYERS = ['base', 'backend', 'frontend', 'nodes'];
+/** Frontend modules run only Oxlint, so their layer has no ESLint twin. */
+const OXLINT_LAYERS = [...LAYERS, 'frontend-module'];
 const LAYER_IMPORT = /^@n8n\/eslint-config\/([a-z-]+)$/;
 const OXLINT_LAYER_IMPORT = /^@n8n\/oxlint-config\/([a-z-]+)$/;
 
@@ -28,6 +30,7 @@ const REMOVED_SUBPATHS = new Set(['node', 'encryption-boundary']);
 interface Flavour {
 	/** `@n8n/eslint-config` or `@n8n/oxlint-config`, as written in an import. */
 	layerPackage: string;
+	layers: string[];
 	layerImport: RegExp;
 	/** oxlint configs are TypeScript; ESLint ones are parsed as JavaScript. */
 	scriptKind: ScriptKind;
@@ -38,6 +41,7 @@ interface Flavour {
 
 const ESLINT_FLAVOUR: Flavour = {
 	layerPackage: '@n8n/eslint-config',
+	layers: LAYERS,
 	layerImport: LAYER_IMPORT,
 	scriptKind: ScriptKind.JS,
 	missingLayerMessage: (packageName) => `${packageName} does not extend a shared ESLint layer.`,
@@ -47,6 +51,7 @@ const ESLINT_FLAVOUR: Flavour = {
 
 const OXLINT_FLAVOUR: Flavour = {
 	layerPackage: '@n8n/oxlint-config',
+	layers: OXLINT_LAYERS,
 	layerImport: OXLINT_LAYER_IMPORT,
 	scriptKind: ScriptKind.TS,
 	missingLayerMessage: (packageName) => `${packageName} does not extend a shared oxlint layer.`,
@@ -159,7 +164,7 @@ export class LintConfigLayeringRule extends BaseRule<CodeHealthContext> {
 				);
 				continue;
 			}
-			if (LAYERS.includes(subpath)) layerImports.push(subpath);
+			if (flavour.layers.includes(subpath)) layerImports.push(subpath);
 		}
 
 		if (layerImports.length === 0) {
