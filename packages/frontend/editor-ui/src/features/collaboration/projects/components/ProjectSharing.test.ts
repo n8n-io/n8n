@@ -97,6 +97,33 @@ describe('ProjectSharing', () => {
 		expect(getByTestId('project-sharing-select').querySelector('.el-select__caret')).toBeNull();
 	});
 
+	it.each([
+		{ mode: 'a list of people and projects', modelValue: [], icon: 'search' },
+		{ mode: 'a single project', modelValue: null, icon: 'layers' },
+	])('shows the $icon icon when it selects $mode', ({ modelValue, icon }) => {
+		const { getByTestId } = renderComponent({
+			props: { searchFn: createTestSearchFn([]), modelValue },
+		});
+
+		expect(
+			getByTestId('project-sharing-select').querySelector(`[data-icon="${icon}"]`),
+		).toBeInTheDocument();
+	});
+
+	it('leaves the list to the parent when hideList is set', () => {
+		const { queryByTestId } = renderComponent({
+			props: {
+				searchFn: createTestSearchFn([]),
+				modelValue: [personalProjects[0]],
+				homeProject,
+				hideList: true,
+			},
+		});
+
+		expect(queryByTestId('project-sharing-owner')).not.toBeInTheDocument();
+		expect(queryByTestId('project-sharing-list-item')).not.toBeInTheDocument();
+	});
+
 	it('should show the dropdown chevron when showSuffix is set', () => {
 		const { getByTestId } = renderComponent({
 			props: {
