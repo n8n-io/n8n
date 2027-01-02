@@ -158,7 +158,7 @@ const staticDataWritePublicSchema = z
 						return false;
 					}
 				},
-				{ message: 'must be a JSON string' },
+				{ error: 'must be a JSON string' },
 			)
 			.meta({ format: 'jsonString' }),
 		z.record(z.string(), z.unknown()),
@@ -182,7 +182,7 @@ export const workflowWritePublicShape = {
 	connections: z
 		.custom<IConnections>(
 			(value) => typeof value === 'object' && value !== null && !Array.isArray(value),
-			{ message: 'must be object' },
+			{ error: 'must be object' },
 		)
 		.meta(connectionsOpenApi),
 	settings: workflowSettingsWritePublicSchema,

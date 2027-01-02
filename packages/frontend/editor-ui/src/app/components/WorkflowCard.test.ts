@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { MODAL_CONFIRM } from '@/app/constants';
+import { MODAL_CONFIRM, WORKFLOW_SHARE_MODAL_KEY } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import WorkflowCard from '@/app/components/WorkflowCard.vue';
 import type { WorkflowResource } from '@/Interface';
@@ -222,6 +222,19 @@ describe('WorkflowCard', () => {
 				name: VIEWS.WORKFLOW,
 				params: { workflowId: data.id },
 			});
+		});
+	});
+
+	it('should open the share modal of the workflow from the card actions', async () => {
+		const data = createWorkflow({ scopes: ['workflow:share'] });
+		const { getByTestId } = renderComponent({ props: { data } });
+
+		await userEvent.click(within(getByTestId('workflow-card-actions')).getByRole('button'));
+		await userEvent.click(getByTestId('action-share'));
+
+		expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+			name: WORKFLOW_SHARE_MODAL_KEY,
+			data: { id: data.id },
 		});
 	});
 

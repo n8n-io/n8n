@@ -97,7 +97,9 @@ test.describe(
 			);
 			await n8n.workflowMenu.openChangeOwner();
 			await unscopedFetch;
-			await n8n.page.keyboard.press('Escape');
+			// The project list can open with the modal. It takes the Escape key and covers Cancel.
+			await n8n.workflows.closeMoveFolderModal();
+			await expect(n8n.workflows.moveFolderModal()).toBeHidden();
 
 			await n8n.canvas.openNode('Notion');
 			await n8n.ndv.getNodeCredentialsSelect().click();

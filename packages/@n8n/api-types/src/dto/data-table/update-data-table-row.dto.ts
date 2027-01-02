@@ -5,13 +5,13 @@ import { dataTableRowSchema } from '../../schemas/data-table.schema';
 import { Z } from '../../zod-class';
 
 const updateFilterSchema = dataTableFilterSchema.refine((filter) => filter.filters.length > 0, {
-	message: 'filter must not be empty',
+	error: 'filter must not be empty',
 });
 
 const updateDataTableRowShape = {
 	filter: updateFilterSchema,
 	data: dataTableRowSchema.refine((obj) => Object.keys(obj).length > 0, {
-		message: 'data must not be empty',
+		error: 'data must not be empty',
 	}),
 	returnData: z.boolean().prefault(false),
 	dryRun: z.boolean().prefault(false),

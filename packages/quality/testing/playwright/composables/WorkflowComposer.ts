@@ -29,16 +29,6 @@ export class WorkflowComposer {
 	}
 
 	/**
-	 * Creates a new workflow by clicking the add workflow button and setting the name
-	 * Workflow is autosaved after a name update
-	 * @param workflowName - The name of the workflow to create
-	 */
-	async createWorkflow(workflowName = 'My New Workflow') {
-		await this.n8n.workflows.addResource.workflow();
-		await this.n8n.canvas.saveNewWorkflow(workflowName);
-	}
-
-	/**
 	 * Opens a new workflow from a project's page. The navigation has no create menu.
 	 * @param projectName - The project to create the workflow in, such as 'Personal'
 	 */
@@ -48,12 +38,12 @@ export class WorkflowComposer {
 	}
 
 	/**
-	 * Creates a new workflow by clicking the add workflow button
+	 * Creates a new workflow by clicking the add workflow button and setting the name
 	 * Workflow is autosaved after a name update
 	 * @param workflowName - The name of the workflow to create
 	 */
-	async createWorkflowFromSidebar(workflowName = 'My New Workflow') {
-		await this.addWorkflowToProject('Personal');
+	async createWorkflow(workflowName = 'My New Workflow') {
+		await this.n8n.workflows.addResource.workflow();
 		await this.n8n.canvas.saveNewWorkflow(workflowName);
 	}
 
@@ -134,7 +124,7 @@ export class WorkflowComposer {
 				new URL(response.url()).searchParams.get('search') === projectNameOrEmail,
 			{ timeout: 20_000 },
 		);
-		await this.n8n.page.keyboard.type(projectNameOrEmail, { delay: 50 });
+		await this.n8n.page.keyboard.insertText(projectNameOrEmail);
 		await searchResponse;
 
 		const projectOption = this.n8n.page
@@ -163,7 +153,7 @@ export class WorkflowComposer {
 			},
 			{ timeout: 20_000 },
 		);
-		await this.n8n.page.keyboard.type(folderName, { delay: 50 });
+		await this.n8n.page.keyboard.insertText(folderName);
 		await folderSearchResponse;
 
 		const folderOption = this.n8n.resourceMoveModal.getFolderOption(folderName);

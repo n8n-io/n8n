@@ -7,7 +7,7 @@ export const AUTO_PUBLISH_MODE = AutoPublishModeSchema.enum;
 
 export class PullWorkFolderRequestDto extends Z.class({
 	force: z.boolean().optional().meta({
-		description: 'Discard local changes and force the pull to complete.',
+		description: 'Whether to discard local changes and force the pull to complete',
 	}),
 	autoPublish: AutoPublishModeSchema.prefault('none').meta({
 		description:

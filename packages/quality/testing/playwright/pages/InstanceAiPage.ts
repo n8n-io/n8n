@@ -81,10 +81,6 @@ export class InstanceAiPage extends BasePage {
 		return this.getOnboardingWizard().getByTestId('assistant-search-value');
 	}
 
-	getVerificationError(): Locator {
-		return this.getOnboardingWizard().getByTestId('assistant-verification-error');
-	}
-
 	getOnboardingDoneHeading(): Locator {
 		return this.getOnboardingWizard().getByRole('heading', {
 			name: 'n8n Assistant is on for everyone on this instance',

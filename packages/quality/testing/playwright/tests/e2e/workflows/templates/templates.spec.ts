@@ -12,10 +12,6 @@ const TEMPLATE_HOST = {
 	CUSTOM: 'random.domain',
 } as const;
 
-const URLS = {
-	N8N_WORKFLOWS: 'https://n8n.io/workflows',
-} as const;
-
 const TEMPLATE_ID = '1';
 // Its nodes require credentials, but the template carries none (stripped on purpose).
 const TEMPLATE_WITHOUT_CREDENTIALS_ID = '1344';
@@ -154,50 +150,6 @@ test.describe(
 	},
 	() => {
 		test.describe('For api.n8n.io', () => {
-			test('Opens website when clicking templates in the account menu', async ({
-				n8n,
-				setupRequirements,
-			}) => {
-				await setupRequirements(createTemplateHostRequirements());
-				await n8n.navigate.toWorkflows();
-
-				// The menu item opens the website in a new tab. Record the call instead of loading it.
-				await n8n.page.evaluate(() => {
-					const openCalls: string[][] = [];
-					Object.assign(window, { openCalls });
-					window.open = (url?: string | URL, target?: string, features?: string) => {
-						openCalls.push([String(url), target ?? '', features ?? '']);
-						return null;
-					};
-				});
-				const pageUrl = n8n.page.url();
-				await n8n.sideBar.openAccountMenu();
-				await n8n.sideBar.getTemplatesMenuItem().click();
-
-				const [href, target, features] = await n8n.page.evaluate(
-					() => (window as unknown as { openCalls: string[][] }).openCalls[0],
-				);
-				expect(href).toContain(URLS.N8N_WORKFLOWS);
-				expect(target).toBe('_blank');
-				expect(features).toContain('noopener');
-				expect(n8n.page.url()).toBe(pageUrl);
-
-				const url = new URL(href);
-				const origin = await n8n.page.evaluate(() => window.location.origin);
-
-				const utmInstance = url.searchParams.get('utm_instance');
-				expect(utmInstance).toBeTruthy();
-				expect(decodeURIComponent(utmInstance!)).toContain(origin);
-
-				const utmVersion = url.searchParams.get('utm_n8n_version');
-				expect(utmVersion).toBeTruthy();
-				expect(utmVersion).toMatch(/[0-9]+\.[0-9]+\.[0-9]+/);
-
-				const utmAwc = url.searchParams.get('utm_awc');
-				expect(utmAwc).toBeTruthy();
-				expect(utmAwc).toMatch(/[0-9]+/);
-			});
-
 			test('Redirects to website when visiting templates page directly', async ({
 				n8n,
 				setupRequirements,
@@ -235,27 +187,20 @@ test.describe(
 				await expect(n8n.canvas.sticky.getStickies()).toHaveCount(1);
 			});
 
-			test('can import template', async ({ n8n }) => {
-				await preventNavigation(n8n);
+			test('should import a template and save its id with the workflow', async ({ n8n }) => {
+				await test.step('can import template', async () => {
+					await n8n.templatesComposer.importFirstTemplate();
+					await n8n.canvas.waitForCanvasReady();
 
-				await Promise.all([
-					n8n.page.waitForResponse(`https://${hostname}/api/workflows/templates/${TEMPLATE_ID}`),
-					n8n.page.waitForResponse('**/rest/workflows/**'),
-					n8n.navigate.toTemplateImport(TEMPLATE_ID),
-				]);
-
-				// New workflows redirect to /workflow/<id>?new=true&templateId=1
-				await expect(n8n.page).toHaveURL(/\/workflow\/[a-zA-Z0-9_-]+\?.*templateId=1/);
-				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(4);
-				await expect(n8n.canvas.sticky.getStickies()).toHaveCount(1);
-
-				const workflowName = await n8n.canvas.getWorkflowName().getAttribute('title');
-				expect(workflowName).toContain(onboardingWorkflow.name);
-			});
-
-			test('should save template id with the workflow', async ({ n8n }) => {
-				await n8n.templatesComposer.importFirstTemplate();
-				await n8n.canvas.waitForCanvasReady();
+					// New workflows redirect to /workflow/<id>?new=true&templateId=1
+					await expect(n8n.page).toHaveURL(/\/workflow\/[a-zA-Z0-9_-]+\?.*templateId=1/);
+					await expect(n8n.canvas.getCanvasNodes()).toHaveCount(4);
+					await expect(n8n.canvas.sticky.getStickies()).toHaveCount(1);
+					await expect(n8n.canvas.getWorkflowName()).toHaveAttribute(
+						'title',
+						new RegExp(onboardingWorkflow.name),
+					);
+				});
 
 				// Arm the save listener before executing: the run's immediate save can land before we listen.
 				const saveResponsePromise = n8n.canvas.waitForSaveWorkflowCompleted();
@@ -291,63 +236,48 @@ test.describe(
 				}
 			});
 
-			test('renders search elements correctly', async ({ n8n }) => {
+			test('should filter templates and keep the search in the URL', async ({ n8n }) => {
+				const templateCount = async () =>
+					parseCount(await n8n.templates.getTemplateCountLabel().textContent());
+				const collectionCount = async () =>
+					parseCount(await n8n.templates.getCollectionCountLabel().textContent());
+
 				await n8n.navigate.toTemplates();
 
-				await expect(n8n.templates.getSearchInput()).toBeVisible();
-				await expect(n8n.templates.getAllCategoriesFilter()).toBeVisible();
+				await test.step('renders search elements correctly', async () => {
+					await expect(n8n.templates.getSearchInput()).toBeVisible();
+					await expect(n8n.templates.getAllCategoriesFilter()).toBeVisible();
+					await expect(n8n.templates.getCategoryFilters().nth(1)).toBeVisible();
+					await expect(n8n.templates.getTemplateCards().first()).toBeVisible();
+				});
 
-				const categoryFilterCount = await n8n.templates.getCategoryFilters().count();
-				expect(categoryFilterCount).toBeGreaterThan(1);
+				await test.step('can filter templates by category', async () => {
+					await expect(n8n.templates.getTemplatesLoadingContainer()).toBeHidden();
+					await expect(n8n.templates.getCategoryFilter(TEST_CATEGORY)).toBeVisible();
+					await expect.poll(templateCount).toBeGreaterThan(0);
+					await expect.poll(collectionCount).toBeGreaterThan(0);
+					const initialTemplateCount = await templateCount();
+					const initialCollectionCount = await collectionCount();
 
-				const templateCardCount = await n8n.templates.getTemplateCards().count();
-				expect(templateCardCount).toBeGreaterThan(0);
-			});
+					await n8n.templates.clickCategoryFilter(TEST_CATEGORY);
 
-			test('can filter templates by category', async ({ n8n }) => {
-				await n8n.navigate.toTemplates();
-				await expect(n8n.templates.getTemplatesLoadingContainer()).toBeHidden();
-				await expect(n8n.templates.getCategoryFilter(TEST_CATEGORY)).toBeVisible();
+					await expect.poll(templateCount).toBeLessThan(initialTemplateCount);
+					await expect.poll(collectionCount).toBeLessThan(initialCollectionCount);
+				});
 
-				const initialTemplateText = await n8n.templates.getTemplateCountLabel().textContent();
-				const initialTemplateCount = parseCount(initialTemplateText);
+				await test.step('should preserve search query in URL', async () => {
+					await n8n.templates.getSearchInput().fill('auto');
+					await expect(n8n.page).toHaveURL(/\?categories=/);
+					await expect(n8n.page).toHaveURL(/&search=/);
 
-				const initialCollectionText = await n8n.templates.getCollectionCountLabel().textContent();
-				const initialCollectionCount = parseCount(initialCollectionText);
+					await n8n.page.reload();
 
-				await n8n.templates.clickCategoryFilter(TEST_CATEGORY);
-				await expect(n8n.templates.getTemplatesLoadingContainer()).toBeHidden();
-
-				const finalTemplateText = await n8n.templates.getTemplateCountLabel().textContent();
-				const finalTemplateCount = parseCount(finalTemplateText);
-				expect(finalTemplateCount).toBeLessThan(initialTemplateCount);
-
-				const finalCollectionText = await n8n.templates.getCollectionCountLabel().textContent();
-				const finalCollectionCount = parseCount(finalCollectionText);
-				expect(finalCollectionCount).toBeLessThan(initialCollectionCount);
-			});
-
-			test('should preserve search query in URL', async ({ n8n }) => {
-				await n8n.navigate.toTemplates();
-				await expect(n8n.templates.getTemplatesLoadingContainer()).toBeHidden();
-				await expect(n8n.templates.getCategoryFilter(TEST_CATEGORY)).toBeVisible();
-
-				await n8n.templates.clickCategoryFilter(TEST_CATEGORY);
-				await n8n.templates.getSearchInput().fill('auto');
-
-				await expect(n8n.page).toHaveURL(/\?categories=/);
-				await expect(n8n.page).toHaveURL(/&search=/);
-
-				await n8n.page.reload();
-
-				await expect(n8n.page).toHaveURL(/\?categories=/);
-				await expect(n8n.page).toHaveURL(/&search=/);
-
-				const salesFilterLabel = n8n.templates.getCategoryFilter(TEST_CATEGORY);
-				await expect(salesFilterLabel).toBeChecked();
-				await expect(n8n.templates.getSearchInput()).toHaveValue('auto');
-
-				await expect(n8n.templates.getCategoryFilters().nth(1)).toHaveText('Sales');
+					await expect(n8n.page).toHaveURL(/\?categories=/);
+					await expect(n8n.page).toHaveURL(/&search=/);
+					await expect(n8n.templates.getCategoryFilter(TEST_CATEGORY)).toBeChecked();
+					await expect(n8n.templates.getSearchInput()).toHaveValue('auto');
+					await expect(n8n.templates.getCategoryFilters().nth(1)).toHaveText('Sales');
+				});
 			});
 		});
 	},

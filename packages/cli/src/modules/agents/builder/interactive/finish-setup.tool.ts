@@ -99,7 +99,7 @@ const finishSetupInputSchema = z
 		(v) =>
 			(v.questions?.length ?? 0) + (v.credentialRequests?.length ?? 0) + (v.channels?.length ?? 0) >
 			0,
-		{ message: 'Pass at least one pending setup item.' },
+		{ error: 'Pass at least one pending setup item.' },
 	);
 type FinishSetupInput = z.infer<typeof finishSetupInputSchema>;
 

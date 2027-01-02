@@ -108,6 +108,19 @@ describe('CreateFolderModal', () => {
 		expect(getByText('Folder name cannot be empty')).toBeInTheDocument();
 	});
 
+	it.each([
+		['a'.repeat(129), 'Folder name cannot be longer than 128 characters'],
+		['...', 'Folder name cannot contain only dots'],
+	])('refuses the name "%s"', async (name, message) => {
+		const { getByRole, getByTestId, getByText } = renderResult;
+
+		await userEvent.click(getByRole('textbox', { name: /Name/ }));
+		await userEvent.paste(name);
+
+		expect(getByText(message)).toBeInTheDocument();
+		expect(getByTestId('create-folder-confirm')).toBeDisabled();
+	});
+
 	it('creates the folder when Enter is pressed in the name field', async () => {
 		const { getByRole } = renderResult;
 

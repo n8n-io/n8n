@@ -15,8 +15,8 @@ const TRIGGER_NAME = 'Schedule Trigger';
 const IDLE_MS = 2 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// The endpoint answers only users with a server-side flag variant. The local override
-// in each test picks the variant that the editor uses.
+// The endpoint answers only users with a server-side flag variant, which this stack sets. The
+// local override in each test picks the variant that the editor uses.
 test.use({
 	capability: {
 		env: { N8N_FEATURE_FLAG_OVERRIDES: JSON.stringify({ [EXPERIMENT]: 'control' }) },

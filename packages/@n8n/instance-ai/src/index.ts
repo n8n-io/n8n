@@ -849,6 +849,7 @@ export type {
 	CreateInstanceAgentOptions,
 	TaskStorage,
 	OrchestrationContext,
+	CancelBackgroundTaskResult,
 	BackgroundTaskResult,
 	InstanceAiToolTraceOptions,
 	InstanceAiTraceContext,

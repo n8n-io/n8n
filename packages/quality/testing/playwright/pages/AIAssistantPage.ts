@@ -109,10 +109,6 @@ export class AIAssistantPage extends BasePage {
 		return this.page.getByTestId('credential-edit-ask-assistant-button').locator('button');
 	}
 
-	getCodeSnippet() {
-		return this.container.getByTestId('assistant-code-snippet-content');
-	}
-
 	// #endregion
 
 	// #region Actions
@@ -121,9 +117,9 @@ export class AIAssistantPage extends BasePage {
 		message: string,
 		method: 'send-message-button' | 'enter-key' = 'send-message-button',
 	) {
-		// Only type if there's a message to type (e.g., skip for pre-populated suggestion pills)
+		// Only fill if there's a message (e.g., skip for pre-populated suggestion pills)
 		if (message) {
-			await this.getChatInput().pressSequentially(message, { delay: 20 });
+			await this.getChatInput().fill(message);
 		}
 		if (method === 'enter-key') {
 			await this.getChatInput().press('Enter');

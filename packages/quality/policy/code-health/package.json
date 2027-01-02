@@ -46,7 +46,6 @@
 		"@vitest/coverage-v8": "catalog:",
 		"fast-check": "catalog:",
 		"oxlint": "catalog:",
-		"oxlint-tsgolint": "catalog:",
 		"tsrs": "catalog:",
 		"vitest": "catalog:"
 	}

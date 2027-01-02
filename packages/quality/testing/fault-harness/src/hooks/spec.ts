@@ -73,7 +73,7 @@ export const hookSpecSchema = methodRef
 	})
 	.strict()
 	.refine((spec) => spec.kind !== 'drop' || spec.phase !== 'after', {
-		message: 'a drop hook runs before the call',
+		error: 'a drop hook runs before the call',
 		path: ['phase'],
 	});
 

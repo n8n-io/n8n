@@ -3,7 +3,6 @@ import { Service } from '@n8n/di';
 import type express from 'express';
 import promBundle from 'express-prom-bundle';
 import { DateTime } from 'luxon';
-import type { Gauge } from 'prom-client';
 
 import type { PrometheusMetricsCollector, PrometheusMetricsCollectorOptions } from './base';
 
@@ -28,11 +27,13 @@ export class RouteMetricsCollector implements PrometheusMetricsCollector {
 			help: 'last instance activity (backend request) in Unix time (seconds).',
 		});
 
-		gauge.set(DateTime.now().toUnixInteger());
-		this.registerMiddleware(app, gauge);
+		const recordActivity = (): void => gauge.set(DateTime.now().toUnixInteger());
+
+		recordActivity();
+		this.registerMiddleware(app, recordActivity);
 	}
 
-	private registerMiddleware(app: express.Application, gauge: Gauge) {
+	private registerMiddleware(app: express.Application, recordActivity: () => void) {
 		const metricsMiddleware = promBundle({
 			autoregister: false,
 			includeUp: false,
@@ -54,9 +55,14 @@ export class RouteMetricsCollector implements PrometheusMetricsCollector {
 				`/${this.endpointsConfig.formTest}/`,
 			],
 			async (req, res, next) => {
-				gauge.set(DateTime.now().toUnixInteger());
+				recordActivity();
 				await metricsMiddleware(req, res, next);
 			},
 		);
+
+		app.use(['/mcp-server/', '/mcp-servers/'], (_req, _res, next): void => {
+			recordActivity();
+			next();
+		});
 	}
 }

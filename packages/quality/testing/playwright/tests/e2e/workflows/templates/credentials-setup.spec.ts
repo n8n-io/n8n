@@ -4,8 +4,6 @@ import { test, expect } from '../../../../fixtures/base';
 import type { TestRequirements } from '../../../../Types';
 import { resolveFromRoot } from '../../../../utils/path-helper';
 
-test.use({ capability: { env: { TEST_ISOLATION: 'template-credentials-setup' } } });
-
 const TEMPLATE_HOST = 'https://api.n8n.io/api/';
 const TEMPLATE_ID = 1205;
 const TEMPLATE_WITHOUT_CREDS_ID = 1344;
@@ -69,17 +67,11 @@ test.describe(
 			await setupRequirements(createTemplateRequirements());
 		});
 
-		test('can be opened from template collection page', async ({ n8n }) => {
+		test('can be opened from template collection page and has all the elements', async ({
+			n8n,
+		}) => {
 			await n8n.navigate.toTemplateCollection(COLLECTION_ID);
 			await n8n.templates.clickUseWorkflowButton('Promote new Shopify products');
-
-			await expect(
-				n8n.templateCredentialSetup.getTitle("Set up 'Promote new Shopify products' template"),
-			).toBeVisible();
-		});
-
-		test('has all the elements on page', async ({ n8n }) => {
-			await n8n.navigate.toTemplateCredentialSetup(TEMPLATE_ID);
 
 			await expect(
 				n8n.templateCredentialSetup.getTitle("Set up 'Promote new Shopify products' template"),
@@ -89,33 +81,17 @@ test.describe(
 				'You need 1x Shopify, 1x X (Formerly Twitter) and 1x Telegram account to setup this template',
 			);
 
-			const expectedAppNames = ['1. Shopify', '2. X (Formerly Twitter)', '3. Telegram'];
-			const expectedAppDescriptions = [
+			const formSteps = n8n.templateCredentialSetup.getFormSteps();
+			await expect(n8n.templateCredentialSetup.getStepHeading(formSteps)).toHaveText([
+				'1. Shopify',
+				'2. X (Formerly Twitter)',
+				'3. Telegram',
+			]);
+			await expect(n8n.templateCredentialSetup.getStepDescription(formSteps)).toHaveText([
 				'The credential you select will be used in the product created node of the workflow template.',
 				'The credential you select will be used in the Twitter node of the workflow template.',
 				'The credential you select will be used in the Telegram node of the workflow template.',
-			];
-
-			const formSteps = n8n.templateCredentialSetup.getFormSteps();
-			const count = await formSteps.count();
-
-			for (let i = 0; i < count; i++) {
-				const step = formSteps.nth(i);
-				await expect(n8n.templateCredentialSetup.getStepHeading(step)).toHaveText(
-					expectedAppNames[i],
-				);
-				await expect(n8n.templateCredentialSetup.getStepDescription(step)).toHaveText(
-					expectedAppDescriptions[i],
-				);
-			}
-		});
-
-		test('can skip template creation', async ({ n8n }) => {
-			await n8n.navigate.toTemplateCredentialSetup(TEMPLATE_ID);
-
-			await n8n.templateCredentialSetup.getSkipLink().click();
-
-			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
+			]);
 		});
 
 		test('can create credentials and workflow from the template', async ({ n8n }) => {
@@ -187,24 +163,15 @@ test.describe(
 
 			await n8n.navigate.toTemplateCredentialSetup(TEMPLATE_WITHOUT_CREDS_ID);
 
-			const expectedAppNames = ['1. Email (IMAP)', '2. Nextcloud'];
-			const expectedAppDescriptions = [
+			const formSteps = n8n.templateCredentialSetup.getFormSteps();
+			await expect(n8n.templateCredentialSetup.getStepHeading(formSteps)).toHaveText([
+				'1. Email (IMAP)',
+				'2. Nextcloud',
+			]);
+			await expect(n8n.templateCredentialSetup.getStepDescription(formSteps)).toHaveText([
 				'The credential you select will be used in the IMAP Email node of the workflow template.',
 				'The credential you select will be used in the Nextcloud node of the workflow template.',
-			];
-
-			const formSteps = n8n.templateCredentialSetup.getFormSteps();
-			const count = await formSteps.count();
-
-			for (let i = 0; i < count; i++) {
-				const step = formSteps.nth(i);
-				await expect(n8n.templateCredentialSetup.getStepHeading(step)).toHaveText(
-					expectedAppNames[i],
-				);
-				await expect(n8n.templateCredentialSetup.getStepDescription(step)).toHaveText(
-					expectedAppDescriptions[i],
-				);
-			}
+			]);
 
 			await expect(n8n.templateCredentialSetup.getContinueButton()).toBeDisabled();
 
@@ -222,15 +189,6 @@ test.describe(
 		});
 
 		test.describe('Credential setup from workflow editor', () => {
-			test('should allow credential setup from workflow editor if user skips it during template setup', async ({
-				n8n,
-			}) => {
-				await n8n.navigate.toTemplateCredentialSetup(TEMPLATE_ID);
-				await n8n.templateCredentialSetup.getSkipLink().click();
-
-				await expect(n8n.canvas.getSetupWorkflowCredentialsButton()).toBeVisible();
-			});
-
 			test('should allow credential setup from workflow editor if user fills in credentials partially during template setup', async ({
 				n8n,
 			}) => {
@@ -252,6 +210,7 @@ test.describe(
 				await n8n.navigate.toTemplateCredentialSetup(TEMPLATE_ID);
 				await n8n.templateCredentialSetup.getSkipLink().click();
 
+				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(3);
 				await n8n.canvas.getSetupWorkflowCredentialsButton().click();
 				await expect(n8n.workflowCredentialSetupModal.container).toBeVisible();
 

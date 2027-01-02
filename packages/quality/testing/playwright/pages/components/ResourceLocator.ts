@@ -98,14 +98,4 @@ export class ResourceLocator {
 
 		await this.page.getByText(createItemText).click();
 	}
-
-	/**
-	 * Switch the RLC to the mode at the given index and write a value into the
-	 * input. Defaults to the first mode (typically "From list" / by id).
-	 */
-	async setValue(paramName: string, value: string, index = 0): Promise<void> {
-		await this.getModeSelector(paramName).click();
-		await this.page.getByTestId('mode-id').nth(index).click();
-		await this.getInput(paramName).locator('input').fill(value);
-	}
 }

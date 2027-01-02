@@ -380,6 +380,19 @@ describe('ProjectSettings', () => {
 		expect(projectsStore.deleteProject).toHaveBeenCalledWith('123', undefined);
 	});
 
+	it('explains the project delete in the danger zone', async () => {
+		const { getByTestId, getByText } = renderComponent();
+		await nextTick();
+
+		expect(getByText('Danger zone')).toBeInTheDocument();
+		expect(
+			getByText(
+				'When deleting a project, you can also choose to move all workflows and credentials to another project.',
+			),
+		).toBeInTheDocument();
+		expect(getByTestId('project-settings-delete-button')).toBeInTheDocument();
+	});
+
 	it('renders core form elements and initializes state', async () => {
 		const { getByTestId } = renderComponent();
 		await nextTick();

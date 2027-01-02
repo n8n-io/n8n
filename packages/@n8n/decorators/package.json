@@ -42,7 +42,6 @@
     "@types/express": "catalog:",
     "@types/lodash": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"

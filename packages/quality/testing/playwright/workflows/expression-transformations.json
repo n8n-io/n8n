@@ -1,0 +1,65 @@
+{
+	"name": "Expression transformations",
+	"nodes": [
+		{
+			"parameters": {
+				"rule": {
+					"interval": [{}]
+				}
+			},
+			"id": "0b6cf0b6-4a53-4d5e-8a53-6a5f0a0e1001",
+			"name": "Schedule Trigger",
+			"type": "n8n-nodes-base.scheduleTrigger",
+			"typeVersion": 1.2,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"assignments": {
+					"assignments": [
+						{
+							"id": "0b6cf0b6-4a53-4d5e-8a53-6a5f0a0e1005",
+							"name": "result",
+							"value": "",
+							"type": "string"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "0b6cf0b6-4a53-4d5e-8a53-6a5f0a0e1004",
+			"name": "Edit Fields",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 3.4,
+			"position": [208, 0]
+		}
+	],
+	"connections": {
+		"Schedule Trigger": {
+			"main": [
+				[
+					{
+						"node": "Edit Fields",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	},
+	"pinData": {
+		"Schedule Trigger": [
+			{
+				"json": {
+					"myDay": "Monday",
+					"myText": "hello@n8n.io is an email",
+					"myNum": 9.123,
+					"myArr": [1, 2, 3]
+				}
+			}
+		]
+	},
+	"settings": {
+		"executionOrder": "v1"
+	}
+}
