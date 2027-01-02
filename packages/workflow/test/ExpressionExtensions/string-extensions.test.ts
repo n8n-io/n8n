@@ -126,6 +126,21 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ "<html><head>test</head></html>".removeMarkdown() }}')).toEqual('test');
 		});
 
+		test.each([
+			['keeps an underscore inside a word', 'Set my_file_name', 'Set my_file_name'],
+			['keeps a link', 'https://example.com/a_b_c/d_e_f', 'https://example.com/a_b_c/d_e_f'],
+			['keeps # inside a heading', '# C# guide\n## Issue #12', 'C# guide\nIssue #12'],
+			['removes the # after a heading', '## Title ##\ntext', 'Title\ntext'],
+			['removes list numbers with two digits', '9. nine\n10. ten', 'nine\nten'],
+			['keeps a number on its own line', 'The answer is:\n42.\nDone', 'The answer is:\n42.\nDone'],
+			['keeps a year', 'It started in\n2010. Since then', 'It started in\n2010. Since then'],
+			['keeps an underscore in other scripts', 'की_फ़ाइल_का', 'की_फ़ाइल_का'],
+			['removes _italic_ and __bold__', '_one_ and __two__, _my_file_', 'one and two, my_file'],
+			['removes *italic* and **bold**', '*one* and **two**', 'one and two'],
+		])('.removeMarkdown %s', (_, input, expected) => {
+			expect(evaluate(`={{ ${JSON.stringify(input)}.removeMarkdown() }}`)).toEqual(expected);
+		});
+
 		test('.toLowerCase should work correctly on a string', () => {
 			expect(evaluate('={{ "TEST".toLowerCase() }}')).toEqual('test');
 		});
