@@ -1,0 +1,294 @@
+{
+	"name": "compare datasets skip fields with literal dotted keys",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "5f0c1e2a-4580-4808-9000-000000000001",
+			"name": "When clicking \"Execute Workflow\"",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 300]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 1,
+						"meta": {
+							"stats": {
+								"at": 1
+							},
+							"stats.at": "paid"
+						}
+					}
+				]
+			},
+			"id": "5f0c1e2a-4580-4808-9000-000000000002",
+			"name": "Input A",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [260, 120]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 1
+					}
+				]
+			},
+			"id": "5f0c1e2a-4580-4808-9000-000000000003",
+			"name": "Input B",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [260, 300]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 1,
+						"meta": {
+							"stats": {
+								"at": 2
+							},
+							"stats.at": "unpaid"
+						}
+					}
+				]
+			},
+			"id": "5f0c1e2a-4580-4808-9000-000000000004",
+			"name": "Input B Both Sides",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [260, 480]
+		},
+		{
+			"parameters": {
+				"mergeByFields": {
+					"values": [
+						{
+							"field1": "id",
+							"field2": "id"
+						}
+					]
+				},
+				"resolve": "includeBoth",
+				"fuzzyCompare": true,
+				"options": {
+					"skipFields": "meta.stats.at"
+				}
+			},
+			"id": "5f0c1e2a-4580-4808-9000-000000000005",
+			"name": "Skip Nested Path",
+			"type": "n8n-nodes-base.compareDatasets",
+			"typeVersion": 2.3,
+			"position": [540, 200]
+		},
+		{
+			"parameters": {
+				"mergeByFields": {
+					"values": [
+						{
+							"field1": "id",
+							"field2": "id"
+						}
+					]
+				},
+				"resolve": "includeBoth",
+				"options": {
+					"skipFields": "meta[\"stats.at\"]"
+				}
+			},
+			"id": "5f0c1e2a-4580-4808-9000-000000000006",
+			"name": "Skip Literal Key",
+			"type": "n8n-nodes-base.compareDatasets",
+			"typeVersion": 2.1,
+			"position": [540, 420]
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"id": "5f0c1e2a-4580-4808-9000-000000000007",
+			"name": "Nested Path Different",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 1,
+			"position": [820, 200]
+		},
+		{
+			"parameters": {
+				"options": {}
+			},
+			"id": "5f0c1e2a-4580-4808-9000-000000000008",
+			"name": "Literal Key Different",
+			"type": "n8n-nodes-base.set",
+			"typeVersion": 1,
+			"position": [820, 420]
+		}
+	],
+	"pinData": {
+		"Nested Path Different": [
+			{
+				"json": {
+					"keys": {
+						"id": 1
+					},
+					"same": {
+						"id": 1
+					},
+					"different": {
+						"meta": {
+							"inputA": {
+								"stats": {},
+								"stats.at": "paid"
+							},
+							"inputB": null
+						}
+					},
+					"skipped": {
+						"meta": {
+							"inputA": {
+								"stats": {
+									"at": 1
+								}
+							},
+							"inputB": {
+								"stats": {}
+							}
+						}
+					}
+				}
+			}
+		],
+		"Literal Key Different": [
+			{
+				"json": {
+					"keys": {
+						"id": 1
+					},
+					"same": {
+						"id": 1
+					},
+					"different": {
+						"meta": {
+							"inputA": {
+								"stats": {
+									"at": 1
+								}
+							},
+							"inputB": {
+								"stats": {
+									"at": 2
+								}
+							}
+						}
+					},
+					"skipped": {
+						"meta": {
+							"inputA": {
+								"stats.at": "paid"
+							},
+							"inputB": {
+								"stats.at": "unpaid"
+							}
+						}
+					}
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking \"Execute Workflow\"": {
+			"main": [
+				[
+					{
+						"node": "Input A",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Input B",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Input B Both Sides",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Input A": {
+			"main": [
+				[
+					{
+						"node": "Skip Nested Path",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Skip Literal Key",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Input B": {
+			"main": [
+				[
+					{
+						"node": "Skip Nested Path",
+						"type": "main",
+						"index": 1
+					}
+				]
+			]
+		},
+		"Input B Both Sides": {
+			"main": [
+				[
+					{
+						"node": "Skip Literal Key",
+						"type": "main",
+						"index": 1
+					}
+				]
+			]
+		},
+		"Skip Nested Path": {
+			"main": [
+				[],
+				[],
+				[
+					{
+						"node": "Nested Path Different",
+						"type": "main",
+						"index": 0
+					}
+				],
+				[]
+			]
+		},
+		"Skip Literal Key": {
+			"main": [
+				[],
+				[],
+				[
+					{
+						"node": "Literal Key Different",
+						"type": "main",
+						"index": 0
+					}
+				],
+				[]
+			]
+		}
+	},
+	"active": false,
+	"settings": {
+		"executionOrder": "v1"
+	}
+}
