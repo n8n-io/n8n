@@ -5,7 +5,7 @@ import type { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import type { useSettingsStore } from '@n8n/stores/settings.store';
 import ParameterInputFull from './ParameterInputFull.vue';
 import { FROM_AI_AUTO_GENERATED_MARKER } from 'n8n-workflow';
-import { fireEvent } from '@testing-library/vue';
+import { fireEvent, waitFor } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestNodeProperties } from '@/__tests__/mocks';
 import { parameterInputRegistry } from '@n8n/frontend-module-sdk';
@@ -538,6 +538,59 @@ describe('ParameterInputFull.vue', () => {
 				global: { provide },
 			});
 			expect(other.queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+		});
+
+		it('hides the tag while the inline switch label shows its options on hover', async () => {
+			collectionOverhaul.isEnabled.value = true;
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: {
+					path: 'parameters.myParam',
+					value: false,
+					parameter: createTestNodeProperties({
+						displayName: 'My Param',
+						name: 'myParam',
+						type: 'boolean',
+					}),
+				},
+				global: { provide },
+			});
+			const wrapper = getByTestId('input-label').parentElement as HTMLElement;
+
+			expect(getByTestId('parameter-new-tag')).toBeInTheDocument();
+
+			await fireEvent.mouseEnter(wrapper);
+			expect(queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+
+			await fireEvent.mouseLeave(wrapper);
+			expect(getByTestId('parameter-new-tag')).toBeInTheDocument();
+		});
+
+		it('hides the tag while the block label shows its options on focus', async () => {
+			mockNdvState.setMappableNDVInputFocus = vi.fn();
+			mockNdvState.setFocusedInputPath = vi.fn();
+			const { getByTestId, queryByTestId, getByRole } = renderComponent({
+				props: { path: 'parameters.myParam', value: '' },
+				global: { provide },
+			});
+
+			expect(getByTestId('parameter-new-tag')).toBeInTheDocument();
+
+			await fireEvent.focus(getByRole('textbox'));
+			await waitFor(() => expect(queryByTestId('parameter-new-tag')).not.toBeInTheDocument());
+
+			await fireEvent.blur(getByRole('textbox'));
+			await waitFor(() => expect(getByTestId('parameter-new-tag')).toBeInTheDocument());
+		});
+
+		it('keeps the tag on the block label on hover', async () => {
+			const { getByTestId } = renderComponent({
+				props: { path: 'parameters.myParam', value: '' },
+				global: { provide },
+			});
+
+			await fireEvent.mouseEnter(getByTestId('input-label'));
+
+			expect(getByTestId('parameter-new-tag')).toBeInTheDocument();
 		});
 
 		it('shows no tag when the label is hidden', () => {

@@ -170,6 +170,13 @@ const useInlineSwitchLayout = computed(
 		!isContentOverride.value,
 );
 
+const inlineOptionsShown = computed(
+	() => menuExpanded.value || focused.value || wrapperHovered.value,
+);
+const blockOptionsShown = computed(
+	() => menuExpanded.value || focused.value || forceShowExpression.value,
+);
+
 const parameterTooltipText = computed(() =>
 	i18n.nodeText(activeNode.value?.type).inputLabelDescription(props.parameter, props.path),
 );
@@ -518,18 +525,19 @@ function removeOverride(clearField = false) {
 			:label="i18n.nodeText(activeNode?.type).inputLabelDisplayName(parameter, path)"
 			:tooltip-text="parameterTooltipText"
 			:show-tooltip="focused"
-			:show-options="menuExpanded || focused || wrapperHovered"
+			:show-options="inlineOptionsShown"
 			:bold="false"
 			:size="label.size"
 			:input-name="parameter.name"
 			color="text-dark"
 		>
 			<template #labelSuffix>
-				<ParameterNewTag :path="path" />
+				<ParameterNewTag v-if="!inlineOptionsShown" :path="path" />
 			</template>
 			<template #options>
 				<ParameterOptions
 					v-if="displayOptions"
+					:class="{ [$style.inlineOptionsHidden]: !inlineOptionsShown }"
 					:parameter="parameter"
 					:value="value"
 					:input-mode="inputMode"
@@ -553,7 +561,7 @@ function removeOverride(clearField = false) {
 		:label="hideLabel ? '' : i18n.nodeText(activeNode?.type).inputLabelDisplayName(parameter, path)"
 		:tooltip-text="i18n.nodeText(activeNode?.type).inputLabelDescription(parameter, path)"
 		:show-tooltip="focused"
-		:show-options="menuExpanded || focused || forceShowExpression"
+		:show-options="blockOptionsShown"
 		:options-position="optionsPosition"
 		:bold="false"
 		:size="label.size"
@@ -563,7 +571,7 @@ function removeOverride(clearField = false) {
 		@mouseleave="onWrapperMouseLeave"
 	>
 		<template #labelSuffix>
-			<ParameterNewTag :path="path" />
+			<ParameterNewTag v-if="!blockOptionsShown" :path="path" />
 		</template>
 		<template
 			v-if="showOverrideButton && !isSingleLineInput && optionsPosition === 'top'"
@@ -654,7 +662,7 @@ function removeOverride(clearField = false) {
 		<div
 			:class="{
 				[$style.options]: true,
-				[$style.visible]: menuExpanded || focused || forceShowExpression,
+				[$style.visible]: blockOptionsShown,
 			}"
 		>
 			<ParameterOptions
@@ -676,7 +684,7 @@ function removeOverride(clearField = false) {
 		<div
 			:class="{
 				[$style.optionsAbove]: true,
-				[$style.visible]: menuExpanded || focused || forceShowExpression,
+				[$style.visible]: blockOptionsShown,
 			}"
 		>
 			<ParameterOptions
@@ -747,6 +755,13 @@ function removeOverride(clearField = false) {
 	:global(label.n8n-input-label) {
 		padding-bottom: 0;
 	}
+}
+
+// Hidden options are only transparent and keep their width. Take them out of the row so the label
+// and the "New" tag get the full width. They stay mounted, so keyboard focus can still reach them.
+.inlineOptionsHidden {
+	position: absolute;
+	right: 0;
 }
 
 .overrideButtonInOptions {
