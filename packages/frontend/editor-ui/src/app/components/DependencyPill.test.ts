@@ -6,6 +6,7 @@ import { mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { MCP_SERVER_VIEW } from '@n8n/frontend-module-mcp-servers';
 import { useI18n } from '@n8n/i18n';
 import * as vueRouter from 'vue-router';
 import type { MockInstance } from 'vitest';
@@ -281,6 +282,24 @@ describe('DependencyPill', () => {
 		expect(router.resolve).toHaveBeenCalledWith({
 			name: AGENT_BUILDER_VIEW,
 			params: { projectId: 'proj-1', agentId: 'agent-1' },
+		});
+		expect(windowOpenSpy).toHaveBeenCalledWith('/mock-href', '_blank');
+	});
+
+	it('should open a custom MCP server that uses the workflow in a new tab on select', () => {
+		mockDepsResult = {
+			dependencies: [
+				{ type: 'mcpServerUsage', id: 'server-1', name: 'Sales tools', projectId: 'proj-1' },
+			],
+			inaccessibleCount: 0,
+		};
+		renderComponent({ props: defaultProps });
+
+		capturedSelectHandler?.('mcpServerUsage:server-1');
+
+		expect(router.resolve).toHaveBeenCalledWith({
+			name: MCP_SERVER_VIEW,
+			params: { projectId: 'proj-1', serverId: 'server-1' },
 		});
 		expect(windowOpenSpy).toHaveBeenCalledWith('/mock-href', '_blank');
 	});

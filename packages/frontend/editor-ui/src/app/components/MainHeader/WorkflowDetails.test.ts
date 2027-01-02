@@ -8,6 +8,7 @@ import { STORES } from '@n8n/stores';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
+import { screen, waitFor, within } from '@testing-library/vue';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useRoute, useRouter } from 'vue-router';
 import { useMessage } from '@/app/composables/useMessage';
@@ -119,6 +120,11 @@ vi.mock('@/app/composables/useDependencies', () => ({
 		fetchDependencyCounts: fetchDependencyCountsMock,
 		hasDependencies: () => (mockDependenciesResult?.dependencies.length ?? 0) > 0,
 	}),
+}));
+
+const mcpServers = vi.hoisted(() => ({ mcpServerUsageNotice: vi.fn(async () => null) }));
+vi.mock('@/app/utils/mcpServerUsageNotice', () => ({
+	mcpServerUsageNotice: mcpServers.mcpServerUsageNotice,
 }));
 
 vi.mock('file-saver', () => ({
@@ -714,7 +720,7 @@ describe('WorkflowDetails', () => {
 			await userEvent.click(getByTestId('workflow-menu'));
 			await userEvent.click(getByTestId('workflow-menu-item-archive'));
 
-			expect(message.confirm).toHaveBeenCalledTimes(0);
+			expect(screen.queryByTestId('workflow-archive-dialog')).not.toBeInTheDocument();
 			expect(toast.showError).toHaveBeenCalledTimes(0);
 			expect(toast.showToast).toHaveBeenCalledTimes(1);
 			expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);
@@ -796,8 +802,10 @@ describe('WorkflowDetails', () => {
 
 			await userEvent.click(getByTestId('workflow-menu'));
 			await userEvent.click(getByTestId('workflow-menu-item-archive'));
+			const dialog = await screen.findByTestId('workflow-archive-dialog');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
 
-			expect(message.confirm).toHaveBeenCalledTimes(1);
+			await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
 			expect(toast.showError).toHaveBeenCalledTimes(0);
 			expect(toast.showToast).toHaveBeenCalledTimes(1);
 			expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);
@@ -807,6 +815,53 @@ describe('WorkflowDetails', () => {
 				name: VIEWS.WORKFLOWS,
 			});
 			expect(workflowDocumentStoreRef.value?.active).toBe(false);
+		});
+
+		it('does not archive when the workflow changes during the MCP server lookup', async () => {
+			let finishLookup = () => {};
+			mcpServers.mcpServerUsageNotice.mockReturnValueOnce(
+				new Promise<null>((resolve) => {
+					finishLookup = () => resolve(null);
+				}),
+			);
+			workflowDocumentStoreRef.value?.setScopes(['workflow:delete']);
+			const { getByTestId, rerender } = renderComponent({
+				props: { ...defaultProps, isArchived: false },
+			});
+
+			await userEvent.click(getByTestId('workflow-menu'));
+			await userEvent.click(getByTestId('workflow-menu-item-archive'));
+			await rerender({ ...defaultProps, id: '123', isArchived: false });
+			finishLookup();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(workflowsStore.archiveWorkflow).not.toHaveBeenCalled();
+			expect(router.push).not.toHaveBeenCalled();
+		});
+
+		it('keeps the editor of the new workflow when the workflow changes during the archive', async () => {
+			let finishArchive = () => {};
+			workflowsStore.archiveWorkflow.mockReturnValueOnce(
+				new Promise<void>((resolve) => {
+					finishArchive = () => resolve();
+				}),
+			);
+			workflowDocumentStoreRef.value?.setScopes(['workflow:delete']);
+			const { getByTestId, rerender } = renderComponent({
+				props: { ...defaultProps, isArchived: false },
+			});
+
+			await userEvent.click(getByTestId('workflow-menu'));
+			await userEvent.click(getByTestId('workflow-menu-item-archive'));
+			await waitFor(() =>
+				expect(workflowsStore.archiveWorkflow).toHaveBeenCalledWith(workflow.id, 'test-checksum'),
+			);
+			await rerender({ ...defaultProps, id: '123', isArchived: false });
+			finishArchive();
+
+			await waitFor(() => expect(toast.showToast).toHaveBeenCalledTimes(1));
+			expect(uiStore.markStateClean).not.toHaveBeenCalled();
+			expect(router.push).not.toHaveBeenCalled();
 		});
 
 		it('should show a "Delete permanently" link in the archive toast that deletes the archived workflow', async () => {

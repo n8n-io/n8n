@@ -9,6 +9,7 @@ import { Column, Entity, Index, PrimaryColumn } from '@n8n/typeorm';
  */
 @Entity({ name: 'mcp_server_tool' })
 @Index(['versionId', 'toolName'], { unique: true })
+@Index(['kind', 'targetId'])
 export class McpServerTool extends WithTimestamps {
 	/** The id of this row. Only the call log uses it. The API calls the `key` the tool id. */
 	@PrimaryColumn('uuid')

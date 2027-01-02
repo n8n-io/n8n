@@ -43,6 +43,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_mcp_server_tool_kind_targetId | CREATE INDEX "IDX_mcp_server_tool_kind_targetId" ON public.mcp_server_tool USING btree (kind, "targetId") |
 | IDX_mcp_server_tool_serverId | CREATE INDEX "IDX_mcp_server_tool_serverId" ON public.mcp_server_tool USING btree ("serverId") |
 | IDX_mcp_server_tool_versionId_toolName | CREATE UNIQUE INDEX "IDX_mcp_server_tool_versionId_toolName" ON public.mcp_server_tool USING btree ("versionId", "toolName") |
 | PK_2b0bacf1aff9c11c7e7a1fdf0e0 | CREATE UNIQUE INDEX "PK_2b0bacf1aff9c11c7e7a1fdf0e0" ON public.mcp_server_tool USING btree (id) |

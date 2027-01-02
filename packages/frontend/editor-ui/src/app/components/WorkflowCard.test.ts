@@ -1,5 +1,5 @@
 import type { Mock, MockInstance } from 'vitest';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestWorkflow } from '@/__tests__/mocks';
@@ -71,6 +71,9 @@ vi.mock('vue-router', async (importOriginal) => {
 		RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
 	};
 });
+
+const usageNotice = vi.hoisted(() => ({ mcpServerUsageNotice: vi.fn(async () => null) }));
+vi.mock('@/app/utils/mcpServerUsageNotice', () => usageNotice);
 
 vi.mock('@n8n/composables/useToast', () => {
 	const showError = vi.fn();
@@ -468,12 +471,32 @@ describe('WorkflowCard', () => {
 
 		await userEvent.click(getByTestId('action-archive'));
 
-		expect(message.confirm).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('workflow-archive-dialog')).not.toBeInTheDocument();
 		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);
 		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledWith(data.id);
 		expect(toast.showError).not.toHaveBeenCalled();
 		expect(toast.showToast).toHaveBeenCalledTimes(1);
 		expect(emitted()['workflow:archived']).toHaveLength(1);
+	});
+
+	it('does not archive another workflow when the list reuses the card during the server lookup', async () => {
+		let finishLookup = () => {};
+		usageNotice.mcpServerUsageNotice.mockReturnValueOnce(
+			new Promise<null>((resolve) => {
+				finishLookup = () => resolve(null);
+			}),
+		);
+		const first = createWorkflow({ id: 'wf-a', active: false, scopes: ['workflow:delete'] });
+		const second = createWorkflow({ id: 'wf-b', active: true, scopes: ['workflow:delete'] });
+		const { getByTestId, rerender } = renderComponent({ props: { data: first } });
+
+		await userEvent.click(within(getByTestId('workflow-card-actions')).getByRole('button'));
+		await userEvent.click(getByTestId('action-archive'));
+		await rerender({ data: second });
+		finishLookup();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		expect(workflowsStore.archiveWorkflow).not.toHaveBeenCalled();
 	});
 
 	it("should confirm 'Archive' action on active workflows", async () => {
@@ -503,9 +526,10 @@ describe('WorkflowCard', () => {
 		expect(actions).not.toHaveTextContent('Delete');
 
 		await userEvent.click(getByTestId('action-archive'));
+		const dialog = await screen.findByTestId('workflow-archive-dialog');
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
 
-		expect(message.confirm).toHaveBeenCalledTimes(1);
-		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(workflowsStore.archiveWorkflow).toHaveBeenCalledTimes(1));
 		expect(workflowsStore.archiveWorkflow).toHaveBeenCalledWith(data.id);
 		expect(toast.showError).not.toHaveBeenCalled();
 		expect(toast.showToast).toHaveBeenCalledTimes(1);

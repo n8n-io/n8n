@@ -33,6 +33,19 @@ describe('useDependencyMenu', () => {
 		]);
 	});
 
+	it('skips a dependency type that this editor does not know', () => {
+		const { buildDependencyMenuItems } = useDependencyMenu();
+		const fromNewerBackend = {
+			type: 'futureType',
+			id: 'item-1',
+			name: 'Future item',
+		} as unknown as ResolvedDependency;
+
+		const items = buildDependencyMenuItems([usable, fromNewerBackend]);
+
+		expect(items.map((item) => item.id)).toEqual(['header-credentialId', 'credentialId:cred-1']);
+	});
+
 	it('shows only the unavailable group when nothing else is usable', () => {
 		const { buildDependencyMenuItems } = useDependencyMenu();
 

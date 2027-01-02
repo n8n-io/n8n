@@ -486,6 +486,7 @@ describe('POST /workflow-dependencies/details', () => {
 			dependencies: [],
 			inaccessibleCount: 1,
 			inaccessibleAffectedCount: 1,
+			inaccessibleCountByType: { agentUsage: 1 },
 		});
 	});
 
@@ -508,6 +509,7 @@ describe('POST /workflow-dependencies/details', () => {
 			dependencies: [],
 			inaccessibleCount: 2,
 			inaccessibleAffectedCount: 1,
+			inaccessibleCountByType: { workflowParent: 1, errorWorkflowParent: 1 },
 		});
 	});
 
@@ -750,6 +752,7 @@ describe('Workflow and credential ID collisions', () => {
 			dataTableId: 0,
 			errorWorkflow: 0,
 			errorWorkflowParent: 0,
+			mcpServerUsage: 0,
 			workflowCall: 0,
 			workflowParent: 2,
 		});
@@ -757,6 +760,7 @@ describe('Workflow and credential ID collisions', () => {
 			dependencies: [{ id: caller.id, name: caller.name, type: 'workflowParent' }],
 			inaccessibleCount: 1,
 			inaccessibleAffectedCount: 1,
+			inaccessibleCountByType: { workflowParent: 1 },
 		});
 
 		if (batch) {

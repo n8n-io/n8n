@@ -10,6 +10,7 @@ import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useMessage } from '@/app/composables/useMessage';
+import WorkflowArchiveDialog from '@/app/components/WorkflowArchiveDialog.vue';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import { nodeViewEventBus } from '@/app/event-bus';
 import type { IWorkflowDb } from '@/Interface';
@@ -64,6 +65,8 @@ const route = useRoute();
 
 const locale = useI18n();
 const message = useMessage();
+const archiveDialog = useTemplateRef<InstanceType<typeof WorkflowArchiveDialog>>('archiveDialog');
+let isUnmounted = false;
 const toast = useToast();
 const documentTitle = useDocumentTitle();
 const workflowId = useInjectWorkflowId();
@@ -144,44 +147,26 @@ function onNameSubmit(name: string) {
 }
 
 async function handleArchiveWorkflow() {
-	if (workflowDocumentStore?.value?.active) {
-		const archiveConfirmed = await message.confirm(
-			locale.baseText('mainSidebar.confirmMessage.workflowArchive.message', {
-				interpolate: { workflowName: props.name },
-			}),
-			locale.baseText('mainSidebar.confirmMessage.workflowArchive.headline'),
-			{
-				type: 'warning',
-				confirmButtonText: locale.baseText(
-					'mainSidebar.confirmMessage.workflowArchive.confirmButtonText',
-				),
-				cancelButtonText: locale.baseText(
-					'mainSidebar.confirmMessage.workflowArchive.cancelButtonText',
-				),
-			},
-		);
-
-		if (archiveConfirmed !== MODAL_CONFIRM) {
-			return;
-		}
+	const archivedWorkflowId = props.id;
+	const archivedWorkflowName = props.name;
+	const confirmed = await archiveDialog.value?.confirm({
+		id: archivedWorkflowId,
+		name: archivedWorkflowName,
+		active: Boolean(workflowDocumentStore?.value?.active),
+	});
+	if (!confirmed || props.id !== archivedWorkflowId) {
+		return;
 	}
 
 	try {
 		const expectedChecksum =
-			props.id === workflowId.value ? workflowDocumentStore?.value?.checksum : undefined;
-		await workflowsStore.archiveWorkflow(props.id, expectedChecksum);
-		workflowDocumentStore?.value?.setActiveState({
-			activeVersionId: null,
-			activeVersion: null,
-		});
+			archivedWorkflowId === workflowId.value ? workflowDocumentStore?.value?.checksum : undefined;
+		await workflowsStore.archiveWorkflow(archivedWorkflowId, expectedChecksum);
 	} catch (error) {
 		toast.showError(error, locale.baseText('generic.archiveWorkflowError'));
 		return;
 	}
 
-	uiStore.markStateClean();
-	const archivedWorkflowId = props.id;
-	const archivedWorkflowName = props.name;
 	const archiveToast = toast.showToast({
 		title: locale.baseText('mainSidebar.showMessage.handleArchive.title', {
 			interpolate: { workflowName: archivedWorkflowName },
@@ -195,6 +180,16 @@ async function handleArchiveWorkflow() {
 		},
 		type: 'success',
 	});
+
+	if (isUnmounted || props.id !== archivedWorkflowId) {
+		return;
+	}
+
+	workflowDocumentStore?.value?.setActiveState({
+		activeVersionId: null,
+		activeVersion: null,
+	});
+	uiStore.markStateClean();
 
 	// Navigate to the home of the workflow's context (personal or team project)
 	const homeProject = workflowDocumentStore?.value?.homeProject;
@@ -336,6 +331,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+	isUnmounted = true;
 	nodeViewEventBus.off('importWorkflowFromFile', handleImportWorkflowFromFile);
 	nodeViewEventBus.off('archiveWorkflow', handleArchiveWorkflow);
 	nodeViewEventBus.off('unarchiveWorkflow', handleUnarchiveWorkflow);
@@ -410,6 +406,7 @@ onBeforeUnmount(() => {
 				:workflow-permissions="workflowPermissions"
 			/>
 		</ConnectionTracker>
+		<WorkflowArchiveDialog :key="id" ref="archiveDialog" />
 	</div>
 </template>
 

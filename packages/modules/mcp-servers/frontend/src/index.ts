@@ -17,3 +17,6 @@ export const loadMcpServerView = async () => (await import('./views/McpServerVie
 /** The welcome state of a new Assistant thread on a server: an intro and one suggestion. */
 export const loadMcpServerAssistantIntro = async () =>
 	(await import('./components/McpServerAssistantIntro.vue')).default;
+/** The warning before an archive or a delete: the custom MCP servers that use the resource. */
+export const loadMcpServerUsageNotice = async () =>
+	(await import('./components/McpServerUsageNotice.vue')).default;

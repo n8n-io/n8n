@@ -601,6 +601,71 @@ describe('WorkflowDependencyRepository', () => {
 		});
 	});
 
+	describe('findWorkflowsCallingAgents()', () => {
+		it('returns the calls of each agent with the project that owns the workflow', async () => {
+			const project = await createTeamProject();
+			const otherProject = await createTeamProject();
+			const published = await createActiveWorkflow({ name: 'Published', nodes: [] }, project);
+			const other = await createWorkflow(
+				{ name: 'Other', versionId: 'v1', nodes: [] },
+				otherProject,
+			);
+			const archived = await createWorkflow(
+				{ name: 'Archived', versionId: 'v1', nodes: [], isArchived: true },
+				project,
+			);
+			const calls = async (
+				workflowId: string,
+				publishedVersionId: string | null,
+				agentId: string,
+			) => {
+				const dependencies = new WorkflowDependencies(workflowId, 1, publishedVersionId);
+				dependencies.add({
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.messageAnAgent',
+					dependencyInfo: { nodeId: 'node', nodeVersion: 1, agentId },
+				});
+				await workflowDependencyRepository.updateDependenciesForWorkflow(
+					workflowId,
+					dependencies,
+					{},
+				);
+			};
+			await calls(published.id, published.versionId, 'agent-1');
+			await calls(other.id, null, 'agent-2');
+			await calls(archived.id, null, 'agent-1');
+
+			const rows = await workflowDependencyRepository.findWorkflowsCallingAgents(
+				['agent-1', 'agent-2', 'agent-3'],
+				{},
+			);
+
+			expect(rows).toEqual(
+				expect.arrayContaining([
+					{
+						agentId: 'agent-1',
+						workflowId: published.id,
+						ownerProjectId: project.id,
+						publishedVersionId: published.versionId,
+					},
+					{
+						agentId: 'agent-2',
+						workflowId: other.id,
+						ownerProjectId: otherProject.id,
+						publishedVersionId: null,
+					},
+				]),
+			);
+			expect(rows).toHaveLength(2);
+		});
+
+		it('returns nothing for no agents, without a query', async () => {
+			await expect(
+				workflowDependencyRepository.findWorkflowsCallingAgents([], {}),
+			).resolves.toEqual([]);
+		});
+	});
+
 	describe('isCalledBy()', () => {
 		it('should match workflow calls of the given published versions only', async () => {
 			const workflow = await createActiveWorkflow({ nodes: [] });

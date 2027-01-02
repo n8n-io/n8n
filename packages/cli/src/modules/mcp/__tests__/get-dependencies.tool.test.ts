@@ -18,6 +18,7 @@ const ALL_GRANTED: GetDependenciesToolOptions = {
 	credentialGranted: true,
 	dataTableGranted: true,
 	agentGranted: true,
+	mcpServerGranted: true,
 };
 
 const workflowEntity = (attributes: Partial<WorkflowEntity>) =>
@@ -136,11 +137,44 @@ describe('get_dependencies', () => {
 		expect(payloadOf(result).error).toMatch(/cursor/);
 	});
 
+	it('lists a custom MCP server for a session that may list servers', async () => {
+		const { tool, resolve } = harness();
+		resolve([
+			{
+				type: 'mcpServerUsage',
+				id: 'server-1',
+				name: 'Sales tools',
+				projectId: 'p-1',
+				versions: ['draft', 'published'],
+			},
+		]);
+
+		const payload = payloadOf(
+			await tool.handler({ resourceType: 'workflow', resourceId: 'wf-1' }, mock()),
+		);
+
+		expect(payload.dependencies).toEqual([
+			{
+				type: 'mcpServer',
+				id: 'server-1',
+				name: 'Sales tools',
+				projectId: 'p-1',
+				versions: 'both',
+			},
+		]);
+		expect(payload).not.toHaveProperty('withheldCount');
+	});
+
 	it('withholds item types that the session is not granted to read', async () => {
-		const { tool, resolve } = harness({ credentialGranted: false, agentGranted: false });
+		const { tool, resolve } = harness({
+			credentialGranted: false,
+			agentGranted: false,
+			mcpServerGranted: false,
+		});
 		resolve([
 			{ type: 'credentialId', id: 'cred-1', name: 'Slack' },
 			{ type: 'agentUsage', id: 'agent-1', name: 'Helper' },
+			{ type: 'mcpServerUsage', id: 'server-1', name: 'Sales tools' },
 			{ type: 'dataTableId', id: 'dt-1', name: 'Leads' },
 		]);
 
@@ -149,7 +183,7 @@ describe('get_dependencies', () => {
 		);
 
 		expect(payload.dependencies.map((d) => d.id)).toEqual(['dt-1']);
-		expect(payload.withheldCount).toBe(2);
+		expect(payload.withheldCount).toBe(3);
 	});
 
 	it('refuses a credential when the session is not granted to read credentials', async () => {

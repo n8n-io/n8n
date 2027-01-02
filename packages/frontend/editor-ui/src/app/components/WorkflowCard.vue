@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 import {
 	DUPLICATE_MODAL_KEY,
 	MODAL_CONFIRM,
@@ -8,6 +8,7 @@ import {
 } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
+import WorkflowArchiveDialog from '@/app/components/WorkflowArchiveDialog.vue';
 import { useToast } from '@n8n/composables/useToast';
 import { getResourcePermissions } from '@n8n/permissions';
 import dateformat from 'dateformat';
@@ -126,6 +127,7 @@ const emit = defineEmits<{
 
 const toast = useToast();
 const message = useMessage();
+const archiveDialog = useTemplateRef<InstanceType<typeof WorkflowArchiveDialog>>('archiveDialog');
 // Experiment cleanup (169_clarify_publishing)
 const locale = useClarifyPublishingI18n();
 // EOF Experiment cleanup
@@ -670,30 +672,13 @@ async function deleteWorkflowById(id: WorkflowResource['id'], name: WorkflowReso
 }
 
 async function archiveWorkflow() {
-	if (props.data.active) {
-		const archiveConfirmed = await message.confirm(
-			locale.baseText('mainSidebar.confirmMessage.workflowArchive.message', {
-				interpolate: { workflowName: props.data.name },
-			}),
-			locale.baseText('mainSidebar.confirmMessage.workflowArchive.headline'),
-			{
-				type: 'warning',
-				confirmButtonText: locale.baseText(
-					'mainSidebar.confirmMessage.workflowArchive.confirmButtonText',
-				),
-				cancelButtonText: locale.baseText(
-					'mainSidebar.confirmMessage.workflowArchive.cancelButtonText',
-				),
-			},
-		);
-
-		if (archiveConfirmed !== MODAL_CONFIRM) {
-			return;
-		}
-	}
-
 	const archivedWorkflowId = props.data.id;
 	const archivedWorkflowName = props.data.name;
+	// The list can reuse this card for another workflow during the lookup, for example after a sort.
+	const confirmed = await archiveDialog.value?.confirm(props.data);
+	if (!confirmed || props.data.id !== archivedWorkflowId) {
+		return;
+	}
 
 	try {
 		await workflowsStore.archiveWorkflow(archivedWorkflowId);
@@ -937,6 +922,7 @@ const tags = computed(
 					/>
 				</span>
 			</div>
+			<WorkflowArchiveDialog :key="data.id" ref="archiveDialog" />
 		</template>
 	</N8nCard>
 </template>

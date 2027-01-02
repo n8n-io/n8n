@@ -1,7 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
 
-import { MessageBox } from './messageBoxLocators';
-
 /**
  * Workflow menu on the editor header (`workflow-menu` trigger) plus the
  * teleported (Element Plus) dropdown items and confirmation surfaces it opens.
@@ -106,8 +104,12 @@ export class WorkflowMenu {
 		await this.page.getByRole('button', { name: 'delete' }).click();
 	}
 
+	getArchiveModal(): Locator {
+		return this.page.getByTestId('workflow-archive-dialog');
+	}
+
 	async confirmArchiveModal(): Promise<void> {
-		await new MessageBox(this.page).confirmButton.click();
+		await this.getArchiveModal().getByRole('button', { name: 'Archive', exact: true }).click();
 	}
 
 	// Duplicate modal (opened by openDuplicate)

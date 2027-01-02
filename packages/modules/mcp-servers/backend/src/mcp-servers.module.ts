@@ -72,6 +72,13 @@ export class McpServersModule implements ModuleInterface {
 		Container.get(ProtectedResourceRegistry).registerResolver(
 			Container.get(McpServerProtectedResource),
 		);
+		const { McpServerUsageProviderProxy } = await import('@n8n/backend-services');
+		const { McpServerUsageProviderService } = await import(
+			'./services/mcp-server-usage-provider.service.js'
+		);
+		Container.get(McpServerUsageProviderProxy).registerProvider(
+			Container.get(McpServerUsageProviderService),
+		);
 		const { McpServerRequestMetricsService } = await import(
 			'./services/mcp-server-request-metrics.service.js'
 		);

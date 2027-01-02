@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import type { DropdownMenuItemProps, IconName } from '@n8n/design-system';
 import type { DependencyType, ResolvedDependency } from '@n8n/api-types';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { MCP_SERVER_VIEW } from '@n8n/frontend-module-mcp-servers';
 import { useUIStore } from '@/app/stores/ui.store';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
@@ -20,6 +21,10 @@ const typeConfig: Record<DependencyType, { icon: IconName; labelKey: BaseTextKey
 	agentUsage: {
 		icon: 'bot',
 		labelKey: 'workflows.dependencies.type.agents' as BaseTextKey,
+	},
+	mcpServerUsage: {
+		icon: 'mcp',
+		labelKey: 'workflows.dependencies.type.mcpServers' as BaseTextKey,
 	},
 	errorWorkflow: {
 		icon: 'bug',
@@ -45,6 +50,7 @@ const displayOrder: DependencyType[] = [
 	'workflowCall',
 	'workflowParent',
 	'agentUsage',
+	'mcpServerUsage',
 	'errorWorkflow',
 	'errorWorkflowParent',
 ];
@@ -71,6 +77,7 @@ export function useDependencyMenu() {
 			credentialId: [],
 			dataTableId: [],
 			agentUsage: [],
+			mcpServerUsage: [],
 			errorWorkflow: [],
 			errorWorkflowParent: [],
 			workflowCall: [],
@@ -79,7 +86,9 @@ export function useDependencyMenu() {
 		// Dependencies the user can see but not open go in a disabled group of their own.
 		const unavailable = filtered.filter((dep) => dep.unavailable);
 		for (const dep of filtered) {
-			if (!dep.unavailable) groups[dep.type].push(dep);
+			// During a rollout, a newer backend can send a type that this editor does not know yet.
+			const group = groups[dep.type] as ResolvedDependency[] | undefined;
+			if (!dep.unavailable) group?.push(dep);
 		}
 
 		const items: Array<DropdownMenuItemProps<string>> = [];
@@ -160,6 +169,15 @@ export function useDependencyMenu() {
 					const href = router.resolve({
 						name: AGENT_BUILDER_VIEW,
 						params: { projectId: dep.projectId, agentId: dep.id },
+					}).href;
+					window.open(href, '_blank');
+				}
+				break;
+			case 'mcpServerUsage':
+				if (dep.projectId) {
+					const href = router.resolve({
+						name: MCP_SERVER_VIEW,
+						params: { projectId: dep.projectId, serverId: dep.id },
 					}).href;
 					window.open(href, '_blank');
 				}
