@@ -178,7 +178,8 @@ const EMPTY_MESSAGE_LIST: SerializedMessageList = {
 	responseIds: [],
 };
 
-type RuntimeExecutionOptions = RunOptions & ExecutionOptions & { iterationCount?: number };
+type RuntimeExecutionOptions = RunOptions &
+	ExecutionOptions & { iterationCount?: number; initialUsage?: TokenUsage };
 
 /** Shared input for the private generate/stream loops. */
 interface LoopContext {
@@ -594,6 +595,7 @@ export class AgentRuntime {
 			const resumeOptions: RuntimeExecutionOptions = {
 				persistence: state.persistence,
 				...mergeResumeExecutionOptions(state, callerExecOptions),
+				initialUsage: state.usage,
 			};
 
 			for (const note of contextNotes ?? []) {
@@ -1038,7 +1040,7 @@ export class AgentRuntime {
 		});
 		const instructionProviderOptions = this.context.buildInstructionProviderOptions();
 		const state: LoopState = {
-			totalUsage: undefined,
+			totalUsage: options?.initialUsage,
 			lastFinishReason: 'stop',
 			structuredOutput: undefined,
 			maxIterations: options?.maxIterations ?? MAX_LOOP_ITERATIONS,

@@ -68,6 +68,8 @@ export class N8NCheckpointStorage {
 		return {
 			save: async (key, state) => await this.save(key, state, agentId),
 			load: async (key) => {
+				const step = await this.loadRunningStep(key, agentId);
+				if (step) return step;
 				const state = await this.load(key, agentId);
 				if (!state || !expectedApprovalDefinition) return state;
 				const staleExecutionIds: string[] = [];
@@ -203,6 +205,60 @@ export class N8NCheckpointStorage {
 		return new Date(
 			Date.now() - this.agentsConfig.checkpointTtlSeconds * Time.seconds.toMilliseconds,
 		);
+	}
+
+	/** A step checkpoint: `running`, with no pending tool call. Does not throw. */
+	async loadRunningStep(
+		runId: string,
+		agentId: string,
+	): Promise<SerializableAgentState | undefined> {
+		const checkpoint = await this.agentCheckpointRepository.findByRunIdAndAgentId(runId, agentId);
+		if (!checkpoint?.state || checkpoint.expired) return undefined;
+		if (
+			checkpoint.updatedAt < this.expiryCutoff() &&
+			!(await this.agentCheckpointRepository.isRetainedForApproval(runId))
+		) {
+			return undefined;
+		}
+		let state: SerializableAgentState;
+		try {
+			state = jsonParse<SerializableAgentState>(checkpoint.state);
+		} catch {
+			return undefined;
+		}
+		if (state.status !== 'running' || Object.keys(state.pendingToolCalls).length > 0) {
+			return undefined;
+		}
+		return state;
+	}
+
+	/**
+	 * The running step checkpoint for one execution, if this thread still has it.
+	 * Approval checkpoints and other executions on the thread are skipped.
+	 */
+	async findRunningStepForExecution(
+		agentId: string,
+		threadId: string,
+		executionId: string,
+	): Promise<{ runId: string; state: SerializableAgentState } | undefined> {
+		const rows = await this.agentCheckpointRepository.findActiveForThread(
+			agentId,
+			threadId,
+			this.expiryCutoff(),
+		);
+		for (const row of rows) {
+			if (!row.state) continue;
+			let state: SerializableAgentState;
+			try {
+				state = jsonParse<SerializableAgentState>(row.state);
+			} catch {
+				continue;
+			}
+			if (checkpointExecutionId(state) !== executionId) continue;
+			if (state.status !== 'running' || Object.keys(state.pendingToolCalls).length > 0) continue;
+			return { runId: row.runId, state };
+		}
+		return undefined;
 	}
 
 	async load(key: string, agentId: string): Promise<SerializableAgentState | undefined> {

@@ -1,0 +1,47 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.integration.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+  - ESM syntax in a file loaded as CommonJS (vitest.config.base.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+  - ESM syntax in a file loaded as CommonJS (vitest.mcp-tool-conformance.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+  - ESM syntax in a file loaded as CommonJS (vitest.workspace-externals.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.5 /Users/anne.n8n/Repos/AGENT-1063/packages/cli
+
+ ❯ test/integration/agents/agent-interrupted-execution-recovery.test.ts (7 tests | 1 failed) 2482ms
+   ❯ Agent executions that a restart interrupted (7)
+     ✓ closing steering (1)
+       ✓ keeps the liveness time of the execution 8ms
+     ❯ in a single process (3)
+       × finalizes a running execution from before the process started on the startup sweep 1028ms
+       ✓ stops a preview execution without a local run at once 6ms
+       ✓ stops a system execution without a local run at once 4ms
+     ✓ with more than one process (3)
+       ✓ relays the stop of a fresh execution and reports it as a requested cancel 5ms
+       ✓ stops an execution that missed its heartbeats 5ms
+       ✓ sweeps only executions that missed more than three heartbeats 63ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/integration/agents/agent-interrupted-execution-recovery.test.ts > Agent executions that a restart interrupted > in a single process > finalizes a running execution from before the process started on the startup sweep
+AssertionError: expected 'Agent execution stopped before it fin…' to be 'Agent execution stopped because n8n r…' // Object.is equality
+
+Expected: "Agent execution stopped because n8n restarted, for example after a crash or an update."
+Received: "Agent execution stopped before it finished, because the n8n process that ran it shut down or stopped responding."
+
+ ❯ test/integration/agents/agent-interrupted-execution-recovery.test.ts:181:29
+    179|     const execution = await executions.findOneByOrFail({ id: run.execu…
+    180|     expect(execution.status).toBe('interrupted');
+    181|     expect(execution.error).toBe(
+       |                             ^
+    182|      'Agent execution stopped because n8n restarted, for example after…
+    183|     );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  11:33:40
+   Duration  4.82s (tests 64%, import 23%, transform 7%, setup 5%)
+
+[ELIFECYCLE] Command failed with exit code 1.
