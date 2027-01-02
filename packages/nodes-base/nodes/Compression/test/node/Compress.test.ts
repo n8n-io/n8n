@@ -5,6 +5,7 @@ import { gunzipSync } from 'node:zlib';
 
 import { Compression } from '../../Compression.node';
 import { boundedUntar } from '../../decompress/BoundedUntar';
+import { boundedUnzip } from '../../decompress/BoundedUnzip';
 
 describe('Compression Node - Compress Operation', () => {
 	let compression: Compression;
@@ -108,6 +109,54 @@ describe('Compression Node - Compress Operation', () => {
 
 		const extracted = await boundedUntar(outputArchive, 1024 * 1024, 100);
 		expect(Object.keys(extracted).sort()).toEqual(['a.txt', 'b.txt']);
+	});
+
+	describe.each([
+		{ outputFormat: 'zip', extract: boundedUnzip },
+		{ outputFormat: 'tar', extract: boundedUntar },
+		{ outputFormat: 'targz', extract: boundedUntar },
+	])('$outputFormat entry names', ({ outputFormat, extract }) => {
+		const compressFiles = async (fileNames: Record<string, string | undefined>) => {
+			setParams(outputFormat, Object.keys(fileNames).join(','));
+			vi.mocked(mockExecuteFunctions.helpers.assertBinaryData).mockImplementation(
+				(_i, propertyName) =>
+					({
+						data: 'base64data',
+						mimeType: 'text/plain',
+						fileName: fileNames[propertyName as string],
+					}) as IBinaryData,
+			);
+			vi.mocked(mockExecuteFunctions.helpers.getBinaryDataBuffer).mockImplementation(
+				async (_i, propertyName) => Buffer.from(`content of ${propertyName as string}`),
+			);
+
+			await compression.execute.call(mockExecuteFunctions);
+
+			const files = await extract(outputArchive, 1024 * 1024, 100);
+			return Object.fromEntries(
+				Object.entries(files).map(([name, content]) => [name, Buffer.from(content).toString()]),
+			);
+		};
+
+		it('should keep all files when input files have the same name', async () => {
+			const files = await compressFiles({
+				data1: 'report.pdf',
+				data2: 'report (1).pdf',
+				data3: 'report.pdf',
+			});
+
+			expect(files).toEqual({
+				'report.pdf': 'content of data1',
+				'report (1).pdf': 'content of data2',
+				'report (2).pdf': 'content of data3',
+			});
+		});
+
+		it('should keep all files when input files have no name', async () => {
+			const files = await compressFiles({ data1: undefined, data2: undefined });
+
+			expect(files).toEqual({ data1: 'content of data1', data2: 'content of data2' });
+		});
 	});
 
 	describe('gzip file names', () => {
