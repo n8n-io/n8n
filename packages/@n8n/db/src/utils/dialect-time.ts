@@ -57,6 +57,18 @@ export function dbTxNowPlusMsLiteral(isPostgres: boolean, ms: number): string {
 }
 
 /**
+ * DB transaction start time plus a number of seconds held in a column, per dialect.
+ * `columnExpr` must already be a safe SQL fragment (a quoted column name), never
+ * caller input.
+ */
+export function dbTxNowPlusColumnSecondsLiteral(isPostgres: boolean, columnExpr: string): string {
+	if (isPostgres) {
+		return `${dbTxNowLiteral(true)} + (${columnExpr} * interval '1 second')`;
+	}
+	return `STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', '+' || ${columnExpr} || ' seconds')`;
+}
+
+/**
  * DB current time plus a millisecond offset, per dialect.
  * A negative `ms` gives an instant in the past.
  */

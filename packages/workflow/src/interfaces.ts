@@ -3711,6 +3711,8 @@ export interface NodeLoader {
 	resolveSourcePath(sourcePath: string): string;
 }
 
+export type TriggerEventDuplicateOutcome = 'succeeded' | 'in-progress';
+
 export interface IRun {
 	data: IRunExecutionData;
 	/**
