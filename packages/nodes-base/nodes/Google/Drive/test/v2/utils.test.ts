@@ -1,8 +1,48 @@
 import {
+	getResourceId,
 	prepareQueryString,
 	setFileProperties,
 	setUpdateCommonParams,
 } from '../../v2/helpers/utils';
+import { createMockExecuteFunction, driveNode } from './node/helpers';
+
+describe('test GoogleDriveV2, getResourceId', () => {
+	it('should trim surrounding whitespace from string resource IDs', () => {
+		const fakeExecuteFunction = createMockExecuteFunction(
+			{
+				fileId: {
+					__rl: true,
+					value: '  fileIDxxxxxx \n',
+					mode: 'id',
+				},
+			},
+			driveNode,
+		);
+
+		expect(getResourceId.call(fakeExecuteFunction, 'fileId', 0)).toBe('fileIDxxxxxx');
+	});
+
+	it('should preserve internal spaces such as My Drive', () => {
+		const fakeExecuteFunction = createMockExecuteFunction(
+			{
+				driveId: {
+					__rl: true,
+					value: 'My Drive',
+					mode: 'list',
+				},
+			},
+			driveNode,
+		);
+
+		expect(getResourceId.call(fakeExecuteFunction, 'driveId', 0)).toBe('My Drive');
+	});
+
+	it('should pass through undefined values unchanged', () => {
+		const fakeExecuteFunction = createMockExecuteFunction({}, driveNode);
+
+		expect(getResourceId.call(fakeExecuteFunction, 'fileId', 0)).toBeUndefined();
+	});
+});
 
 describe('test GoogleDriveV2, prepareQueryString', () => {
 	it('should return id, name', () => {

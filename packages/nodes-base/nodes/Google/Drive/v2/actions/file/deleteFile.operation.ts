@@ -3,6 +3,7 @@ import { requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
+import { getResourceId } from '../../helpers/utils';
 import { googleApiRequest } from '../../transport';
 import { fileRLC } from '../common.descriptions';
 
@@ -40,9 +41,7 @@ const displayOptions = {
 export const description = updateDisplayOptions(displayOptions, properties);
 
 export async function execute(this: IExecuteFunctions, i: number): Promise<INodeExecutionData[]> {
-	const fileId = this.getNodeParameter('fileId', i, undefined, {
-		extractValue: true,
-	}) as string;
+	const fileId = getResourceId.call(this, 'fileId', i);
 
 	const deletePermanently = this.getNodeParameter('options.deletePermanently', i, false) as boolean;
 
