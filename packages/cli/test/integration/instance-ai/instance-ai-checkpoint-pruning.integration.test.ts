@@ -2,11 +2,12 @@ import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils'
 import { DbConnectionOptions, type Project } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { SerializableAgentState } from '@n8n/agents';
-import type { QueryRunner } from '@n8n/typeorm';
+import type { QueryRunner, Repository } from '@n8n/typeorm';
 import { DataSource, IsNull, Not } from '@n8n/typeorm';
 import { sleep } from '@n8n/utils/sleep';
 import { randomUUID } from 'node:crypto';
 
+import { InstanceAiCheckpoint } from '@/modules/instance-ai/entities/instance-ai-checkpoint.entity';
 import { InstanceAiCheckpointRepository } from '@/modules/instance-ai/repositories/instance-ai-checkpoint.repository';
 import { InstanceAiThreadRepository } from '@/modules/instance-ai/repositories/instance-ai-thread.repository';
 import { TypeORMAgentCheckpointStore } from '@/modules/instance-ai/storage/typeorm-agent-checkpoint-store';
@@ -18,7 +19,7 @@ const EXPIRED = { expiredAt: expect.any(Date), state: null };
 const RESUMED = { expiredAt: null, state: expect.objectContaining({ status: 'running' }) };
 
 describe('Instance AI checkpoint pruning', () => {
-	let checkpointRepository: InstanceAiCheckpointRepository;
+	let checkpointRepository: Repository<InstanceAiCheckpoint>;
 	let threadRepository: InstanceAiThreadRepository;
 	let store: TypeORMAgentCheckpointStore;
 	let project: Project;
@@ -30,7 +31,7 @@ describe('Instance AI checkpoint pruning', () => {
 	beforeAll(async () => {
 		await testModules.loadModules(['instance-ai']);
 		await testDb.init();
-		checkpointRepository = Container.get(InstanceAiCheckpointRepository);
+		checkpointRepository = Container.get(DataSource).getRepository(InstanceAiCheckpoint);
 		threadRepository = Container.get(InstanceAiThreadRepository);
 		store = Container.get(TypeORMAgentCheckpointStore);
 		project = await createTeamProject();
@@ -153,7 +154,10 @@ describe('Instance AI checkpoint pruning', () => {
 			otherRunner = otherConnection.createQueryRunner();
 			await otherRunner.startTransaction();
 			otherStore = new TypeORMAgentCheckpointStore(
-				new InstanceAiCheckpointRepository({ manager: otherRunner.manager } as DataSource),
+				new InstanceAiCheckpointRepository({ manager: otherRunner.manager } as DataSource, {
+					// Keep the nested transaction on the connection that holds the row lock.
+					run: async (ctx, fn) => await otherRunner.manager.transaction(async () => await fn(ctx)),
+				}),
 			);
 		});
 
