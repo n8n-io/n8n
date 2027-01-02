@@ -9,6 +9,34 @@ describe('Test Html Node > extractHtmlContent', () => {
 	new NodeTestHarness().setupTests();
 });
 
+describe('Test Html Node > convertToHtmlTable', () => {
+	it('renders empty cells for missing/null fields', async () => {
+		const context = mock<IExecuteFunctions>({
+			getInputData: () => [
+				{ json: { id: 1, name: 'Ada' } },
+				{ json: { id: 2, email: 'a@b.c', missing: null } },
+				{ json: { id: 3, count: 0, flag: true } },
+			],
+			getNode: () => mock<INode>({ typeVersion: 1.3 }),
+			getNodeParameter: ((name: string, index?: number) => {
+				if (name === 'operation') return 'convertToHtmlTable';
+				if (name === 'options') return {};
+				return '';
+			}) as IExecuteFunctions['getNodeParameter'],
+			helpers: mock({ constructExecutionMetaData, returnJsonArray }),
+		});
+
+		const [[item]] = await new Html().execute.call(context);
+
+		const table = item.json.table as string;
+		expect(table).not.toContain('undefined');
+		expect(table).not.toContain('>null<');
+		expect(table).toContain('>0<');
+		expect(table).toContain('checked="checked"');
+	});
+});
+
+
 describe('Test Html Node > generateHtmlTemplate', () => {
 	it.each([
 		{ typeVersion: 1.3, expected: "<div><p>1$&2 1$$2 '^[0-9]+$'</p></div>" },
