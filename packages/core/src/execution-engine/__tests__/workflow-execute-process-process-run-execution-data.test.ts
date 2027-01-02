@@ -1216,102 +1216,126 @@ describe('processRunExecutionData', () => {
 			},
 		);
 
-		test('skips waiting tools processing when parent node cannot be found', async () => {
-			// ARRANGE
-			// This test simulates the scenario where executionData.source.main[0].previousNode
-			// is null/undefined (line 2037-2044 in workflow-execute.ts)
-			let response: EngineResponse | undefined;
-
-			const tool1Node = createNodeData({ name: 'tool1', type: types.passThrough });
-			const tool1Input = { query: 'test input' };
-			const nodeTypeWithRequests = modifyNode(passThroughNode)
-				.return({
-					actions: [
-						{
-							actionType: 'ExecutionNodeAction',
-							nodeName: tool1Node.name,
-							input: tool1Input,
-							type: 'ai_tool',
-							id: 'action_1',
-							metadata: {},
-						},
-					],
-					metadata: { requestId: 'test_request' },
-				})
-				.return((r) => {
-					response = r;
-					return [[{ json: { finalResult: 'Agent completed with tool results' } }]];
-				})
-				.done();
-			const nodeWithRequests = createNodeData({
-				name: 'nodeWithRequests',
-				type: 'nodeWithRequests',
-			});
-
-			const nodeTypes = NodeTypes({
-				...nodeTypeArguments,
-				nodeWithRequests: { type: nodeTypeWithRequests, sourcePath: '' },
-			});
-
-			const workflow = new DirectedGraph()
-				.addNodes(nodeWithRequests, tool1Node)
-				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder: 'v1' } });
-
-			const taskDataConnection = { main: [[{ json: { prompt: 'test prompt' } }]] };
-			const executionData = createRunExecutionData({
-				startData: { startNodes: [{ name: nodeWithRequests.name, sourceData: null }] },
-				executionData: {
-					nodeExecutionStack: [
-						{
-							data: taskDataConnection,
-							node: nodeWithRequests,
-							// Setting source to null triggers the "Cannot find parent node" condition
-							source: null,
-						},
-					],
-				},
-			});
-
-			const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
-
-			// ACT
-			const result = await workflowExecute.processRunExecutionData(workflow);
-
-			// ASSERT
-			const runData = result.data.resultData.runData;
-
-			// When parent node cannot be found (line 2038-2044), the execution loop continues
-			// which means the waiting tools processing is skipped entirely:
-
-			// 1. The agent node never gets re-executed with the Response callback
-			expect(runData[nodeWithRequests.name]).toBeUndefined();
-
-			// 2. Tool nodes get added to runData with inputOverride but are never actually executed
-			expect(runData[tool1Node.name]).toHaveLength(1);
-			expect(runData[tool1Node.name][0].inputOverride).toEqual({
-				ai_tool: [
-					[
-						{
-							json: { query: 'test input' },
-							pairedItem: {
-								input: 0,
-								item: 0,
-								sourceOverwrite: {
-									previousNode: 'nodeWithRequests',
-									previousNodeOutput: 0,
-									previousNodeRun: 0,
-								},
-							},
-						},
-					],
+		describe('queue entry of the resumed node', () => {
+			const toolRequest = (id: string): EngineRequest => ({
+				actions: [
+					{
+						actionType: 'ExecutionNodeAction',
+						nodeName: 'tool',
+						input: { query: 'test input' },
+						type: 'ai_tool',
+						id,
+						metadata: {},
+					},
 				],
+				metadata: {},
 			});
-			// The tool node should not have execution data since it was never run
-			expect(runData[tool1Node.name][0].data).toBeUndefined();
-			expect(runData[tool1Node.name][0].executionStatus).toBeUndefined();
 
-			// 3. The response callback is never called since the agent's second execution is skipped
-			expect(response).toBeUndefined();
+			const agentAnswer = (response?: EngineResponse) => [
+				[{ json: { toolCallIds: response?.actionResponses.map((r) => r.action.id) } }],
+			];
+
+			const tool = createNodeData({ name: 'tool', type: types.passThrough });
+			const agent = createNodeData({ name: 'agent', type: 'agent' });
+
+			test.each(['v0', 'v1'] as const)(
+				'resumes a node without a parent after every tool round (%s)',
+				async (executionOrder) => {
+					const agentType = modifyNode(passThroughNode)
+						.return(toolRequest('round_1'))
+						.return(toolRequest('round_2'))
+						.return(agentAnswer)
+						.done();
+					const workflow = new DirectedGraph()
+						.addNodes(agent, tool)
+						.addConnections({ from: tool, to: agent, type: NodeConnectionTypes.AiTool })
+						.toWorkflow({
+							name: '',
+							active: false,
+							nodeTypes: NodeTypes({
+								...nodeTypeArguments,
+								agent: { type: agentType, sourcePath: '' },
+							}),
+							settings: { executionOrder },
+						});
+					const executionData = createRunExecutionData({
+						executionData: {
+							nodeExecutionStack: [{ data: { main: [[{ json: {} }]] }, node: agent, source: null }],
+						},
+					});
+
+					const result = await new WorkflowExecute(
+						additionalData,
+						executionMode,
+						executionData,
+					).processRunExecutionData(workflow);
+
+					const { runData, lastNodeExecuted } = result.data.resultData;
+					expect(result.status).toBe('success');
+					expect(lastNodeExecuted).toBe('agent');
+					expect(runData.tool.map((run) => run.executionStatus)).toEqual(['success', 'success']);
+					expect(runData.agent).toHaveLength(1);
+					expect(runData.agent[0].source).toEqual([]);
+					expect(runData.agent[0].data?.main[0]?.[0].json).toEqual({ toolCallIds: ['round_2'] });
+				},
+			);
+
+			test('keeps the source output, so later nodes resolve paired items', async () => {
+				const agentType = modifyNode(passThroughNode)
+					.return(toolRequest('round_1'))
+					.return(agentAnswer)
+					.done();
+				const branchType = modifyNode(passThroughNode)
+					.return([[], [{ json: {}, pairedItem: { item: 0 } }]])
+					.done();
+				const readerType = modifyNode(passThroughNode)
+					.return(function (this: IExecuteFunctions) {
+						const item = this.getWorkflowDataProxy(0).$('before').item as INodeExecutionData;
+						return [[{ json: { fromBefore: item?.json.value } }]];
+					})
+					.done();
+				const before = createNodeData({ name: 'before', type: types.passThrough });
+				const branch = createNodeData({ name: 'branch', type: 'branch' });
+				const reader = createNodeData({ name: 'reader', type: 'reader' });
+				const workflow = new DirectedGraph()
+					.addNodes(before, branch, agent, tool, reader)
+					.addConnections(
+						{ from: before, to: branch },
+						{ from: branch, to: agent, outputIndex: 1 },
+						{ from: agent, to: reader },
+						{ from: tool, to: agent, type: NodeConnectionTypes.AiTool },
+					)
+					.toWorkflow({
+						name: '',
+						active: false,
+						nodeTypes: NodeTypes({
+							...nodeTypeArguments,
+							agent: { type: agentType, sourcePath: '' },
+							branch: { type: branchType, sourcePath: '' },
+							reader: { type: readerType, sourcePath: '' },
+						}),
+						settings: { executionOrder: 'v1' },
+					});
+				const executionData = createRunExecutionData({
+					executionData: {
+						nodeExecutionStack: [
+							{ data: { main: [[{ json: { value: 'original' } }]] }, node: before, source: null },
+						],
+					},
+				});
+
+				const result = await new WorkflowExecute(
+					additionalData,
+					executionMode,
+					executionData,
+				).processRunExecutionData(workflow);
+
+				const { runData } = result.data.resultData;
+				expect(runData.agent[0].source).toEqual([
+					{ previousNode: 'branch', previousNodeOutput: 1, previousNodeRun: 0 },
+				]);
+				expect(runData.reader[0].data?.main[0]?.[0].json).toEqual({ fromBefore: 'original' });
+			});
 		});
 
 		test('resets responses between different node executions', async () => {

@@ -926,6 +926,21 @@ describe('AI Agent (integration)', () => {
 				{ answer: 'done', results: [echoed('/echo?run=1')] },
 			],
 		},
+		{
+			title:
+				"an agent in a Loop Over Items of two passes with one HTTP Request Tool call per pass that sends `$('Loop Over Items').item`",
+			workflow: () =>
+				agentWorkflow({
+					items: [{ id: 'a' }, { id: 'b' }],
+					inLoop: true,
+					script: [{ toolCalls: [echoCall()] }, { text: 'done' }],
+					tools: [echoTool(`=${baseUrl}/echo?id={{ $('Loop Over Items').item.json.id }}`)],
+				}),
+			expected: () => [
+				{ answer: 'done', results: [echoed('/echo?id=a')] },
+				{ answer: 'done', results: [echoed('/echo?id=b')] },
+			],
+		},
 	];
 
 	// `%s` with the title, because `$title` cuts long titles.
@@ -1047,35 +1062,6 @@ describe('AI Agent (integration)', () => {
 				],
 				v1Expected: () => [
 					{ answer: 'done', results: [echoed('/echo?run=0'), echoed('/echo?run=1')] },
-				],
-			},
-			{
-				title:
-					"`$('Loop Over Items').item` in a tool is the item of its loop pass on engine v2, and fails the call in pass 2 on engine v1",
-				workflow: () =>
-					agentWorkflow({
-						items: [{ id: 'a' }, { id: 'b' }],
-						inLoop: true,
-						script: [{ toolCalls: [echoCall()] }, { text: 'done' }],
-						tools: [echoTool(`=${baseUrl}/echo?id={{ $('Loop Over Items').item.json.id }}`)],
-					}),
-				v2Expected: () => [
-					{ answer: 'done', results: [echoed('/echo?id=a')] },
-					{ answer: 'done', results: [echoed('/echo?id=b')] },
-				],
-				v1Expected: () => [
-					{ answer: 'done', results: [echoed('/echo?id=a')] },
-					{
-						answer: 'done',
-						results: [
-							JSON.stringify([
-								{
-									error:
-										"Paired item data for item from node 'Loop Over Items' is unavailable. Ensure 'Loop Over Items' is providing the required output.",
-								},
-							]),
-						],
-					},
 				],
 			},
 			{

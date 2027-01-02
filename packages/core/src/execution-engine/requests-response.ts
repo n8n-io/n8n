@@ -1,4 +1,3 @@
-import { Container } from '@n8n/di';
 import type {
 	IConnection,
 	IDataObject,
@@ -13,8 +12,6 @@ import type {
 	EngineResponse,
 } from 'n8n-workflow';
 import { UnexpectedError } from '@n8n/errors';
-
-import { ErrorReporter } from '../errors/error-reporter';
 
 type NodeToBeExecuted = {
 	inputConnectionData: IConnection;
@@ -99,7 +96,7 @@ function prepareRequestedNodesForExecution(
 		actions: [],
 		metadata: request.metadata,
 	};
-	const parentSourceData = executionData.source?.main?.[runIndex];
+	const parentSourceData = executionData.source?.main?.[0];
 	const defaultParentOutputIndex = parentSourceData?.previousNodeOutput ?? 0;
 	const defaultParentSourceNode = parentSourceData?.previousNode ?? currentNode.name;
 
@@ -185,49 +182,22 @@ function prepareRequestedNodesForExecution(
 }
 
 function prepareRequestingNodeForResuming(
-	workflow: Workflow,
-	request: EngineRequest,
 	executionData: IExecuteData,
-) {
-	const parentNode = executionData.source?.main?.[0]?.previousNode;
-	if (!parentNode) {
-		Container.get(ErrorReporter).error(
-			new UnexpectedError(
-				'Cannot find parent node for subnode execution - request will be ignored',
-			),
-			{
-				extra: {
-					executionNode: executionData.node.name,
-					sourceData: executionData.source,
-					workflowId: workflow.id,
-					requestActions: request.actions.map((a) => ({
-						nodeName: a.nodeName,
-						actionType: a.actionType,
-						id: a.id,
-					})),
-				},
-			},
-		);
+	runIndex: number,
+	subNodeExecutionData: ITaskMetadata['subNodeExecutionData'],
+): IExecuteData {
+	const { preserveSourceOverwrite, preservedSourceOverwrite } = executionData.metadata ?? {};
 
-		return undefined;
-	}
-	const metadata: Partial<ITaskMetadata> =
-		executionData.metadata?.preservedSourceOverwrite &&
-		executionData.metadata?.preserveSourceOverwrite
-			? {
-					preserveSourceOverwrite: true,
-					preservedSourceOverwrite: executionData.metadata.preservedSourceOverwrite,
-				}
-			: {};
-	const connectionData: IConnection = {
-		// agents always have a main input
-		type: 'ai_tool',
-		node: executionData.node.name,
-		// agents always have only one input
-		index: 0,
+	return {
+		...executionData,
+		runIndex,
+		metadata: {
+			nodeWasResumed: true,
+			subNodeExecutionData,
+			...(preserveSourceOverwrite &&
+				preservedSourceOverwrite && { preserveSourceOverwrite, preservedSourceOverwrite }),
+		},
 	};
-
-	return { connectionData, parentNode, metadata };
 }
 
 /**
@@ -251,8 +221,8 @@ export function handleRequest({
 	runData: IRunData;
 }): {
 	nodesToBeExecuted: NodeToBeExecuted[];
+	resumingEntry: IExecuteData;
 } {
-	// 1. collect nodes to be put on the stack
 	const { nodesToBeExecuted, subNodeExecutionData } = prepareRequestedNodesForExecution(
 		workflow,
 		currentNode,
@@ -262,32 +232,10 @@ export function handleRequest({
 		executionData,
 	);
 
-	// 2. create metadata for current node
-	const result = prepareRequestingNodeForResuming(workflow, request, executionData);
-	if (!result) {
-		return { nodesToBeExecuted: [] };
-	}
-
-	const resumingNode: NodeToBeExecuted = {
-		inputConnectionData: result.connectionData,
-		parentOutputIndex: 0,
-		parentNode: result.parentNode,
-		parentOutputData: executionData.data.main as INodeExecutionData[][],
-		runIndex,
-		nodeRunIndex: runIndex,
-		metadata: { nodeWasResumed: true, subNodeExecutionData, ...result.metadata },
+	return {
+		nodesToBeExecuted,
+		resumingEntry: prepareRequestingNodeForResuming(executionData, runIndex, subNodeExecutionData),
 	};
-
-	// 3. order the entries so that the requested nodes run in request order and the current
-	// node resumes after them: v1 enqueues with unshift (LIFO), otherwise with push (FIFO)
-	if (workflow.settings.executionOrder === 'v1') {
-		nodesToBeExecuted.reverse();
-		nodesToBeExecuted.unshift(resumingNode);
-	} else {
-		nodesToBeExecuted.push(resumingNode);
-	}
-
-	return { nodesToBeExecuted };
 }
 
 export function isEngineRequest(

@@ -365,6 +365,42 @@ describe('handleRequests', () => {
 		}
 	});
 
+	test('points the tool to the source of the agent when the agent runs again', () => {
+		const toolNode = createNodeData({ name: 'Gmail Tool', type: types.passThrough });
+		const agentNode = createNodeData({ name: 'AI Agent', type: types.passThrough });
+		const workflow = new DirectedGraph()
+			.addNodes(toolNode, agentNode)
+			.toWorkflow({ name: '', active: false, nodeTypes });
+		const source = { previousNode: 'Loop', previousNodeOutput: 1, previousNodeRun: 2 };
+
+		const result = handleRequest({
+			workflow,
+			currentNode: agentNode,
+			request: {
+				actions: [
+					{
+						actionType: 'ExecutionNodeAction',
+						nodeName: 'Gmail Tool',
+						input: {},
+						type: 'ai_tool',
+						id: 'tool_call_1',
+						metadata: { itemIndex: 0 },
+					},
+				],
+				metadata: {},
+			},
+			runIndex: 2,
+			executionData: {
+				data: { main: [[{ json: {} }]] },
+				source: { main: [source] },
+				node: agentNode,
+			},
+			runData: {},
+		});
+
+		expect(result.nodesToBeExecuted[0].metadata?.preservedSourceOverwrite).toEqual(source);
+	});
+
 	test('preserves existing preservedSourceOverwrite from metadata', () => {
 		const toolNode = createNodeData({ name: 'Gmail Tool', type: types.passThrough });
 		const agentNode = createNodeData({ name: 'AI Agent', type: types.passThrough });
@@ -489,107 +525,12 @@ describe('handleRequests', () => {
 			runData,
 		});
 
-		const resumingNode = result.nodesToBeExecuted[0];
-		expect(resumingNode).toBeDefined();
-		expect(resumingNode.metadata).toHaveProperty('nodeWasResumed', true);
-		expect(resumingNode.metadata).toHaveProperty('preserveSourceOverwrite', true);
-		expect(resumingNode.metadata).toHaveProperty('preservedSourceOverwrite', preservedSource);
-	});
-
-	test('enqueues actions in reverse so the LIFO stack runs them in request order', () => {
-		// ARRANGE
-		const toolA = createNodeData({ name: 'Tool A', type: types.passThrough });
-		const toolB = createNodeData({ name: 'Tool B', type: types.passThrough });
-		const toolC = createNodeData({ name: 'Tool C', type: types.passThrough });
-		const agentNode = createNodeData({ name: 'AI Agent', type: types.passThrough });
-
-		const workflow = new DirectedGraph()
-			.addNodes(toolA, toolB, toolC, agentNode)
-			.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder: 'v1' } });
-
-		const executionData: IExecuteData = {
-			data: { main: [[{ json: {} }]] },
-			source: { main: [{ previousNode: 'Trigger', previousNodeOutput: 0, previousNodeRun: 0 }] },
-			node: agentNode,
-		};
-
-		const request: EngineRequest = {
-			actions: ['Tool A', 'Tool B', 'Tool C'].map((nodeName, index) => ({
-				actionType: 'ExecutionNodeAction',
-				nodeName,
-				input: {},
-				type: 'ai_tool',
-				id: `tool_call_${index}`,
-				metadata: { itemIndex: 0 },
-			})),
-			metadata: {},
-		};
-
-		// ACT
-		const result = handleRequest({
-			workflow,
-			currentNode: agentNode,
-			request,
-			runIndex: 0,
-			executionData,
-			runData: {},
-		});
-
-		// ASSERT
-		// The requesting node is enqueued first so it ends up at the bottom of the stack,
-		// then the tools in reverse — unshifting these in turn yields [A, B, C, AI Agent].
-		expect(result.nodesToBeExecuted.map((n) => n.inputConnectionData.node)).toEqual([
-			'AI Agent',
-			'Tool C',
-			'Tool B',
-			'Tool A',
-		]);
-	});
-
-	test('enqueues actions in request order before the requesting node for the legacy execution order, which enqueues with push', () => {
-		// ARRANGE
-		const toolA = createNodeData({ name: 'Tool A', type: types.passThrough });
-		const toolB = createNodeData({ name: 'Tool B', type: types.passThrough });
-		const agentNode = createNodeData({ name: 'AI Agent', type: types.passThrough });
-
-		const workflow = new DirectedGraph()
-			.addNodes(toolA, toolB, agentNode)
-			.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder: 'v0' } });
-
-		const executionData: IExecuteData = {
-			data: { main: [[{ json: {} }]] },
-			source: { main: [{ previousNode: 'Trigger', previousNodeOutput: 0, previousNodeRun: 0 }] },
-			node: agentNode,
-		};
-
-		const request: EngineRequest = {
-			actions: ['Tool A', 'Tool B'].map((nodeName, index) => ({
-				actionType: 'ExecutionNodeAction',
-				nodeName,
-				input: {},
-				type: 'ai_tool',
-				id: `tool_call_${index}`,
-				metadata: { itemIndex: 0 },
-			})),
-			metadata: {},
-		};
-
-		// ACT
-		const result = handleRequest({
-			workflow,
-			currentNode: agentNode,
-			request,
-			runIndex: 0,
-			executionData,
-			runData: {},
-		});
-
-		// ASSERT
-		expect(result.nodesToBeExecuted.map((n) => n.inputConnectionData.node)).toEqual([
-			'Tool A',
-			'Tool B',
-			'AI Agent',
-		]);
+		expect(result.resumingEntry.metadata).toHaveProperty('nodeWasResumed', true);
+		expect(result.resumingEntry.metadata).toHaveProperty('preserveSourceOverwrite', true);
+		expect(result.resumingEntry.metadata).toHaveProperty(
+			'preservedSourceOverwrite',
+			preservedSource,
+		);
 	});
 
 	test('does not add preserveSourceOverwrite metadata when not present', () => {
@@ -637,10 +578,8 @@ describe('handleRequests', () => {
 			runData,
 		});
 
-		const resumingNode = result.nodesToBeExecuted[0];
-		expect(resumingNode).toBeDefined();
-		expect(resumingNode.metadata).toHaveProperty('nodeWasResumed', true);
-		expect(resumingNode.metadata).not.toHaveProperty('preserveSourceOverwrite');
-		expect(resumingNode.metadata).not.toHaveProperty('preservedSourceOverwrite');
+		expect(result.resumingEntry.metadata).toHaveProperty('nodeWasResumed', true);
+		expect(result.resumingEntry.metadata).not.toHaveProperty('preserveSourceOverwrite');
+		expect(result.resumingEntry.metadata).not.toHaveProperty('preservedSourceOverwrite');
 	});
 });
