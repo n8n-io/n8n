@@ -105,7 +105,6 @@ describe('ActiveExecutions', () => {
 
 		executionCancelService.markAsCanceled.mockResolvedValue({
 			canceled: [],
-			recorded: Promise.resolve(),
 		});
 		executionPersistence.createForAdmittedRun.mockResolvedValue(FAKE_EXECUTION_ID);
 		executionPersistence.updateExistingExecution.mockResolvedValue(true);
@@ -1089,7 +1088,7 @@ describe('ActiveExecutions', () => {
 			let hasRecorded = false;
 			executionCancelService.markAsCanceled.mockImplementation(async () => {
 				hasRecorded = true;
-				return { canceled: [], recorded: Promise.resolve() };
+				return { canceled: [] };
 			});
 
 			await activeExecutions.cancelRunningExecutions();
@@ -1148,31 +1147,6 @@ describe('ActiveExecutions', () => {
 			vi.useRealTimers();
 		});
 
-		test('Should wait for the ledger rows within the same deadline', async () => {
-			vi.useFakeTimers();
-
-			const executionId = await addExecutionWithStatus('running');
-			activeExecutions.attachWorkflowExecution(executionId, workflowExecution);
-			executionCancelService.markAsCanceled.mockResolvedValue({
-				canceled: [],
-				recorded: new Promise(() => {}),
-			});
-
-			let hasCancelled = false;
-			const cancelling = activeExecutions.cancelRunningExecutions().then(() => {
-				hasCancelled = true;
-			});
-
-			await vi.advanceTimersByTimeAsync(2_999);
-			expect(hasCancelled).toBe(false);
-
-			await vi.advanceTimersByTimeAsync(1);
-			await cancelling;
-			expect(hasCancelled).toBe(true);
-
-			vi.useRealTimers();
-		});
-
 		test('Should give up on a recording that outlives the deadline the caller passed', async () => {
 			vi.useFakeTimers();
 
@@ -1209,7 +1183,7 @@ describe('ActiveExecutions', () => {
 			let finishRecording = () => {};
 			executionCancelService.markAsCanceled.mockReturnValueOnce(
 				new Promise((resolve) => {
-					finishRecording = () => resolve({ canceled: [], recorded: Promise.resolve() });
+					finishRecording = () => resolve({ canceled: [] });
 				}),
 			);
 
@@ -1231,7 +1205,7 @@ describe('ActiveExecutions', () => {
 			let finishRecording = () => {};
 			executionCancelService.markAsCanceled.mockReturnValueOnce(
 				new Promise((resolve) => {
-					finishRecording = () => resolve({ canceled: [], recorded: Promise.resolve() });
+					finishRecording = () => resolve({ canceled: [] });
 				}),
 			);
 

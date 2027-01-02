@@ -8,7 +8,9 @@ import {
 	loginOf,
 } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
+import { Time } from '@n8n/constants';
 import type {
+	CanceledExecution,
 	CreateExecutionPayload,
 	ExecutionSummaries,
 	IExecutionBase,
@@ -27,6 +29,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { sleep } from '@n8n/utils/sleep';
 import { stringify } from 'flatted';
 import { validate as jsonSchemaValidate } from 'jsonschema';
 import type {
@@ -85,6 +88,8 @@ import { ExecutionPersistence } from './execution-persistence';
 
 import type { ExecutionRequest, RetriedExecution, StopResult } from './execution.types';
 import { toUserLike } from '@/utils/to-user-like';
+
+const MAX_SETTLE_DELAY_MS = 30 * Time.seconds.toMilliseconds;
 
 export const schemaGetExecutionsQueryFilter = {
 	$id: '/IGetExecutionsQueryFilter',
@@ -806,7 +811,6 @@ export class ExecutionService {
 
 	private async stopInRegularMode(execution: IExecutionResponse) {
 		if (this.concurrencyControl.has(execution.id)) {
-			this.concurrencyControl.remove({ mode: execution.mode, executionId: execution.id });
 			return await this.stopBeforeRun(execution);
 		}
 
@@ -850,16 +854,74 @@ export class ExecutionService {
 		}
 	}
 
+	/**
+	 * Stop a run that waits in a queue. The run stays in the queue until the cancellation is
+	 * saved, but it cannot start. If the save fails, the run waits again, and a new stop can
+	 * cancel it.
+	 */
 	private async stopBeforeRun(execution: IExecutionResponse): Promise<IExecutionResponse> {
-		const {
-			canceled: [canceled],
-		} = await this.executionCancelService.markAsCanceled([execution.id]);
+		const queued = { mode: execution.mode, executionId: execution.id };
+		this.concurrencyControl.block(execution.id);
+
+		let canceled: CanceledExecution | undefined;
+		try {
+			({
+				canceled: [canceled],
+			} = await this.executionCancelService.markAsCanceled([execution.id]));
+		} catch (error) {
+			// The commit can succeed although its reply is lost. A canceled run must not start.
+			let current: Awaited<ReturnType<typeof this.settleQueuedRun>>;
+			try {
+				current = await this.settleQueuedRun(queued);
+			} catch {
+				void this.settleQueuedRunLater(queued);
+				throw error;
+			}
+			if (current?.status !== 'canceled') throw error;
+			return {
+				...execution,
+				status: 'canceled',
+				stoppedAt: current.stoppedAt ?? undefined,
+				waitTill: null,
+			};
+		}
+
+		this.concurrencyControl.remove(queued);
 		if (canceled) {
 			return { ...execution, status: 'canceled', stoppedAt: canceled.stoppedAt, waitTill: null };
 		}
 
 		// Nothing changed, so the run finished first and its own outcome is the answer.
 		return await this.findCurrentOrThrow(execution);
+	}
+
+	/** Remove a blocked run from its queue if its saved status is `canceled`, else unblock it. */
+	private async settleQueuedRun(queued: { mode: WorkflowExecuteMode; executionId: string }) {
+		const current = await this.executionRepository.findOne({
+			select: ['id', 'status', 'stoppedAt'],
+			where: { id: queued.executionId },
+			withDeleted: true,
+		});
+		if (current?.status === 'canceled') this.concurrencyControl.remove(queued);
+		else this.concurrencyControl.unblock(queued.executionId);
+		return current;
+	}
+
+	/** The database does not answer, so the run stays blocked until its saved status is known. */
+	private async settleQueuedRunLater(queued: { mode: WorkflowExecuteMode; executionId: string }) {
+		const { executionId } = queued;
+		for (let attempt = 0; this.concurrencyControl.has(executionId); attempt++) {
+			await sleep(Math.min(Time.seconds.toMilliseconds * 2 ** attempt, MAX_SETTLE_DELAY_MS));
+			try {
+				await this.settleQueuedRun(queued);
+				return;
+			} catch (error) {
+				this.logger.warn('Could not read the status of a queued execution after a failed stop', {
+					executionId,
+					error: ensureError(error),
+				});
+			}
+		}
 	}
 
 	private async findCurrentOrThrow(execution: IExecutionResponse) {
@@ -885,23 +947,24 @@ export class ExecutionService {
 		execution.waitTill = null;
 		execution.status = 'canceled';
 
-		const { updated, ended } = await this.executionPersistence.saveExecutionOutcome(
-			execution.id,
-			execution,
-			{ requireStatus: expectedStatus },
-		);
-		if (ended) {
-			void this.executionCancelService.recordEnded([
-				{
-					id: execution.id,
-					workflowId: execution.workflowId,
-					workflowName: execution.workflowData?.name,
-					mode: execution.mode,
-					startedAt: execution.startedAt ?? null,
-					stoppedAt: execution.stoppedAt,
-				},
-			]);
-		}
+		const ledgerEnded = await this.executionCancelService.endedFacts({
+			id: execution.id,
+			workflowId: execution.workflowId,
+			workflowName: execution.workflowData?.name,
+			mode: execution.mode,
+			startedAt: execution.startedAt ?? null,
+			stoppedAt: execution.stoppedAt,
+		});
+		const { updated } = ledgerEnded
+			? await this.executionPersistence.saveExecutionOutcome(
+					execution.id,
+					execution,
+					{ requireStatus: expectedStatus },
+					{ ledgerEnded },
+				)
+			: await this.executionPersistence.saveExecutionOutcome(execution.id, execution, {
+					requireStatus: expectedStatus,
+				});
 		if (!updated) {
 			const current = await this.findCurrentOrThrow(execution);
 			if (current.status === 'canceled') return current;
