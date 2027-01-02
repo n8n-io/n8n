@@ -501,6 +501,12 @@ describe('serverToCredentialDescription', () => {
 					default: '',
 				},
 				{
+					displayName: 'Scope',
+					name: 'requestedScope',
+					type: 'hidden',
+					default: '',
+				},
+				{
 					displayName: 'Allowed HTTP Request Domains',
 					name: 'allowedHttpRequestDomains',
 					type: 'hidden',
