@@ -262,9 +262,10 @@ function toFloat(value: string) {
 }
 
 function toNumber(value: string) {
-	const num = Number(value.replace(CURRENCY_REGEXP, ''));
+	const normalized = value.replace(CURRENCY_REGEXP, '').trim();
+	const num = Number(normalized);
 
-	if (isNaN(num)) {
+	if (normalized === '' || isNaN(num)) {
 		throw new ExpressionExtensionError('cannot convert to number');
 	}
 

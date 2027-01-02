@@ -144,6 +144,19 @@ describe('Data Transformation Functions', () => {
 			});
 		});
 
+		test.each(['', '   ', '$', ' CHF '])(
+			'.toNumber should reject an amount without digits: %j',
+			(value) => {
+				expect(() => evaluate('={{ $json.value.toNumber() }}', [{ value }])).toThrow(
+					'cannot convert to number',
+				);
+			},
+		);
+
+		test('.toNumber should accept a zero currency amount', () => {
+			expect(evaluate('={{ "€0".toNumber() }}')).toBe(0);
+		});
+
 		test('.toFloat should work correctly on a string', () => {
 			expect(evaluate('={{ "1.1".toFloat() }}')).toEqual(1.1);
 			expect(evaluate('={{ "1.1".toDecimalNumber() }}')).toEqual(1.1);
