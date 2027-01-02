@@ -311,6 +311,12 @@ describe('Data Transformation Functions', () => {
 			]);
 		});
 
+		test('.renameKeys() keeps a field mapped to itself and renames the other field', () => {
+			expect(
+				evaluate('={{ [{ id: 7, name: "Ada" }].renameKeys("id", "id", "name", "label") }}'),
+			).toEqual([{ id: 7, label: 'Ada' }]);
+		});
+
 		describe('.renameKeys()', () => {
 			const renameKeys = arrayExtensions.functions.renameKeys as (
 				value: unknown[],
