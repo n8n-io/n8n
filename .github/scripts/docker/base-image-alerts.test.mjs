@@ -6,7 +6,6 @@ import {
 	REPEAT_MS,
 	STALE_MS,
 	WAIT_MS,
-	branchesOf,
 	chainsOf,
 	collectPullRequests,
 	joinBackports,
@@ -338,15 +337,6 @@ describe('collectPullRequests', () => {
 				['base-image-refresh/review-python', false],
 			],
 		);
-	});
-});
-
-describe('branchesOf', () => {
-	it('gives the auto-merge branch and the review branch of a ready result', () => {
-		assert.deepEqual(branchesOf({ group: 'node' }), [
-			'base-image-refresh/node',
-			'base-image-refresh/review-node',
-		]);
 	});
 });
 

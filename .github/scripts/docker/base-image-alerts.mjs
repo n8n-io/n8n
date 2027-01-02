@@ -84,12 +84,6 @@ export const REVIEW_BRANCHES = ['review', 'node', 'python', 'rebuild'].map((name
 	refreshBranchOf(name, false),
 );
 
-/** The branches that can have the PR of a ready result: with auto-merge, and with a review. */
-export const branchesOf = (result) => {
-	const group = result.group ?? (result.autoMerge ? 'daily' : 'review');
-	return [refreshBranchOf(group, true), refreshBranchOf(group, false)];
-};
-
 /** The PR of a group in the alert text. */
 const PR_NAMES = { node: 'Node', python: 'Python' };
 

@@ -80,6 +80,12 @@ export function autoMergeOf(pins) {
 	return { ready: pins.length > 0 && reasons.length === 0, reasons };
 }
 
+/** The branch of the PR that pins a ready result. All the pins of its group decide. */
+export const branchOf = (result, results) => {
+	const group = groupOf(result);
+	return refreshBranchOf(group, autoMergeOf(selectGroup(results, group)).ready);
+};
+
 /** The auto-merge outputs of a PR: `auto-merge`, and `auto-merge-reason` (empty when ready). */
 export const autoMergeOutput = ({ ready, reasons }) =>
 	`auto-merge=${ready}\nauto-merge-reason=${reasons.join('; ')}\n`;

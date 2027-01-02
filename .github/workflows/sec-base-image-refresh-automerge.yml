@@ -103,17 +103,28 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # After a new push, the merge call fails for the tested head. That is no problem,
+      # because the smoke run of the new head decides. A failed lookup still sends the alert.
       - name: Alert on failure
         env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[0].head.sha // "none"') || head="$HEAD_SHA"
+          if [[ "$head" != "$HEAD_SHA" ]]; then
+            echo "The open PR has the head $head, not the tested head. No alert."
+            exit 0
+          fi
           node .github/scripts/slack/notify.mjs --channel '#updates-security' \
             --text "<${REPO_URL}/actions/runs/${RUN_ID}|The auto-merge workflow failed>. Check whether <${REPO_URL}/pulls?q=is:open+head:${BRANCH}|the PR of ${BRANCH}> has the approval and auto-merge."
