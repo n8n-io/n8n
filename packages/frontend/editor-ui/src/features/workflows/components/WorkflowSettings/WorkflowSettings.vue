@@ -197,7 +197,7 @@ const { rowLayout } = useWorkflowSettingsLayout(useTemplateRef('settingsContaine
 // Every row: a title column and a control column of equal width.
 const rowProps = computed(() => ({
 	layout: rowLayout.value,
-	actionFill: true,
+	actionFill: '50%',
 	class: style.row,
 }));
 

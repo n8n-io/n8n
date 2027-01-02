@@ -200,7 +200,7 @@ const onModalOpenChange = (open: boolean) => {
 	<!-- The rows are direct children of the parent row group, so the group draws their dividers. -->
 	<N8nSettingsRow
 		:layout="layout"
-		action-fill
+		action-fill="50%"
 		:show-divider="!validationError"
 		:class="$style.row"
 		data-test-id="workflow-settings-custom-telemetry-tags"
@@ -234,7 +234,7 @@ const onModalOpenChange = (open: boolean) => {
 			</div>
 		</template>
 	</N8nSettingsRow>
-	<N8nSettingsRow v-if="validationError" :layout="layout" action-fill :class="$style.hintRow">
+	<N8nSettingsRow v-if="validationError" :layout="layout" action-fill="50%" :class="$style.hintRow">
 		<template #action>
 			<N8nText
 				size="small"
