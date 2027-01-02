@@ -3,24 +3,43 @@ import { setActivePinia, createPinia } from 'pinia';
 import { useChatStore } from './chat.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import * as chatApi from './chat.api';
-import type { ChatHubToolDto, ChatHubAgentDto, ChatHubSessionDto } from '@n8n/api-types';
+import {
+	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_SUBJECT_TYPE,
+	type ChatHubToolDto,
+	type ChatHubAgentDto,
+	type ChatHubSessionDto,
+	type ChatModelDto,
+	type PolicyViolation,
+} from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
 import type { INode } from 'n8n-workflow';
+import { PolicyViolationToastBody } from '@n8n/frontend-module-type-availability-policies';
+import { createMockMessageDto } from './__test__/data';
+
+const { baseText, showError, showMessage, track } = vi.hoisted(() => ({
+	baseText: vi.fn((key: string) => key),
+	showError: vi.fn(),
+	showMessage: vi.fn(),
+	track: vi.fn(),
+}));
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
 
-vi.mock('@n8n/i18n', () => ({
-	useI18n: () => ({ baseText: (key: string) => key }),
-	i18n: { baseText: (key: string) => key },
+vi.mock('@n8n/i18n', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/i18n')>()),
+	useI18n: () => ({ baseText }),
+	i18n: { baseText },
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
-	useToast: () => ({ showError: vi.fn(), showMessage: vi.fn() }),
+	useToast: () => ({ showError, showMessage }),
 }));
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
-	useTelemetry: () => ({ track: vi.fn() }),
+	useTelemetry: () => ({ track }),
 }));
 
 function createMockNode(overrides: Partial<INode> = {}): INode {
@@ -459,5 +478,169 @@ describe('chat.store - setChatEnabled', () => {
 
 		expect(updateSpy).toHaveBeenCalledWith(expect.anything(), false);
 		expect(refreshSpy).toHaveBeenCalled();
+	});
+});
+
+describe('chat.store - policy toasts', () => {
+	let store: ReturnType<typeof useChatStore>;
+
+	const agent = {
+		model: { provider: 'openai', model: 'gpt-4' },
+		name: 'GPT-4',
+	} as ChatModelDto;
+
+	const violation: PolicyViolation = {
+		kind: POLICY_VIOLATION_KIND.nodeTypeUnavailable,
+		checkId: 'node-type-policy',
+		message: 'Date & Time is blocked',
+		subject: 'n8n-nodes-base.dateTimeTool',
+		subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+		scope: 'instance',
+	};
+
+	const send = async () => await store.sendMessage('session-1', 'Say OK.', agent, {});
+	const dropped = { toolNames: ['My date tool'], violations: [violation] };
+
+	/** A human message and its AI reply, so the reply can be regenerated. */
+	async function seedConversation() {
+		vi.spyOn(chatApi, 'fetchSingleConversationApi').mockResolvedValueOnce({
+			session: createMockSession({ id: 'session-1' }),
+			conversation: {
+				messages: {
+					'human-1': createMockMessageDto({ id: 'human-1', sessionId: 'session-1' }),
+					'ai-1': createMockMessageDto({
+						id: 'ai-1',
+						sessionId: 'session-1',
+						type: 'ai',
+						previousMessageId: 'human-1',
+						createdAt: '2024-01-15T12:00:01Z',
+					}),
+				},
+			},
+		});
+		await store.fetchMessages('session-1');
+	}
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		setActivePinia(createPinia());
+		store = useChatStore();
+		showMessage.mockReturnValue({ close: vi.fn() });
+		vi.spyOn(chatApi, 'fetchSingleConversationApi').mockResolvedValue({
+			session: createMockSession({ title: 'Titled' }),
+			conversation: { messages: {} },
+		} as never);
+		vi.spyOn(chatApi, 'fetchConversationsApi').mockResolvedValue({
+			data: [],
+			nextCursor: null,
+			hasMore: false,
+		} as never);
+	});
+
+	it.each([
+		{
+			action: 'send',
+			mockApi: () => vi.spyOn(chatApi, 'sendMessageApi'),
+			run: send,
+		},
+		{
+			action: 'edit',
+			mockApi: () => vi.spyOn(chatApi, 'editMessageApi'),
+			run: async () => await store.editMessage('session-1', 'human-1', 'Say OK.', agent, {}),
+		},
+		{
+			action: 'regenerate',
+			mockApi: () => vi.spyOn(chatApi, 'regenerateMessageApi'),
+			run: async () => {
+				await seedConversation();
+				await store.regenerateMessage('session-1', 'ai-1', agent, {});
+			},
+		},
+	])('should warn which tools the server left out on $action', async ({ mockApi, run }) => {
+		mockApi().mockResolvedValue({ status: 'streaming', droppedTools: dropped });
+
+		await run();
+
+		expect(showMessage).toHaveBeenCalledTimes(1);
+		const [options, withTelemetry] = showMessage.mock.calls[0];
+		expect(withTelemetry).toBe(false);
+		expect(options.duration).toBe(0);
+		// The toast body draws its own title and icon, so the toast itself has neither.
+		expect(options).not.toHaveProperty('type');
+		expect(options).not.toHaveProperty('title');
+		expect(options.message.type).toBe(PolicyViolationToastBody);
+		expect(options.message.props).toMatchObject({
+			title: 'chatHub.warning.toolsDropped.title',
+			description: 'chatHub.warning.toolsDropped.description',
+			violations: [violation],
+		});
+		expect(baseText).toHaveBeenCalledWith('chatHub.warning.toolsDropped.description', {
+			interpolate: { tools: 'My date tool' },
+		});
+	});
+
+	it('should replace the previous warning instead of stacking it', async () => {
+		vi.spyOn(chatApi, 'sendMessageApi').mockResolvedValue({
+			status: 'streaming',
+			droppedTools: dropped,
+		});
+		const first = { close: vi.fn() };
+		showMessage.mockReturnValueOnce(first);
+
+		await send();
+		await send();
+
+		expect(first.close).toHaveBeenCalledTimes(1);
+		expect(showMessage).toHaveBeenCalledTimes(2);
+	});
+
+	it('should close the warning once a send leaves no tool out', async () => {
+		const sendSpy = vi.spyOn(chatApi, 'sendMessageApi').mockResolvedValue({
+			status: 'streaming',
+			droppedTools: dropped,
+		});
+		const warning = { close: vi.fn() };
+		showMessage.mockReturnValueOnce(warning);
+		await send();
+
+		sendSpy.mockResolvedValue({ status: 'streaming' });
+		await send();
+
+		expect(warning.close).toHaveBeenCalledTimes(1);
+		expect(showMessage).toHaveBeenCalledTimes(1);
+	});
+
+	it('should show the policy reason when the server refuses the message', async () => {
+		vi.spyOn(chatApi, 'sendMessageApi').mockRejectedValue(
+			new ResponseError('Blocked by policy', {
+				httpStatusCode: 403,
+				meta: { violations: [violation] },
+			}),
+		);
+
+		await send();
+
+		expect(showError).not.toHaveBeenCalled();
+		expect(showMessage).toHaveBeenCalledWith(expect.objectContaining({ duration: 0 }), false);
+		expect(baseText).toHaveBeenCalledWith('chatHub.error.policyBlocked');
+		expect(track).toHaveBeenCalledWith(
+			'Instance FE emitted error',
+			expect.objectContaining({ error_message: violation.message }),
+		);
+		expect(store.streaming).toBeUndefined();
+	});
+
+	it('should keep the generic message for a refusal without policy reasons', async () => {
+		vi.spyOn(chatApi, 'sendMessageApi').mockRejectedValue(
+			new ResponseError('Forbidden', { httpStatusCode: 403 }),
+		);
+
+		await send();
+
+		expect(showMessage).not.toHaveBeenCalled();
+		expect(showError).toHaveBeenCalledWith(
+			new Error('chatHub.error.forbidden'),
+			'chatHub.error.sendMessageFailed',
+		);
 	});
 });

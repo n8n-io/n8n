@@ -9,6 +9,7 @@ import {
 	ChatHubConversationModel,
 	type ChatHubUpdateConversationRequest,
 	type ChatHubSessionDto,
+	type ChatHubDroppedTools,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { parseMessage } from '@n8n/chat-hub';
@@ -454,7 +455,7 @@ export class ChatHubService {
 		user: User,
 		payload: HumanMessagePayload,
 		executionMetadata: ChatHubAuthenticationMetadata,
-	): Promise<void> {
+	): Promise<ChatHubDroppedTools | undefined> {
 		const {
 			sessionId,
 			messageId,
@@ -580,7 +581,7 @@ export class ChatHubService {
 			messageId,
 			model,
 		});
-		if (resumed) return;
+		if (resumed) return undefined;
 
 		// Start the workflow execution with streaming
 		void this.executeChatWorkflowWithCleanup(
@@ -595,6 +596,8 @@ export class ChatHubService {
 			message,
 			processedAttachments,
 		);
+
+		return workflow.droppedTools;
 	}
 
 	/**
@@ -763,7 +766,7 @@ export class ChatHubService {
 		user: User,
 		payload: EditMessagePayload,
 		executionMetadata: ChatHubAuthenticationMetadata,
-	): Promise<void> {
+	): Promise<ChatHubDroppedTools | undefined> {
 		const { sessionId, editId, messageId, message, model, credentials, timeZone } = payload;
 		const tz = timeZone ?? this.globalConfig.generic.timezone;
 
@@ -854,7 +857,7 @@ export class ChatHubService {
 
 		if (!result?.workflow) {
 			// AI message edit - no streaming needed
-			return;
+			return undefined;
 		}
 
 		const { workflow } = result;
@@ -886,6 +889,8 @@ export class ChatHubService {
 			'',
 			[],
 		);
+
+		return workflow.droppedTools;
 	}
 
 	/**
@@ -1051,7 +1056,7 @@ export class ChatHubService {
 		user: User,
 		payload: RegenerateMessagePayload,
 		executionMetadata: ChatHubAuthenticationMetadata,
-	): Promise<void> {
+	): Promise<ChatHubDroppedTools | undefined> {
 		const { sessionId, retryId, model, credentials, timeZone } = payload;
 		const tz = timeZone ?? this.globalConfig.generic.timezone;
 
@@ -1121,6 +1126,8 @@ export class ChatHubService {
 			'',
 			[],
 		);
+
+		return workflow.droppedTools;
 	}
 
 	/**

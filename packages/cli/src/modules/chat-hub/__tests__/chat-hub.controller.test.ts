@@ -1,5 +1,9 @@
 import type {
 	ChatHubCreateToolRequest,
+	ChatHubDroppedTools,
+	ChatHubEditMessageRequest,
+	ChatHubRegenerateMessageRequest,
+	ChatHubSendMessageRequest,
 	ChatHubUpdateToolRequest,
 	ChatMessageId,
 	ChatSessionId,
@@ -31,6 +35,11 @@ import {
 	waitForClose,
 } from '@test/file-stream-server';
 
+vi.mock('../chat-hub-extractor', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../chat-hub-extractor')>()),
+	extractAuthenticationMetadata: vi.fn(() => ({})),
+}));
+
 vi.mock('@/response-helper', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/response-helper')>()),
 	sendErrorResponse: vi.fn(),
@@ -40,8 +49,9 @@ describe('ChatHubController', () => {
 	const settingsMap = new Map<string, ModuleSettings>();
 	const moduleRegistry = { settings: settingsMap } as unknown as ModuleRegistry;
 	const chatToolService = mock<ChatHubToolService>();
+	const chatService = mock<ChatHubService>();
 	const controller = new ChatHubController(
-		mock(),
+		chatService,
 		mock(),
 		mock(),
 		chatToolService,
@@ -83,6 +93,48 @@ describe('ChatHubController', () => {
 
 			expect(next).not.toHaveBeenCalled();
 			expect(sendErrorResponse).toHaveBeenCalledWith(res, expect.any(ForbiddenError));
+		});
+	});
+
+	describe('tools a policy blocks', () => {
+		const authReq = mock<AuthenticatedRequest>({ user: { id: 'member' } });
+		const droppedTools: ChatHubDroppedTools = { toolNames: ['Date'], violations: [] };
+
+		it.each([
+			{
+				name: 'sendMessage',
+				service: chatService.sendHumanMessage,
+				call: async () =>
+					await controller.sendMessage(authReq, res, mock<ChatHubSendMessageRequest>()),
+			},
+			{
+				name: 'editMessage',
+				service: chatService.editMessage,
+				call: async () =>
+					await controller.editMessage(
+						authReq,
+						res,
+						'session-1' as ChatSessionId,
+						'message-1' as ChatMessageId,
+						mock<ChatHubEditMessageRequest>(),
+					),
+			},
+			{
+				name: 'regenerateMessage',
+				service: chatService.regenerateAIMessage,
+				call: async () =>
+					await controller.regenerateMessage(
+						authReq,
+						res,
+						'session-1' as ChatSessionId,
+						'message-1' as ChatMessageId,
+						mock<ChatHubRegenerateMessageRequest>(),
+					),
+			},
+		])('$name should report the tools the server dropped', async ({ service, call }) => {
+			service.mockResolvedValue(droppedTools);
+
+			expect(await call()).toEqual({ status: 'streaming', droppedTools });
 		});
 	});
 

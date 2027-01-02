@@ -168,7 +168,7 @@ export class ChatHubController {
 		_res: Response,
 		@Body payload: ChatHubSendMessageRequest,
 	): Promise<ChatSendMessageResponse> {
-		await this.chatService.sendHumanMessage(
+		const droppedTools = await this.chatService.sendHumanMessage(
 			req.user,
 			{
 				...payload,
@@ -177,9 +177,7 @@ export class ChatHubController {
 			extractAuthenticationMetadata(req),
 		);
 
-		return {
-			status: 'streaming',
-		};
+		return { status: 'streaming', droppedTools };
 	}
 
 	/**
@@ -226,7 +224,7 @@ export class ChatHubController {
 		@Param('messageId') editId: ChatMessageId,
 		@Body payload: ChatHubEditMessageRequest,
 	): Promise<ChatSendMessageResponse> {
-		await this.chatService.editMessage(
+		const droppedTools = await this.chatService.editMessage(
 			req.user,
 			{
 				...payload,
@@ -237,9 +235,7 @@ export class ChatHubController {
 			extractAuthenticationMetadata(req),
 		);
 
-		return {
-			status: 'streaming',
-		};
+		return { status: 'streaming', droppedTools };
 	}
 
 	@ProjectScope('workflow:execute')
@@ -285,7 +281,7 @@ export class ChatHubController {
 		@Param('messageId') retryId: ChatMessageId,
 		@Body payload: ChatHubRegenerateMessageRequest,
 	): Promise<ChatSendMessageResponse> {
-		await this.chatService.regenerateAIMessage(
+		const droppedTools = await this.chatService.regenerateAIMessage(
 			req.user,
 			{
 				...payload,
@@ -296,9 +292,7 @@ export class ChatHubController {
 			extractAuthenticationMetadata(req),
 		);
 
-		return {
-			status: 'streaming',
-		};
+		return { status: 'streaming', droppedTools };
 	}
 
 	@ProjectScope('workflow:execute')
