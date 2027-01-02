@@ -67,6 +67,33 @@ describe('toArtifactToolCall', () => {
 		expect(mapped).not.toHaveProperty('result');
 	});
 
+	it('keeps the violations of a policy refusal as the result of the failed call', () => {
+		const refusal = {
+			isPolicyRefusal: true,
+			message: 'Blocked by a policy',
+			violations: [
+				{
+					kind: 'node-type-unavailable',
+					checkId: 'node-type-availability',
+					message: 'Node type "n8n-nodes-base.gmailTrigger" is blocked',
+					subject: 'n8n-nodes-base.gmailTrigger',
+					subjectType: 'nodeType',
+					scope: 'instance',
+				},
+			],
+			instruction: 'Do not retry.',
+		};
+
+		expect(mapToolCall(toolCall({ state: 'error', output: refusal }))).toEqual({
+			toolCallId: 'tc-1',
+			toolName: WORKFLOW_BUILDER_TOOL_NAMES.BUILD_WORKFLOW,
+			args: { code: 'workflow' },
+			result: refusal,
+			error: 'Tool call failed',
+			isLoading: false,
+		});
+	});
+
 	it('gives an input that is not an object as empty arguments', () => {
 		expect(mapToolCall(toolCall({ input: 'text' })).args).toEqual({});
 	});

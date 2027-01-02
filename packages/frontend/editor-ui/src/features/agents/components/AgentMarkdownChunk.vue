@@ -104,6 +104,8 @@ function handleLinkClick(event: MouseEvent) {
 		:plugins="standaloneBuilder ? [linkSafety, buildLinks] : [linkSafety]"
 		:resources="markdownHost?.resources()"
 		:linkable-resources="markdownHost?.linkableResources()"
+		:restricted-types="markdownHost?.restrictedTypes?.()"
+		:domain-links="false"
 		:artifact-links="markdownHost?.artifactLinks"
 		:open-workflow-preview="openWorkflowPreview"
 		:open-data-table-preview="openDataTablePreview"

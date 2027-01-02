@@ -59,6 +59,7 @@ const RESTRICTED_TYPE_SURFACES = [
 	'agent_tool_config',
 	'mcp_server_tool_config',
 	'agent_chat',
+	'assistant_chat',
 	'credential_select',
 	'credential_select_modal',
 	'node_credentials',

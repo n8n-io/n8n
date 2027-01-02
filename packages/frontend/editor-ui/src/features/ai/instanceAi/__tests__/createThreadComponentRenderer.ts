@@ -38,6 +38,7 @@ export function makeThread(): ThreadRuntime {
 		dismissWorkflowDrafts: vi.fn(),
 		projectId: 'thread-project',
 		resourceNameIndex: new Map(),
+		restrictedTypes: [],
 		linkableResourceNameIndex: new Map(),
 		activeArtifactId: undefined,
 		setActiveArtifactId: vi.fn(),

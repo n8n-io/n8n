@@ -52,6 +52,7 @@ const openMcpServerPreview = inject<((id: string, projectId?: string) => boolean
 		:streaming="props.streaming"
 		:resources="[...thread.resourceNameIndex.values()]"
 		:linkable-resources="[...thread.linkableResourceNameIndex.values()]"
+		:restricted-types="thread.restrictedTypes"
 		:agent-preview-target="props.agentPreviewTarget"
 		:open-workflow-preview="openWorkflowPreview"
 		:open-data-table-preview="openDataTablePreview"

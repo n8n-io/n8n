@@ -10,7 +10,7 @@ export interface ArtifactToolCall {
 	toolCallId: string;
 	toolName: string;
 	args: Record<string, unknown>;
-	/** Absent while the call runs and when it failed. */
+	/** Absent while the call runs and when it failed. A policy refusal keeps its violations here. */
 	result?: unknown;
 	error?: string;
 	isLoading: boolean;

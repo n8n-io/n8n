@@ -44,6 +44,8 @@ const props = withDefaults(
 		align?: 'start' | 'center' | 'end';
 		sideOffset?: number;
 		markerSize?: 'small' | 'xsmall';
+		/** `circle-help` where the marker explains a word in running text, as in the Assistant chat. */
+		markerIcon?: 'lock' | 'circle-help';
 		/** Replace the scope line and the description, for a type that is unusable for another reason. */
 		scopeLabel?: string;
 		description?: string;
@@ -59,6 +61,7 @@ const props = withDefaults(
 		align: 'center',
 		sideOffset: RESTRICTED_NODE_POPOVER_SIDE_OFFSET,
 		markerSize: 'small',
+		markerIcon: 'lock',
 		scopeLabel: undefined,
 		description: undefined,
 	},
@@ -211,7 +214,7 @@ function onContentKeydown(event: KeyboardEvent) {
 					@keydown="onMarkerKeydown"
 					@pointerdown="reopen"
 				>
-					<N8nIcon icon="lock" :size="markerSize" data-test-id="node-restricted-icon" />
+					<N8nIcon :icon="markerIcon" :size="markerSize" data-test-id="node-restricted-icon" />
 				</span>
 			</template>
 			<template #content>
