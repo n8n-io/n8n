@@ -5,7 +5,7 @@ Stylelint configuration for n8n projects with custom CSS variable naming convent
 ## Features
 
 - Pre-configured stylelint rules for SCSS/Sass and Vue files
-- Custom CSS variable naming convention based on the [proposal.md](../../../proposal.md)
+- Custom CSS variable naming convention enforcement
 - Automatic enforcement via pre-commit hooks
 - CI/CD integration
 
