@@ -152,6 +152,7 @@ export function mapAgentListItem(
 		updatedAt: toIsoTimestamp(agent.updatedAt),
 		personalisation: agent.schema?.personalisation ?? null,
 		hasConfig: isPresent(agent.schema),
+		draftIncludesN8nChat: hasN8nChatChannel(agent.integrations),
 		publishedIncludesN8nChat: hasN8nChatChannel(agent.activeVersion?.schema?.integrations),
 		...(agent.skillVersions === undefined ? {} : { skillVersions: agent.skillVersions }),
 		...(agent.folderPath === undefined ? {} : { folderPath: agent.folderPath }),

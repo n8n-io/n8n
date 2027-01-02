@@ -85,6 +85,14 @@ const { canCreate, canUpdate, canDelete, canPublish, canUnpublish, canExecute } 
 	useAgentPermissions(() => props.projectId);
 
 const isPublished = computed(() => props.agent.activeVersionId !== null);
+const showTalkToAgent = computed(
+	() =>
+		isTalkToAgentEnabled.value &&
+		canExecute.value &&
+		isPublished.value &&
+		!props.agent.isArchived &&
+		(props.agent.publishedIncludesN8nChat || props.agent.draftIncludesN8nChat),
+);
 const resourceTypeLabel = computed(() => locale.baseText('generic.agent').toLowerCase());
 const badgeResource = computed<AgentListRowResource>(() => ({
 	...props.agent,
@@ -343,8 +351,7 @@ async function toggleMCPAccess(enabled: boolean) {
 					:data-state="hasUnpublishedChanges ? 'changes-to-publish' : 'published'"
 					data-test-id="agent-card-publish-indicator"
 				/>
-				<!-- The chat page lists the agents the user may execute. -->
-				<template v-if="isTalkToAgentEnabled && canExecute && isPublished && !agent.isArchived">
+				<template v-if="showTalkToAgent">
 					<N8nTooltip as-child :content="talkToAgentLabel">
 						<!--
 						A link to the chat page while it is available; otherwise a focusable disabled

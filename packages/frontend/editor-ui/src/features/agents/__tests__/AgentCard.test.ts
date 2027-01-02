@@ -495,7 +495,9 @@ describe('AgentCard', () => {
 		});
 
 		it('is hidden outside variant C', async () => {
-			const wrapper = await renderComponent(createAgent({ activeVersionId: 'v1' }));
+			const wrapper = await renderComponent(
+				createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat: true }),
+			);
 			expect(wrapper.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
 		});
 
@@ -512,12 +514,30 @@ describe('AgentCard', () => {
 			expect(link.attributes('aria-disabled')).toBeUndefined();
 		});
 
+		it('hides the chat action when neither the draft nor the published version has Chat', async () => {
+			talkToAgentMock.isTalkToAgentEnabled.value = true;
+			const wrapper = await renderComponent(
+				createAgent({
+					activeVersionId: 'v1',
+					draftIncludesN8nChat: false,
+					publishedIncludesN8nChat: false,
+				}),
+			);
+
+			expect(wrapper.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
+		});
+
 		it.each([false, undefined])(
-			'is a focusable disabled button, not a link, when the published version has no Chat (%s)',
+			'is a focusable disabled button when only the draft has Chat (published: %s)',
 			async (publishedIncludesN8nChat) => {
 				talkToAgentMock.isTalkToAgentEnabled.value = true;
 				const wrapper = await renderComponent(
-					createAgent({ activeVersionId: 'v1', publishedIncludesN8nChat }),
+					createAgent({
+						activeVersionId: 'v1',
+						versionId: 'v2',
+						draftIncludesN8nChat: true,
+						publishedIncludesN8nChat,
+					}),
 				);
 
 				const button = wrapper.find('[data-test-id="agent-card-talk-to-agent"]');
@@ -546,11 +566,13 @@ describe('AgentCard', () => {
 
 		it('is hidden for an unpublished or archived agent', async () => {
 			talkToAgentMock.isTalkToAgentEnabled.value = true;
-			const unpublished = await renderComponent(createAgent({ activeVersionId: null }));
+			const unpublished = await renderComponent(
+				createAgent({ activeVersionId: null, draftIncludesN8nChat: true }),
+			);
 			expect(unpublished.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
 
 			const archived = await renderComponent(
-				createAgent({ activeVersionId: 'v1', isArchived: true }),
+				createAgent({ activeVersionId: 'v1', isArchived: true, publishedIncludesN8nChat: true }),
 			);
 			expect(archived.find('[data-test-id="agent-card-talk-to-agent"]').exists()).toBe(false);
 		});
