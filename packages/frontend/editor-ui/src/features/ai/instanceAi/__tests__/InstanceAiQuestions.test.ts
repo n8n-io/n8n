@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, waitFor } from '@testing-library/vue';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 import { createComponentRenderer } from '@/__tests__/render';
 import InstanceAiQuestions, { type QuestionItem } from '../components/InstanceAiQuestions.vue';
 
@@ -35,6 +36,7 @@ function render(questions: QuestionItem[]) {
 
 describe('InstanceAiQuestions', () => {
 	afterEach(() => {
+		setLanguage('en');
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
@@ -265,5 +267,19 @@ describe('InstanceAiQuestions', () => {
 				],
 			],
 		]);
+	});
+
+	it('uses the localized labels for the previous and next question buttons', () => {
+		i18nInstance.global.setLocaleMessage('de', {
+			...i18nInstance.global.getLocaleMessage('en'),
+			'aiAssistant.builder.planMode.questions.previousQuestion': 'Vorherige Frage',
+			'aiAssistant.builder.planMode.questions.nextQuestion': 'Nächste Frage',
+		});
+		setLanguage('de');
+
+		const { getByRole } = render([singleQuestion]);
+
+		expect(getByRole('button', { name: 'Vorherige Frage' })).toBeInTheDocument();
+		expect(getByRole('button', { name: 'Nächste Frage' })).toBeInTheDocument();
 	});
 });
