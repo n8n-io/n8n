@@ -457,6 +457,8 @@ export class Html implements INodeType {
 						if (typeof entry[header] === 'boolean') {
 							const isChecked = entry[header] ? 'checked="checked"' : '';
 							td += `<input type="checkbox" ${isChecked}/>`;
+						} else if (entry[header] === null || entry[header] === undefined) {
+							td += '';
 						} else {
 							td += entry[header];
 						}
