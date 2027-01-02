@@ -149,6 +149,19 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ "1.1".toDecimalNumber() }}')).toEqual(1.1);
 		});
 
+		test('.toInt should keep uppercase digits in base 36', () => {
+			expect(evaluate('={{ "P1".toInt(36) }}')).toBe(901);
+			expect(evaluate('={{ "p1".toInt(36) }}')).toBe(901);
+		});
+
+		test('.toWholeNumber should keep digits that look like currency symbols', () => {
+			expect(evaluate('={{ "POST".toWholeNumber(36) }}')).toBe(1198541);
+		});
+
+		test('.toInt should still accept currency amounts in base 10', () => {
+			expect(evaluate('={{ "P12".toInt(10) }}')).toBe(12);
+		});
+
 		test('.toInt should work correctly on a string', () => {
 			expect(evaluate('={{ "1.1".toInt() }}')).toEqual(1);
 			expect(evaluate('={{ "1.1".toWholeNumber() }}')).toEqual(1);
