@@ -6,7 +6,7 @@ import type { InstanceAiThreadSummary, SystemAgentThreadSummary } from '@n8n/api
 import { useEventListener } from '@vueuse/core';
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW, INSTANCE_AI_THREADS_VIEW } from '../constants';
+import { INSTANCE_AI_VIEW, INSTANCE_AI_THREAD_VIEW } from '../constants';
 import { useInstanceAiStore } from '../instanceAi.store';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useAssistantAgentThreadsStore } from '../assistantAgent/assistantAgentThreads.store';
@@ -25,13 +25,8 @@ import {
 	agentThreadActions,
 	chatItemRoute,
 	chatItemTitle,
-	mergeRecentChats,
 	type RecentChatItem,
 } from '@/features/agents/n8nChatPage/mergeRecentChats';
-import {
-	AGENT_N8N_CHAT_RECENT_THREADS_LIMIT,
-	RECENT_CHATS_LIMIT,
-} from '@/features/agents/constants';
 
 const props = withDefaults(
 	defineProps<{
@@ -39,7 +34,7 @@ const props = withDefaults(
 		/** Scope the history shown — applied to `history.threads` before grouping, and to the
 		 * Assistant agent threads in the store. */
 		filter?: (thread: InstanceAiThreadSummary | SystemAgentThreadSummary) => boolean;
-		/** False → selecting a row emits `select` without routing, "View all" is hidden,
+		/** False → selecting a row emits `select` without routing,
 		 * and deleting the active thread emits `deleted(true)` instead of navigating. Use this for an
 		 * embedding host that has no thread route of its own. */
 		navigate?: boolean;
@@ -58,7 +53,6 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
-	close: [];
 	select: [threadId: string];
 	deleted: [wasActive: boolean];
 }>();
@@ -89,27 +83,15 @@ const activeThreadId = computed(
 		props.activeThreadId ??
 		(typeof route.params.threadId === 'string' ? route.params.threadId : undefined),
 );
-// When n8n Chat is available, the dropdown shows the same few recent chats as the sidebar; "View all"
-// leads to the full, paged list. Reads the store directly, rather than the `history` below:
-// `useMergedChatHistory`'s `enabled` option needs this to be built before it hands `history`
-// back.
-const isRecentOnly = computed(() => showChatIcons.value && !store.threadHistory.search);
-// A search merges in agent threads too (`GET /agents/v2/n8n-chat/threads` now takes
-// `search`), but only on the unscoped "new chat" entry page: once an Assistant thread is
-// open, or for an embedding host, search stays Assistant-only, same as `isRecentOnly` /
-// `isScoped` above.
-const searchesAgentThreads = computed(
-	() => showChatIcons.value && !isRecentOnly.value && activeThreadId.value === undefined,
-);
+// When n8n Chat is available and the list is not scoped by its host, agent threads are
+// paged and merged in, with or without a search.
+const searchesAgentThreads = computed(() => showChatIcons.value);
 // Assistant agent threads show next to the Assistant threads wherever this list is not
 // scoped by its host, with or without n8n Chat.
 const includesAssistantAgentThreads = computed(
 	() => instanceAiSettingsStore.isAssistantAgentEnabled && !isScoped.value,
 );
-// The recent-only list reads the store, so only the paged list pages through them.
-const pagesAssistantAgentThreads = computed(
-	() => includesAssistantAgentThreads.value && !isRecentOnly.value,
-);
+const pagesAssistantAgentThreads = computed(() => includesAssistantAgentThreads.value);
 const usesMergedHistory = computed(
 	() => searchesAgentThreads.value || pagesAssistantAgentThreads.value,
 );
@@ -154,7 +136,6 @@ const threadActions: Array<ActionDropdownItem<'rename' | 'delete'>> = [
 const agentActions = agentThreadActions(i18n);
 
 const RETRY_ITEM_ID = '__retry__';
-const VIEW_ALL_ITEM_ID = '__view-all__';
 const AGENT_ITEM_ID_PREFIX = 'agent:';
 const ASSISTANT_AGENT_ITEM_ID_PREFIX = 'assistant-agent:';
 
@@ -171,16 +152,6 @@ function isPrefixedRowId(itemId: string): boolean {
 }
 
 const scopedItems = computed<RecentChatItem[]>(() => {
-	// Same merge as the sidebar.
-	if (isRecentOnly.value) {
-		return mergeRecentChats(history.value.threads, agentThreadsStore.knownThreads, {
-			limit: RECENT_CHATS_LIMIT,
-			openThreadId: activeThreadId.value,
-			assistantAgentThreads: includesAssistantAgentThreads.value
-				? assistantAgentThreadsStore.knownThreads
-				: [],
-		});
-	}
 	// Agent threads merged in by the server search, and Assistant agent threads —
 	// `useMergedChatHistory` already folds the sources together, gated by the options above.
 	if (usesMergedHistory.value) return mergedItems.value;
@@ -207,9 +178,7 @@ const scopedItems = computed<RecentChatItem[]>(() => {
 	].sort((a, b) => Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt));
 });
 
-// The recent-only list never pages; "View all" opens the full list.
 const hasMore = computed(() => {
-	if (isRecentOnly.value) return false;
 	if (usesMergedHistory.value) return mergedHasMore.value;
 	return history.value.hasMore;
 });
@@ -260,15 +229,6 @@ const trailingItems = computed<Array<DropdownMenuItemProps<string, ChatHistoryIt
 			divided: true,
 		});
 	}
-	if (props.navigate) {
-		items.push({
-			id: VIEW_ALL_ITEM_ID,
-			label: i18n.baseText('instanceAi.threads.viewAll'),
-			icon: { type: 'icon', value: 'list' },
-			testId: 'instance-ai-view-all-threads',
-			divided: true,
-		});
-	}
 	return items;
 });
 
@@ -276,10 +236,6 @@ const itemsById = computed(
 	() => new Map(scopedItems.value.map((item) => [itemRowId(item), item] as const)),
 );
 
-const lastVisibleItemId = computed(() => {
-	const last = scopedItems.value.at(-1);
-	return last ? itemRowId(last) : undefined;
-});
 let restoreTriggerFocus = false;
 
 // Counts the shown rows, so a search that only matches agent threads also highlights.
@@ -295,21 +251,12 @@ function handleMenuOpenChange(open: boolean) {
 	menuOpen.value = open;
 	if (open) {
 		restoreTriggerFocus = false;
-		// Same store and page size as the sidebar, so both lists agree.
-		if (showChatIcons.value)
-			void agentThreadsStore.fetchRecent(AGENT_N8N_CHAT_RECENT_THREADS_LIMIT);
-		if (includesAssistantAgentThreads.value) void assistantAgentThreadsStore.fetchRecent();
 		return;
 	}
 	if (!restoreTriggerFocus) return;
 
 	restoreTriggerFocus = false;
 	void nextTick(() => historyDropdownRef.value?.focusTrigger());
-}
-
-function closeMenu() {
-	restoreTriggerFocus = true;
-	handleMenuOpenChange(false);
 }
 
 useEventListener(
@@ -355,12 +302,6 @@ async function handleDeleteThread(threadId: string) {
 	} else {
 		void router.push({ name: INSTANCE_AI_VIEW });
 	}
-}
-
-function openAllThreads() {
-	closeMenu();
-	emit('close');
-	void router.push({ name: INSTANCE_AI_THREADS_VIEW });
 }
 
 function setRenameInput(element: unknown) {
@@ -437,10 +378,6 @@ function handleMenuSelect(itemId: string) {
 		loadMore();
 		return;
 	}
-	if (itemId === VIEW_ALL_ITEM_ID) {
-		openAllThreads();
-		return;
-	}
 	if (props.disabled) return;
 	if (!isPrefixedRowId(itemId)) {
 		handleThreadSelect(itemId);
@@ -495,6 +432,8 @@ function handleThreadAction(action: string, itemId: string) {
 		:items="menuItems"
 		:trailing-items="trailingItems"
 		:loading="isLoading && scopedItems.length === 0"
+		:has-more="hasMore && !error"
+		:loading-more="isLoading && scopedItems.length > 0"
 		:max-height="props.maxHeight"
 		:search-placeholder="i18n.baseText('instanceAi.threads.searchPlaceholder')"
 		:action-button-label="i18n.baseText('instanceAi.threads.actions')"
@@ -505,6 +444,7 @@ function handleThreadAction(action: string, itemId: string) {
 		content-test-id="instance-ai-thread-list"
 		@search="search = $event"
 		@select="handleMenuSelect"
+		@load-more="loadMore"
 		@action="handleThreadAction"
 		@item-dblclick="startRename"
 		@update:model-value="handleMenuOpenChange"
@@ -582,16 +522,7 @@ function handleThreadAction(action: string, itemId: string) {
 			</div>
 		</template>
 
-		<template #item-trailing="{ item }">
-			<div
-				v-if="item.id === lastVisibleItemId && hasMore && !isLoading && !error"
-				ref="sentinelRef"
-				:class="$style.sentinel"
-				data-test-id="instance-ai-thread-sentinel"
-			/>
-		</template>
-
-		<template v-if="scopedItems.length > 0 && (isLoading || error)" #footer>
+		<template v-if="scopedItems.length > 0 && ((isLoading && !hasMore) || error)" #footer>
 			<div :class="$style.footer">
 				<div v-if="isLoading" :class="$style.status" role="status">
 					<N8nText size="small" color="text-light">
