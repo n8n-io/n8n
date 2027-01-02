@@ -20,6 +20,8 @@
 				"start": "2026-10-12T09:00:00",
 				"end": "2026-10-12T10:00:00",
 				"additionalFields": {
+					"guestsCanInviteOthers": false,
+					"guestsCanSeeOtherGuests": false,
 					"summary": "Weekly sync"
 				}
 			},
@@ -98,6 +100,8 @@
 				"eventId": "kq3f8bhd2s1u6v0m4n7p9r5t2c_20261012T090000Z",
 				"modifyTarget": "event",
 				"updateFields": {
+					"guestsCanInviteOthers": false,
+					"guestsCanSeeOtherGuests": "={{ false }}",
 					"summary": "Weekly sync (moved)"
 				}
 			},

@@ -22,6 +22,7 @@ import {
 	dateObjectToISO,
 	eventExtendYearIntoFuture,
 	getCalendars,
+	getGuestPermissions,
 	getTimezones,
 	toPathValue,
 	googleApiRequest,
@@ -255,15 +256,7 @@ export class GoogleCalendar implements INodeType {
 						if (additionalFields.description) {
 							body.description = additionalFields.description as string;
 						}
-						if (additionalFields.guestsCanInviteOthers) {
-							body.guestsCanInviteOthers = additionalFields.guestsCanInviteOthers as boolean;
-						}
-						if (additionalFields.guestsCanModify) {
-							body.guestsCanModify = additionalFields.guestsCanModify as boolean;
-						}
-						if (additionalFields.guestsCanSeeOtherGuests) {
-							body.guestsCanSeeOtherGuests = additionalFields.guestsCanSeeOtherGuests as boolean;
-						}
+						Object.assign(body, getGuestPermissions(additionalFields));
 						if (additionalFields.id) {
 							body.id = additionalFields.id as string;
 						}
@@ -681,15 +674,7 @@ export class GoogleCalendar implements INodeType {
 						if (updateFields.description) {
 							body.description = updateFields.description as string;
 						}
-						if (updateFields.guestsCanInviteOthers) {
-							body.guestsCanInviteOthers = updateFields.guestsCanInviteOthers as boolean;
-						}
-						if (updateFields.guestsCanModify) {
-							body.guestsCanModify = updateFields.guestsCanModify as boolean;
-						}
-						if (updateFields.guestsCanSeeOtherGuests) {
-							body.guestsCanSeeOtherGuests = updateFields.guestsCanSeeOtherGuests as boolean;
-						}
+						Object.assign(body, getGuestPermissions(updateFields));
 						if (updateFields.id) {
 							body.id = updateFields.id as string;
 						}
