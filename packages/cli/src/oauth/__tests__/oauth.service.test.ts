@@ -434,14 +434,23 @@ describe('OauthService', () => {
 	});
 
 	describe('getAdditionalData', () => {
-		it('should return workflow execute additional data', async () => {
+		it('should evaluate credential policy in the owning project, not a shared project', async () => {
+			const credential = mock<CredentialsEntity>({
+				shared: [
+					{ role: 'credential:user', projectId: 'shared-project' },
+					{ role: 'credential:owner', projectId: 'owner-project' },
+				] as any,
+			});
 			const mockAdditionalData = mock<IWorkflowExecuteAdditionalData>();
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 
-			const result = await (service as any).getAdditionalData();
+			const result = await (service as any).getAdditionalData('user-id', credential);
 
 			expect(result).toBe(mockAdditionalData);
-			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalled();
+			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({
+				userId: 'user-id',
+				projectId: 'owner-project',
+			});
 		});
 	});
 
@@ -565,18 +574,21 @@ describe('OauthService', () => {
 	});
 
 	describe('getCredentialWithoutUser', () => {
-		it('should return credential from repository', async () => {
-			const mockCredential = mock<ICredentialsDb>({ id: '1' });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential as any);
+		it('should load sharing relations so callback decryption can use the owner project', async () => {
+			const mockCredential = mock<CredentialsEntity>({ id: '1' });
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 
 			const result = await (service as any).getCredentialWithoutUser('1');
 
 			expect(result).toBe(mockCredential);
-			expect(credentialsRepository.findOneBy).toHaveBeenCalledWith({ id: '1' });
+			expect(credentialsFinderService.findById).toHaveBeenCalledWith('1', {
+				includeInstanceCredentials: true,
+				includeSharedProject: true,
+			});
 		});
 
 		it('should return null when credential not found', async () => {
-			credentialsRepository.findOneBy.mockResolvedValue(null);
+			credentialsFinderService.findById.mockResolvedValue(null);
 
 			const result = await (service as any).getCredentialWithoutUser('1');
 
@@ -584,16 +596,16 @@ describe('OauthService', () => {
 		});
 
 		it('should restrict the lookup to project credentials when requested', async () => {
-			credentialsRepository.findOneBy.mockResolvedValue(null);
+			credentialsFinderService.findById.mockResolvedValue(null);
 
 			const result = await (service as any).getCredentialWithoutUser('1', {
 				onlyProjectCredentials: true,
 			});
 
 			expect(result).toBeNull();
-			expect(credentialsRepository.findOneBy).toHaveBeenCalledWith({
-				id: '1',
-				usageScope: 'project',
+			expect(credentialsFinderService.findById).toHaveBeenCalledWith('1', {
+				includeInstanceCredentials: false,
+				includeSharedProject: true,
 			});
 		});
 	});
@@ -863,7 +875,7 @@ describe('OauthService', () => {
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential as any);
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -938,7 +950,7 @@ describe('OauthService', () => {
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
 			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential as any);
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
 			const req = mock<AuthenticatedRequest>({
 				user: mock<User>({ id: 'user-id' }),
 			});
@@ -1065,7 +1077,7 @@ describe('OauthService', () => {
 					bindingHash: 'dynamic-hash',
 				});
 				browserBindingService.verifyBinding.mockReturnValueOnce({ ok: true });
-				credentialsRepository.findOneBy.mockResolvedValueOnce(
+				credentialsFinderService.findById.mockResolvedValueOnce(
 					mock<CredentialsEntity>({ id: 'credential-id' }),
 				);
 				const req = mock<AuthenticatedRequest>({ user: undefined as any });
@@ -1419,7 +1431,13 @@ describe('OauthService', () => {
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
-			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
+			const mockCredential = mock<CredentialsEntity>({
+				id: 'credential-id',
+				shared: [
+					{ role: 'credential:user', projectId: 'shared-project' },
+					{ role: 'credential:owner', projectId: 'owner-project' },
+				] as any,
+			});
 			const mockDecryptedData = { someField: 'value' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
 			const mockAdditionalData = mock<IWorkflowExecuteAdditionalData>();
@@ -1462,7 +1480,10 @@ describe('OauthService', () => {
 			});
 			expect(cacheService.delete).toHaveBeenCalledWith(`oauth:flow:${stateToken}`);
 			// Names the user on a policy block while the credential is decrypted.
-			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({ userId: 'user-id' });
+			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({
+				userId: 'user-id',
+				projectId: 'owner-project',
+			});
 		});
 
 		it('should reject the callback when the flow state is missing (replay / unknown state)', async () => {
@@ -1685,8 +1706,9 @@ describe('OauthService', () => {
 				user: mock<User>({ id: 'user-id' }),
 			});
 
-			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
+      cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
+      credentialsFinderService.findById.mockResolvedValue(mockCredential);
+
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
 			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(mockOAuthCredentials);
@@ -1752,11 +1774,15 @@ describe('OauthService', () => {
 
 			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
 				query: { state: encodedState },
-				user: undefined, // External flow carries no n8n user
+				user: undefined,
 			});
 
-			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
+			cacheService.get.mockResolvedValue({
+				csrfSecret: 'csrf-secret',
+				stateData: csrfData,
+			});
+			credentialsFinderService.findById.mockResolvedValue(mockCredential);
+
 			vi.mocked(WorkflowExecuteAdditionalData.getBase).mockResolvedValue(mockAdditionalData);
 			credentialsHelper.getDecrypted.mockResolvedValue(mockDecryptedData);
 			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(mockOAuthCredentials);
@@ -1765,10 +1791,10 @@ describe('OauthService', () => {
 
 			const result = await service.resolveCredential(req);
 
-			// Succeeds with no user because the external flow's state names no user.
 			expect(result[0]).toEqual(mockCredential);
-			// No starter in the state, so the policy block runs without a user.
-			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({ userId: undefined });
+			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({
+				userId: undefined,
+			});
 			expect(result[1]).toEqual(mockDecryptedData);
 			expect(result[2]).toEqual(mockOAuthCredentials);
 			expect(result[3]).toMatchObject({
@@ -1777,7 +1803,6 @@ describe('OauthService', () => {
 				cid: 'credential-id',
 				origin: 'dynamic-credential',
 			});
-			// CSRF validation should still be called
 			expect(verifySpy).toHaveBeenCalled();
 		});
 
@@ -1796,19 +1821,18 @@ describe('OauthService', () => {
 			};
 			const encodedState = Buffer.from(JSON.stringify(state)).toString('base64');
 
-			const mockCredential = mock<CredentialsEntity>({ id: 'credential-id' });
-
 			const req = mock<OAuthRequest.OAuth2Credential.Callback>({
 				query: { state: encodedState },
 				user: undefined,
 			});
 
-			cacheService.get.mockResolvedValue({ csrfSecret: 'csrf-secret', stateData: csrfData });
-			credentialsRepository.findOneBy.mockResolvedValue(mockCredential);
+			cacheService.get.mockResolvedValue({
+				csrfSecret: 'csrf-secret',
+				stateData: csrfData,
+			});
 
 			await expect(service.resolveCredential(req)).rejects.toThrow('Unauthorized');
 		});
-	});
 
 	describe('saveDynamicCredential', () => {
 		beforeEach(() => {
@@ -1985,6 +2009,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'testOAuth2Api',
+				shared: [{ role: 'credential:owner', projectId: 'owner-project' }] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id' };
 			const mockOAuthCredentials = { clientId: 'client-id', clientSecret: 'secret' };
@@ -1997,10 +2022,18 @@ describe('OauthService', () => {
 			const result = await service.getOAuthCredentials(credential);
 
 			expect(result).toBe(mockOAuthCredentials);
+			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({
+				userId: undefined,
+				projectId: 'owner-project',
+			});
 		});
 
 		describe('managed app version', () => {
-			const credential = mock<CredentialsEntity>({ id: '1', type: 'testOAuth2Api' });
+			const credential = mock<CredentialsEntity>({
+				id: '1',
+				type: 'testOAuth2Api',
+				shared: [{ role: 'credential:owner', projectId: 'owner-project' }] as any,
+			});
 			const mockAdditionalData = mock<IWorkflowExecuteAdditionalData>();
 
 			beforeEach(() => {
@@ -2015,6 +2048,10 @@ describe('OauthService', () => {
 				const result = await service.getNewConnectionCredentials(credential, 'user-id');
 
 				expect(result).toEqual({ oauthCredentials: { clientId: 'client-id' }, managedVersion: 2 });
+				expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith({
+					userId: 'user-id',
+					projectId: 'owner-project',
+				});
 				expect(credentialsHelper.getNewConnectionVersion).toHaveBeenCalledWith(credential.type, {
 					clientId: '',
 				});
@@ -2057,6 +2094,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'testOAuth2Api',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'old-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -2084,6 +2122,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'oAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'old-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'old-scope' };
@@ -2113,6 +2152,7 @@ describe('OauthService', () => {
 					id: '1',
 					type: credentialType,
 					isManaged: false,
+					shared: [] as any,
 				});
 				const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 				const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2140,6 +2180,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'wordpressOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2167,6 +2208,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleSheetsOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2194,6 +2236,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleCalendarOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2221,6 +2264,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleCloudStorageOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2248,6 +2292,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'zendeskOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2275,6 +2320,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'typeformOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2301,6 +2347,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'testApi',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'old-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'old-scope' };
@@ -2328,6 +2375,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'customOAuth2Api',
 				isManaged: false,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id', scope: 'custom-scope' };
@@ -2357,6 +2405,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'gmailOAuth2',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'stale-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -2386,6 +2435,7 @@ describe('OauthService', () => {
 			const credential = mock<CredentialsEntity>({
 				id: '1',
 				type: 'unknownOAuth2Api',
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'stale-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -2416,6 +2466,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'googleOAuth2Api',
 				isManaged: true,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
@@ -2443,6 +2494,7 @@ describe('OauthService', () => {
 				id: '1',
 				type: 'customOAuth2Api',
 				isManaged: true,
+				shared: [] as any,
 			});
 			const mockDecryptedData = { clientId: 'client-id', scope: 'custom-scope' };
 			const mockOAuthCredentials = { clientId: 'client-id' };
