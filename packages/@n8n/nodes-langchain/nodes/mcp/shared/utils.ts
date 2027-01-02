@@ -111,6 +111,11 @@ function isForbiddenError(error: unknown): boolean {
 	return errorHasCode(error, 403);
 }
 
+/** HTTP 404 on a session-bearing MCP request means the server forgot the session. */
+export function isMcpSessionNotFoundError(error: unknown): boolean {
+	return errorHasCode(error, 404);
+}
+
 type OnUnauthorizedHandler = (
 	headers?: Record<string, string>,
 ) => Promise<Record<string, string> | null>;

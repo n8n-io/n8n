@@ -116,6 +116,13 @@ export class McpClientsManager {
 		if (entry) entry.lastUsedAt = Date.now();
 	}
 
+	/** Remove the entry only if it still holds the failed client, so a concurrent reconnect wins. */
+	invalidate(key: string, client: Client, logger?: McpCacheLogger): void {
+		if (this.activeClients.get(key)?.client === client) {
+			this.remove(key, logger);
+		}
+	}
+
 	/** Close + remove cache entry. Safe to call multiple times. */
 	remove(key: string, logger?: McpCacheLogger): void {
 		const entry = this.activeClients.get(key);

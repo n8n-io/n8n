@@ -829,6 +829,52 @@ describe('runtime', () => {
 			expect(manager.size).toBe(1);
 		});
 
+		it('reconnects and retries once when a cached session is rejected with HTTP 404', async () => {
+			const connect = vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			const listTools = vi
+				.spyOn(Client.prototype, 'listTools')
+				.mockResolvedValue({ tools: [sampleTool] });
+			const sessionError = Object.assign(
+				new Error('Streamable HTTP error: Error POSTing to endpoint: Session not found'),
+				{ code: 404 },
+			);
+			const callTool = vi
+				.spyOn(Client.prototype, 'callTool')
+				.mockRejectedValueOnce(sessionError)
+				.mockResolvedValueOnce({ content: [] });
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+
+			const result = await executeMcpTool(createCachedCtx('exec-404'), () => baseConfig, {
+				enableSessionCache: true,
+			});
+
+			expect(connect).toHaveBeenCalledTimes(2);
+			expect(listTools).toHaveBeenCalledTimes(2);
+			expect(callTool).toHaveBeenCalledTimes(2);
+			expect(result[0][0].json.response).toEqual([]);
+			expect(manager.size).toBe(1);
+		});
+
+		it('reconnects and retries once when tool discovery is rejected with HTTP 404', async () => {
+			const connect = vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			const sessionError = Object.assign(
+				new Error('Streamable HTTP error: Error POSTing to endpoint: Session not found'),
+				{ code: 404 },
+			);
+			const listTools = vi
+				.spyOn(Client.prototype, 'listTools')
+				.mockRejectedValueOnce(sessionError)
+				.mockResolvedValueOnce({ tools: [sampleTool] });
+			vi.spyOn(Client.prototype, 'callTool').mockResolvedValue({ content: [] });
+			vi.spyOn(Client.prototype, 'close').mockResolvedValue();
+
+			const result = await buildMcpToolkit(createSupplyDataCtx(), 0, baseConfig);
+
+			expect(connect).toHaveBeenCalledTimes(2);
+			expect(listTools).toHaveBeenCalledTimes(2);
+			expect((result.response as StructuredToolkit).getTools()).toHaveLength(1);
+		});
+
 		it('opens one client per execution, so a cached client never sends another execution trace context', async () => {
 			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
 			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({ tools: [sampleTool] });
