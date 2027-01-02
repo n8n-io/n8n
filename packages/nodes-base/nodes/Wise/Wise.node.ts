@@ -34,7 +34,7 @@ import type {
 	StatementAdditionalFields,
 	TransferFilters,
 } from './GenericFunctions';
-import { wiseApiRequest } from './GenericFunctions';
+import { formatProfileOptions, wiseApiRequest } from './GenericFunctions';
 
 export class Wise implements INodeType {
 	description: INodeTypeDescription = {
@@ -42,7 +42,8 @@ export class Wise implements INodeType {
 		name: 'wise',
 		icon: 'file:wise.svg',
 		group: ['transform'],
-		version: 1,
+		version: [1, 1.1],
+		defaultVersion: 1.1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Consume the Wise API',
 		defaults: {
@@ -127,12 +128,13 @@ export class Wise implements INodeType {
 			},
 
 			async getProfiles(this: ILoadOptionsFunctions) {
-				const profiles = await wiseApiRequest.call(this, 'GET', requestPath`v1/profiles`);
+				const profiles = (await wiseApiRequest.call(
+					this,
+					'GET',
+					requestPath`v2/profiles`,
+				)) as Profile[];
 
-				return profiles.map(({ id, type }: Profile) => ({
-					name: type.charAt(0).toUpperCase() + type.slice(1),
-					value: id,
-				}));
+				return formatProfileOptions(profiles);
 			},
 
 			async getRecipients(this: ILoadOptionsFunctions) {
@@ -323,22 +325,26 @@ export class Wise implements INodeType {
 						//          profile: get
 						// ----------------------------------
 
-						// https://docs.wise.com/api-reference/legacy/profile
+						// https://docs.wise.com/api-reference/profile#get-by-id
 
 						const profileId = this.getNodeParameter('profileId', i);
-						responseData = await wiseApiRequest.call(
-							this,
-							'GET',
-							requestPath`v1/profiles/${profileId}`,
-						);
+						const endpoint =
+							this.getNode().typeVersion >= 1.1
+								? requestPath`v2/profiles/${profileId}`
+								: requestPath`v1/profiles/${profileId}`;
+						responseData = await wiseApiRequest.call(this, 'GET', endpoint);
 					} else if (operation === 'getAll') {
 						// ----------------------------------
 						//         profile: getAll
 						// ----------------------------------
 
-						// https://docs.wise.com/api-reference/legacy/profile
+						// https://docs.wise.com/api-reference/profile#list
 
-						responseData = await wiseApiRequest.call(this, 'GET', requestPath`v1/profiles`);
+						const endpoint =
+							this.getNode().typeVersion >= 1.1
+								? requestPath`v2/profiles`
+								: requestPath`v1/profiles`;
+						responseData = await wiseApiRequest.call(this, 'GET', endpoint);
 					}
 				} else if (resource === 'recipient') {
 					// *********************************************************************

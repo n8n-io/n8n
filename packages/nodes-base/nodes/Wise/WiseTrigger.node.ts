@@ -11,7 +11,13 @@ import type {
 import { NodeConnectionTypes, requestPath } from 'n8n-workflow';
 
 import type { Profile } from './GenericFunctions';
-import { getTriggerName, livePublicKey, testPublicKey, wiseApiRequest } from './GenericFunctions';
+import {
+	formatProfileOptions,
+	getTriggerName,
+	livePublicKey,
+	testPublicKey,
+	wiseApiRequest,
+} from './GenericFunctions';
 
 export class WiseTrigger implements INodeType {
 	description: INodeTypeDescription = {
@@ -89,11 +95,13 @@ export class WiseTrigger implements INodeType {
 	methods = {
 		loadOptions: {
 			async getProfiles(this: ILoadOptionsFunctions) {
-				const profiles = await wiseApiRequest.call(this, 'GET', requestPath`v1/profiles`);
-				return profiles.map(({ id, type }: Profile) => ({
-					name: type.charAt(0).toUpperCase() + type.slice(1),
-					value: id,
-				}));
+				const profiles = (await wiseApiRequest.call(
+					this,
+					'GET',
+					requestPath`v2/profiles`,
+				)) as Profile[];
+
+				return formatProfileOptions(profiles);
 			},
 		},
 	};
