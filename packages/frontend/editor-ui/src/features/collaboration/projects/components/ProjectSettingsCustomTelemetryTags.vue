@@ -7,6 +7,8 @@ type Tag = { key: string; value: string };
 
 const props = defineProps<{
 	modelValue: Tag[];
+	/** The page header already describes the attributes and links to the docs. */
+	hideDescription?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -77,7 +79,7 @@ defineExpose({ resetTouched });
 
 <template>
 	<div>
-		<N8nText size="small" class="mb-s" tag="p">
+		<N8nText v-if="!hideDescription" size="small" class="mb-s" tag="p">
 			{{ i18n.baseText('projects.settings.customSpanAttributes.description') }}
 			<a
 				:class="$style.docsLink"

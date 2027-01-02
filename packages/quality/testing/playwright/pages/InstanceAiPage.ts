@@ -133,9 +133,8 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	getNewThreadButton(): Locator {
-		return this.page
-			.getByTestId('project-instance-ai-menu-item')
-			.getByRole('menuitem', { name: 'Assistant', exact: true });
+		// The Assistant rail item opens a new chat.
+		return this.page.getByTestId('app-nav-assistant');
 	}
 
 	/**
@@ -284,7 +283,10 @@ export class InstanceAiPage extends BasePage {
 	}
 
 	getMentionMenuItem(name: string | RegExp): Locator {
-		return this.page.getByRole('menuitem', { name });
+		// The navigation panel lists chats as menu items too, under the same names.
+		return this.page
+			.getByRole('menuitem', { name })
+			.and(this.page.locator(':not([data-app-navigation] *)'));
 	}
 
 	async highlightMentionWithKeyboard(name: string | RegExp): Promise<void> {

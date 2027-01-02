@@ -296,7 +296,8 @@ onMounted(() => {
 	padding-block: var(--review-activity--gap) var(--spacing--sm);
 	/* Room for the input's focus ring, which the scroll container would clip. */
 	padding-inline: var(--focus--border-width);
-	background-color: var(--color--background--light-2);
+	/* The page color, so the box blends in while it still covers the comments under it. */
+	background-color: var(--background--surface);
 }
 
 .errorRow {

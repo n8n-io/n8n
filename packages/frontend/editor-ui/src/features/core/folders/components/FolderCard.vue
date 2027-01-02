@@ -10,10 +10,10 @@ import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import type { PathItem } from '@n8n/design-system';
 import { useFoldersStore } from '../folders.store';
 import FolderCardActions, { type FolderCardAction } from './FolderCardActions.vue';
-import FolderCardSubtitle from './FolderCardSubtitle.vue';
 import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
+import FolderListRow from './FolderListRow.vue';
 
-import { N8nBadge, N8nBreadcrumbs, N8nCard, N8nText, N8nIcon } from '@n8n/design-system';
+import { N8nBadge, N8nBreadcrumbs, N8nCard } from '@n8n/design-system';
 
 type Props = {
 	data: FolderResource;
@@ -59,7 +59,7 @@ const projectName = computed(() => {
 });
 
 const cardBreadcrumbs = computed<PathItem[]>(() => {
-	if (props.data.parentFolder) {
+	if (props.data.parentFolder && props.data.homeProject?.id) {
 		return [
 			{
 				id: props.data.parentFolder.id,
@@ -83,10 +83,14 @@ const showCardBreadcrumbs = computed(() => {
 });
 
 const getFolderUrl = (folderId: string) => {
+	// The card can render once more after the route leaves the project, for example on a
+	// switch to Overview. Resolving a route without a project throws and breaks the page.
+	const projectId = route.params.projectId ?? props.data.homeProject?.id;
+	if (typeof projectId !== 'string') return route.fullPath;
 	return router.resolve({
 		name: VIEWS.PROJECTS_FOLDERS,
 		params: {
-			projectId: route.params.projectId as string,
+			projectId,
 			folderId,
 		},
 		query: route.query,
@@ -132,99 +136,74 @@ const onBreadcrumbItemClick = async (item: PathItem) => {
 	<div data-test-id="folder-card">
 		<RouterLink :to="cardUrl" @click="() => emit('folderOpened', { folder: props.data })">
 			<N8nCard :class="$style.card" hoverable>
-				<template #prepend>
-					<N8nIcon
-						data-test-id="folder-card-icon"
-						size="xlarge"
-						:class="$style['folder-icon']"
-						icon="folder"
-					/>
-				</template>
-				<template #header>
-					<div :class="$style['card-header']">
-						<N8nText tag="h2" bold step="sm" data-test-id="folder-card-name">
-							{{ data.name }}
-						</N8nText>
-						<N8nBadge v-if="readOnly" class="ml-3xs" variant="outline">
+				<FolderListRow
+					:name="data.name"
+					:resource-count-label="
+						data.workflowCount > 0
+							? i18n.baseText('generic.workflow', { interpolate: { count: data.workflowCount } })
+							: undefined
+					"
+					:sub-folder-count="data.subFolderCount"
+					:updated-at="data.updatedAt"
+					:created-at="data.createdAt"
+					test-id-prefix="folder-card"
+				>
+					<template v-if="readOnly" #badges>
+						<N8nBadge variant="outline">
 							{{ i18n.baseText('workflows.item.readonly') }}
 						</N8nBadge>
-					</div>
-				</template>
-				<template #footer>
-					<FolderCardSubtitle
-						:resource-count="data.workflowCount"
-						:resource-label="
-							i18n.baseText('generic.workflow', { interpolate: { count: data.workflowCount } })
-						"
-						:sub-folder-count="data.subFolderCount"
-						:updated-at="data.updatedAt"
-						:created-at="data.createdAt"
-					/>
-				</template>
-				<template #append>
-					<div :class="$style['card-actions']" @click.stop.prevent>
-						<div v-if="data.homeProject && showOwnershipBadge">
-							<ProjectCardBadge
-								:class="{
-									[$style.cardBadge]: true,
-									[$style['with-breadcrumbs']]: showCardBreadcrumbs,
-								}"
-								:resource="data"
-								:resource-type="ResourceType.Workflow"
-								:resource-type-label="resourceTypeLabel"
-								:personal-project="personalProject"
-								:show-badge-border="false"
-							>
-								<div v-if="showCardBreadcrumbs" :class="$style.breadcrumbs">
-									<N8nBreadcrumbs
-										:items="cardBreadcrumbs"
-										:hidden-items="
-											data.parentFolder?.parentFolderId !== null
-												? hiddenBreadcrumbsItemsAsync
-												: undefined
-										"
-										:path-truncated="data.parentFolder?.parentFolderId !== null"
-										:highlight-last-item="false"
-										hidden-items-trigger="hover"
-										theme="small"
-										data-test-id="folder-card-breadcrumbs"
-										@tooltip-opened="fetchHiddenBreadCrumbsItems"
-										@item-selected="onBreadcrumbItemClick"
-									>
-										<template #prepend></template>
-									</N8nBreadcrumbs>
-								</div>
-							</ProjectCardBadge>
-						</div>
+					</template>
+					<template v-if="data.homeProject && showOwnershipBadge" #location>
+						<ProjectCardBadge
+							:class="{
+								[$style.cardBadge]: true,
+								[$style['with-breadcrumbs']]: showCardBreadcrumbs,
+							}"
+							:resource="data"
+							:resource-type="ResourceType.Workflow"
+							:resource-type-label="resourceTypeLabel"
+							:personal-project="personalProject"
+							:show-badge-border="false"
+						>
+							<div v-if="showCardBreadcrumbs" :class="$style.breadcrumbs">
+								<N8nBreadcrumbs
+									:items="cardBreadcrumbs"
+									:hidden-items="
+										data.parentFolder?.parentFolderId !== null
+											? hiddenBreadcrumbsItemsAsync
+											: undefined
+									"
+									:path-truncated="data.parentFolder?.parentFolderId !== null"
+									:highlight-last-item="false"
+									hidden-items-trigger="hover"
+									theme="small"
+									data-test-id="folder-card-breadcrumbs"
+									@tooltip-opened="fetchHiddenBreadCrumbsItems"
+									@item-selected="onBreadcrumbItemClick"
+								>
+									<template #prepend></template>
+								</N8nBreadcrumbs>
+							</div>
+						</ProjectCardBadge>
+					</template>
+					<template #actions>
 						<FolderCardActions
 							:folder="data"
 							:actions="actions"
 							:show-mcp-access-actions="showMcpAccessActions"
 							@action="onAction"
 						/>
-					</div>
-				</template>
+					</template>
+				</FolderListRow>
 			</N8nCard>
 		</RouterLink>
 	</div>
 </template>
 
 <style lang="scss" module>
-@use '@n8n/design-system/css/mixins/breakpoints';
-
-.folder-icon {
-	flex-shrink: 0;
-	color: var(--color--text);
-	align-content: center;
-	text-align: center;
-}
-
-.card-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding-right: var(--spacing--xs);
-	margin-bottom: var(--spacing--5xs);
+.cardBadge {
+	min-width: 0;
+	max-width: 100%;
 }
 
 .cardBadge.with-breadcrumbs {
@@ -236,24 +215,7 @@ const onBreadcrumbItemClick = async (item: PathItem) => {
 	}
 }
 
-.card-actions {
-	display: flex;
-	gap: var(--spacing--xs);
-}
-
-@include breakpoints.breakpoint('sm-and-down') {
-	.card {
-		flex-wrap: wrap;
-
-		:global(.n8n-card-append) {
-			width: 100%;
-			margin-top: var(--spacing--3xs);
-			padding-left: 40px;
-		}
-		.card-actions {
-			width: 100%;
-			justify-content: space-between;
-		}
-	}
+.breadcrumbs {
+	min-width: 0;
 }
 </style>

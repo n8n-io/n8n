@@ -27,7 +27,7 @@ test.describe(
 
 				await test.step('should rename folder', async () => {
 					await n8n.breadcrumbs.renameCurrentBreadcrumb('Renamed');
-					await n8n.breadcrumbs.getHomeProjectBreadcrumb().click();
+					await n8n.breadcrumbs.getListRootBreadcrumb().click();
 					await expect(n8n.workflows.cards.getFolder('Renamed')).toBeVisible();
 				});
 			});

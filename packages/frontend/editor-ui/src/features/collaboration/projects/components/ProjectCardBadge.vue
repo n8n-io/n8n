@@ -13,6 +13,12 @@ import type { DataTableResource } from '@/features/core/dataTable/types';
 import type { AgentListRowResource, AgentResource } from '@/features/agents/types';
 import type { KnowledgeCollectionResource } from '@/features/shared/knowledge/types';
 
+/** An agent row can pass only its project, like a data table, without sharing data. */
+type AgentBadgeResource = {
+	resourceType: 'agent';
+	project: { id: string; name: string | null; type: string; icon?: Project['icon'] } | null;
+};
+
 type Props = {
 	resource:
 		| WorkflowResource
@@ -21,6 +27,7 @@ type Props = {
 		| DataTableResource
 		| AgentResource
 		| AgentListRowResource
+		| AgentBadgeResource
 		| KnowledgeCollectionResource;
 	resourceType: ResourceType;
 	resourceTypeLabel: string;

@@ -25,16 +25,21 @@ export class ProjectSettingsPage extends BasePage {
 	async clickSaveButton() {
 		await Promise.all([
 			this.waitForRestResponse(/\/rest\/projects\/[^/]+$/, 'PATCH'),
-			this.clickButtonByName('Save'),
+			this.getSaveButton().click(),
 		]);
 	}
 
+	/** Save and Discard sit in a bar that shows only while there are unsaved changes. */
+	getSaveBar() {
+		return this.page.getByTestId('project-settings-save-bar');
+	}
+
 	getSaveButton() {
-		return this.page.getByTestId('project-settings-save-button');
+		return this.getSaveBar().getByTestId('settings-save-bar-save');
 	}
 
 	getCancelButton() {
-		return this.page.getByTestId('project-settings-cancel-button');
+		return this.getSaveBar().getByTestId('settings-save-bar-discard');
 	}
 
 	getMembersSearchInput() {

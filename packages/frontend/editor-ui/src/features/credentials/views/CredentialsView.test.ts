@@ -7,7 +7,6 @@ import type { CredentialRestriction } from '@n8n/api-types';
 import type { ICredentialsResponse } from '../credentials.types';
 import CredentialsView from './CredentialsView.vue';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useInsightsStore } from '@n8n/frontend-module-insights';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
 import { waitFor, within, fireEvent } from '@testing-library/vue';
@@ -119,20 +118,7 @@ describe('CredentialsView', () => {
 		settingsStore.isModuleActive = vi.fn().mockReturnValue(true);
 	};
 
-	it('hides the Insights summary when navigating from Overview to Shared with you', async () => {
-		mockedStore(useInsightsStore).isSummaryEnabled = true;
-		await router.push({ name: VIEWS.CREDENTIALS });
-		const { getByTestId, queryByTestId } = renderComponent({
-			global: { stubs: { ProjectHeader: false } },
-		});
-
-		expect(getByTestId('insights-summary-tabs')).toBeVisible();
-
-		await router.push({ name: VIEWS.SHARED_CREDENTIALS });
-		expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
-	});
-
-	it('should render credentials', () => {
+	it('should render credentials', async () => {
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.allCredentials = [
 			{
@@ -148,6 +134,7 @@ describe('CredentialsView', () => {
 		const projectsStore = mockedStore(useProjectsStore);
 		projectsStore.isProjectHome = false;
 		const { getByTestId } = renderComponent();
+		await flushPromises();
 		expect(getByTestId('resources-list-item')).toBeVisible();
 		expect(getByTestId('credential-card-description')).toHaveTextContent(
 			'Use for production reports',
@@ -166,9 +153,10 @@ describe('CredentialsView', () => {
 			}),
 		);
 		mockedStore(useProjectsStore).isProjectHome = false;
-		const { getByTestId, getAllByTestId } = renderComponent();
+		const { findByTestId, getAllByTestId } = renderComponent();
 		const sortBy = async (label: string) => {
-			await userEvent.click(getByTestId('resources-list-sort'));
+			// The toolbar shows once the list has loaded.
+			await userEvent.click(await findByTestId('resources-list-sort'));
 			const options = getAllByTestId('resources-list-sort-item');
 			await userEvent.click(options.find((option) => option.textContent?.trim() === label)!);
 		};
@@ -186,7 +174,7 @@ describe('CredentialsView', () => {
 		await expectOrder(['Alpha', 'Middle', 'Zulu']);
 	});
 
-	it('should disable cards based on permissions', () => {
+	it('should disable cards based on permissions', async () => {
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.allCredentials = [
 			{
@@ -210,6 +198,7 @@ describe('CredentialsView', () => {
 		const projectsStore = mockedStore(useProjectsStore);
 		projectsStore.isProjectHome = false;
 		const { getAllByTestId } = renderComponent();
+		await flushPromises();
 
 		const items = getAllByTestId('resources-list-item');
 		expect(items.length).toBe(2);
@@ -300,6 +289,7 @@ describe('CredentialsView', () => {
 				},
 			];
 			const { getByTestId } = renderComponent();
+			await flushPromises();
 
 			/**
 			 * userEvent DOES NOT work here
@@ -380,6 +370,7 @@ describe('CredentialsView', () => {
 				},
 			];
 			const { getAllByTestId } = renderComponent();
+			await flushPromises();
 			expect(getAllByTestId('resources-list-item').length).toBe(1);
 		});
 
@@ -823,18 +814,19 @@ describe('CredentialsView', () => {
 				...overrides,
 			}) as ICredentialsResponse;
 
-		it('maps connectedByMe and isResolvable to the credential card', () => {
+		it('maps connectedByMe and isResolvable to the credential card', async () => {
 			enableDynamicCredentials();
 			const credentialsStore = mockedStore(useCredentialsStore);
 			credentialsStore.allCredentials = [buildPrivateUnconnectedCredential()];
 
 			const { getByTestId } = renderComponent();
+			await flushPromises();
 
 			expect(getByTestId('credential-card-connect')).toBeInTheDocument();
 			expect(getByTestId('card-badge')).toBeInTheDocument();
 		});
 
-		it('shows no connect prompt or connected label for connected private credentials', () => {
+		it('shows no connect prompt or connected label for connected private credentials', async () => {
 			enableDynamicCredentials();
 			const credentialsStore = mockedStore(useCredentialsStore);
 			credentialsStore.allCredentials = [
@@ -842,13 +834,14 @@ describe('CredentialsView', () => {
 			];
 
 			const { getByTestId, queryByTestId } = renderComponent();
+			await flushPromises();
 
 			expect(queryByTestId('credential-card-connect')).not.toBeInTheDocument();
 			expect(queryByTestId('credential-card-connected')).not.toBeInTheDocument();
 			expect(getByTestId('card-badge')).toBeInTheDocument();
 		});
 
-		it('does not show the "Needs first setup" badge for private credentials with empty data', () => {
+		it('does not show the "Needs first setup" badge for private credentials with empty data', async () => {
 			enableDynamicCredentials();
 			const credentialsStore = mockedStore(useCredentialsStore);
 			credentialsStore.allCredentials = [
@@ -859,6 +852,7 @@ describe('CredentialsView', () => {
 			];
 
 			const { getByTestId } = renderComponent();
+			await flushPromises();
 
 			expect(getByTestId('resources-list-item').textContent).not.toContain('Needs first setup');
 		});
@@ -991,6 +985,7 @@ describe('CredentialsView', () => {
 			setup();
 
 			const { getAllByTestId } = renderComponent();
+			await flushPromises();
 
 			const [slack, gmail] = getAllByTestId('resources-list-item');
 			expect(within(slack).getByTestId('credential-card-restricted')).toHaveTextContent(

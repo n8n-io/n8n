@@ -11,4 +11,15 @@ export class ProjectHeader {
 	getProjectName() {
 		return this.page.getByTestId('project-name');
 	}
+
+	/**
+	 * The header title. With the navigation panel open, it names the page, such as
+	 * "Workflows". With the panel collapsed, it names the project.
+	 */
+	getTitle() {
+		return this.page
+			.getByTestId('project-page-name')
+			.or(this.page.getByTestId('project-name'))
+			.first();
+	}
 }

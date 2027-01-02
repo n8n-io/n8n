@@ -5,6 +5,7 @@ import { resolveIconColor } from './iconColor';
 import { resolveIconSize } from './iconSize';
 import { deprecatedIconSet, updatedIconSet } from './icons';
 import type { IconName, NodeIconName } from './icons';
+import { isBrandIcon, loadBrandIcons, loadedBrandIcons } from './brandIcons';
 import type { nodeIconSet as NodeIconSetType } from './node-icons';
 import { vSvgContent } from './svgContentDirective';
 import { useInjectIconBodyLoader } from '../../composables/useIconBodyLoader';
@@ -66,9 +67,12 @@ const styles = computed(() => {
 });
 
 const nodeIconSetRef = shallowRef<typeof NodeIconSetType | null>(null);
+// The brand icons of the icon picker load on the first `brand:` name, once for all icons.
+const brandIconSet = computed(() => loadedBrandIcons.value?.brandIconSet ?? null);
 
 const findComponent = (name: string) =>
 	nodeIconSetRef.value?.[name as keyof typeof NodeIconSetType] ??
+	brandIconSet.value?.[name] ??
 	updatedIconSet[name as keyof typeof updatedIconSet] ??
 	deprecatedIconSet[name as keyof typeof deprecatedIconSet] ??
 	null;
@@ -92,6 +96,9 @@ watch(
 			const { nodeIconSet } = await import('./node-icons');
 			nodeIconSetRef.value = nodeIconSet;
 		}
+		if (isBrandIcon(icon) && !brandIconSet.value) {
+			await loadBrandIcons();
+		}
 	},
 	{ immediate: true },
 );
@@ -102,11 +109,18 @@ const fallbackBody = ref<string | null>(null);
 let fallbackRequestId = 0;
 
 watch(
-	() => [displayedIcon.value, resolvedComponent.value] as const,
-	async ([iconName, resolvedIcon]) => {
+	() => [displayedIcon.value, resolvedComponent.value, brandIconSet.value] as const,
+	async ([iconName, resolvedIcon, brandIcons]) => {
 		const requestId = ++fallbackRequestId;
 		if (resolvedIcon) {
 			fallbackBody.value = null;
+			return;
+		}
+		// A brand icon draws once its lazy set loads; it is never a Lucide icon.
+		if (isBrandIcon(iconName)) {
+			fallbackBody.value = null;
+			// The set has loaded without this name, for example a removed icon: draw the fallback.
+			if (brandIcons && iconName === props.icon) missingIcon.value = iconName;
 			return;
 		}
 

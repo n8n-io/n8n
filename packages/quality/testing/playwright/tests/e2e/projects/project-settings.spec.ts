@@ -28,7 +28,7 @@ test.describe(
 			await api.projects.addUserToProject(project.id, projectAdmin.id, 'project:admin');
 
 			const adminN8n = await n8n.start.withUser(projectAdmin);
-			await adminN8n.navigate.toProjectSettings(project.id);
+			await adminN8n.navigate.toProjectSettings(project.id, 'members');
 
 			await adminN8n.projectSettings.searchForMember('Invitee');
 			await adminN8n.projectSettings.getVisiblePopoverOption(invitee.email).click();
@@ -51,7 +51,7 @@ test.describe(
 			await api.projects.addUserToProject(project.id, projectAdmin.id, 'project:admin');
 
 			const adminN8n = await n8n.start.withUser(projectAdmin);
-			await adminN8n.navigate.toProjectSettings(project.id);
+			await adminN8n.navigate.toProjectSettings(project.id, 'members');
 
 			// A project admin sees who really has access, and cannot change it.
 			await adminN8n.projectSettings.expectRowAlwaysHasAccess(
@@ -81,7 +81,7 @@ test.describe(
 
 			// The instance admin holds no relation to this project.
 			const adminN8n = await n8n.start.withUser(INSTANCE_ADMIN_CREDENTIALS);
-			await adminN8n.navigate.toProjectSettings(project.id);
+			await adminN8n.navigate.toProjectSettings(project.id, 'members');
 
 			await adminN8n.projectSettings.expectRowAlwaysHasAccess(
 				adminN8n.projectSettings.getMemberRowByEmail(INSTANCE_ADMIN_CREDENTIALS.email),
@@ -102,7 +102,7 @@ test.describe(
 			await api.projects.addUserToProject(project.id, projectAdmin.id, 'project:admin');
 
 			const adminN8n = await n8n.start.withUser(projectAdmin);
-			await adminN8n.navigate.toProjectSettings(project.id);
+			await adminN8n.navigate.toProjectSettings(project.id, 'members');
 
 			const rows = adminN8n.projectSettings.getMemberRows();
 			await expect(rows.nth(0)).toContainText(INSTANCE_OWNER_CREDENTIALS.email);
@@ -136,12 +136,13 @@ test.describe(
 			const projectDescription = 'This description should persist after reload';
 			const memberRow = n8n.projectSettings.getMemberRowByEmail(member.email);
 			const projectMenuItem = n8n.sideBar.getProjectMenuItems().filter({ hasText: newProjectName });
+			let projectId = '';
 
 			await test.step('create a project from the sidebar', async () => {
 				await n8n.goHome();
 				const projectName = `Persistence ${nanoid(8)}`;
-				await n8n.projectComposer.createProject(projectName);
-				await expect(n8n.projectSettings.getTitle()).toHaveText(projectName);
+				({ projectId } = await n8n.projectComposer.createProject(projectName));
+				await n8n.projectSettings.expectProjectNameValue(projectName);
 				await n8n.notifications.waitForNotificationAndClose(/saved successfully/);
 			});
 
@@ -151,7 +152,7 @@ test.describe(
 				await n8n.projectSettings.clickSaveButton();
 
 				await expect(n8n.notifications.getNotificationByTitle(/saved successfully/)).toBeVisible();
-				await expect(n8n.projectSettings.getTitle()).toHaveText(newProjectName);
+				await n8n.projectSettings.expectProjectNameValue(newProjectName);
 			});
 
 			await test.step('should set and update project icon', async () => {
@@ -169,11 +170,13 @@ test.describe(
 				).toBeVisible();
 				await expect(n8n.projectSettings.getIconPickerButton()).toContainText('😀');
 
-				await n8n.sideBar.expand();
+				await n8n.sideBar.openProjectsPanel();
 				await expect(projectMenuItem).toContainText('😀');
 			});
 
 			await test.step('should allow owner to search and add a member to the project', async () => {
+				// The Members page lists who has access
+				await n8n.navigate.toProjectSettings(projectId, 'members');
 				await expect(memberRow).toHaveCount(0);
 
 				await n8n.projectSettings.searchForMember(member.lastName);
@@ -187,17 +190,18 @@ test.describe(
 
 			await test.step('should persist settings after page reload', async () => {
 				await n8n.page.reload();
-				await expect(n8n.projectSettings.getTitle()).toHaveText(newProjectName);
-
-				await n8n.projectSettings.expectProjectNameValue(newProjectName);
-				await n8n.projectSettings.expectProjectDescriptionValue(projectDescription);
-				await expect(n8n.projectSettings.getIconPickerButton()).toContainText('😀');
-				await expect(projectMenuItem).toContainText('😀');
-
 				await expect(memberRow).toHaveCount(1);
 				await n8n.projectSettings.expectRowAlwaysHasAccess(
 					n8n.projectSettings.getMemberRowByEmail(INSTANCE_OWNER_CREDENTIALS.email),
 				);
+
+				// The General page holds the project details
+				await n8n.navigate.toProjectSettings(projectId);
+				await n8n.projectSettings.expectProjectNameValue(newProjectName);
+				await n8n.projectSettings.expectProjectDescriptionValue(projectDescription);
+				await expect(n8n.projectSettings.getIconPickerButton()).toContainText('😀');
+				await n8n.sideBar.openProjectsPanel();
+				await expect(projectMenuItem).toContainText('😀');
 			});
 		});
 	},

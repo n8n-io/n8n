@@ -15,7 +15,7 @@ test.describe(
 				INSTANCE_OWNER_CREDENTIALS.password,
 			);
 
-			await expect(n8n.sideBar.getSettings()).toBeVisible();
+			await expect(n8n.sideBar.getAccountMenuTrigger()).toBeVisible();
 
 			await n8n.sideBar.clickSignout();
 			await expect(n8n.page).toHaveURL(/\/signin/);

@@ -14,7 +14,7 @@ test.describe(
 			const { workflowId, createdWorkflow } =
 				await n8n.api.workflows.importWorkflowFromFile(WORKFLOW_FIXTURE);
 			await n8n.start.fromHome();
-			await n8n.workflows.cards.getWorkflow(createdWorkflow.name).click();
+			await n8n.workflows.cards.clickWorkflowCard(createdWorkflow.name);
 			await n8n.canvas.waitForCanvasReady();
 			await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
 
