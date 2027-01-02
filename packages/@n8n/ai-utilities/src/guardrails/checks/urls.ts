@@ -72,13 +72,43 @@ function findDomainCandidates(text: string): string[] {
 	return found;
 }
 
+const TRAILING_PUNCTUATION = new Set(['.', ',', ';', ':', '!', '?', ']']);
+const SINGLE_COLON_SCHEME = /^(?:data|javascript|vbscript|mailto):/i;
+
+/**
+ * Strip trailing sentence punctuation and unmatched closing parentheses from a URL match.
+ */
+function stripTrailingPunctuation(url: string): string {
+	const minLength = SINGLE_COLON_SCHEME.exec(url)?.[0].length ?? 0;
+	let suffixStart = url.length;
+	while (
+		suffixStart > minLength &&
+		(url[suffixStart - 1] === ')' || TRAILING_PUNCTUATION.has(url[suffixStart - 1]))
+	) {
+		suffixStart--;
+	}
+	if (suffixStart === url.length) return url;
+
+	let openParens = 0;
+	for (let i = 0; i < suffixStart; i++) {
+		if (url[i] === '(') openParens++;
+		else if (url[i] === ')' && openParens > 0) openParens--;
+	}
+
+	let end = suffixStart;
+	for (let i = suffixStart; i < url.length && openParens > 0; i++) {
+		if (url[i] === ')') {
+			openParens--;
+			end = i + 1;
+		}
+	}
+	return url.slice(0, end);
+}
+
 /**
  * Detect URLs in text using robust regex patterns.
  */
 function detectUrls(text: string): string[] {
-	// Pattern for cleaning trailing punctuation (] must be escaped)
-	const PUNCTUATION_CLEANUP = /[.,;:!?)\\]]+$/;
-
 	const detectedUrls: string[] = [];
 
 	// Pattern 1: URLs with schemes (highest priority)
@@ -96,7 +126,7 @@ function detectUrls(text: string): string[] {
 		const matches = text.match(pattern) || [];
 		for (let match of matches) {
 			// Clean trailing punctuation
-			match = match.replace(PUNCTUATION_CLEANUP, '');
+			match = stripTrailingPunctuation(match);
 			if (match) {
 				detectedUrls.push(match);
 				// Track the domain part to avoid duplicates
@@ -113,7 +143,7 @@ function detectUrls(text: string): string[] {
 
 	for (let match of domainMatches) {
 		// Clean trailing punctuation
-		match = match.replace(PUNCTUATION_CLEANUP, '');
+		match = stripTrailingPunctuation(match);
 		if (match) {
 			// Extract just the domain part for comparison
 			const domainPart = match.split('/')[0].split('?')[0].split('#')[0].toLowerCase();
@@ -130,7 +160,7 @@ function detectUrls(text: string): string[] {
 
 	for (let match of ipMatches) {
 		// Clean trailing punctuation
-		match = match.replace(PUNCTUATION_CLEANUP, '');
+		match = stripTrailingPunctuation(match);
 		if (match) {
 			// Extract IP part for comparison
 			const ipPart = match.split('/')[0].split('?')[0].split('#')[0].toLowerCase();

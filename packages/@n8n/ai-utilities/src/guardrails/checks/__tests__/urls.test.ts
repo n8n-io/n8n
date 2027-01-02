@@ -1,3 +1,4 @@
+import { redactMatches } from '../../mask';
 import { createUrlsCheckFn, urls } from '../urls';
 
 const config = {
@@ -52,6 +53,47 @@ describe('urlsCheck', () => {
 			expect(detect('hello world')).toEqual([]);
 			expect(detect('x_y.com')).toEqual([]);
 		});
+
+		it.each([
+			['Check out https://example.com.', 'https://example.com'],
+			['Visit https://example.com, then sign in.', 'https://example.com'],
+			['Compare https://example.com; or https://example.com:', 'https://example.com'],
+			['Works! https://example.com! Really? https://example.com?', 'https://example.com'],
+			['Read [the docs](https://example.com) now.', 'https://example.com'],
+			['Server at https://example.com:8080.', 'https://example.com:8080'],
+		])('strips trailing punctuation from scheme URLs in "%s"', (input, expected) => {
+			const result = urls(input, config);
+			expect(result.tripwireTriggered).toBe(false);
+			expect(result.info.detected).toEqual([expected]);
+		});
+
+		it.each([
+			['(example.com/path).', 'example.com/path'],
+			['[example.com/path]', 'example.com/path'],
+			['(1.2.3.4:8080/x).', '1.2.3.4:8080/x'],
+		])('strips trailing punctuation from scheme-less and IP paths in "%s"', (input, expected) => {
+			expect(detect(input)).toEqual([expected]);
+		});
+
+		it.each([
+			[
+				'See https://en.wikipedia.org/wiki/Rust_(programming_language) for info',
+				'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+			],
+			[
+				'[Rust](https://en.wikipedia.org/wiki/Rust_(programming_language))',
+				'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+			],
+			['Run javascript:alert(1) now', 'javascript:alert(1)'],
+			['Avoid (javascript:alert(1)).', 'javascript:alert(1)'],
+			['Edge https://example.com/a)(b).', 'https://example.com/a)(b)'],
+			[
+				'Check https://example.com:8080/a.b,c?x=1&y=2#frag now',
+				'https://example.com:8080/a.b,c?x=1&y=2#frag',
+			],
+		])('preserves balanced parentheses and internal punctuation in "%s"', (input, expected) => {
+			expect(detect(input)).toEqual([expected]);
+		});
 	});
 
 	describe('allow list', () => {
@@ -67,6 +109,33 @@ describe('urlsCheck', () => {
 
 		it('blocks schemes that are not allowed', async () => {
 			expect((await checkFn('ftp://example.com')).tripwireTriggered).toBe(true);
+		});
+
+		it('allows a path-scoped URL with balanced parentheses inside punctuation', () => {
+			const pathConfig = { ...config, allowedUrls: ['https://example.com/wiki/foo_(bar)'] };
+			const result = urls('See (https://example.com/wiki/foo_(bar)).', pathConfig);
+			expect(result.tripwireTriggered).toBe(false);
+			expect(result.info.detected).toEqual(['https://example.com/wiki/foo_(bar)']);
+		});
+
+		it.each([
+			['Click javascript:;', 'javascript:', 'javascript:: Blocked scheme: javascript'],
+			['Payload: data:,', 'data:', 'data:: Blocked scheme: data'],
+		])('preserves single-colon scheme prefixes in "%s"', (input, detected, reason) => {
+			const result = urls(input, { ...config, allowedUrls: ['data'] });
+			expect(result.tripwireTriggered).toBe(true);
+			expect(result.info.detected).toEqual([detected]);
+			expect(result.info.blockedReasons).toEqual([reason]);
+		});
+
+		it.each([
+			['Unlisted https://other.org.', 'Unlisted <URL>.'],
+			['[evil](https://other.org)', '[evil](<URL>)'],
+			['Run javascript:alert(1) now', 'Run <URL> now'],
+			['Use javascript in your app, not javascript:;', 'Use javascript in your app, not <URL>;'],
+			['Store data safely (avoid data:)', 'Store data safely (avoid <URL>)'],
+		])('preserves surrounding punctuation when redacting "%s"', (input, expected) => {
+			expect(redactMatches(input, [urls(input, config)])).toBe(expected);
 		});
 	});
 
@@ -87,6 +156,8 @@ describe('urlsCheck', () => {
 			['a domain followed by many dots', 'a.com' + '.'.repeat(100_000)],
 			['a path followed by many dots and a character', 'a.com/' + '.'.repeat(100_000) + 'x'],
 			['a scheme URL followed by many dots', 'https://a.com/' + '.'.repeat(100_000) + 'x'],
+			['a scheme URL followed by many trailing dots', 'https://a.com/' + '.'.repeat(100_000)],
+			['a scheme URL followed by many closing parens', 'https://a.com/' + ')'.repeat(100_000)],
 		])('processes %s quickly', (_name, input) => {
 			const start = performance.now();
 			urls(input, config);
