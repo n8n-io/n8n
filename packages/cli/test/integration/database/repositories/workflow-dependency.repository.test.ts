@@ -1,6 +1,7 @@
 import {
 	testDb,
 	createActiveWorkflow,
+	createManyWorkflows,
 	createWorkflow,
 	createTeamProject,
 	linkUserToProject,
@@ -878,6 +879,52 @@ describe('WorkflowDependencyRepository', () => {
 			// ASSERT
 			//
 			expect(result).toBe(false);
+		});
+	});
+
+	describe('clearStaleDraftsForLockedWorkflows()', () => {
+		it('clears only drafts with missing, inconsistent or outdated dependency rows', async () => {
+			const [current, missing, mixed, oldDraft, oldIndex, other] = await createManyWorkflows(6, {
+				nodes: [],
+			});
+			const draft = (workflow: typeof current) => ({
+				workflowId: workflow.id,
+				workflowVersionId: workflow.versionCounter,
+				dependencyType: 'nodeType' as const,
+				dependencyKey: 'n8n-nodes-base.noOp',
+				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+			});
+			await rawRepository.insert([
+				draft(current),
+				draft(mixed),
+				{ ...draft(mixed), workflowVersionId: mixed.versionCounter + 1 },
+				{ ...draft(oldDraft), workflowVersionId: oldDraft.versionCounter - 1 },
+				{ ...draft(oldIndex), indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1 },
+				{ ...draft(missing), publishedVersionId: 'published' },
+				{ ...draft(other), workflowVersionId: other.versionCounter - 1 },
+			]);
+
+			const ids = [current, missing, mixed, oldDraft, oldIndex].map(({ id }) => id);
+			const stale = await Container.get(TransactionRunner).run(
+				{},
+				async (ctx) =>
+					await workflowDependencyRepository.clearStaleDraftsForLockedWorkflows(ids, ctx),
+			);
+
+			expect(stale).toEqual(
+				new Map(
+					[missing, mixed, oldDraft, oldIndex].map(({ id, versionCounter }) => [
+						id,
+						versionCounter,
+					]),
+				),
+			);
+			const remaining = await rawRepository.find({ order: { id: 'ASC' } });
+			expect(remaining).toMatchObject([
+				{ workflowId: current.id, publishedVersionId: null },
+				{ workflowId: missing.id, publishedVersionId: 'published' },
+				{ workflowId: other.id, publishedVersionId: null },
+			]);
 		});
 	});
 

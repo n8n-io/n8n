@@ -46,7 +46,8 @@ import { decideImportConflictAction, type ImportDecision } from '../import-confl
 import { decideImportId } from '../import-id-policy';
 
 // Limit the number of workflow and history rows in each transaction.
-const BATCH_SIZE = 200;
+// Updates must also load the stored drafts, which can be larger than the input.
+const BATCH_SIZE = { create: 200, update: 25 };
 // Limit the number of index entries and the volume of JSON in each transaction.
 const BATCH_NODES = 25_000;
 const BATCH_BYTES = 16 * 1024 * 1024;
@@ -99,6 +100,7 @@ export class WorkflowImporter {
 			await this.workflowImportMatchService.findBySourceWorkflowIds(
 				context.projectId,
 				prepared.map(({ sourceWorkflowId }) => sourceWorkflowId),
+				{ metadataOnly: options.conflictPolicy === 'new-version' },
 			);
 
 		const items: WorkflowPlanItem[] = [];
@@ -326,7 +328,7 @@ export class WorkflowImporter {
 		const outcomes: PersistedWorkflowOutcome[] = [];
 		// Keep plan order. A move, an archive transition or an unresolved reference needs
 		// the result of earlier writes before it can proceed.
-		for (const batch of workflowBatches(plan.items)) {
+		for (const batch of workflowBatches(plan.items, Boolean(context.unresolvedCredentials?.size))) {
 			if (batch.action === 'create') {
 				assert(batchContext);
 				const workflows = await this.workflowCreationService.createWorkflowsFromImport(
@@ -344,6 +346,28 @@ export class WorkflowImporter {
 				for (const [i, item] of batch.items.entries())
 					outcomes.push({
 						status: 'created',
+						workflow: workflows[i],
+						sourceWorkflowId: item.sourceWorkflowId,
+						item,
+					});
+			} else if (batch.action === 'update') {
+				const workflows = await this.workflowService.updateWorkflowsFromImport(
+					context.user,
+					context.projectId,
+					batch.items.map((item) => ({
+						workflowId: item.existing.id,
+						update: prepareEntityForPersist(item.entity, resolvedBindings, context, {
+							action: 'update',
+						}),
+						tagIds: retainedTagIds(item, context),
+						allowArchivedUpdate: item.existing.isArchived,
+					})),
+					context.publicApi,
+					context.ctx,
+				);
+				for (const [i, item] of batch.items.entries())
+					outcomes.push({
+						status: 'updated',
 						workflow: workflows[i],
 						sourceWorkflowId: item.sourceWorkflowId,
 						item,
@@ -440,35 +464,60 @@ type UpdatePlanItem = Extract<WorkflowPlanItem, { action: 'update' }>;
 type CreatePlanItem = Extract<WorkflowPlanItem, { action: 'create' }>;
 type WorkflowBatch =
 	| { action: 'create'; items: CreatePlanItem[] }
+	| { action: 'update'; items: UpdatePlanItem[] }
 	| { action: 'single'; item: Exclude<WorkflowPlanItem, CreatePlanItem> };
 
-function* workflowBatches(items: WorkflowPlanItem[]): Generator<WorkflowBatch> {
-	let pending: CreatePlanItem[] = [];
+function readyBatch(batch: Exclude<WorkflowBatch, { action: 'single' }>): WorkflowBatch {
+	return batch.action === 'update' && batch.items.length === 1
+		? { action: 'single', item: batch.items[0] }
+		: batch;
+}
+
+function* workflowBatches(
+	items: WorkflowPlanItem[],
+	unresolved: boolean,
+): Generator<WorkflowBatch> {
+	let pending: Exclude<WorkflowBatch, { action: 'single' }> | undefined;
 	let nodes = 0;
 	let bytes = 0;
+	const targets = new Set<string>();
 	for (const item of items) {
+		const single =
+			item.action === 'skip' ||
+			(item.action === 'update' &&
+				(unresolved || item.archiveTransition !== null || item.moveToFolderId !== undefined));
 		const size = item.sourceBytes ?? 0;
 		if (
-			pending.length &&
-			(item.action !== 'create' ||
-				pending.length === BATCH_SIZE ||
+			pending &&
+			(single ||
+				pending.action !== item.action ||
+				pending.items.length === BATCH_SIZE[pending.action] ||
 				nodes + item.entity.nodes.length > BATCH_NODES ||
-				bytes + size > BATCH_BYTES)
+				bytes + size > BATCH_BYTES ||
+				(item.action === 'update' && targets.has(item.existing.id)))
 		) {
-			yield { action: 'create', items: pending };
-			pending = [];
+			yield readyBatch(pending);
+			pending = undefined;
 			nodes = 0;
 			bytes = 0;
+			targets.clear();
 		}
-		if (item.action !== 'create') {
+		if (single) {
 			yield { action: 'single', item };
 			continue;
 		}
-		pending.push(item);
+		if (item.action === 'create') {
+			if (pending?.action !== 'create') pending = { action: 'create', items: [] };
+			pending.items.push(item);
+		} else {
+			if (pending?.action !== 'update') pending = { action: 'update', items: [] };
+			pending.items.push(item);
+			targets.add(item.existing.id);
+		}
 		nodes += item.entity.nodes.length;
 		bytes += size;
 	}
-	if (pending.length) yield { action: 'create', items: pending };
+	if (pending) yield readyBatch(pending);
 }
 
 type ArchiveTransitionPlanItem = UpdatePlanItem & {

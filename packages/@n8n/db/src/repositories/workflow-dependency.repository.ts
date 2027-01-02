@@ -335,6 +335,50 @@ export class WorkflowDependencyRepository {
 		);
 	}
 
+	/**
+	 * The import transaction must hold the workflow locks through the next draft insert.
+	 * Read the stored versions after the update triggers run. A current draft needs no writes.
+	 */
+	async clearStaleDraftsForLockedWorkflows(workflowIds: string[], ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+		const versions = new Map<string, number>();
+		// Bind the IDs twice. Keep both lists within the SQLite parameter limit.
+		for (const ids of chunk(workflowIds, 400)) {
+			// Group once per batch. With old statistics PostgreSQL can scan all drafts per workflow.
+			const stale = await manager
+				.createQueryBuilder(WorkflowEntity, 'workflow')
+				.leftJoin(
+					(qb) =>
+						qb
+							.from(WorkflowDependency, 'dep')
+							.select('dep.workflowId', 'id')
+							.addSelect('MIN(dep.workflowVersionId)', 'version')
+							.where('dep.workflowId IN (:...ids)', { ids })
+							.andWhere('dep.publishedVersionId IS NULL')
+							.groupBy('dep.workflowId')
+							.having('MIN(dep.workflowVersionId) = MAX(dep.workflowVersionId)')
+							.andHaving('MIN(dep.indexVersionId) >= :indexVersion', {
+								indexVersion: WORKFLOW_DEPENDENCY_INDEX_VERSION,
+							}),
+					'draft',
+					'draft.id = workflow.id AND draft.version = workflow.versionCounter',
+				)
+				.select('workflow.id', 'id')
+				.addSelect('workflow.versionCounter', 'versionCounter')
+				.where('workflow.id IN (:...ids)', { ids })
+				.andWhere('draft.id IS NULL')
+				.getRawMany<{ id: string; versionCounter: number }>();
+			if (stale.length === 0) continue;
+
+			await manager.delete(WorkflowDependency, {
+				workflowId: In(stale.map(({ id }) => id)),
+				publishedVersionId: IsNull(),
+			});
+			for (const { id, versionCounter } of stale) versions.set(id, versionCounter);
+		}
+		return versions;
+	}
+
 	/** Insert one row per use. Type usage counts depend on this format. */
 	async insertDraftDependencies(rows: WorkflowDependency[], ctx: OperationContext) {
 		const manager = this.table.managerFor(ctx);

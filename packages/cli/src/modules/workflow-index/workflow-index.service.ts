@@ -1,7 +1,12 @@
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { WorkflowsConfig } from '@n8n/config';
-import type { CredentialDependencyInfo, IWorkflowDb, OperationContext } from '@n8n/db';
+import type {
+	CredentialDependencyInfo,
+	IWorkflowDb,
+	OperationContext,
+	WorkflowEntity,
+} from '@n8n/db';
 import {
 	FoldTransactionLostError,
 	WorkflowDependencies,
@@ -186,16 +191,44 @@ export class WorkflowIndexService {
 		return { processedCount, notIndexedCount };
 	}
 
-	/** If indexing fails, the caller can retry each workflow after commit. */
 	async indexNewWorkflows(workflows: IWorkflowBase[], ctx: OperationContext): Promise<boolean> {
+		return await this.indexBatch(workflows, ctx, 'create');
+	}
+
+	/** Call after the import transaction has locked and saved all workflows in the batch. */
+	async indexUpdatedWorkflows(
+		workflows: WorkflowEntity[],
+		ctx: OperationContext,
+	): Promise<boolean> {
+		return await this.indexBatch(workflows, ctx, 'update');
+	}
+
+	/** If indexing fails, the caller can retry each workflow after commit. */
+	private async indexBatch(
+		workflows: IWorkflowBase[],
+		ctx: OperationContext,
+		operation: 'create' | 'update',
+	): Promise<boolean> {
 		if (workflows.length === 0) return true;
 		let savepointCreated = false;
 		try {
 			await withSavepoint(ctx, 'workflow_index', async (indexCtx) => {
 				savepointCreated = true;
+				let stale: Map<string, number> | undefined;
+				if (operation === 'update') {
+					stale = await this.dependencyRepository.clearStaleDraftsForLockedWorkflows(
+						workflows.map(({ id }) => id),
+						indexCtx,
+					);
+					if (stale.size === 0) return;
+				}
 
 				const rows = workflows.flatMap((workflow) => {
-					const dependencies = new WorkflowDependencies(workflow.id, workflow.versionCounter);
+					if (stale && !stale.has(workflow.id)) return [];
+					const dependencies = new WorkflowDependencies(
+						workflow.id,
+						stale?.get(workflow.id) ?? workflow.versionCounter,
+					);
 					this.collectDependencies(dependencies, workflow.nodes, workflow.settings);
 					return dependencies.dependencies;
 				});
@@ -205,7 +238,7 @@ export class WorkflowIndexService {
 		} catch (error) {
 			// Retry after commit only if the database restored the savepoint.
 			if (!savepointCreated || error instanceof FoldTransactionLostError) throw error;
-			this.logger.warn('Could not index dependencies in the workflow create transaction.');
+			this.logger.warn(`Could not index dependencies in the workflow ${operation} transaction.`);
 			this.errorReporter.warn(ensureError(error));
 			return false;
 		}
