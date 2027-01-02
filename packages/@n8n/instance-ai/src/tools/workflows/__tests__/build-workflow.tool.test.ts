@@ -286,6 +286,28 @@ describe('createBuildWorkflowTool', () => {
 		vi.mocked(analyzeWorkflow).mockResolvedValue([]);
 	});
 
+	it('saves with an inline credential warning without returning the value', async () => {
+		const workflow = structuredClone(generatedWorkflow);
+		workflow.nodes[0].name = 'Verify';
+		workflow.nodes[0].type = 'n8n-nodes-base.code';
+		workflow.nodes[0].parameters = { jsCode: 'const ADMIN_SECRET = "example-value";' };
+		vi.mocked(compileWorkflowSource).mockResolvedValueOnce({
+			success: true,
+			workflow,
+			warnings: [],
+			compiler: 'sandbox-tsx',
+		});
+		const { context, filePath } = makeContext({});
+		const result = await executeTool<BuildToolOutput>(createBuildWorkflowTool(context), {
+			filePath,
+		});
+
+		expect(result.success).toBe(true);
+		expect(result.workflowId).toBe('wf-1');
+		expect(result.warnings).toContainEqual(expect.stringMatching(/HARDCODED_CREDENTIALS.*Verify/));
+		expect(JSON.stringify(result)).not.toContain('example-value');
+	});
+
 	// The field that caused the misreport: `projectId` was advertised here as "Project
 	// ID to create the workflow in", while the adapter resolved the bound project and
 	// ignored it. So the agent picked a project, the workflow went somewhere else, and

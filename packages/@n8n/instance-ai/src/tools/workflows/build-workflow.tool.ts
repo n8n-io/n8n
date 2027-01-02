@@ -12,6 +12,7 @@ import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
 import { computeChatModelValidationWarnings } from './chat-model-validation';
+import { detectCodeNodeSecrets } from './detect-code-node-secrets';
 import { collectNodeVersionChanges, NODE_VERSION_CHANGES_NOTE } from './node-version-changes';
 import { planVerificationSimulation } from './plan-verification-simulation';
 import { prepareWorkflowForSave } from './prepare-workflow-for-save';
@@ -1520,6 +1521,8 @@ export function createBuildWorkflowTool(context: InstanceAiContext) {
 				const buildChanges = savedWorkflowSnapshot
 					? computeChangedNodeNames(json, savedWorkflowSnapshot)
 					: undefined;
+				informational.push(...detectCodeNodeSecrets(json, buildChanges));
+
 				const changedNodeNames = !sameWork
 					? buildChanges
 					: priorScope?.nodeNames && buildChanges

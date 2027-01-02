@@ -17,7 +17,7 @@ function executionMode(params: Record<string, unknown>): CodeExecutionMode {
  * JavaScript, and the language defaults to `javaScript` when unset — so the body only
  * runs when the language explicitly says Python.
  */
-function runsPython(params: Record<string, unknown>): boolean {
+export function runsPython(params: Record<string, unknown>): boolean {
 	return typeof params.language === 'string' && PYTHON_LANGUAGES.has(params.language);
 }
 
