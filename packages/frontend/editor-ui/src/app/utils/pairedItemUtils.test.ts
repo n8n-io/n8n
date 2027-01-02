@@ -328,6 +328,50 @@ describe('pairedItemUtils', () => {
 			expect(actual).toEqual(expected);
 		});
 
+		it('maps a numeric pairedItem of 0 to the first input item', () => {
+			const execution: Partial<IExecutionResponse> = {
+				data: createRunExecutionData({
+					startData: {},
+					resultData: {
+						runData: {
+							Start: [
+								{
+									startTime: 1,
+									executionIndex: 0,
+									executionTime: 1,
+									source: [],
+									executionStatus: 'success',
+									data: { main: [[{ json: {} }, { json: {} }]] },
+								},
+							],
+							Target: [
+								{
+									startTime: 2,
+									executionIndex: 1,
+									executionTime: 1,
+									source: [{ previousNode: 'Start' }],
+									executionStatus: 'success',
+									data: {
+										main: [[{ json: {}, pairedItem: 0 }, { json: {}, pairedItem: 1 }]],
+									},
+								},
+							],
+						},
+					},
+					pinData: {},
+					lastNodeExecuted: 'Target',
+				}),
+				mode: 'manual',
+				startedAt: new Date('2024-01-23T16:26:10.003Z'),
+				stoppedAt: new Date('2024-01-23T16:26:10.011Z'),
+			};
+
+			const mapping = getPairedItemsMapping(execution as IExecutionResponse);
+
+			expect(mapping.Target_r0_o0_i0).toContain('Start_r0_o0_i0');
+			expect(mapping.Target_r0_o0_i1).toContain('Start_r0_o0_i1');
+		});
+
 		it('should skip mapping if execution has more than max items overall', () => {
 			const mockExecution: Partial<IExecutionResponse> = {
 				data: createRunExecutionData({
