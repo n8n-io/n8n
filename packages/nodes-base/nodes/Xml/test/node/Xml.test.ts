@@ -376,4 +376,27 @@ describe('Xml Node - per-item dataPropertyName resolution', () => {
 			],
 		]);
 	});
+
+	test('should emit error items in output order when continueOnFail is enabled', async () => {
+		mockExecuteFunctions.continueOnFail.mockReturnValue(true);
+		setupGetNodeParameter('xmlToJson', 'data');
+		mockExecuteFunctions.getInputData.mockReturnValue([
+			{ json: { data: '<first>one</first>' } },
+			{ json: { data: '<broken>two</wrong>' } },
+			{ json: { missing: true } },
+		]);
+
+		const result = await xmlNode.execute.call(mockExecuteFunctions);
+
+		expect(result[0]).toHaveLength(3);
+		expect(result[0][0]).toEqual({ json: { first: 'one' } });
+		expect(result[0][1]).toMatchObject({
+			json: { error: expect.stringContaining('Unexpected close tag') },
+			pairedItem: { item: 1 },
+		});
+		expect(result[0][2]).toEqual({
+			json: { error: 'Item has no JSON property called "data"' },
+			pairedItem: { item: 2 },
+		});
+	});
 });
