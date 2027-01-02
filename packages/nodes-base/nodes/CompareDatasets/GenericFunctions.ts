@@ -6,6 +6,7 @@ import isEmpty from 'lodash/isEmpty';
 import omit from 'lodash/omit';
 import set from 'lodash/set';
 import union from 'lodash/union';
+import uniq from 'lodash/uniq';
 import unset from 'lodash/unset';
 import type { IDataObject, INodeExecutionData } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
@@ -20,6 +21,11 @@ type PairToMatch = {
 type EntryMatches = {
 	entry: INodeExecutionData;
 	matches: INodeExecutionData[];
+};
+
+type Candidate = {
+	entry: INodeExecutionData;
+	index: number;
 };
 
 type CompareFunction = <T, U>(a: T, b: U) => boolean;
@@ -178,66 +184,81 @@ function combineItems(
 	return entry;
 }
 
-function findAllMatches(
-	data: INodeExecutionData[],
-	lookup: IDataObject,
-	disableDotNotation: boolean,
-	isEntriesEqual: CompareFunction,
-) {
-	return data.reduce((acc, entry2, i) => {
-		if (entry2 === undefined) return acc;
-
-		for (const key of Object.keys(lookup)) {
-			const excpectedValue = lookup[key];
-			let entry2FieldValue;
-
-			if (disableDotNotation) {
-				entry2FieldValue = entry2.json[key];
-			} else {
-				entry2FieldValue = get(entry2.json, key);
-			}
-
-			if (!isEntriesEqual(excpectedValue, entry2FieldValue)) {
-				return acc;
-			}
-		}
-
-		return acc.concat({
-			entry: entry2,
-			index: i,
-		});
-	}, [] as IDataObject[]);
+function getFieldValue(entry: INodeExecutionData, field: string, disableDotNotation: boolean) {
+	return disableDotNotation ? entry.json[field] : get(entry.json, field);
 }
 
-function findFirstMatch(
-	data: INodeExecutionData[],
+function isMatch(
+	entry: INodeExecutionData,
 	lookup: IDataObject,
 	disableDotNotation: boolean,
 	isEntriesEqual: CompareFunction,
 ) {
-	const index = data.findIndex((entry2) => {
-		if (entry2 === undefined) return false;
+	return Object.keys(lookup).every((key) =>
+		isEntriesEqual(lookup[key], getFieldValue(entry, key, disableDotNotation)),
+	);
+}
 
-		for (const key of Object.keys(lookup)) {
-			const excpectedValue = lookup[key];
-			let entry2FieldValue;
+/**
+ * Returns a token for grouping: values that compare as equal always get the same token. Different
+ * values may share one too, because the candidates in a group are still compared with `isEntriesEqual`.
+ *
+ * Returns `undefined` for a value that can be equal to values with another token.
+ *
+ * The contents of objects and arrays are not part of the token, so items that have one in a match field are
+ * still compared one by one.
+ */
+function getValueToken(value: unknown, useFuzzyCompare: boolean) {
+	const isObject = typeof value === 'object' && value !== null;
 
-			if (disableDotNotation) {
-				entry2FieldValue = entry2.json[key];
-			} else {
-				entry2FieldValue = get(entry2.json, key);
-			}
+	if (!useFuzzyCompare) return isObject ? 'object' : `${typeof value}:${String(value)}`;
 
-			if (!isEntriesEqual(excpectedValue, entry2FieldValue)) {
-				return false;
-			}
+	// An object can be equal to its JSON string, and an empty array to an empty value
+	if (isObject) return undefined;
+
+	// The version decides which of these are equal, e.g. `null` and `0` are from version 2 on
+	const text = String(value ?? '');
+	const lowerCaseText = text.toLocaleLowerCase();
+	if (['', '0', 'false'].includes(lowerCaseText)) return 'falsy';
+	if (['1', 'true'].includes(lowerCaseText)) return 'true';
+
+	return `value:${text}`;
+}
+
+/**
+ * Groups the candidates by their values of all `fields`, so that a lookup does not have to scan all of them.
+ */
+function indexCandidates(
+	candidates: Candidate[],
+	fields: string[],
+	disableDotNotation: boolean,
+	useFuzzyCompare: boolean,
+) {
+	const getKey = (values: unknown[]) => {
+		const tokens = values.map((value) => getValueToken(value, useFuzzyCompare));
+		return tokens.includes(undefined) ? undefined : JSON.stringify(tokens);
+	};
+
+	const groups = new Map<string, Candidate[]>();
+	const ungrouped: Candidate[] = [];
+
+	for (const candidate of candidates) {
+		const key = getKey(
+			fields.map((field) => getFieldValue(candidate.entry, field, disableDotNotation)),
+		);
+		const group = key === undefined ? ungrouped : groups.get(key);
+
+		if (group) {
+			group.push(candidate);
+		} else {
+			groups.set(key!, [candidate]);
 		}
+	}
 
-		return true;
-	});
-	if (index === -1) return [];
-
-	return [{ entry: data[index], index }];
+	return (lookup: IDataObject) => {
+		const key = getKey(fields.map((field) => lookup[field]));
+		return key === undefined ? [candidates] : [groups.get(key) ?? [], ungrouped];
+	};
 }
 
 export function findMatches(
@@ -271,6 +292,17 @@ export function findMatches(
 
 	const matchedInInput2 = new Set<number>();
 
+	const allCandidates = data2
+		.map((entry, index) => ({ entry, index }))
+		.filter(({ entry }) => entry !== undefined);
+
+	const getCandidateGroups = indexCandidates(
+		allCandidates,
+		uniq(fieldsToMatch.map(({ field2 }) => field2)),
+		disableDotNotation,
+		options.fuzzyCompare as boolean,
+	);
+
 	matchesLoop: for (const entry of data1) {
 		const lookup: IDataObject = {};
 
@@ -291,13 +323,22 @@ export function findMatches(
 			}
 		}
 
-		const foundedMatches =
-			multipleMatches === 'all'
-				? findAllMatches(data2, lookup, disableDotNotation, isEntriesEqual)
-				: findFirstMatch(data2, lookup, disableDotNotation, isEntriesEqual);
+		const isCandidateMatch = ({ entry: entry2 }: Candidate) =>
+			isMatch(entry2, lookup, disableDotNotation, isEntriesEqual);
 
-		const matches = foundedMatches.map((match) => match.entry) as INodeExecutionData[];
-		foundedMatches.map((match) => matchedInInput2.add(match.index as number));
+		// Each group is in the order of input 2, but the groups have to be merged
+		const foundMatches = getCandidateGroups(lookup)
+			.flatMap((group) =>
+				multipleMatches === 'all'
+					? group.filter(isCandidateMatch)
+					: (group.find(isCandidateMatch) ?? []),
+			)
+			.sort((a, b) => a.index - b.index);
+
+		if (multipleMatches !== 'all') foundMatches.splice(1);
+
+		const matches = foundMatches.map((match) => match.entry);
+		foundMatches.forEach((match) => matchedInInput2.add(match.index));
 
 		if (matches.length) {
 			filteredData.matched.push({ entry, matches });
