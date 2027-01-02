@@ -58,6 +58,18 @@ export function configureTransport(
 	});
 }
 
+/**
+ * When every address of a host fails, Node.js throws an `AggregateError` with an
+ * empty message and keeps the cause for each address in `errors`.
+ */
+function describeConnectionError(error: Error): string {
+	if (error instanceof AggregateError && !error.message) {
+		return error.errors.map((cause: Error) => cause.message).join('; ');
+	}
+
+	return error.message;
+}
+
 export async function smtpConnectionTest(
 	this: ICredentialTestFunctions,
 	credential: ICredentialsDecrypted,
@@ -73,7 +85,7 @@ export async function smtpConnectionTest(
 	} catch (error) {
 		return {
 			status: 'Error',
-			message: error.message,
+			message: describeConnectionError(error),
 		};
 	} finally {
 		transporter.close();
