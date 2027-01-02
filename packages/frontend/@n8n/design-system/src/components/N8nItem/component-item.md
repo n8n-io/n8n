@@ -7,7 +7,7 @@ A row that shows an optional leading visual, a title and description, and option
 
 ## Why?
 
-`N8nSettingsRow` is the only row component in the design system. Code outside settings uses it for its appearance. This couples that code to settings behaviour and to settings sizing. `N8nItem` holds the generic layout, text and interaction rules. `N8nSettingsRow` composes `N8nItem` and adds only the settings rules: the disclosure region, the visual tile and the settings size. The public API of `N8nSettingsRow` does not change.
+`N8nSettingsRow` is the only row component in the design system. Code outside settings uses it for its appearance. This couples that code to settings behaviour and to settings sizing. `N8nItem` holds the generic layout, text and interaction rules. `N8nSettingsRow` composes `N8nItem` and adds only the settings rules: the disclosure region, the visual tile and the settings size. `N8nSettingsRow` passes its `size` to `N8nItem`. Its default is `medium`.
 
 A DescriptionList is not the base. Most rows hold a control (switch, select, button), not a name/value pair.
 
@@ -110,7 +110,7 @@ The actions-width variables apply in the horizontal orientation, and in the `aut
 
 | Variable | Default | Use |
 |---|---|---|
-| `--n8n-item--spacing-block` | `var(--spacing--xs)`, or `var(--spacing--2xs)` when `size` is `small` | Block padding of the content. A container that has its own gap can set it to that gap, so the space around a divider matches the space between other blocks. |
+| `--n8n-item--spacing-block` | `var(--spacing--xs)`, or `var(--spacing--2xs)` when `size` is `small`. `0` when a `small` item is `vertical`, because the item has the padding | Block padding of the content. A container that has its own gap can set it to that gap, so the space around a divider matches the space between other blocks. |
 | `--n8n-item--spacing-inline` | `var(--spacing--sm)` | Inline padding of the item, and the gap between the media, the content and the actions in the horizontal orientation. |
 | `--n8n-item--actions-width` | `auto` | Width of the actions. `auto` sizes them to their content. Set a length, for example `50%`, to make the actions fill that width. When `actionFill` is `true`, `N8nSettingsRow` sets it to `40%`. The `actionMaxWidth` cap still applies. 40% leaves room for a one-line description next to an input. |
 | `--n8n-item--actions-max-width` | `50%` | Caps the width of the actions. `N8nSettingsRow` maps its `actionMaxWidth` prop to it. |
@@ -140,11 +140,12 @@ N8nItemGroup                <div | ul>  border, radius, surface (variant card), 
     ├── #actions            <div>  trailing controls
     └── #default            replaces everything above when filled
 
-N8nSettingsRow (unchanged props/slots/emits)
-└── N8nItem size="medium"
+N8nSettingsRow
+└── N8nItem :size="size"
     ├── #visual   → #media, wrapped in the settings tile
     ├── #info     → #content (or title/description props)
     ├── #action   → #actions
+    ├── #note     → #actions of a second N8nItem below the first one
     ├── layout="custom" → #default
     ├── N8nSettingsRowButton (disclosure trigger)
     └── #expanded → Reka Collapsible region

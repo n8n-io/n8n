@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, provide, ref, watch, useId } from 'vue';
 
-import { N8nItem, type ItemGroupElement } from '../N8nItem';
+import { N8nItem, type ItemGroupElement, type ItemSize } from '../N8nItem';
 import { itemGroupContextKey } from '../N8nItem/ItemGroup.context';
 import N8nSettingsRowButton from '../N8nSettingsRowButton';
 import N8nText from '../N8nText';
@@ -15,6 +15,8 @@ export interface SettingsRowProps {
 	description?: string;
 	/** Arrangement of info vs action. `custom` hands the whole row to the default slot. */
 	layout?: SettingsRowLayout;
+	/** Row density. `small` is for a dense form in a dialog. The `custom` layout ignores it. */
+	size?: ItemSize;
 	/** Soft default 2; hard clamped to a maximum of 3 lines regardless of the value passed. */
 	maxDescriptionLines?: number;
 	/** Single-line ellipsis title. */
@@ -73,6 +75,7 @@ const props = withDefaults(defineProps<SettingsRowProps>(), {
 	title: undefined,
 	description: undefined,
 	layout: 'horizontal',
+	size: 'medium',
 	maxDescriptionLines: 2,
 	truncateTitle: true,
 	actionMaxWidth: '50%',
@@ -101,6 +104,8 @@ const slots = defineSlots<{
 	visual?: () => unknown;
 	info?: () => unknown;
 	action?: () => unknown;
+	/** Hint or error below the action. The title stays level with the action. The `custom` layout ignores it. */
+	note?: () => unknown;
 	expanded?: () => unknown;
 }>();
 
@@ -153,6 +158,7 @@ const descriptionLines = computed<1 | 2 | 3>(() => {
 
 const showVisualSlot = computed(() => props.showVisual || Boolean(slots.visual));
 const showDisclosure = computed(() => props.expandable && props.disclosure);
+const isUntitled = computed(() => !props.title && !props.description && !slots.info);
 const hasActions = computed(() => Boolean(slots.action) || showDisclosure.value);
 
 /** Maps the settings action-width props to the N8nItem CSS variables. */
@@ -248,7 +254,8 @@ function onActionClick(event: MouseEvent) {
 		<N8nItem
 			v-else
 			:orientation="layout"
-			size="medium"
+			:size="size"
+			:class="[{ [$style.untitled]: isUntitled, [$style.withNote]: slots.note }, $style[size]]"
 			:title="title"
 			:description="description"
 			:description-lines="descriptionLines"
@@ -291,6 +298,17 @@ function onActionClick(event: MouseEvent) {
 						{{ disclosureLabel }}
 					</N8nText>
 				</N8nSettingsRowButton>
+			</template>
+		</N8nItem>
+		<N8nItem
+			v-if="slots.note && layout !== 'custom'"
+			:orientation="layout"
+			:size="size"
+			:class="[$style.note, $style[size]]"
+			:style="itemStyle"
+		>
+			<template #actions>
+				<div :class="$style.noteContent"><slot name="note" /></div>
 			</template>
 		</N8nItem>
 
@@ -361,6 +379,36 @@ $expand-easing: motion.$blur-motion-easing;
 /* The custom layout keeps the full padding of the old settings row. */
 .custom {
 	padding-block-start: var(--spacing--sm);
+}
+
+.row > .untitled {
+	padding-block: var(--spacing--xs);
+}
+
+.row > .untitled.small[data-orientation='horizontal'] {
+	padding-block: var(--spacing--2xs);
+}
+
+.row > .withNote[data-orientation='vertical'] {
+	padding-block-end: 0;
+}
+
+.row > .note[data-orientation='horizontal'] {
+	min-height: 0;
+	padding-block-end: var(--spacing--xs);
+}
+
+.row > .note.medium[data-orientation='horizontal'] {
+	margin-block-start: calc(-1 * var(--spacing--2xs));
+}
+
+.row > .note[data-orientation='vertical'] {
+	padding-block-start: var(--spacing--4xs);
+}
+
+.noteContent {
+	flex: 1;
+	min-width: 0;
 }
 
 .visual {

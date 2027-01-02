@@ -197,12 +197,10 @@ const onModalOpenChange = (open: boolean) => {
 </script>
 
 <template>
-	<!-- The rows are direct children of the parent row group, so the group draws their dividers. -->
 	<N8nSettingsRow
 		:layout="layout"
+		size="small"
 		action-fill
-		:show-divider="!validationError"
-		:class="$style.row"
 		data-test-id="workflow-settings-custom-telemetry-tags"
 	>
 		<template #info>
@@ -233,9 +231,7 @@ const onModalOpenChange = (open: boolean) => {
 				</span>
 			</div>
 		</template>
-	</N8nSettingsRow>
-	<N8nSettingsRow v-if="validationError" :layout="layout" action-fill :class="$style.hintRow">
-		<template #action>
+		<template v-if="validationError" #note>
 			<N8nText
 				size="small"
 				color="danger"
@@ -394,29 +390,19 @@ const onModalOpenChange = (open: boolean) => {
 </template>
 
 <style module lang="scss">
-@use './settingsRow' as *;
-
 .body {
 	max-height: 400px;
 }
 
-.row {
-	@include settings-row;
-}
-
-.hintRow {
-	@include settings-hint-row;
-}
-
 .summary {
-	@include settings-control;
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	width: 100%;
+	min-width: 0;
 }
 
 .error {
-	@include settings-control;
 	margin: 0;
 }
 

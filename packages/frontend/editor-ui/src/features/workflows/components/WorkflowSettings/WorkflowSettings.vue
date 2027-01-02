@@ -1,15 +1,5 @@
 <script setup lang="ts">
-import {
-	ref,
-	computed,
-	watch,
-	onMounted,
-	onBeforeUnmount,
-	nextTick,
-	h,
-	useCssModule,
-	useTemplateRef,
-} from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick, h, useTemplateRef } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { usePostHog } from '@/app/stores/posthog.store';
 import type { ITimeoutHMS, IWorkflowSettings } from '@/Interface';
@@ -192,13 +182,12 @@ const isCallerIdsVisible = computed(
 	() => workflowSettings.value.callerPolicy === 'workflowsFromAList',
 );
 
-const style = useCssModule();
 const { rowLayout } = useWorkflowSettingsLayout(useTemplateRef('settingsContainer'));
 // Every row: a title column and a control column of equal width.
 const rowProps = computed(() => ({
 	layout: rowLayout.value,
 	actionFill: true,
-	class: style.row,
+	size: 'small' as const,
 }));
 
 const isSelectedResolverEditable = computed(() => {
@@ -1968,11 +1957,7 @@ onBeforeUnmount(() => {
 								</template>
 							</N8nSettingsRow>
 							<template v-if="isRedactionSettingVisible">
-								<N8nSettingsRow
-									v-bind="rowProps"
-									:show-divider="!workflowHasDynamicCredentials"
-									data-test-id="workflow-settings-redaction-policy"
-								>
+								<N8nSettingsRow v-bind="rowProps" data-test-id="workflow-settings-redaction-policy">
 									<template #info>
 										<WorkflowSettingsRowTitle
 											:title="i18n.baseText('workflowSettings.redactProductionData')"
@@ -2057,22 +2042,14 @@ onBeforeUnmount(() => {
 											</N8nTooltip>
 										</div>
 									</template>
-								</N8nSettingsRow>
-								<N8nSettingsRow
-									v-if="workflowHasDynamicCredentials"
-									v-bind="rowProps"
-									:class="$style['hint-row']"
-								>
-									<template #action>
-										<div :class="$style.control">
-											<N8nText size="small" color="text-light" :class="$style.dataRedactionHint">
-												{{
-													i18n.baseText(
-														'workflowSettings.redactProductionData.dynamicCredentialsHint',
-													)
-												}}
-											</N8nText>
-										</div>
+									<template v-if="workflowHasDynamicCredentials" #note>
+										<N8nText size="small" color="text-light">
+											{{
+												i18n.baseText(
+													'workflowSettings.redactProductionData.dynamicCredentialsHint',
+												)
+											}}
+										</N8nText>
 									</template>
 								</N8nSettingsRow>
 								<N8nSettingsRow v-bind="rowProps">
@@ -2265,7 +2242,6 @@ onBeforeUnmount(() => {
 							<N8nSettingsRow
 								v-if="workflowSettings.timeSavedMode === 'fixed'"
 								v-bind="rowProps"
-								:class="$style['control-row']"
 								:show-divider="false"
 							>
 								<template #action>
@@ -2290,7 +2266,6 @@ onBeforeUnmount(() => {
 							<N8nSettingsRow
 								v-if="workflowSettings.timeSavedMode === 'fixed' && hasSavedTimeNodes"
 								v-bind="rowProps"
-								:class="$style['control-row']"
 								:show-divider="false"
 							>
 								<template #action>
@@ -2312,7 +2287,6 @@ onBeforeUnmount(() => {
 							<N8nSettingsRow
 								v-if="workflowSettings.timeSavedMode === 'dynamic' && hasSavedTimeNodes"
 								v-bind="rowProps"
-								:class="$style['control-row']"
 								:show-divider="false"
 							>
 								<template #action>
@@ -2358,7 +2332,6 @@ onBeforeUnmount(() => {
 							<N8nSettingsRow
 								v-if="workflowSettings.timeSavedMode === 'dynamic' && !hasSavedTimeNodes"
 								v-bind="rowProps"
-								:class="$style['control-row']"
 								:show-divider="false"
 							>
 								<template #action>
@@ -2424,8 +2397,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style module lang="scss">
-@use './settingsRow' as *;
-
 .workflow-settings {
 	font-size: var(--font-size--sm);
 	display: flex;
@@ -2440,29 +2411,13 @@ onBeforeUnmount(() => {
 	gap: var(--spacing--xs);
 }
 
-.row {
-	@include settings-row;
-}
-
-.control-row {
-	@include settings-control-row;
-}
-
-.hint-row {
-	@include settings-hint-row;
-}
-
 .control {
-	@include settings-control;
+	width: 100%;
+	min-width: 0;
 }
 
 .control--disabled {
 	opacity: 0.5;
-}
-
-.dataRedactionHint {
-	display: block;
-	padding: var(--spacing--5xs) 0 var(--spacing--2xs) var(--spacing--5xs);
 }
 
 .engine-type-pending-badge {
