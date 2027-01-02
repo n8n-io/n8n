@@ -1,5 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent } from '@testing-library/vue';
+import { afterEach } from 'vitest';
+import { i18nInstance, setLanguage } from '@n8n/i18n';
 
 import { createComponentRenderer } from '@/__tests__/render';
 
@@ -25,6 +27,22 @@ const props = {
 describe('GatewayResourceDecision', () => {
 	beforeEach(() => {
 		telemetryTrack.mockReset();
+	});
+
+	afterEach(() => {
+		setLanguage('en');
+	});
+
+	it('uses the localized label for the approve dropdown caret', () => {
+		i18nInstance.global.setLocaleMessage('de', {
+			...i18nInstance.global.getLocaleMessage('en'),
+			'instanceAi.gatewayConfirmation.moreApproveOptions': 'Weitere Genehmigungsoptionen',
+		});
+		setLanguage('de');
+
+		const { getByRole } = render({ props: { ...props, options: [...props.options] } });
+
+		expect(getByRole('button', { name: 'Weitere Genehmigungsoptionen' })).toBeInTheDocument();
 	});
 
 	it('emits the decision, and reports the thread that it is given', async () => {
