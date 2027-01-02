@@ -8,6 +8,6 @@ export {
 
 export { coerceToBoolean, coerceToNumber, toDateOnly, toRfc3339 } from './typeCoercion';
 
-export { addFieldsToBody } from './fields';
+export { addFieldsToBody, wrapOrganizationAddress } from './fields';
 
 export { parseSearchResponse } from './searchResponse';
