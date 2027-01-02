@@ -17,13 +17,12 @@ export class DynamicCredentialEntryStorage implements ICredentialEntriesStorage 
 		resolverId: string,
 		_: Record<string, unknown>,
 	): Promise<string | null> {
-		const entry = await this.dynamicCredentialEntryRepository.findOne({
-			where: {
-				credentialId,
-				subjectId,
-				resolverId,
-			},
-		});
+		const entry = await this.dynamicCredentialEntryRepository.findByKey(
+			credentialId,
+			subjectId,
+			resolverId,
+			{},
+		);
 
 		return entry?.data ?? null;
 	}
@@ -35,9 +34,12 @@ export class DynamicCredentialEntryStorage implements ICredentialEntriesStorage 
 		data: string,
 		_: Record<string, unknown>,
 	): Promise<void> {
-		let entry = await this.dynamicCredentialEntryRepository.findOne({
-			where: { credentialId, subjectId, resolverId },
-		});
+		let entry = await this.dynamicCredentialEntryRepository.findByKey(
+			credentialId,
+			subjectId,
+			resolverId,
+			{},
+		);
 
 		if (!entry) {
 			entry = new DynamicCredentialEntry();
@@ -46,8 +48,7 @@ export class DynamicCredentialEntryStorage implements ICredentialEntriesStorage 
 			entry.resolverId = resolverId;
 		}
 
-		entry.data = data;
-		await this.dynamicCredentialEntryRepository.save(entry);
+		await this.dynamicCredentialEntryRepository.saveCredentialData(entry, data, {});
 	}
 
 	async deleteCredentialData(
@@ -56,14 +57,15 @@ export class DynamicCredentialEntryStorage implements ICredentialEntriesStorage 
 		resolverId: string,
 		_: Record<string, unknown>,
 	): Promise<void> {
-		await this.dynamicCredentialEntryRepository.delete({
+		await this.dynamicCredentialEntryRepository.deleteByKey(
 			credentialId,
 			subjectId,
 			resolverId,
-		});
+			{},
+		);
 	}
 
 	async deleteAllCredentialData(handle: CredentialResolverHandle): Promise<void> {
-		await this.dynamicCredentialEntryRepository.delete({ resolverId: handle.resolverId });
+		await this.dynamicCredentialEntryRepository.deleteByResolverId(handle.resolverId, {});
 	}
 }
