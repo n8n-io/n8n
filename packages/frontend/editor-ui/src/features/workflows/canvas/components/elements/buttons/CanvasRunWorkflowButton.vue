@@ -16,7 +16,12 @@ import {
 	type LumaRange,
 } from '../../../iconLuma.utils';
 
-import { N8nActionDropdown, N8nButton, type ActionDropdownItem } from '@n8n/design-system';
+import {
+	N8nActionDropdown,
+	N8nButton,
+	N8nButtonGroup,
+	type ActionDropdownItem,
+} from '@n8n/design-system';
 const emit = defineEmits<{
 	mouseenter: [event: MouseEvent];
 	mouseleave: [event: MouseEvent];
@@ -154,7 +159,7 @@ function onSelectTriggerNode(name: string) {
 </script>
 
 <template>
-	<div :class="[$style.component, isSplitButton ? $style.split : '']">
+	<div :class="$style.component">
 		<svg v-if="triggerIconRemapSrc" :class="$style.filterDefs" aria-hidden="true">
 			<filter :id="triggerIconFilterId" color-interpolation-filters="sRGB">
 				<feColorMatrix type="matrix" :values="LUMA_MATRIX" />
@@ -165,75 +170,77 @@ function onSelectTriggerNode(name: string) {
 				</feComponentTransfer>
 			</filter>
 		</svg>
-		<KeyboardShortcutTooltip
-			:label="disabledReason || tooltipLabel"
-			as-child
-			:shortcut="disabledReason ? undefined : { metaKey: true, keys: ['↵'] }"
-			:disabled="!disabledReason && (executing || hideTooltip)"
-		>
-			<N8nButton
-				:variant="buttonVariant"
-				:class="$style.button"
-				:loading="executing"
-				:iconOnly="executing"
-				:aria-label="tooltipLabel"
-				:disabled="disabled"
-				:focusable-when-disabled="!!disabledReason"
-				:size="buttonSize"
-				icon="flask-conical"
-				data-test-id="execute-workflow-button"
-				@mouseenter="$emit('mouseenter', $event)"
-				@mouseleave="$emit('mouseleave', $event)"
-				@click="emit('execute')"
+		<N8nButtonGroup :class="$style.group">
+			<KeyboardShortcutTooltip
+				:label="disabledReason || tooltipLabel"
+				as-child
+				:shortcut="disabledReason ? undefined : { metaKey: true, keys: ['↵'] }"
+				:disabled="!disabledReason && (executing || hideTooltip)"
 			>
-				<template v-if="currentTriggerNodeType" #icon>
-					<NodeIcon
-						:class="[
-							$style.triggerIcon,
-							{ [$style.secondaryTriggerIcon]: type === 'secondary' && isTriggerIconImage },
-						]"
-						:style="triggerIconRemapSrc ? { filter: `url(#${triggerIconFilterId})` } : undefined"
-						:size="triggerIconSize"
-						:node-type="currentTriggerNodeType"
-						data-test-id="execute-workflow-button-trigger-icon"
-					/>
-				</template>
-				{{ label }}
-			</N8nButton>
-		</KeyboardShortcutTooltip>
-		<N8nActionDropdown
-			v-if="isSplitButton"
-			:class="$style.menu"
-			:items="actions"
-			:disabled="disabled"
-			placement="top-end"
-			:extra-popper-class="$style.menuPopper"
-			@select="onSelectTriggerNode"
-		>
-			<template #activator>
 				<N8nButton
 					:variant="buttonVariant"
-					:size="buttonSize"
-					icon-size="medium"
+					:class="$style.button"
+					:loading="executing"
+					:iconOnly="executing"
+					:aria-label="tooltipLabel"
 					:disabled="disabled"
-					:class="$style.chevron"
-					:aria-label="i18n.baseText('nodeView.runButtonText.selectTriggerNode')"
-					icon="chevron-down"
-				/>
-			</template>
-			<template #menuItem="item">
-				<div :class="[$style.menuItem, item.disabled ? $style.disabled : '']">
-					<NodeIcon :class="$style.menuIcon" :size="16" :node-type="getNodeTypeByName(item.id)" />
-					<span>
-						{{
-							i18n.baseText('nodeView.runButtonText.from', {
-								interpolate: { nodeName: item.label },
-							})
-						}}
-					</span>
-				</div>
-			</template>
-		</N8nActionDropdown>
+					:focusable-when-disabled="!!disabledReason"
+					:size="buttonSize"
+					icon="flask-conical"
+					data-test-id="execute-workflow-button"
+					@mouseenter="$emit('mouseenter', $event)"
+					@mouseleave="$emit('mouseleave', $event)"
+					@click="emit('execute')"
+				>
+					<template v-if="currentTriggerNodeType" #icon>
+						<NodeIcon
+							:class="[
+								$style.triggerIcon,
+								{ [$style.secondaryTriggerIcon]: type === 'secondary' && isTriggerIconImage },
+							]"
+							:style="triggerIconRemapSrc ? { filter: `url(#${triggerIconFilterId})` } : undefined"
+							:size="triggerIconSize"
+							:node-type="currentTriggerNodeType"
+							data-test-id="execute-workflow-button-trigger-icon"
+						/>
+					</template>
+					{{ label }}
+				</N8nButton>
+			</KeyboardShortcutTooltip>
+			<N8nActionDropdown
+				v-if="isSplitButton"
+				:class="$style.menu"
+				:items="actions"
+				:disabled="disabled"
+				placement="top-end"
+				:extra-popper-class="$style.menuPopper"
+				@select="onSelectTriggerNode"
+			>
+				<template #activator>
+					<N8nButton
+						:variant="buttonVariant"
+						:size="buttonSize"
+						icon-size="medium"
+						:disabled="disabled"
+						:class="$style.chevron"
+						:aria-label="i18n.baseText('nodeView.runButtonText.selectTriggerNode')"
+						icon="chevron-down"
+					/>
+				</template>
+				<template #menuItem="item">
+					<div :class="[$style.menuItem, item.disabled ? $style.disabled : '']">
+						<NodeIcon :class="$style.menuIcon" :size="16" :node-type="getNodeTypeByName(item.id)" />
+						<span>
+							{{
+								i18n.baseText('nodeView.runButtonText.from', {
+									interpolate: { nodeName: item.label },
+								})
+							}}
+						</span>
+					</div>
+				</template>
+			</N8nActionDropdown>
+		</N8nButtonGroup>
 	</div>
 </template>
 
@@ -248,9 +255,10 @@ function onSelectTriggerNode(name: string) {
 	padding-inline: var(--spacing--xs);
 }
 
-.split .button {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
+.group {
+	--button-group--divider-color: var(--color--white-alpha-100);
+
+	align-items: stretch;
 }
 
 .triggerIcon {
@@ -272,14 +280,8 @@ function onSelectTriggerNode(name: string) {
 }
 
 .component .chevron {
-	position: relative;
 	width: var(--height--sm);
 	padding: 0;
-	// Overlap the button border so the two halves share one edge
-	margin-inline-start: -1px;
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	border-left: 1px solid var(--color--white-alpha-100);
 
 	/** Offset this icon as button is rounded so some icons optically look mis-aligned when centered **/
 	:global(.n8n-icon) {

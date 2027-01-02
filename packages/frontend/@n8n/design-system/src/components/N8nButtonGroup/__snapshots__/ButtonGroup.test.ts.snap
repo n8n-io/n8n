@@ -1,0 +1,3 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`components > N8nButtonGroup > should match snapshot 1`] = `"<div role="group" class="group" aria-label="Publish"><button>One</button><button>Two</button></div>"`;

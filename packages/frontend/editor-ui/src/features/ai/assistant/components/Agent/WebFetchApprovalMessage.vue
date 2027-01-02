@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 
-import { N8nActionDropdown, N8nButton, N8nIconButton, N8nText } from '@n8n/design-system';
+import {
+	N8nActionDropdown,
+	N8nButton,
+	N8nButtonGroup,
+	N8nIconButton,
+	N8nText,
+} from '@n8n/design-system';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
@@ -68,10 +74,9 @@ function onDropdownSelect(action: 'allow_once' | 'allow_all') {
 			</N8nText>
 		</div>
 		<div :class="$style.actions">
-			<div :class="$style.splitButton">
+			<N8nButtonGroup :class="$style.splitButton">
 				<N8nButton
 					variant="solid"
-					:class="$style.splitButtonMain"
 					:label="i18n.baseText('aiAssistant.builder.webFetch.alwaysAllow')"
 					:aria-label="i18n.baseText('aiAssistant.builder.webFetch.alwaysAllow')"
 					:disabled="disabled"
@@ -90,13 +95,12 @@ function onDropdownSelect(action: 'allow_once' | 'allow_all') {
 						<N8nIconButton
 							variant="solid"
 							icon="chevron-down"
-							:class="$style.splitButtonCaret"
 							:disabled="disabled"
 							:aria-label="i18n.baseText('aiAssistant.builder.webFetch.moreOptions')"
 						/>
 					</template>
 				</N8nActionDropdown>
-			</div>
+			</N8nButtonGroup>
 			<N8nButton
 				variant="outline"
 				:disabled="disabled"
@@ -146,22 +150,10 @@ function onDropdownSelect(action: 'allow_once' | 'allow_all') {
 }
 
 .splitButton {
-	display: flex;
-	position: relative;
-}
-
-.splitButtonMain {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
+	--button-group--divider-color: var(--color--white-alpha-400);
 }
 
 .splitButtonDropdown {
 	display: flex;
-}
-
-.splitButtonCaret {
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	border-left: 1px solid rgba(255, 255, 255, 0.4);
 }
 </style>

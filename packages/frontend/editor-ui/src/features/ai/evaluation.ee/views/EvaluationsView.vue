@@ -13,7 +13,7 @@ import orderBy from 'lodash/orderBy';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 
-import { N8nButton, N8nIconButton, N8nPopover } from '@n8n/design-system';
+import { N8nButton, N8nButtonGroup, N8nIconButton, N8nPopover } from '@n8n/design-system';
 
 const props = defineProps<{
 	workflowId: string;
@@ -160,7 +160,7 @@ watch(runningTestRun, (run) => {
 					:label="locale.baseText('evaluation.stopTest')"
 					@click="stopTest"
 				/>
-				<div v-else :class="$style.runTestGroup">
+				<N8nButtonGroup v-else :class="$style.runTestGroup">
 					<!--
 						Split-button: solid "Run Test" on the left, caret toggle on the
 						right that opens a popover.
@@ -175,7 +175,7 @@ watch(runningTestRun, (run) => {
 						variant="solid"
 						size="small"
 						:loading="configsLoading"
-						:class="[$style.runTestButton, showRunPopover ? $style.runTestButtonWithCaret : null]"
+						:class="$style.runTestButton"
 						data-test-id="run-test-button"
 						:label="locale.baseText('evaluation.runTest')"
 						@click="runTest()"
@@ -194,7 +194,7 @@ watch(runningTestRun, (run) => {
 								size="small"
 								icon="chevron-down"
 								icon-size="xsmall"
-								:class="[$style.caretButton, popoverOpen ? $style.caretButtonOpen : null]"
+								:class="popoverOpen && $style.caretButtonOpen"
 								:aria-label="locale.baseText('evaluation.runInParallel.popover.ariaLabel')"
 								:aria-expanded="popoverOpen"
 								data-test-id="parallel-eval-toggle"
@@ -254,7 +254,7 @@ watch(runningTestRun, (run) => {
 							</div>
 						</template>
 					</N8nPopover>
-				</div>
+				</N8nButtonGroup>
 			</div>
 		</div>
 		<div :class="$style.wrapper">
@@ -317,32 +317,15 @@ watch(runningTestRun, (run) => {
 	margin-left: auto;
 }
 
-// Keep both halves on the same solid-button variant so their colors match
-// across themes and interaction states.
 .runTestGroup {
+	--button-group--divider-color: var(--color--white-alpha-100);
+
 	margin-left: auto;
-	display: inline-flex;
 	align-items: stretch;
 }
 
 .runTestButton {
 	white-space: nowrap;
-}
-
-// When the caret is present, square off the right edge of the Run Test
-// button so the two halves meet cleanly. Hidden state (no caret) falls back
-// to the default fully-rounded button.
-.runTestButtonWithCaret {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
-}
-
-.runTestGroup .caretButton {
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	border-top-right-radius: var(--radius--full);
-	border-bottom-right-radius: var(--radius--full);
-	border-left: 1px solid var(--color--white-alpha-100);
 }
 
 // Open state: rotate the caret 180° for an unmistakable open/closed cue.

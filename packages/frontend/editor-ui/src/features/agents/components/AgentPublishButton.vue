@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentConfigValidationIssue } from '@n8n/api-types';
 import { computed, useId, watch } from 'vue';
-import { N8nActionDropdown, N8nButton, N8nIconButton } from '@n8n/design-system';
+import { N8nActionDropdown, N8nButton, N8nButtonGroup, N8nIconButton } from '@n8n/design-system';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useKeybindings } from '@/app/composables/useKeybindings';
@@ -216,59 +216,59 @@ async function onDropdownSelect(action: string) {
 </script>
 
 <template>
-	<div :class="$style.buttonGroup">
-		<AgentValidationTooltip
-			:disabled="!showBlockTooltip"
-			:fallback="isConfigInvalid ? invalidConfigTooltip : overStorageLimitTooltip"
-			action="publish"
-			:issues="isConfigInvalid ? configValidationIssues : []"
-		>
-			<N8nButton
-				:class="$style.groupButtonLeft"
-				:loading="publishing"
-				:disabled="isPublishDisabled"
-				:focusable-when-disabled="showBlockTooltip"
-				:aria-describedby="showBlockTooltip ? blockReasonId : undefined"
-				variant="ghost"
-				data-testid="publish-agent-button"
-				@click="onPublishClick"
+	<div :class="$style.root">
+		<N8nButtonGroup :class="$style.buttonGroup">
+			<AgentValidationTooltip
+				:disabled="!showBlockTooltip"
+				:fallback="isConfigInvalid ? invalidConfigTooltip : overStorageLimitTooltip"
+				action="publish"
+				:issues="isConfigInvalid ? configValidationIssues : []"
 			>
-				<div :class="$style.flex">
-					<span
-						v-if="buttonConfig.showIndicator"
-						:class="{
-							[$style.indicatorDot]: true,
-							[$style.indicatorPublished]: buttonConfig.indicatorClass === 'published',
-							[$style.indicatorChanges]: buttonConfig.indicatorClass === 'changes',
-						}"
+				<N8nButton
+					:loading="publishing"
+					:disabled="isPublishDisabled"
+					:focusable-when-disabled="showBlockTooltip"
+					:aria-describedby="showBlockTooltip ? blockReasonId : undefined"
+					variant="ghost"
+					data-testid="publish-agent-button"
+					@click="onPublishClick"
+				>
+					<div :class="$style.flex">
+						<span
+							v-if="buttonConfig.showIndicator"
+							:class="{
+								[$style.indicatorDot]: true,
+								[$style.indicatorPublished]: buttonConfig.indicatorClass === 'published',
+								[$style.indicatorChanges]: buttonConfig.indicatorClass === 'changes',
+							}"
+						/>
+						<span
+							:class="{ [$style.indicatorPublishedText]: publishState === 'published-no-changes' }"
+						>
+							{{ buttonConfig.text }}
+						</span>
+					</div>
+				</N8nButton>
+			</AgentValidationTooltip>
+			<N8nActionDropdown
+				:items="dropdownActions"
+				placement="bottom-end"
+				data-testid="agent-publish-dropdown"
+				@select="onDropdownSelect"
+			>
+				<template #activator>
+					<N8nIconButton
+						variant="ghost"
+						icon="chevron-down"
+						:aria-label="locale.baseText('agents.publish.dropdown.ariaLabel')"
+						data-testid="agent-publish-dropdown-trigger"
 					/>
-					<span
-						:class="{ [$style.indicatorPublishedText]: publishState === 'published-no-changes' }"
-					>
-						{{ buttonConfig.text }}
-					</span>
-				</div>
-			</N8nButton>
-		</AgentValidationTooltip>
+				</template>
+			</N8nActionDropdown>
+		</N8nButtonGroup>
 		<span v-if="showBlockTooltip" :id="blockReasonId" :class="$style.srOnly">
 			{{ isConfigInvalid ? invalidConfigTooltip : overStorageLimitTooltip }}
 		</span>
-		<N8nActionDropdown
-			:items="dropdownActions"
-			placement="bottom-end"
-			data-testid="agent-publish-dropdown"
-			@select="onDropdownSelect"
-		>
-			<template #activator>
-				<N8nIconButton
-					:class="$style.groupButtonRight"
-					variant="ghost"
-					icon="chevron-down"
-					:aria-label="locale.baseText('agents.publish.dropdown.ariaLabel')"
-					data-testid="agent-publish-dropdown-trigger"
-				/>
-			</template>
-		</N8nActionDropdown>
 	</div>
 </template>
 
@@ -279,32 +279,14 @@ async function onDropdownSelect(action: string) {
 	@include utils.utils-sr-only;
 }
 
+/** Keeps the screen reader text out of the group, without a new layout box **/
+.root {
+	display: contents;
+}
+
 .buttonGroup {
-	display: inline-flex;
 	border: var(--border);
 	border-radius: var(--radius--full);
-}
-
-.groupButtonLeft,
-.groupButtonLeft:disabled,
-.groupButtonLeft:hover:disabled {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
-	border-right-color: transparent;
-}
-
-.groupButtonLeft:hover {
-	border-right-color: inherit;
-}
-
-.groupButtonRight {
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	border-left: var(--border);
-}
-
-.buttonGroup:has(.groupButtonLeft:not([aria-disabled='true']):hover) .groupButtonRight {
-	border-left-color: transparent;
 }
 
 .indicatorDot {

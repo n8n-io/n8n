@@ -4,7 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import type { IUser } from 'n8n-workflow';
 import { computed, useTemplateRef } from 'vue';
 
-import { N8nActionDropdown, N8nIconButton } from '@n8n/design-system';
+import { N8nActionDropdown, N8nButtonGroup, N8nIconButton } from '@n8n/design-system';
 
 const props = defineProps<{
 	actions: Array<UserAction<IUser>>;
@@ -37,7 +37,7 @@ defineExpose({
 </script>
 
 <template>
-	<div :class="[$style.buttonGroup]">
+	<N8nButtonGroup :class="$style.buttonGroup">
 		<slot></slot>
 		<N8nActionDropdown
 			ref="actionDropdownRef"
@@ -57,21 +57,15 @@ defineExpose({
 				/>
 			</template>
 		</N8nActionDropdown>
-	</div>
+	</N8nButtonGroup>
 </template>
 
 <style lang="scss" module>
 .buttonGroup {
-	display: inline-flex;
+	--button-group--divider-color: var(--color--black-alpha-100);
 
 	:global(> .button) {
-		&:not(:first-child) {
-			border-radius: 0;
-		}
-
 		&:first-child {
-			border-top-right-radius: 0;
-			border-bottom-right-radius: 0;
 			/** Accounts for optical alignment as right side isn't rounded so looks bigger **/
 			padding-inline-start: var(--spacing--sm);
 		}
@@ -79,10 +73,6 @@ defineExpose({
 }
 
 .buttonGroupDropdown {
-	border-left: 1px solid var(--color--black-alpha-100);
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-
 	/** Offset this icon as button is rounded so some icons optically look mis-aligned when centered **/
 	:global(.n8n-icon) {
 		transform: translateX(-2px);

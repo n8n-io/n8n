@@ -271,6 +271,8 @@ const disabledActivationListeners = computed(() =>
 			light-dark(var(--color--neutral-white), var(--color--neutral-black)) 12%
 		);
 		--button--color: var(--text-color--inverse);
+		/** The default divider has no contrast on the solid background in dark mode **/
+		--button--divider-color: color-mix(in srgb, var(--text-color--inverse) 20%, transparent);
 		--button--border-color: var(--color--primary);
 		--button--border-color--hover: color-mix(
 			in srgb,
@@ -316,6 +318,8 @@ const disabledActivationListeners = computed(() =>
 			light-dark(var(--color--neutral-black), var(--color--neutral-white)) 10%
 		);
 		--button--border-color: var(--border-color);
+		/** The inset border already draws the seam in N8nButtonGroup **/
+		--button--divider-color: transparent;
 		--button--border-color--hover: color-mix(
 			in srgb,
 			var(--button--border-color),

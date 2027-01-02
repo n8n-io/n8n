@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { N8nActionDropdown, N8nButton, N8nIconButton } from '@n8n/design-system';
+import { N8nActionDropdown, N8nButton, N8nButtonGroup, N8nIconButton } from '@n8n/design-system';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import { computed } from 'vue';
 
@@ -30,10 +30,9 @@ const hasSplit = computed(() => props.items.length > 0);
 </script>
 
 <template>
-	<div v-if="hasSplit" :class="[$style.splitButton, variant === 'outline' && $style.outline]">
+	<N8nButtonGroup v-if="hasSplit" :class="variant !== 'outline' && $style.filled">
 		<N8nButton
 			:variant="variant"
-			:class="$style.splitButtonMain"
 			:label="label"
 			:data-test-id="dataTestId"
 			:size="size"
@@ -51,14 +50,13 @@ const hasSplit = computed(() => props.items.length > 0);
 				<N8nIconButton
 					:variant="variant"
 					icon="chevron-down"
-					:class="$style.splitButtonCaret"
 					:aria-label="caretAriaLabel"
 					:size="size"
 					:disabled="disabled"
 				/>
 			</template>
 		</N8nActionDropdown>
-	</div>
+	</N8nButtonGroup>
 	<N8nButton
 		v-else
 		:variant="variant"
@@ -71,53 +69,11 @@ const hasSplit = computed(() => props.items.length > 0);
 </template>
 
 <style lang="scss" module>
-.splitButton {
-	display: flex;
-	position: relative;
-}
-
-.splitButtonMain {
-	border-top-right-radius: 0;
-	border-bottom-right-radius: 0;
+.filled {
+	--button-group--divider-color: var(--color--white-alpha-300);
 }
 
 .splitButtonDropdown {
 	display: flex;
-}
-
-.splitButtonCaret {
-	border-top-left-radius: 0;
-	border-bottom-left-radius: 0;
-	border-left: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-// Outline: put the border on the wrapper, strip it from individual
-// buttons, and use a pseudo-element on the dropdown as the divider.
-.outline {
-	border: 1px solid light-dark(var(--color--black-alpha-200), var(--color--white-alpha-100));
-	border-radius: var(--radius);
-
-	.splitButtonMain,
-	.splitButtonCaret {
-		--button--border--shadow: 0 0 0 0 transparent;
-		--button--border--shadow--hover: 0 0 0 0 transparent;
-		--button--border--shadow--active: 0 0 0 0 transparent;
-		border-left: 0;
-	}
-
-	.splitButtonDropdown {
-		position: relative;
-
-		&::before {
-			content: '';
-			position: absolute;
-			left: 0;
-			top: 0;
-			bottom: 0;
-			width: 1px;
-			background: light-dark(var(--color--black-alpha-200), var(--color--white-alpha-100));
-			pointer-events: none;
-		}
-	}
 }
 </style>
