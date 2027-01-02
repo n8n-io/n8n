@@ -407,6 +407,22 @@ describe('Type Validation', () => {
 			expect(result.zoneName).toEqual('Asia/Tokyo');
 			expect(result.toISO()).toEqual('2025-01-01T00:00:00.000+09:00');
 		});
+
+		it.each([
+			['03.12.2026', '2026-12-03T00:00:00.000+01:00'],
+			['3.12.2026', '2026-12-03T00:00:00.000+01:00'],
+			['25.12.2026', '2026-12-25T00:00:00.000+01:00'],
+			['03.12.2026 14:30', '2026-12-03T14:30:00.000+01:00'],
+			['3.12.2026, 14:30:15', '2026-12-03T14:30:15.000+01:00'],
+		])('should read the date with dots %s as day.month.year', (value, expected) => {
+			expect(tryToParseDateTime(value, 'Europe/Berlin').toISO()).toEqual(expected);
+		});
+
+		it('should still read the date with slashes 12/03/2026 as month/day/year', () => {
+			const result = tryToParseDateTime('12/03/2026');
+
+			expect(result.toMillis()).toEqual(new Date(2026, 11, 3).getTime());
+		});
 	});
 
 	describe('tryToParseJsonToFormFields', () => {
