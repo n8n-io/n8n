@@ -10,7 +10,7 @@ Five harnesses live here:
 - **`eval:agents`** — standalone Agent build cases from the LangTracer `agents` suite (author new ones in `data/agents/`)
 - **`eval:subagent`** — legacy command name for the workflow-build compatibility corpus; it drives the live orchestrator/skill build path, scored by binary checks
 - **`eval:discovery`** — orchestrator in-process, scored against required or forbidden tool/dispatch events (no n8n server)
-- **`eval:pairwise`** — live orchestrator workflow builds, scored by an LLM judge panel against do/don't lists. Intended for head-to-head comparison with `ai-workflow-builder.ee` on the same dataset
+- **`eval:pairwise`** — live orchestrator workflow builds, scored by an LLM judge panel against do/don't lists. Compare runs on the same dataset, including saved AI Workflow Builder results
 - **`eval:approval-judge`** — the Auto approval mode decision (fixed rules, then the judge model) on recorded and synthetic pending actions. No n8n server. See [Approval judge eval](#approval-judge-eval)
 
 To compare the model context of two commits (tokens for each LLM call, tool list size), use the A/B context benchmark: `eval:ab-bench`. See [ab-bench/README.md](./ab-bench/README.md).
@@ -844,10 +844,10 @@ route, for example after a timeout, is not graded and has no `observed`.
 Pairwise evals score a built workflow against the dataset's `dos` / `donts`
 criteria using an LLM judge panel (3 judges by default, majority vote on
 `pairwise_primary`, mean fraction of criteria satisfied on
-`pairwise_diagnostic`). The point is **head-to-head comparison with
-`ai-workflow-builder.ee`** on the same dataset (default
-`instance-ai-builder-from-plans`), so the judge panel, defaults, and metric keys
-are imported from that package directly.
+`pairwise_diagnostic`). Instance AI uses the judge panel, defaults, and metric
+keys from `ai-workflow-builder.ee` so you can compare scores with saved results
+from that builder. Use the same dataset for both runs (default:
+`instance-ai-builder-from-plans`).
 
 Pairwise drives the same live orchestrator chat/build path as the workflow-build
 evals, then scores the captured workflow with the pairwise judge panel.
@@ -940,21 +940,21 @@ from this assumption — investigate any non-zero count:
 
 ### Comparison report
 
-After running both `ai-workflow-builder.ee/evaluations/cli` (the baseline) and
-`eval:pairwise` against the same dataset, generate an HTML side-by-side
-report:
+To compare two Instance AI runs on the same dataset, pass the baseline run
+to `--ee-dir` and use `--ee-as-ia`:
 
 ```bash
 pnpm eval:pairwise:compare \
-  --ee-dir   ../ai-workflow-builder.ee/evaluations/.output/pairwise/<ts> \
-  --ia-dir   .output/pairwise/<ts> \
+  --ee-dir   .output/pairwise/baseline --ee-as-ia --ee-label Baseline \
+  --ia-dir   .output/pairwise/candidate --ia-label Candidate \
   --out      .output/pairwise/comparison.html
 ```
 
-The report shows headline metrics, per-prompt verdicts (TIE / IA-only /
-Code-only / both-pass / both-fail), and lazy-loaded workflow previews — rows
-collapse by default and only render the heavy `<n8n-demo>` preview when
-expanded.
+For a saved AI Workflow Builder baseline, set `--ee-dir` to its results
+directory and omit `--ee-as-ia`.
+
+The report shows summary metrics and a verdict for each prompt. Expand a row
+to load the workflow previews.
 
 ### When pairwise scores wobble
 

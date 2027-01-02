@@ -2,7 +2,7 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import { backendConfig } from '@n8n/eslint-config/backend';
 
 export default defineConfig(
-	globalIgnores(['coverage/**', 'vitest.config.*.ts', 'evaluations/programmatic/python/.venv/**']),
+	globalIgnores(['coverage/**', 'vitest.config.*.ts']),
 	backendConfig,
 	{
 		rules: {

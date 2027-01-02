@@ -3,11 +3,11 @@ import { mock } from 'vitest-mock-extended';
 
 import type { SimpleWorkflow } from '@/types/workflow';
 
+import * as baseEvaluator from './evaluator-chain';
 import { evaluateWorkflowPairwise, type PairwiseEvaluationInput } from './judge-chain';
-import * as baseEvaluator from '../llm-judge/evaluators/base';
 
 // Mock the base evaluator module
-vi.mock('../llm-judge/evaluators/base', () => ({
+vi.mock('./evaluator-chain', () => ({
 	createEvaluatorChain: vi.fn(),
 	invokeEvaluatorChain: vi.fn(),
 }));

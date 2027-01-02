@@ -1728,9 +1728,6 @@ importers:
       axios:
         specifier: 1.22.0
         version: 1.22.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
-      csv-parse:
-        specifier: 'catalog:'
-        version: 7.0.2
       jsdom:
         specifier: 'catalog:'
         version: 23.0.1(bufferutil@4.0.9)(supports-color@8.1.1)(utf-8-validate@5.0.10)
@@ -1755,9 +1752,6 @@ importers:
       turndown:
         specifier: 'catalog:'
         version: 7.2.4
-      uuid:
-        specifier: 13.0.1
-        version: 13.0.1
       zod:
         specifier: 4.6.7
         version: 4.6.7
