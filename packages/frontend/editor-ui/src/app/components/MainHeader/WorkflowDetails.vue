@@ -360,7 +360,7 @@ onBeforeUnmount(() => {
 						<N8nInlineTextEdit
 							ref="renameInput"
 							:key="id"
-							placeholder="Workflow name"
+							:placeholder="i18n.baseText('workflowDetails.name.placeholder')"
 							data-test-id="workflow-name-input"
 							:model-value="name"
 							:max-length="MAX_WORKFLOW_NAME_LENGTH"
