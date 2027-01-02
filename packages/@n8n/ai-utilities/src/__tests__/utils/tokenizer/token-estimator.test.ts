@@ -194,9 +194,6 @@ describe('token-estimator', () => {
 	});
 
 	describe('estimateTokensFromStringList', () => {
-		// Since this function uses tiktoken which requires external data files,
-		// we'll test it with integration-style tests that don't require mocking
-
 		it('should handle empty list', async () => {
 			const result = await estimateTokensFromStringList([], 'gpt-4');
 			expect(result).toBe(0);
@@ -253,6 +250,198 @@ describe('token-estimator', () => {
 			const list = ['你好世界', '🌍🌎🌏', 'مرحبا بالعالم'];
 			const result = await estimateTokensFromStringList(list, 'gpt-4');
 			expect(result).toBeGreaterThan(0);
+		});
+
+		it.each([
+			{
+				name: 'CJK text without whitespace',
+				text: '最先'.repeat(500),
+				expectedTokens: 1_000,
+				maxTokenDifference: 0,
+				maxChunkChars: 200,
+			},
+			{
+				name: 'ASCII text with a long word',
+				text: 'start ' + 'xy'.repeat(1_000),
+				expectedTokens: 1_001,
+				maxTokenDifference: 10,
+				maxChunkChars: 200,
+			},
+			{
+				name: 'alternating spaces and tabs',
+				text: ' \t'.repeat(500),
+				expectedTokens: 499,
+				maxTokenDifference: 4,
+				maxChunkChars: 200,
+			},
+			{
+				name: 'uniform spaces',
+				text: ' '.repeat(512),
+				expectedTokens: 4,
+				maxTokenDifference: 0,
+				maxChunkChars: 128,
+			},
+			{
+				name: 'multi-line CJK text below the single-run limit',
+				text: ('最先'.repeat(99) + '\n').repeat(4),
+				expectedTokens: 796,
+				maxTokenDifference: 0,
+				maxChunkChars: 256,
+			},
+		])(
+			'bounds each encode for $name',
+			async ({ text, expectedTokens, maxTokenDifference, maxChunkChars }) => {
+				const encoder = await encodingForModel('gpt-4o');
+				const encode = vi.spyOn(encoder, 'encode');
+
+				const count = await estimateTokensFromStringList([text], 'gpt-4o');
+				const chunks = encode.mock.calls.map(([chunk]) => chunk);
+
+				expect(chunks.join('')).toBe(text);
+				for (const chunk of chunks) {
+					expect(chunk.length).toBeLessThanOrEqual(maxChunkChars);
+				}
+				expect(Math.abs(count - expectedTokens)).toBeLessThanOrEqual(maxTokenDifference);
+			},
+		);
+
+		it('splits ordinary text before whitespace within the chunk limit', async () => {
+			const text = 'alpha beta '.repeat(100);
+			const encoder = await encodingForModel('gpt-4o');
+			const encode = vi.spyOn(encoder, 'encode');
+
+			const count = await estimateTokensFromStringList([text], 'gpt-4o');
+			const chunks = encode.mock.calls.map(([chunk]) => chunk);
+
+			expect(chunks.length).toBeGreaterThan(1);
+			expect(chunks.join('')).toBe(text);
+			for (const chunk of chunks) {
+				expect(chunk.length).toBeLessThanOrEqual(256);
+			}
+			for (const chunk of chunks.slice(1)) {
+				expect(chunk).toMatch(/^\s/);
+			}
+			expect(count).toBe(201);
+		});
+
+		it('keeps surrogate pairs whole when splitting text without whitespace', async () => {
+			const text = 'a' + '😀'.repeat(100);
+			const encoder = await encodingForModel('gpt-4o');
+			const encode = vi.spyOn(encoder, 'encode');
+
+			const count = await estimateTokensFromStringList([text], 'gpt-4o');
+			const chunks = encode.mock.calls.map(([chunk]) => chunk);
+
+			expect(chunks.join('')).toBe(text);
+			for (const chunk of chunks) {
+				expect(chunk.length).toBeLessThanOrEqual(200);
+				expect(Buffer.from(chunk).toString('utf8')).toBe(chunk);
+			}
+			expect(count).toBe(101);
+		});
+
+		it.each(['gpt-4', 'gpt-4o'] as const)(
+			'counts special markers as ordinary text for %s',
+			async (model) => {
+				expect(await estimateTokensFromStringList(['<|endoftext|>'], model)).toBe(7);
+			},
+		);
+
+		it.each([
+			{
+				name: 'multiple chunks in one string',
+				list: ['alpha beta '.repeat(100)],
+				clockStepMs: 10,
+				expectedTokens: 201,
+				expectYieldBetweenEncodes: true,
+				minEncodes: 2,
+			},
+			{
+				name: 'multi-line CJK text below the single-run limit',
+				list: [('最先'.repeat(99) + '\n').repeat(4)],
+				clockStepMs: 10,
+				expectedTokens: 796,
+				expectYieldBetweenEncodes: true,
+				minEncodes: 2,
+			},
+			{
+				name: 'multiple short strings',
+				list: ['Sample text', 'Hello world', 'Test text'],
+				clockStepMs: 10,
+				expectedTokens: 6,
+				expectYieldBetweenEncodes: true,
+				minEncodes: 3,
+			},
+			{
+				name: 'multiple short strings below the yield interval',
+				list: ['Sample text', 'Hello world', 'Test text'],
+				clockStepMs: 1,
+				expectedTokens: 6,
+				expectYieldBetweenEncodes: false,
+				minEncodes: 3,
+			},
+			{
+				name: 'one short string',
+				list: ['Sample text'],
+				clockStepMs: 10,
+				expectedTokens: 2,
+				expectYieldBetweenEncodes: false,
+				minEncodes: 1,
+			},
+		])(
+			'yields according to the time budget for $name',
+			async ({ list, clockStepMs, expectedTokens, expectYieldBetweenEncodes, minEncodes }) => {
+				const encoder = await encodingForModel('gpt-4o');
+				const originalEncode = encoder.encode.bind(encoder);
+				let now = 0;
+				const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += clockStepMs));
+				let yielded = false;
+				let immediate = setImmediate(() => {
+					yielded = true;
+				});
+				const yieldedBeforeEncode: boolean[] = [];
+				const encode = vi.spyOn(encoder, 'encode').mockImplementation((...args) => {
+					yieldedBeforeEncode.push(yielded);
+					clearImmediate(immediate);
+					yielded = false;
+					immediate = setImmediate(() => {
+						yielded = true;
+					});
+					return originalEncode(...args);
+				});
+
+				try {
+					const count = await estimateTokensFromStringList(list, 'gpt-4o');
+
+					expect(yieldedBeforeEncode.length).toBeGreaterThanOrEqual(minEncodes);
+					expect(yieldedBeforeEncode[0]).toBe(false);
+					expect(
+						yieldedBeforeEncode
+							.slice(1)
+							.every((didYield) => didYield === expectYieldBetweenEncodes),
+					).toBe(true);
+					expect(yielded).toBe(false);
+					expect(count).toBe(expectedTokens);
+				} finally {
+					clearImmediate(immediate);
+					encode.mockRestore();
+					clock.mockRestore();
+				}
+			},
+		);
+
+		it('uses the character estimate once when a later chunk cannot be encoded', async () => {
+			const text = 'xy'.repeat(150);
+			const encoder = await encodingForModel('gpt-4');
+			const originalEncode = encoder.encode.bind(encoder);
+			vi.spyOn(encoder, 'encode')
+				.mockImplementationOnce(originalEncode)
+				.mockImplementationOnce(() => {
+					throw new Error('Encoding failed');
+				});
+
+			// 75 tokens for the character estimate and 2 for the next string.
+			expect(await estimateTokensFromStringList([text, 'Hello world'], 'gpt-4')).toBe(77);
 		});
 	});
 });
