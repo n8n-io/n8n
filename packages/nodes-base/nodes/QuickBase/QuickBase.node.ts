@@ -144,14 +144,13 @@ export class QuickBase implements INodeType {
 
 					const options = this.getNodeParameter('options', i);
 
-					Object.assign(
-						{
-							tableId,
-						},
-						options,
+					responseData = await quickbaseApiRequest.call(
+						this,
+						'GET',
+						requestPath`/fields`,
+						{},
+						{ tableId, ...options },
 					);
-
-					responseData = await quickbaseApiRequest.call(this, 'GET', requestPath`/fields`, {}, qs);
 
 					if (!returnAll) {
 						const limit = this.getNodeParameter('limit', i);

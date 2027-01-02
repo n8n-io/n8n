@@ -14,10 +14,13 @@ describe('QuickBase > Workflows', () => {
 		const api = nock('https://api.quickbase.com/v1')
 			.matchHeader('qb-realm-hostname', 'acme.quickbase.com')
 			.matchHeader('authorization', 'QB-USER-TOKEN fake-user-token');
-		api.get('/fields').reply(200, [
-			{ id: 6, label: 'Name' },
-			{ id: 7, label: 'Email' },
-		]);
+		api
+			.get('/fields')
+			.query({ tableId: 'bck7gp3q2' })
+			.reply(200, [
+				{ id: 6, label: 'Name' },
+				{ id: 7, label: 'Email' },
+			]);
 		api.delete(filePath).reply(200, { versionNumber: 1, fileName: 'report.pdf' });
 		api.get(filePath).reply(200, Buffer.from('file content').toString('base64'), {
 			'content-disposition': 'attachment; filename=report.pdf',
