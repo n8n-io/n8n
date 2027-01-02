@@ -25,7 +25,7 @@ import type { Response } from 'express';
 import { ServiceAccountCredentialsService } from './service-account-credentials.service';
 import { ServiceAccountManagementService } from './service-account-management.service';
 
-/** Registered only with the service accounts feature flag on. See `ServiceAccountsModule`. */
+/** Registered only with the `oauth-server` module active. See `ServiceAccountsModule`. */
 @RestController('/service-accounts')
 export class ServiceAccountsController {
 	constructor(

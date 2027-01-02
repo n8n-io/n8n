@@ -26,8 +26,6 @@ import {
 import { createAdmin, createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
 
-const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
-
 const testServer = utils.setupTestServer({
 	endpointGroups: ['service-accounts'],
 	modules: ['oauth-server'],
@@ -81,12 +79,10 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-	vi.stubEnv(FLAG, 'true');
 	emit = vi.spyOn(Container.get(EventService), 'emit');
 });
 
 afterEach(async () => {
-	vi.unstubAllEnvs();
 	vi.restoreAllMocks();
 	// Deleting the accounts deletes their clients and the credentials of the clients.
 	await Container.get(DataSource).getRepository(User).delete({ kind: 'service' });

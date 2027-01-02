@@ -10,10 +10,6 @@ import { Container } from '@n8n/di';
 @BackendModule({ name: 'service-accounts', instanceTypes: ['main'] })
 export class ServiceAccountsModule implements ModuleInterface {
 	async init() {
-		const { isServiceAccountsFeatureEnabled } = await import('@/services/service-accounts-flag.js');
-		// With the flag off, the routes are not registered: the API does not exist for any caller.
-		if (!isServiceAccountsFeatureEnabled()) return;
-
 		// Each account gets a client at the OAuth server of n8n.
 		const registry = Container.get(ModuleRegistry);
 		const required: ModuleName[] = ['oauth-server'];

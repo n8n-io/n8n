@@ -16,11 +16,8 @@ import {
  * n8n's own OAuth server, so every token comes from the built-in trusted source.
  */
 
-// n8n registers the routes of both flags at boot, so a test cannot switch them on.
-const REQUIRED_FLAGS = [
-	'N8N_ENV_FEAT_SERVICE_ACCOUNTS',
-	'N8N_ENV_FEAT_TRUSTED_SOURCES_API_ENABLED',
-];
+// n8n registers the route of this flag at boot, so a test cannot switch it on.
+const REQUIRED_FLAGS = ['N8N_ENV_FEAT_TRUSTED_SOURCES_API_ENABLED'];
 
 /** One service account as a spec sees it. */
 export interface ServiceAccountUnderTest {

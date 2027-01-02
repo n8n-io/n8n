@@ -78,7 +78,8 @@ type UsersTab = 'users' | 'service';
 const route = useRoute();
 const router = useRouter();
 
-// Owners and admins hold this scope. The tab shows only with the service accounts feature flag.
+// Owners and admins hold this scope. The tab shows only when the modules of the service accounts
+// are active.
 const showServiceAccountsTab = computed(
 	() =>
 		settingsStore.isServiceAccountsEnabled &&

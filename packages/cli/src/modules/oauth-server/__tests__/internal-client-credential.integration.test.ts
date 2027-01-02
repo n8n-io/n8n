@@ -37,9 +37,6 @@ const testServer = setupTestServer({
 	endpointGroups: ['mcp', 'jwks', 'service-accounts'],
 });
 
-const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
-const ORIGINAL_FLAG = process.env[FLAG];
-
 let owner: User;
 let credentials: Repository<OAuthClientCredential>;
 let copies: Repository<ServiceAccountClientCredential>;
@@ -101,7 +98,6 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	process.env[FLAG] = 'true';
 	const response = await testServer
 		.authAgentFor(owner)
 		.post('/service-accounts')
@@ -113,11 +109,6 @@ beforeEach(async () => {
 afterEach(async () => {
 	await Container.get(DataSource).getRepository('User').delete({ kind: 'service' });
 	await testDb.truncate(['AccessToken']);
-});
-
-afterAll(() => {
-	if (ORIGINAL_FLAG === undefined) delete process.env[FLAG];
-	else process.env[FLAG] = ORIGINAL_FLAG;
 });
 
 describe('a new credential', () => {

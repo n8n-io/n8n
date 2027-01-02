@@ -1,7 +1,6 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, TelemetryProxy } from '@n8n/backend-services';
 import { mockLogger } from '@n8n/backend-test-utils';
-import { AgentsConfig } from '@n8n/config';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
@@ -16,6 +15,7 @@ vi.mock('../service-accounts.controller', () => {
 	return {};
 });
 
+// This variable was the switch of the feature. It has no function now.
 const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
 
 describe('ServiceAccountsModule', () => {
@@ -48,28 +48,7 @@ describe('ServiceAccountsModule', () => {
 		vi.unstubAllEnvs();
 	});
 
-	it('does not register the API or its telemetry with the flag off', async () => {
-		vi.stubEnv(FLAG, '');
-
-		await new ServiceAccountsModule().init();
-		disableAnAccount();
-
-		expect(loadController).not.toHaveBeenCalled();
-		expect(telemetry.track).not.toHaveBeenCalled();
-	});
-
-	it('does not register the API with the flag off, even with the agents switch on', async () => {
-		vi.stubEnv(FLAG, '');
-		Container.get(AgentsConfig).serviceAccountsEnabled = true;
-
-		await new ServiceAccountsModule().init();
-
-		expect(loadController).not.toHaveBeenCalled();
-		Container.get(AgentsConfig).serviceAccountsEnabled = false;
-	});
-
 	it('does not register the API or its telemetry when the OAuth server module is not active', async () => {
-		vi.stubEnv(FLAG, 'true');
 		registry.isActive.mockImplementation((name) => name !== 'oauth-server');
 
 		await new ServiceAccountsModule().init();
@@ -83,8 +62,8 @@ describe('ServiceAccountsModule', () => {
 		);
 	});
 
-	it('registers the API and its telemetry with the flag on', async () => {
-		vi.stubEnv(FLAG, 'true');
+	it('registers the API and its telemetry with the variable absent', async () => {
+		vi.stubEnv(FLAG, undefined);
 
 		await new ServiceAccountsModule().init();
 		disableAnAccount();

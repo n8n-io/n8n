@@ -252,12 +252,6 @@ export interface FrontendSettings {
 	workerPools: {
 		enabled: boolean;
 	};
-	/**
-	 * The service accounts feature (`N8N_ENV_FEAT_SERVICE_ACCOUNTS`).
-	 */
-	serviceAccounts: {
-		enabled: boolean;
-	};
 	collaboration: {
 		crdt: 'off' | 'local' | 'server';
 	};
