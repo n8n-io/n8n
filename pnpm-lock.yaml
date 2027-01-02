@@ -361,14 +361,14 @@ catalogs:
       specifier: 1.3.2
       version: 1.3.2
     '@modelcontextprotocol/node':
-      specifier: 2.1.0
-      version: 2.1.0
+      specifier: 2.1.3
+      version: 2.1.3
     '@modelcontextprotocol/sdk':
       specifier: 1.32.0
       version: 1.32.0
     '@modelcontextprotocol/server':
-      specifier: 2.3.0
-      version: 2.3.0
+      specifier: 2.6.0
+      version: 2.6.0
     '@mozilla/readability':
       specifier: ^0.6.0
       version: 0.6.0
@@ -5263,13 +5263,13 @@ importers:
         version: 1.5.0(supports-color@8.1.1)
       '@modelcontextprotocol/node':
         specifier: 'catalog:'
-        version: 2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.28)
+        version: 2.1.3(@modelcontextprotocol/server@2.6.0)
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.0(supports-color@8.1.1)(zod@4.6.7)
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
-        version: 2.3.0
+        version: 2.6.0
       '@mozilla/readability':
         specifier: 'catalog:'
         version: 0.6.0
@@ -8015,6 +8015,9 @@ importers:
       '@n8n/backend-services':
         specifier: workspace:*
         version: link:../../../@n8n/backend-services
+      '@n8n/code-analyzer-js':
+        specifier: workspace:*
+        version: link:../../../@n8n/code-analyzer-js
       '@n8n/code-task-contract':
         specifier: workspace:*
         version: link:../../../@n8n/code-task-contract
@@ -8049,6 +8052,9 @@ importers:
       '@n8n/backend-test-utils':
         specifier: workspace:*
         version: link:../../../@n8n/backend-test-utils
+      '@n8n/code-runtime-js':
+        specifier: workspace:*
+        version: link:../../../@n8n/code-runtime-js
       '@n8n/oxlint-config':
         specifier: workspace:*
         version: link:../../../@n8n/oxlint-config
@@ -9240,10 +9246,10 @@ importers:
     dependencies:
       '@modelcontextprotocol/node':
         specifier: 'catalog:'
-        version: 2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.28)
+        version: 2.1.3(@modelcontextprotocol/server@2.6.0)
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
-        version: 2.3.0
+        version: 2.6.0
       '@n8n/ai-utilities':
         specifier: workspace:*
         version: link:../../../@n8n/ai-utilities
@@ -10907,9 +10913,6 @@ importers:
       '@n8n/expression-runtime':
         specifier: workspace:*
         version: link:../../../@n8n/expression-runtime
-      '@n8n/tournament':
-        specifier: workspace:*
-        version: link:../../../@n8n/tournament
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../../../@n8n/typescript-config
@@ -14295,8 +14298,8 @@ packages:
   '@mixmark-io/domino@2.2.0':
     resolution: {integrity: sha512-Y28PR25bHXUg88kCV7nivXrP2Nj2RueZ3/l/jdx6J9f8J4nsEGcgX0Qe6lt7Pa+J79+kPiJU3LguR6O/6zrLOw==}
 
-  '@modelcontextprotocol/core@2.3.0':
-    resolution: {integrity: sha512-09BHFaNVBe5pB2AhzCfLj0cqmsKLERvZQ4FblzP90UMGLaXVqdZPByFjURwsUYCmxonUW2yAwgTTvle+8O2/8w==}
+  '@modelcontextprotocol/core@2.6.0':
+    resolution: {integrity: sha512-FQ6rdYfD52Nn+wQCUYi+QpHNvFfiBobEcWyUYsWCo4gbmwHoaDwaTTjRQccRW7d4MtfQgdG1JlNlkGh5OzR5bA==}
     engines: {node: '>=20'}
 
   '@modelcontextprotocol/ext-apps@1.3.2':
@@ -14313,15 +14316,11 @@ packages:
       react-dom:
         optional: true
 
-  '@modelcontextprotocol/node@2.1.0':
-    resolution: {integrity: sha512-6xg3iWVcOfiL8Y7rI6xUqXD0lI2AY5q3djsa/cOi1IJUSwx06t0gvhSwU/6mIIohrFlt40/ANUG56DQ0HLhILQ==}
+  '@modelcontextprotocol/node@2.1.3':
+    resolution: {integrity: sha512-pihvu4sR2v/D2+oCBYDOFOu3ma0/yXjrDrmWaQV5JxC0WfJHjUDpRFUSCr1w18hH87VoMhwGjR341TxhYIdT5Q==}
     engines: {node: '>=20'}
     peerDependencies:
-      '@modelcontextprotocol/server': ^2.1.0
-      hono: 4.13.28
-    peerDependenciesMeta:
-      hono:
-        optional: true
+      '@modelcontextprotocol/server': ^2.6.0
 
   '@modelcontextprotocol/sdk@1.32.0':
     resolution: {integrity: sha512-8BviX/hK4Gd2eL1KdTwm0gfl4d3wdoErW0Jd00h6nomUAtk6IJk5vwQJc6kfWtJTzN5OEV/lgIiJKI8fiDGAlA==}
@@ -14333,8 +14332,8 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
-  '@modelcontextprotocol/server@2.3.0':
-    resolution: {integrity: sha512-+6b0LdsQLmHsvS7J6sQJ4weTpzUn61fU1JKS+321/+IyDYoHW5CR2Tgqcs6GgAAQvlesCo6yX3xttgmx+XGtJw==}
+  '@modelcontextprotocol/server@2.6.0':
+    resolution: {integrity: sha512-pNAHpwuJ7EhB70XxG3EQOiRSe7/LMA70OaHzK38xnoUaSl/tVxTlqE2OR3fHDcwJsPyS6wNqLMlT4pvWiG7iFg==}
     engines: {node: '>=20'}
 
   '@mongodb-js/saslprep@1.6.5':
@@ -30574,7 +30573,7 @@ snapshots:
 
   '@mixmark-io/domino@2.2.0': {}
 
-  '@modelcontextprotocol/core@2.3.0':
+  '@modelcontextprotocol/core@2.6.0':
     dependencies:
       zod: 4.6.7
 
@@ -30586,11 +30585,10 @@ snapshots:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  '@modelcontextprotocol/node@2.1.0(@modelcontextprotocol/server@2.3.0)(hono@4.13.28)':
+  '@modelcontextprotocol/node@2.1.3(@modelcontextprotocol/server@2.6.0)':
     dependencies:
       '@hono/node-server': 2.1.11(hono@4.13.28)
-      '@modelcontextprotocol/server': 2.3.0
-    optionalDependencies:
+      '@modelcontextprotocol/server': 2.6.0
       hono: 4.13.28
 
   '@modelcontextprotocol/sdk@1.32.0(supports-color@8.1.1)(zod@4.6.7)':
@@ -30615,9 +30613,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@modelcontextprotocol/server@2.3.0':
+  '@modelcontextprotocol/server@2.6.0':
     dependencies:
-      '@modelcontextprotocol/core': 2.3.0
+      '@modelcontextprotocol/core': 2.6.0
+      '@opentelemetry/api': 1.9.1
       zod: 4.6.7
 
   '@mongodb-js/saslprep@1.6.5':

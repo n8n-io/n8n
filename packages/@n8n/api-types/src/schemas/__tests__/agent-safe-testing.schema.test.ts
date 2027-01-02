@@ -3,11 +3,25 @@ import {
 	agentTestRunCommitActionResultSchema,
 	agentTestRunCommitRequestSchema,
 	agentTestRunCommitResponseSchema,
+	isAgentSafeTestingEnabled,
 	toolCallEvidenceSchema,
 	toolCallFallbackReasonSchema,
 	toolCallSimulationSchema,
 	toolTestCapabilitySchema,
 } from '../agent-safe-testing.schema';
+
+describe('isAgentSafeTestingEnabled', () => {
+	it.each([true, 'test'])('is on for %j', (value) => {
+		expect(isAgentSafeTestingEnabled(value)).toBe(true);
+	});
+
+	it.each([false, 'control', undefined, null, '', 'true', 'variant', 1])(
+		'is off for %j',
+		(value) => {
+			expect(isAgentSafeTestingEnabled(value)).toBe(false);
+		},
+	);
+});
 
 describe('toolCallSimulationSchema', () => {
 	it.each([

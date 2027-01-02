@@ -29,6 +29,7 @@ import type { AgentsChatHostEventItem } from '@/features/ai/shared/agentsChat/in
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 import type { AgentTurnPart } from '@/features/ai/shared/agentsChat/turnParts';
 import {
+	type AiActivityToolItem,
 	AiActivityTrace,
 	AiActivityWorkGroup,
 } from '@/features/ai/shared/components/AiActivityTrace';
@@ -102,14 +103,20 @@ const failures = computed(() =>
 
 const fixableErrorTexts = computed(() => [...new Set(failures.value.map(({ error }) => error))]);
 
+function hasSimulation(tc: ToolCall) {
+	return tc.simulation !== undefined;
+}
+
+function countTestRunTools(tools: Array<AiActivityToolItem<ToolCall>>) {
+	return tools.filter(({ payload }) => hasSimulation(payload)).length || tools.length;
+}
+
 const simulatedRouteItems = computed<AgentToolCallRouteItem[]>(() =>
-	props.toolCalls
-		.filter((tc) => tc.simulation !== undefined)
-		.map((tc) => ({
-			toolCallId: tc.toolCallId,
-			toolName: toolStepLabel(tc),
-			simulation: tc.simulation,
-		})),
+	props.toolCalls.filter(hasSimulation).map((tc) => ({
+		toolCallId: tc.toolCallId,
+		toolName: toolStepLabel(tc),
+		simulation: tc.simulation,
+	})),
 );
 
 const outputFilesByToolCallId = computed(
@@ -145,6 +152,7 @@ function emitFixWithAssistant() {
 		>
 			<AiActivityTrace
 				:items="items"
+				:count-tools="testRun ? countTestRunTools : undefined"
 				:group-single-tool="Boolean(testRun) || simulatedRouteItems.length > 0"
 			>
 				<template v-if="props.thinking?.hostEvents?.length" #prepend>

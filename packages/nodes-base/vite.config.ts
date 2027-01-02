@@ -1,5 +1,6 @@
 import { resolve } from 'path';
 import { mergeConfig } from 'vite';
+import { sharedWorkerProjects } from '@n8n/vitest-config/node';
 import { createVitestConfigWithDecorators } from '@n8n/vitest-config/node-decorators';
 
 // Avoid tests failing because of difference between local and GitHub actions timezone.
@@ -19,7 +20,16 @@ export default mergeConfig(
 			// `vitest doctor` measured threads 18% faster than forks for this suite.
 			pool: 'threads',
 			projects: [
-				{ test: { name: 'default', exclude: mergeSqlTests } },
+				...sharedWorkerProjects({
+					cwd: __dirname,
+					include: ['**/*.{test,spec}.ts'],
+					exclude: ['**/*.integration.test.ts', ...mergeSqlTests],
+					// These need state of an npm package that other files change.
+					isolated: [
+						'nodes/Google/Gmail/test/v2/GmailV2.node.test.ts',
+						'nodes/Schedule/test/GenericFunctions.timezone.test.ts',
+					],
+				}),
 				{ test: { name: 'merge-sql', include: mergeSqlTests, pool: 'forks' } },
 			],
 			globalSetup: ['./test/globalSetup.ts'],
@@ -27,7 +37,7 @@ export default mergeConfig(
 			exclude: ['**/node_modules/**', '**/dist/**', '**/*.integration.test.ts'],
 		},
 		// Share one workflow module with n8n-core instead of loading both builds in every worker.
-		{ pinCjs: ['n8n-workflow'] },
+		{ pinCjs: ['n8n-workflow'], sharedWorkers: true },
 	),
 	{
 		resolve: {

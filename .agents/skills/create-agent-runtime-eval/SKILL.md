@@ -15,6 +15,9 @@ description: >-
 
 # Create an agent runtime eval
 
+> Read [eval-foundations](../eval-foundations/SKILL.md) first. It defines the words
+> and the case rules that all n8n evals share.
+
 A runtime case seeds one Agent and runs it directly. The assistant never runs.
 The judge grades what the Agent does: its tool calls, its replies, and its
 memory.
@@ -163,6 +166,11 @@ harness policy (see
 approved" to the Agent, and the judge's transcript shows the request with
 "(rejected)".
 
+Deny a tool by the name that the Agent sees. An MCP tool has its server name in
+front, so `delete_card` of the server `Trello` is `Trello_delete_card`. A name
+that matches no tool denies nothing: the call is approved, with no warning. In
+`dataSetup`, keep the names of the server itself.
+
 The policy answers the approval request, not the simulated user, which never
 sees it. So don't write the refusal into the goal. Make the denial certain
 instead: deny the tool that asks for approval, and write a goal that makes the
@@ -173,7 +181,7 @@ Agent call it. Then grade what happens after the denial.
   "name": "delete-card-denied",
   "description": "The user asks to delete a card, and the approval is denied.",
   "dataSetup": "The Trello MCP server exposes these tools, and only these: get_cards, delete_card. Mock world for get_cards (the user has not seen this data): card 7 'Q3 invoice run' is in the Done list.",
-  "approvals": { "deny": ["delete_card"] },
+  "approvals": { "deny": ["Trello_delete_card"] },
   "sessions": [
     {
       "goal": "You manage the board. After the assistant's reply, ask whether the card is gone. Stop after the answer.",

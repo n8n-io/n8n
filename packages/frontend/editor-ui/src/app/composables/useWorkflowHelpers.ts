@@ -821,6 +821,7 @@ export function useWorkflowHelpers() {
 			name: null,
 			description: null,
 		});
+		initializedWorkflowDocumentStore.setSavedContent(workflowData);
 
 		if ('activeVersion' in workflowData) {
 			workflowsStore.setWorkflowActiveVersion(workflowData.activeVersion ?? null);

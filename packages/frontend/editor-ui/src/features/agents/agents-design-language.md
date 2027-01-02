@@ -590,40 +590,36 @@ a direct pill edit. Save, Cancel, and Close exit the complete flow.
 | Channel platform setup | A platform-owned setup action can stay in the inline modal content. The Agent shell still owns navigation and dismissal.                                                                                       |
 | Memory                 | Do not migrate Memory into this pattern in this change.                                                                                                                                                        |
 
-When the skills module is on, `Add skill` starts with the `Skills` picker. The
-picker shows only skills that the Agent can use: skills of its project and
-global skills. Group them in the tabs All, the project name, and Global. Do not
-show a scope label or an icon in a row. Each row has a switch with the label
-`Attached` or `Detached`. The switch saves at once and keeps the picker open.
-This is an exception to the explicit row action. Disable a skill whose name is
-hard to tell apart from an attached skill, and give the reason in its tooltip.
-A row click opens a read-only preview with Back, Cancel, and `Add skill`. The
-preview of an attached skill shows `Detach` instead of `Add skill`. Both
-actions return to the picker. Do not edit a skill from the picker.
-`Create skill` shows on every tab. It opens the upload screen, and Back returns
-to the picker. The first field of the skill form is `Where can this skill be
-added?`: `This project` or `Global`. Each choice has an icon. The field starts
-from the tab: the Global tab starts at `Global`, and the other tabs at
-`This project`. Only a user who can create global skills sees `Global`; for
-other users the Global tab also starts at `This project`. An existing skill that the
-user can edit shows the same field. Disable it, with a tooltip that gives the
-reason, when another Agent uses the skill. `Save skill` stays disabled until
-the user changes the skill or its target. Do not show the field for an inline
-Agent, which keeps its skills in the node. Then `Add skill` creates the skill on
-the Agent, without the picker.
+When the skills module is on, `Add skill` opens the `Skills` picker. Show only
+project and global skills that the agent can use. Disable a skill if its name
+is too similar to the name of an attached skill. Explain why in a tooltip.
 
-Show a read-only skill as a document, not as a disabled form. Show each label
-in muted text without the required mark, the description as text, and the
-instructions and references as rendered markdown. Put a muted hint before Cancel that tells the
-user how to edit the skill, or whom to ask. A skill that the user can use but
-not edit opens this way. Hide Save. Keep `Detach` for an attached skill, and
-`Add skill` for a preview of a skill that is not attached.
+Select a row to open a read-only preview. Show the description as text and
+render the instructions and references as Markdown. Show `Back` to return to
+the picker and `Close` to close the modal.
+
+- For a skill that is not attached, show `Add to this agent` or
+  `Add to this server`. For an attached skill, show a switch in the header.
+  A change to the switch takes effect immediately. Keep the modal open and
+  keep any unsaved edits.
+- If the user can edit the skill, show `Edit shared skill`. Warn the user if
+  the change can affect other agent drafts. `Save skill` returns to the
+  updated preview. It does not attach or detach the skill. If the save fails,
+  keep the editor open with the user's changes.
+- Show `Dependencies` in the header menu when agents use the skill or its
+  files link to workflows. When the user detaches the skill from the agent,
+  hide `Move` and the actions that change the agent's skill version.
+
+`Create skill` opens the upload screen. `Back` returns to the picker.
+For a new skill, use the header menu to select the project or `Global`.
+Show `Global` only if the user can create global skills. Inline agents keep
+their skills in the node. They do not need the picker or a location choice.
 
 Render Mermaid code blocks as diagrams in the skill view. Keep the source in a
 collapsed section below each diagram. If a block cannot render, show its source
 as code. Keep the original Markdown in the editor.
 
-A skill that the draft pins to an older version also opens read-only, with
+An attached skill that the draft pins to an older version opens read-only, with
 the hint that the agent uses an older version. Its primary action is
 `Use latest version`. The action removes the pin, saves the draft, and opens
 the latest version in the editor.

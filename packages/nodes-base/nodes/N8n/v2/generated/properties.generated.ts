@@ -94,6 +94,14 @@ export const properties: INodeProperties[] = [
 				value: "project"
 			},
 			{
+				name: "Role",
+				value: "role"
+			},
+			{
+				name: "Role Mapping Rule",
+				value: "roleMappingRule"
+			},
+			{
 				name: "Security Policy",
 				value: "securityPolicy"
 			},
@@ -116,6 +124,10 @@ export const properties: INodeProperties[] = [
 			{
 				name: "Settings SSO SAML",
 				value: "settingsSsoSaml"
+			},
+			{
+				name: "Skill",
+				value: "skill"
 			},
 			{
 				name: "Source Control",

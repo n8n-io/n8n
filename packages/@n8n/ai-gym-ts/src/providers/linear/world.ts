@@ -289,6 +289,20 @@ export function slug(text: string, max: number): string {
 	return out;
 }
 
+export function textLimitError(
+	{ limits }: ServiceContext,
+	field: 'title' | 'description' | 'body',
+	value: unknown,
+): string | undefined {
+	const max = {
+		title: limits.maxLinearTitleBytes,
+		description: limits.maxLinearDescriptionBytes,
+		body: limits.maxLinearCommentBodyBytes,
+	}[field];
+	if (typeof value !== 'string' || Buffer.byteLength(value) <= max) return undefined;
+	return `${field} is too long (${max} bytes at most)`;
+}
+
 export function str(value: unknown): string {
 	return typeof value === 'string' ? value : '';
 }

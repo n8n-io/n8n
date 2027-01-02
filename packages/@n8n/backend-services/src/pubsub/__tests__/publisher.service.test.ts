@@ -186,6 +186,7 @@ describe('Publisher', () => {
 			'agent-tasks-changed',
 			'reload-agents-settings',
 			'agent-queue-available',
+			'close-push-connections',
 		] as const)('should not debounce `%s`', async (command) => {
 			const publisher = new Publisher(
 				logger,

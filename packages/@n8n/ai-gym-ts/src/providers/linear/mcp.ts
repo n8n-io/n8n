@@ -20,6 +20,7 @@ import {
 	put,
 	slug,
 	str,
+	textLimitError,
 	viewer,
 } from './world';
 
@@ -419,17 +420,10 @@ function saveIssue(context: ServiceContext, args: Record<string, unknown>): Tool
 			'Error: give a state of the new team when you move an issue to another team. Nothing was changed.',
 		);
 	}
-	const { maxLinearTitleBytes, maxLinearDescriptionBytes } = context.limits;
-	if (Buffer.byteLength(str(args.title)) > maxLinearTitleBytes) {
-		return failText(
-			`Error: title is too long (${maxLinearTitleBytes} bytes at most). Nothing was changed.`,
-		);
-	}
-	if (Buffer.byteLength(str(args.description)) > maxLinearDescriptionBytes) {
-		return failText(
-			`Error: description is too long (${maxLinearDescriptionBytes} bytes at most). Nothing was changed.`,
-		);
-	}
+	const error =
+		textLimitError(context, 'title', args.title) ??
+		textLimitError(context, 'description', args.description);
+	if (error) return failText(`Error: ${error}. Nothing was changed.`);
 	const edits: StoredRecord = {};
 	for (const key of ['title', 'description', 'dueDate'])
 		if (key in args) edits[key] = str(args[key]);

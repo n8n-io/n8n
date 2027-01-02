@@ -25,6 +25,8 @@ const props = defineProps<{
 	items: Array<AiActivityItem<TTool>>;
 	/** Puts a single tool call in a collapsed group too. */
 	groupSingleTool?: boolean;
+	/** Sets the count in each group label without changing the rows. */
+	countTools?: (tools: Array<AiActivityToolItem<TTool>>) => number;
 }>();
 
 /**
@@ -79,10 +81,11 @@ function wrapperFor(item: AiActivityRenderItem<TTool>) {
 
 function wrapperProps(item: AiActivityRenderItem<TTool>) {
 	if (item.kind !== 'tools') return {};
+	const count = props.countTools?.(item.items) ?? item.items.length;
 	return {
 		label: i18n.baseText('instanceAi.activitySummary.toolCalls', {
-			adjustToNumber: item.items.length,
-			interpolate: { count: String(item.items.length) },
+			adjustToNumber: count,
+			interpolate: { count: String(count) },
 		}),
 		size: 'medium',
 		loading: isToolGroupLoading(item),

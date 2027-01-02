@@ -265,25 +265,25 @@ describe('AgentExporter', () => {
 		expect(snapshot?.content.tasks).toEqual({ [taskId]: { ...task, timezone: null } });
 	});
 
-	it('preserves draft Skill version pins and followers', async () => {
+	it.each([true, false])('keeps draft Skill pins only during preview (%s)', async (preview) => {
+		vi.stubEnv('N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS', String(preview));
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
 		const { agent, draft, exporter } = setup();
+		const versionId = '01900000-0000-4000-8000-000000000001';
 		draft.schema!.skills = [
-			{
-				type: 'skill',
-				id: 'support_source_skill',
-				versionId: '01900000-0000-4000-8000-000000000001',
-			},
+			{ type: 'skill', id: 'support_source_skill', versionId },
 			{ type: 'skill', id: 'follower' },
 		];
-		const snapshot = await exporter.prepare(agent);
+
+		const snapshot = await exporter.prepare(agent, ExportVersionPolicy.Latest);
+
 		expect(snapshot?.content.config?.skills).toEqual([
-			{
-				type: 'skill',
-				id: 'support_source_skill',
-				versionId: '01900000-0000-4000-8000-000000000001',
-			},
+			{ type: 'skill', id: 'support_source_skill', ...(preview ? { versionId } : {}) },
 			{ type: 'skill', id: 'follower' },
 		]);
+		expect(draft.schema!.skills[0].versionId).toBe(versionId);
 	});
 
 	it('exports published Skill pins without loading Skill bodies', async () => {

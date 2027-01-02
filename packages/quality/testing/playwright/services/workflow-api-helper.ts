@@ -202,11 +202,14 @@ export class WorkflowApiHelper {
 		workflowId: string,
 		triggerNodeName: string,
 		count: number,
-	): Promise<void> {
+	): Promise<string[]> {
+		const executionIds: string[] = [];
 		for (let i = 0; i < count; i++) {
 			const { executionId } = await this.runManually(workflowId, triggerNodeName);
 			await this.waitForExecutionById(executionId, 10_000, 50);
+			executionIds.push(executionId);
 		}
+		return executionIds;
 	}
 
 	/** Turns a node of a saved workflow on or off. */

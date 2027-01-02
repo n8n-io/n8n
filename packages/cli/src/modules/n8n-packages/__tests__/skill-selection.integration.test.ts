@@ -227,13 +227,14 @@ async function importSkills(
 }
 
 it.each(['project', 'instance'] as const)(
-	'round-trips a selected %s Skill into an empty destination',
+	'round-trips a selected %s Skill without trimming its saved name',
 	async (scope) => {
 		const source = await createTeamProject('Source', owner);
+		const saved = { ...content, name: '  Writing guide  ' };
 		const { id } = await createSkill({
 			projectId: scope === 'project' ? source.id : null,
 			createdById: owner.id,
-			content,
+			content: saved,
 		});
 		const exported = await service.exportPackage({ user: owner, skillIds: [id] });
 		const packageBuffer = await streamToBuffer(exported.stream);
@@ -248,6 +249,7 @@ it.each(['project', 'instance'] as const)(
 		expect(manifest).toMatchObject({
 			packageFormatVersion: '1',
 			selectedSkillIds: [id],
+			skills: [{ id, name: '  Writing guide  ' }],
 		});
 		await deleteAllSkills();
 		const options = scope === 'instance' ? { skillParentPolicy: 'global' as const } : {};
@@ -257,7 +259,7 @@ it.each(['project', 'instance'] as const)(
 			projectId: scope === 'project' ? destination.id : null,
 			source: 'import',
 		});
-		expect(await findLatestSkillVersion(id)).toMatchObject({ ...content, version: 1 });
+		expect(await findLatestSkillVersion(id)).toMatchObject({ ...saved, version: 1 });
 		const repeated = await importSkills(packageBuffer, options);
 		expect(repeated.counts.skills).toMatchObject({ created: 0, unchanged: 1 });
 		expect(await findLatestSkillVersion(id)).toMatchObject({ version: 1 });
@@ -378,7 +380,7 @@ it.each(['follower', 'selected', 'pins only', 'distinct pins'] as const)(
 	},
 );
 
-it('exports a pinned Agent as a follower of the latest version without the preview flag', async () => {
+it('exports a pinned Agent draft as a follower of the latest version without preview', async () => {
 	const source = await createTeamProject('Pins without the preview flag', owner);
 	const { id, versionId: pinnedVersionId } = await createSkill({ projectId: source.id, content });
 	await createSkillVersion(id, { ...content, instructions: 'Version 2.' });
@@ -607,29 +609,28 @@ it('imports an instance Skill without selecting a destination project', async ()
 	expect(result.skills?.[0]).toMatchObject({ projectId: null, status: 'created' });
 });
 
-it('updates content and names through a new local version', async () => {
+it('preserves spaces in the updated Skill name with new-version', async () => {
 	const skill = packaged();
 	await importSkills(await archive([skill]));
-	skill.skill.name = 'Updated guide';
+	skill.skill.name = '  Updated guide  ';
 	skill.skill.instructions = 'Use active voice.';
-	const result = await importSkills(await archive([skill]));
+	const result = await importSkills(await archive([skill]), { conflictPolicy: 'new-version' });
 	expect(result.counts.skills?.updated).toBe(1);
 	expect(await findLatestSkillVersion(skill.id)).toMatchObject({
 		version: 2,
-		name: 'Updated guide',
+		name: '  Updated guide  ',
 		instructions: 'Use active voice.',
 	});
 });
 
-it.each(['  Writing guide  ', '   '])(
-	'rejects an invalid snapshot name %j before writes',
-	async (name) => {
-		const skill = packaged();
-		skill.skill.name = name;
-		await expect(importSkills(await archive([packaged('new'), skill]))).rejects.toThrow();
-		expect(await findSkillIds()).toEqual([]);
-	},
-);
+it('rejects a blank snapshot name before writing any Skill', async () => {
+	const skill = packaged();
+	skill.skill.name = '   ';
+	await expect(importSkills(await archive([packaged('new'), skill]))).rejects.toThrow(
+		'Package file at skills/skill_one/skill.json failed schema validation.',
+	);
+	expect(await findSkillIds()).toEqual([]);
+});
 
 it('reports batch rename conflicts across scopes before applying the plan', async () => {
 	const projectSkill = packaged('project-skill');
@@ -713,8 +714,10 @@ it.each([
 	},
 );
 
-it('reports name conflicts before creating any Skill', async () => {
-	await expect(importSkills(await archive([packaged('a'), packaged('b')]))).rejects.toMatchObject({
+it('reports name conflicts before creating any Skill, ignoring outer spaces', async () => {
+	const padded = packaged('b');
+	padded.skill.name = '  Writing guide  ';
+	await expect(importSkills(await archive([packaged('a'), padded]))).rejects.toMatchObject({
 		meta: { issues: [expect.objectContaining({ type: 'skill-conflict' })] },
 	});
 	expect(await findSkillIds()).toEqual([]);

@@ -267,14 +267,10 @@ export class EnterpriseWorkflowService {
 			});
 		});
 		const credentialIds = Array.from(credentialIdsUsedByWorkflow);
-		const workflowCredentials = await this.credentialsRepository.getManyByIds(credentialIds, {
-			withSharings: true,
-		});
-		const usableCredentialIds = await this.findUsableCredentialIds(
-			currentUser,
-			credentialIds,
-			workflow.id,
-		);
+		const [workflowCredentials, usableCredentialIds] = await Promise.all([
+			this.credentialsRepository.getManyByIds(credentialIds, { withSharings: true }),
+			this.findUsableCredentialIds(currentUser, credentialIds, workflow.id),
+		]);
 		workflowCredentials.forEach((credential) => {
 			const credentialId = credential.id;
 			const filledCred = this.ownershipService.addOwnedByAndSharedWith(credential);
@@ -302,7 +298,7 @@ export class EnterpriseWorkflowService {
 		const unusable = await this.credentialsPermissionChecker.findUnusableInWorkflow(
 			workflowId,
 			credentialIds,
-			user.id,
+			user,
 		);
 		const unusableIds = new Set(unusable.map((c) => c.id));
 		return new Set(credentialIds.filter((id) => !unusableIds.has(id)));

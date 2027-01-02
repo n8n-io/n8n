@@ -245,8 +245,12 @@ describe('MeController', () => {
 				role: GLOBAL_OWNER_ROLE,
 				mfaEnabled: false,
 			});
-			const req = mock<AuthenticatedRequest>({ user, method: 'PATCH', path: '/me' });
-			const res = mock<Response>({
+			const req = Object.assign(mock<AuthenticatedRequest>(), {
+				user,
+				method: 'PATCH',
+				path: '/me',
+			});
+			const res = Object.assign(mock<Response>(), {
 				headersSent: false,
 				req,
 				status: vi.fn().mockReturnThis(),

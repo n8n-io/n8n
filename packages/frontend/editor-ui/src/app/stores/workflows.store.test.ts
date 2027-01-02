@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils';
 import { setActivePinia, createPinia } from 'pinia';
 import * as workflowsApi from '@/app/api/workflows';
 import { DUPLICATE_POSTFFIX, MAX_WORKFLOW_NAME_LENGTH } from '@/app/constants';
@@ -7,13 +8,21 @@ import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
-import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
+import {
+	disposeWorkflowExecutionStateStore,
+	useWorkflowExecutionStateStore,
+} from '@/app/stores/workflowExecutionState.store';
+import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import type { IWorkflowDb, IWorkflowSettings } from '@/Interface';
 
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { useUIStore } from '@/app/stores/ui.store';
 import * as apiUtils from '@n8n/rest-api-client';
-import { createTestWorkflow, createTestWorkflowExecutionResponse } from '@/__tests__/mocks';
+import {
+	createTestNode,
+	createTestWorkflow,
+	createTestWorkflowExecutionResponse,
+} from '@/__tests__/mocks';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import type { WorkflowHistory } from '@n8n/rest-api-client';
 import type { WorkflowPublicationStatus } from '@n8n/api-types';
@@ -743,6 +752,33 @@ describe('useWorkflowsStore', () => {
 	});
 
 	describe('updateWorkflow', () => {
+		it.each([
+			{ saved: 'the published content', path: 'orders', expected: true },
+			{ saved: 'other content', path: 'invoices', expected: false },
+		])('compares $saved with the published version after a save', async ({ path, expected }) => {
+			const node = createTestNode({ id: 'node-a', parameters: { path: 'orders' } });
+			const activeVersion = {
+				versionId: 'live',
+				nodes: [node],
+				connections: {},
+				nodeGroups: [],
+			} as unknown as WorkflowHistory;
+			workflowsStore.setWorkflowId('w1');
+			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('w1'));
+			workflowDocumentStore.setActiveState({ activeVersionId: 'live', activeVersion });
+			vi.spyOn(apiUtils, 'makeRestApiRequest').mockResolvedValue(
+				createTestWorkflow({
+					id: 'w1',
+					versionId: 'v2',
+					nodes: [{ ...node, parameters: { path } }],
+				}),
+			);
+
+			await workflowsStore.updateWorkflow('w1', { nodes: [], connections: {} });
+
+			expect(workflowDocumentStore.isSavedContentPublished).toBe(expected);
+		});
+
 		it('takes the version-scoped settings of the saved workflow and keeps the local live settings', async () => {
 			workflowsStore.setWorkflowId('w1');
 			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId('w1'));
@@ -845,6 +881,64 @@ describe('useWorkflowsStore', () => {
 
 			// Reset the API mock
 			vi.mocked(workflowsApi).getLastSuccessfulExecution.mockReset();
+		});
+
+		it('shares one request between callers', async () => {
+			workflowsStore.setWorkflowId('workflow-123');
+			workflowsListStore.addWorkflow(createTestWorkflow({ id: 'workflow-123' }));
+			useWorkflowDocumentStore(createWorkflowDocumentId('workflow-123')).setScopes([
+				'workflow:update',
+			]);
+			vi.mocked(workflowsApi).getLastSuccessfulExecution.mockResolvedValue(null);
+
+			await Promise.all([
+				workflowsStore.fetchLastSuccessfulExecution(),
+				workflowsStore.fetchLastSuccessfulExecution(),
+			]);
+			expect(workflowsApi.getLastSuccessfulExecution).toHaveBeenCalledTimes(1);
+
+			await workflowsStore.fetchLastSuccessfulExecution();
+			expect(workflowsApi.getLastSuccessfulExecution).toHaveBeenCalledTimes(2);
+		});
+
+		describe('with a request in flight', () => {
+			const documentId = createWorkflowDocumentId('workflow-123');
+			const execution = createTestWorkflowExecutionResponse({ id: 'e1', status: 'success' });
+
+			beforeEach(() => {
+				workflowsStore.setWorkflowId('workflow-123');
+				workflowsListStore.addWorkflow(createTestWorkflow({ id: 'workflow-123' }));
+				useWorkflowDocumentStore(documentId).setScopes(['workflow:update']);
+			});
+
+			it('lets a caller wait for it', async () => {
+				const { promise, resolve } = Promise.withResolvers<IExecutionResponse | null>();
+				vi.mocked(workflowsApi).getLastSuccessfulExecution.mockReturnValue(promise);
+
+				void workflowsStore.fetchLastSuccessfulExecution();
+				let done = false;
+				const waiting = workflowsStore.waitForLastSuccessfulExecution().then(() => {
+					done = true;
+				});
+				await flushPromises();
+				expect(done).toBe(false);
+
+				resolve(execution);
+				await waiting;
+				expect(useWorkflowExecutionStateStore(documentId).lastSuccessfulExecutionId).toBe('e1');
+			});
+
+			it('sends a new request when the workflow opens again', async () => {
+				vi.mocked(workflowsApi)
+					.getLastSuccessfulExecution.mockReturnValueOnce(new Promise(() => {}))
+					.mockResolvedValueOnce(execution);
+
+				void workflowsStore.fetchLastSuccessfulExecution();
+				disposeWorkflowExecutionStateStore(useWorkflowExecutionStateStore(documentId));
+				await workflowsStore.fetchLastSuccessfulExecution();
+
+				expect(useWorkflowExecutionStateStore(documentId).lastSuccessfulExecutionId).toBe('e1');
+			});
 		});
 
 		it('should fetch and store the last successful execution', async () => {

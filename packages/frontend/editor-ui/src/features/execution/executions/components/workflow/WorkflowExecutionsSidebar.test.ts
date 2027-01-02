@@ -1,4 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
+import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { MockedStore } from '@/__tests__/utils';
 import WorkflowExecutionsSidebar from './WorkflowExecutionsSidebar.vue';
@@ -174,6 +176,43 @@ describe('WorkflowExecutionsSidebar', () => {
 			).not.toBeInTheDocument();
 			expect(getExecutionSelfHealingStatuses).not.toHaveBeenCalled();
 		});
+	});
+
+	it('scrolls the active execution back into view after a status filter changes the list', async () => {
+		const executions = buildExecutions(10);
+		executions[0].status = 'canceled';
+		const { getByTestId, getByText, rerender } = renderComponent({
+			pinia: createTestingPinia(),
+			props: { loading: false, loadingMore: false, hasMore: false, executions: [] },
+		});
+		const list = getByTestId('current-executions-list');
+		// jsdom has no layout or scrolling. Only the active card is below the viewport.
+		Object.defineProperty(list, 'offsetHeight', { value: 400 });
+		list.scrollTo = (options?: ScrollToOptions | number, y?: number) => {
+			list.scrollTop = (typeof options === 'number' ? y : options?.top) ?? 0;
+		};
+		const activeCardId = 'execution-details-exec-9';
+		vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+			this: HTMLElement,
+		) {
+			return this.dataset.testId === activeCardId
+				? new DOMRect(0, 900 - list.scrollTop, 200, 80)
+				: new DOMRect();
+		});
+		useExecutionsStore().activeExecution = executions[9];
+		await rerender({ executions });
+		expect(list.scrollTop).toBeGreaterThan(0);
+
+		await userEvent.click(getByTestId('executions-filter-button'));
+		await userEvent.click(getByTestId('executions-filter-status-select'));
+		await userEvent.click(getByText('Success'));
+		await rerender({ loading: true, executions: [] });
+		list.scrollTop = 0;
+		await rerender({ loading: false, executions: executions.slice(1) });
+
+		const card = getByTestId(activeCardId).getBoundingClientRect();
+		expect(card.top).toBeGreaterThanOrEqual(0);
+		expect(card.bottom).toBeLessThanOrEqual(list.offsetHeight);
 	});
 
 	describe('infinite scroll sentinel', () => {

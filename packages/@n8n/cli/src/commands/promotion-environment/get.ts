@@ -4,7 +4,7 @@ import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentGet extends BaseCommand {
 	static override description =
-		'Get a promotion environment by ID, with its provider summary and the state of its local checkout';
+		'Get a promotion environment, its provider, and its local checkout status';
 
 	static override examples = ['<%= config.bin %> promotion-environment get env-1'];
 

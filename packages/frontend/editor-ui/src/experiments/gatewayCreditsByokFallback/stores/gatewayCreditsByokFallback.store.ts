@@ -32,9 +32,10 @@ export const useGatewayCreditsByokFallbackStore = defineStore(
 		const telemetry = useTelemetry();
 		const rootStore = useRootStore();
 
-		const unavailableReasons = ref<Record<string, GatewayCreditsBackupUnavailableReason | null>>(
-			{},
-		);
+		/** `undefined` means that the server did not answer yet. */
+		const unavailableReasons = ref<
+			Record<string, GatewayCreditsBackupUnavailableReason | null | undefined>
+		>({});
 
 		const shouldShowBackupOption = computed(() => adoptionNudgesStore.shouldShowNudges);
 
@@ -68,7 +69,7 @@ export const useGatewayCreditsByokFallbackStore = defineStore(
 		async function checkAvailability(credential: CredentialVersion) {
 			const key = toKey(credential);
 			if (key in unavailableReasons.value) return;
-			unavailableReasons.value[key] = null;
+			unavailableReasons.value[key] = undefined;
 			try {
 				const { unavailableReason } = await getGatewayCreditsBackupAvailability(
 					rootStore.restApiContext,
@@ -85,8 +86,15 @@ export const useGatewayCreditsByokFallbackStore = defineStore(
 			return unavailableReasons.value[toKey(credential)] ?? null;
 		}
 
+		/** Whether the server confirmed that the credential has no custom URL. */
+		function usesDefaultUrl(credential: CredentialVersion) {
+			const reason = unavailableReasons.value[toKey(credential)];
+			return reason !== undefined && reason !== 'customUrl';
+		}
+
 		return {
 			shouldShowBackupOption,
+			usesDefaultUrl,
 			checkAvailability,
 			getUnavailableReason,
 			trackExposure,

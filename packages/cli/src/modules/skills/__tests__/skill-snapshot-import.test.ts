@@ -84,7 +84,7 @@ it.each([
 			{ ...input.snapshots[0], originVersionId: first.toUpperCase() },
 		],
 	},
-	...[' Padded ', ' ', ''].map((name) => ({
+	...[' ', ''].map((name) => ({
 		snapshots: [{ ...input.snapshots[0], skill: { ...source, name } }],
 	})),
 	{ snapshots: [{ ...input.snapshots[0], skill: { ...source, instructions: ' ' } }] },

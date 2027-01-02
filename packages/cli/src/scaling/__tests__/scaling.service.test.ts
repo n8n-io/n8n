@@ -64,6 +64,7 @@ describe('ScalingService', () => {
 	const Bull = vi.mocked(BullModule.default);
 
 	const globalConfig = mockInstance(GlobalConfig, {
+		logging: { level: 'silent' },
 		queue: {
 			bull: {
 				prefix: 'bull',

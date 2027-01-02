@@ -146,6 +146,11 @@ test.describe(
 			await n8n.api.workflows.assertLatestExecutionRoutedToEngine(workflowId);
 			const [execution] = await n8n.api.workflows.getExecutions(workflowId, 1);
 			expect(execution.status).toBe('canceled');
+
+			await expect(n8n.canvas.clearExecutionDataButton()).toBeVisible();
+			await n8n.canvas.clearExecutionData();
+			await expect(n8n.canvas.clearExecutionDataButton()).toBeHidden();
+			await expect(n8n.canvas.getNodeSuccessStatusIndicator('Manual')).toBeHidden();
 		});
 
 		test('should test webhook workflow @engine:v2', async ({ n8n, api }) => {

@@ -164,7 +164,7 @@ describe('EventBusController', () => {
 			destinationService.addDestination.mockResolvedValue(created);
 
 			const req = {
-				user: mock<User>({ role: GLOBAL_OWNER_ROLE }),
+				user: Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE }),
 				body: {
 					__type: MessageEventBusDestinationTypeNames.webhook,
 					label: 'Test',

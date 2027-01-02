@@ -9,7 +9,7 @@ import { ModelUsageCollector } from '../model-usage-collector.service';
 import { ModelUsageConfig } from '../index';
 import '../model-usage.module';
 
-vi.mock('../model-usage-metrics.service', () => {
+vi.mock('../model-usage-metrics.collector', () => {
 	throw new Error('Unexpected import of the model usage metrics collector');
 });
 

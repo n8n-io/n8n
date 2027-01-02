@@ -296,5 +296,13 @@ describe('DI Container', () => {
 			Container.set(ManualService, new ManualService());
 			expect(Container.has(ManualService)).toBe(true);
 		});
+
+		it('should forget a type after reset when only `set` made it known', () => {
+			Container.set(AbstractService, new ConcreteService());
+			Container.reset();
+
+			expect(Container.has(AbstractService)).toBe(false);
+			expect(() => Container.get(AbstractService)).toThrow('is not decorated with Service');
+		});
 	});
 });

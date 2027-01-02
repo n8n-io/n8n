@@ -255,7 +255,7 @@ describe('RoleMappingRuleController', () => {
 			role: GLOBAL_OWNER_ROLE,
 			details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
 		});
-		const req = mock<AuthenticatedRequest>({ user: serviceAccount });
+		const req = Object.assign(mock<AuthenticatedRequest>(), { user: serviceAccount });
 		const res = mock<Response>();
 		const rule: RoleMappingRuleResponse = {
 			id: ruleId,
