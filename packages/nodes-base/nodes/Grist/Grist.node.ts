@@ -162,9 +162,19 @@ export class Grist implements INodeType {
 			// https://support.getgrist.com/api/#tag/records/operation/replaceRecords
 
 			try {
-				const body: GristUpsertRowPayload = { records: [] };
+				// docId/tableId can be expressions, so items can point at
+				// different documents/tables. Group records by their target
+				// and send one request per group instead of sending every
+				// record to the first item's table.
+				type UpsertGroup = {
+					docId: string;
+					tableId: string;
+					itemIndexes: number[];
+					body: GristUpsertRowPayload;
+				};
+				const groups = new Map<string, UpsertGroup>();
+				const recordsByItem: Array<GristUpsertRowPayload['records'][number]> = [];
 
-				// Process all input items and batch them
 				for (let i = 0; i < items.length; i++) {
 					const { properties: upsertCriteriaProperties } = this.getNodeParameter(
 						'upsertCriteria',
@@ -189,12 +199,20 @@ export class Grist implements INodeType {
 						fields = parseDefinedFields(properties);
 					}
 
-					body.records.push({ require, fields });
-				}
+					const record = { require, fields };
+					recordsByItem.push(record);
 
-				const docId = this.getNodeParameter('docId', 0) as string;
-				const tableId = this.getNodeParameter('tableId', 0) as string;
-				const endpoint = requestPath`/docs/${docId}/tables/${tableId}/records`;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
+					const groupKey = JSON.stringify([docId, tableId]);
+					let group = groups.get(groupKey);
+					if (!group) {
+						group = { docId, tableId, itemIndexes: [], body: { records: [] } };
+						groups.set(groupKey, group);
+					}
+					group.itemIndexes.push(i);
+					group.body.records.push(record);
+				}
 
 				const qs: IDataObject = {};
 				const onMany = this.getNodeParameter('onMany', 0, 'first') as string;
@@ -202,16 +220,29 @@ export class Grist implements INodeType {
 					qs.onmany = onMany;
 				}
 
-				const response = (await gristApiRequest.call(this, 'PUT', endpoint, body, qs)) as {
-					recordIds?: number[][];
-				} | null;
+				const recordIdsByItem = new Map<number, number>();
+				for (const group of groups.values()) {
+					const endpoint = requestPath`/docs/${group.docId}/tables/${group.tableId}/records`;
+					const response = (await gristApiRequest.call(this, 'PUT', endpoint, group.body, qs)) as {
+						recordIds?: number[][];
+					} | null;
+
+					group.itemIndexes.forEach((itemIndex, groupIndex) => {
+						const id = response?.recordIds?.[groupIndex]?.[0];
+						if (id !== undefined) {
+							recordIdsByItem.set(itemIndex, id);
+						}
+					});
+				}
 
 				for (let i = 0; i < items.length; i++) {
 					// Older Grist versions return null, so fall back to the fields we sent
-					const id = response?.recordIds?.[i]?.[0];
+					const id = recordIdsByItem.get(i);
 					returnData.push({
 						json:
-							id === undefined ? { ...body.records[i].fields } : { id, ...body.records[i].fields },
+							id === undefined
+								? { ...recordsByItem[i].fields }
+								: { id, ...recordsByItem[i].fields },
 						pairedItem: { item: i },
 					});
 				}
@@ -256,8 +287,8 @@ export class Grist implements INodeType {
 						body.records.push({ fields: parseDefinedFields(properties) });
 					}
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/records`;
 
 					responseData = await gristApiRequest.call(this, 'POST', endpoint, body);
@@ -272,8 +303,8 @@ export class Grist implements INodeType {
 
 					// https://support.getgrist.com/api/#tag/data/paths/~1docs~1{docId}~1tables~1{tableId}~1data~1delete/post
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/data/delete`;
 
 					const rawRowIds = (this.getNodeParameter('rowId', i) as string).toString();
@@ -309,8 +340,8 @@ export class Grist implements INodeType {
 						body.records.push({ id: Number(rowId), fields });
 					}
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/records`;
 
 					await gristApiRequest.call(this, 'PATCH', endpoint, body);
@@ -325,8 +356,8 @@ export class Grist implements INodeType {
 
 					// https://support.getgrist.com/api/#tag/records
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/records`;
 
 					const qs: IDataObject = {};
