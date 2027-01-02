@@ -3,12 +3,13 @@
 Interactive scaffolder for n8n modules.
 
 ```bash
-pnpm n8n-module-sdk create                    # prompts for name and stack
-pnpm n8n-module-sdk create my-feature --stack=frontend
-pnpm n8n-module-sdk create my-feature --stack=backend
+pnpm n8n-module-sdk create                    # prompts for name, stack and owner
+pnpm n8n-module-sdk create my-feature --stack=frontend --owner=@n8n-io/frontend
+pnpm n8n-module-sdk create my-feature --stack=backend --owner=@n8n-io/core-application
 ```
 
-`create` writes `packages/modules/<name>/<frontend|backend>`.
+`create` writes `packages/modules/<name>/<frontend|backend>`. It also adds the line of the module
+to `OWNERS`, in the section of the team. The team must be in `OWNERS` already.
 
 Then read [frontend-module-guide.md](./frontend-module-guide.md). It gives the descriptor
 contract, the import boundaries, the registration points and the problem in each one.

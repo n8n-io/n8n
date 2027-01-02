@@ -16,6 +16,7 @@ import { MigrationBackportRule } from './rules/migration-backport.rule.js';
 import { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
 import { MigrationConventionsRule } from './rules/migration-conventions.rule.js';
 import { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
+import { ModuleOwnershipRule } from './rules/module-ownership.rule.js';
 import { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
 import { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 import { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
@@ -41,6 +42,7 @@ export { MigrationBackportRule } from './rules/migration-backport.rule.js';
 export { MigrationBusyTableRule } from './rules/migration-busy-table.rule.js';
 export { MigrationConventionsRule } from './rules/migration-conventions.rule.js';
 export { MigrationTimestampRule } from './rules/migration-timestamp.rule.js';
+export { ModuleOwnershipRule } from './rules/module-ownership.rule.js';
 export { RepositoryCompositionRule } from './rules/repository-composition.rule.js';
 export { SingleInstanceLibsRule } from './rules/single-instance-libs.rule.js';
 export { SingleInstanceLockfileRule } from './rules/single-instance-lockfile.rule.js';
@@ -171,6 +173,12 @@ const defaultRuleSettings: RuleSettingsMap = {
 		severity: 'warning',
 		options: { packages: ['packages/cli'] },
 	},
+	'module-ownership': {
+		enabled: true,
+		severity: 'error',
+		// These modules have no team yet. Do not add an entry: give the new module an owner.
+		options: { knownGaps: ['custom-fields', 'execution-ledger'] },
+	},
 	'experimental-isolation': {
 		enabled: true,
 		severity: 'error',
@@ -267,6 +275,7 @@ export function createDefaultRunner(settings?: RuleSettingsMap): RuleRunner<Code
 	runner.registerRule(new EndpointScopeCoverageRule());
 	runner.registerRule(new SubpathPurityRule());
 	runner.registerRule(new ExperimentalIsolationRule());
+	runner.registerRule(new ModuleOwnershipRule());
 	runner.applySettings(mergeSettings(defaultRuleSettings, settings));
 	return runner;
 }

@@ -164,6 +164,7 @@ packages/cli/test/integration/dynamic-credentials/      @n8n-io/iam
 packages/cli/test/integration/dynamic-credentials.ee/   @n8n-io/iam
 packages/cli/src/modules/redaction/                     @n8n-io/iam
 packages/modules/roles/                                 @n8n-io/iam
+packages/modules/instance-registry/                     @n8n-io/iam
 packages/cli/src/modules/instance-registry/             @n8n-io/iam
 packages/cli/src/modules/token-exchange/                @n8n-io/iam
 packages/cli/test/integration/token-exchange/           @n8n-io/iam
@@ -199,6 +200,7 @@ packages/cli/src/modules/mcp/                           @n8n-io/ai-surfaces
 packages/cli/test/integration/mcp/                      @n8n-io/ai-surfaces
 packages/cli/src/modules/skills/                        @n8n-io/context
 packages/modules/mcp-servers/                          @n8n-io/ai-surfaces
+packages/modules/mcp/                                   @n8n-io/ai-surfaces
 packages/cli/src/modules/mcp-servers/                   @n8n-io/ai-surfaces
 packages/cli/test/integration/mcp-servers/              @n8n-io/ai-surfaces
 packages/@n8n/api-types/src/dto/mcp-server/             @n8n-io/ai-surfaces
@@ -211,6 +213,7 @@ packages/modules/inbox/                                @n8n-io/ligo required
 packages/modules/promotions/                           @n8n-io/ligo required
 packages/modules/log-streaming.ee/frontend/             @n8n-io/ligo
 packages/modules/api-keys/                             @n8n-io/frontend
+packages/modules/html-display-mode/                     @n8n-io/frontend
 
 # CLI controllers
 packages/cli/src/controllers/auth.controller.ts         						@n8n-io/iam
@@ -273,8 +276,14 @@ packages/frontend/editor-ui/src/features/execution/     @n8n-io/ligo
 packages/frontend/editor-ui/src/features/integrations/  @n8n-io/ligo
 
 packages/frontend/@n8n/design-system/                   @n8n-io/design-engineering
+packages/frontend/@n8n/eslint-plugin-design-system/     @n8n-io/design-engineering
 packages/frontend/@n8n/stores/                          @n8n-io/frontend
 packages/frontend/@n8n/composables/                     @n8n-io/frontend
+packages/frontend/@n8n/frontend-constants/              @n8n-io/frontend
+packages/frontend/@n8n/frontend-module-sdk/             @n8n-io/frontend
+packages/frontend/@n8n/frontend-test-utils/             @n8n-io/frontend
+packages/frontend/@n8n/frontend-utils/                  @n8n-io/frontend
+packages/frontend/@n8n/frontend-vite-config/            @n8n-io/frontend
 packages/frontend/@n8n/rest-api-client/                 @n8n-io/frontend
 packages/frontend/@n8n/storybook/                       @n8n-io/design-engineering
 packages/frontend/@n8n/i18n/                            @n8n-io/frontend

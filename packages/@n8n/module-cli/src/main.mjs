@@ -6,6 +6,7 @@ import { consola } from 'consola';
 
 import { createBackend } from './backend.mjs';
 import { createFrontend } from './frontend.mjs';
+import { ownerTeams, registerOwner } from './owners.mjs';
 import {
 	formatFiles,
 	isModuleId,
@@ -45,6 +46,28 @@ const scaffold = async (args) => {
 		throw new ScaffoldError(`"${stack}" is not a stack. Use one of: ${STACKS.join(', ')}.`);
 	}
 
+	const teams = ownerTeams();
+	const teamList = `Use one of:\n  ${teams.join('\n  ')}`;
+
+	// A script or an agent has no terminal, and the prompt then fails without the name of the flag.
+	if (args.owner === undefined && !process.stdin.isTTY) {
+		throw new ScaffoldError(
+			`No terminal to ask for the owner. Pass --owner=@n8n-io/<team>. ${teamList}`,
+		);
+	}
+
+	const owner =
+		args.owner ??
+		(await consola.prompt('Which team owns the module?', {
+			type: 'select',
+			options: teams,
+			cancel: 'reject',
+		}));
+
+	if (!teams.includes(owner)) {
+		throw new ScaffoldError(`"${owner}" is not a team in OWNERS. ${teamList}`);
+	}
+
 	const moduleDir = join(modulesRoot, name);
 	if (existsSync(moduleDir)) {
 		throw new ScaffoldError(`packages/modules/${name} already exists.`);
@@ -78,11 +101,14 @@ const scaffold = async (args) => {
 		created.push(`packages/modules/${name}/backend   → ${result.packageName}`);
 	}
 
+	// Biome does not format OWNERS, so this edit stays out of the list for `formatFiles`.
+	const ownerEdits = registerOwner({ name, owner });
+
 	const formatted = formatFiles([moduleDir, ...edits.map((edit) => edit.path)]);
 
 	consola.success(`Created ${relative(repoRoot, moduleDir)}`);
 	for (const line of created) consola.log(`  ${line}`);
-	for (const edit of edits) consola.log(`  updated ${edit.note}`);
+	for (const edit of [...edits, ...ownerEdits]) consola.log(`  updated ${edit.note}`);
 
 	if (!formatted) {
 		consola.warn('Biome did not run. Run `pnpm install`, then `pnpm format`.');
@@ -118,6 +144,10 @@ const create = defineCommand({
 			description: 'Module id, kebab-case (e.g. instance-registry)',
 		},
 		stack: { type: 'string', description: `One of: ${STACKS.join(', ')}` },
+		owner: {
+			type: 'string',
+			description: 'Team that owns the module, as in OWNERS (e.g. @n8n-io/frontend)',
+		},
 	},
 	// citty prints the stack of an error that comes out of `run`. A bad name or a missing anchor is
 	// a message for the user, not a defect report.
