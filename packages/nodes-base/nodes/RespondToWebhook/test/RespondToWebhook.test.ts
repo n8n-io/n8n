@@ -1,6 +1,6 @@
 import type { DeepMockProxy } from 'vitest-mock-extended';
 import { mock, mockDeep } from 'vitest-mock-extended';
-import { constructExecutionMetaData } from 'n8n-core';
+import { constructExecutionMetaData, ExecuteContext, ExecutionLifecycleHooks } from 'n8n-core';
 import {
 	BINARY_ENCODING,
 	WAIT_NODE_TYPE,
@@ -644,6 +644,101 @@ describe('RespondToWebhook Node', () => {
 			expect(mockExecuteFunctions.sendChunk).not.toHaveBeenCalled();
 			expect(mockExecuteFunctions.sendResponse).toHaveBeenCalledWith({
 				body: { response: true },
+				headers: {},
+				statusCode: 200,
+			});
+		});
+
+		it('waits for async response hooks before completing the node', async () => {
+			mockExecuteFunctions.getInputData.mockReturnValue([{ json: { input: true } }]);
+			mockExecuteFunctions.getNode.mockReturnValue(mock<INode>({ typeVersion: 1.5 }));
+			mockExecuteFunctions.getParentNodes.mockReturnValue([
+				mock<NodeTypeAndVersion>({ type: WAIT_NODE_TYPE }),
+			]);
+			mockExecuteFunctions.isStreaming.mockReturnValue(true);
+			mockExecuteFunctions.getNodeParameter.mockImplementation((paramName) => {
+				if (paramName === 'respondWith') return 'json';
+				if (paramName === 'options') return { enableStreaming: true };
+				if (paramName === 'responseBody') return { response: true };
+			});
+
+			const hooks = new ExecutionLifecycleHooks('webhook', 'test', mock());
+			const delivered: string[] = [];
+			let releaseBegin!: () => void;
+			const beginGate = new Promise<void>((resolve) => {
+				releaseBegin = resolve;
+			});
+			hooks.addHandler('sendChunk', async ({ type }) => {
+				if (type === 'begin') await beginGate;
+				delivered.push(type);
+			});
+
+			const context = {
+				node: { id: 'one', name: 'Respond' },
+				runIndex: 0,
+				additionalData: { hooks },
+			};
+			mockExecuteFunctions.sendChunk.mockImplementation(
+				ExecuteContext.prototype.sendChunk.bind(context as unknown as ExecuteContext),
+			);
+
+			const execution = respondToWebhook.execute.call(mockExecuteFunctions);
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			const before = [...delivered];
+
+			releaseBegin();
+			await execution;
+
+			expect(before).toEqual([]);
+			expect(delivered).toEqual(['begin', 'item', 'end']);
+		});
+
+		it('reports a JWT delivery failure as a delivery failure, not a signing error', async () => {
+			mockExecuteFunctions.getInputData.mockReturnValue([{ json: { input: true } }]);
+			mockExecuteFunctions.getNode.mockReturnValue(mock<INode>({ typeVersion: 1.5 }));
+			mockExecuteFunctions.getCredentials.mockResolvedValue(
+				mock({
+					keyType: 'passphrase',
+					privateKey: 'privateKey',
+					secret: 'secret',
+					algorithm: 'HS256',
+				}),
+			);
+			mockExecuteFunctions.getParentNodes.mockReturnValue([
+				mock<NodeTypeAndVersion>({ type: WAIT_NODE_TYPE }),
+			]);
+			mockExecuteFunctions.isStreaming.mockReturnValue(true);
+			mockExecuteFunctions.sendChunk.mockRejectedValue(new Error('Delivery failed'));
+			mockExecuteFunctions.getNodeParameter.mockImplementation((paramName) => {
+				if (paramName === 'respondWith') return 'jwt';
+				if (paramName === 'options') return { enableStreaming: true };
+				if (paramName === 'payload') return { test: 'payload' };
+			});
+
+			await expect(respondToWebhook.execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'Delivery failed',
+			);
+		});
+
+		it('does not send chunks for all incoming items when streaming is disabled', async () => {
+			const inputItems = [{ json: { item: 1 } }, { json: { item: 2 } }];
+			mockExecuteFunctions.getInputData.mockReturnValue(inputItems);
+			mockExecuteFunctions.getNode.mockReturnValue(mock<INode>({ typeVersion: 1.5 }));
+			mockExecuteFunctions.getParentNodes.mockReturnValue([
+				mock<NodeTypeAndVersion>({ type: WAIT_NODE_TYPE }),
+			]);
+			mockExecuteFunctions.isStreaming.mockReturnValue(true);
+			mockExecuteFunctions.sendResponse.mockResolvedValue(undefined);
+			mockExecuteFunctions.getNodeParameter.mockImplementation((paramName) => {
+				if (paramName === 'respondWith') return 'allIncomingItems';
+				if (paramName === 'options') return { enableStreaming: false };
+			});
+
+			await respondToWebhook.execute.call(mockExecuteFunctions);
+
+			expect(mockExecuteFunctions.sendChunk).not.toHaveBeenCalled();
+			expect(mockExecuteFunctions.sendResponse).toHaveBeenCalledWith({
+				body: inputItems.map((item) => item.json),
 				headers: {},
 				statusCode: 200,
 			});

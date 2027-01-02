@@ -1485,7 +1485,11 @@ export type IExecuteFunctions = ExecuteFunctions.GetNodeParameterFn &
 		 */
 		isConsoleOutputRedacted(): boolean;
 		sendResponse(response: IExecuteResponsePromiseData): Promise<void>;
-		sendChunk(type: ChunkType, itemIndex: number, content?: IDataObject | string): void;
+		sendChunk(
+			type: ChunkType,
+			itemIndex: number,
+			content?: IDataObject | string,
+		): void | Promise<void>;
 		isStreaming(): boolean;
 		/** Returns true if the node is being executed as an AI Agent tool */
 		isToolExecution(): boolean;
