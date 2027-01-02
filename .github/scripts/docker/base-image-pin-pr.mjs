@@ -12,7 +12,7 @@
  *
  * Usage: node base-image-pin-pr.mjs --candidates <json>
  *   --group daily|review|node|python --body <file>
- * Writes changed=true|false, sources=<names>, title=<PR title>,
+ * Writes changed=true|false, sources=<names>, title=<PR title>, branch=<PR branch>,
  * auto-merge=true|false, auto-merge-reason=<reasons>, node-update=minor|patch
  * and python-update=minor|patch (empty for the other PRs) to $GITHUB_OUTPUT,
  * and the PR body to $GITHUB_STEP_SUMMARY, so a preview run shows the PR.
@@ -41,6 +41,17 @@ export const GROUPS = {
 	python: 'build: Update Python to',
 };
 
+export const REFRESH_BRANCH = 'base-image-refresh/';
+
+/**
+ * The branch of a refresh PR. The branch is the auto-merge decision that
+ * sec-base-image-refresh-automerge.yml reads: a PR that a person must review
+ * gets a `review` branch. The head branch of an open PR cannot change, and an
+ * edit of the PR body has no effect. `name` is a group of GROUPS, or `rebuild`.
+ */
+export const refreshBranchOf = (name, ready) =>
+	`${REFRESH_BRANCH}${ready || name === 'review' ? name : `review-${name}`}`;
+
 /** The field that marks the pins of the version line of a group. */
 const LINE_FIELDS = { node: 'nodePatch', python: 'pythonPatch' };
 
@@ -61,23 +72,27 @@ export function titleOf(group, results) {
 /**
  * The auto-merge decision of a refresh PR, from the pins that it changes. Each
  * script that opens a PR writes it to the PR body and to `auto-merge` in
- * $GITHUB_OUTPUT. Each pin tells the hours of its gate in `gateHours`.
+ * $GITHUB_OUTPUT, and refreshBranchOf gives its branch. Each pin tells the hours
+ * of its gate in `gateHours`.
  */
 export function autoMergeOf(pins) {
 	const reasons = [...new Set(pins.flatMap((pin) => reviewReasons(pin)))];
 	return { ready: pins.length > 0 && reasons.length === 0, reasons };
 }
 
+/** The branch of the PR that pins a ready result. All the pins of its group decide. */
+export const branchOf = (result, results) => {
+	const group = groupOf(result);
+	return refreshBranchOf(group, autoMergeOf(selectGroup(results, group)).ready);
+};
+
 /** The auto-merge outputs of a PR: `auto-merge`, and `auto-merge-reason` (empty when ready). */
 export const autoMergeOutput = ({ ready, reasons }) =>
 	`auto-merge=${ready}\nauto-merge-reason=${reasons.join('; ')}\n`;
 
-/** The line of the body of a PR that is ready for auto-merge. */
-export const READY_LINE = '**Ready for auto-merge: yes.**';
-
-/** The line of the PR body that tells the auto-merge decision. */
+/** The line of the PR body that tells the auto-merge decision to the reader. No script reads it. */
 export function renderAutoMerge({ ready, reasons }) {
-	if (ready) return READY_LINE;
+	if (ready) return '**Ready for auto-merge: yes.**';
 	const why = reasons.length > 0 ? ` Reasons: ${reasons.join('; ')}.` : '';
 	return `**Ready for auto-merge: no.** A person must review this PR before the merge.${why}`;
 }
@@ -300,9 +315,11 @@ function main() {
 	console.log(`${values.group}: ${sources || 'no ready candidate'}`);
 	if (process.env.GITHUB_OUTPUT) {
 		const title = results.length > 0 ? titleOf(values.group, results) : '';
+		const decision = autoMergeOf(results);
+		const branch = refreshBranchOf(values.group, decision.ready);
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\n${autoMergeOutput(autoMergeOf(results))}node-update=${nodeUpdateOf(values.group, results)}\npython-update=${pythonUpdateOf(values.group, results)}\n`,
+			`changed=${results.length > 0}\nsources=${sources}\ntitle=${title}\nbranch=${branch}\n${autoMergeOutput(decision)}node-update=${nodeUpdateOf(values.group, results)}\npython-update=${pythonUpdateOf(values.group, results)}\n`,
 		);
 	}
 }

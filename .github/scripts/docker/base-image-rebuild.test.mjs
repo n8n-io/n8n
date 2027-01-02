@@ -5,6 +5,7 @@ import { readPin } from './base-image-candidates.mjs';
 import {
 	RETRY_MS,
 	TARGETS,
+	lastPullRequest,
 	planTarget,
 	rebuildFindings,
 	renderBody,
@@ -81,6 +82,38 @@ const plan = (
 	deps,
 	{ entry, tried, results = [upstream()], skipGate = false, at = now, spec = base, gateHours } = {},
 ) => planTarget(spec, { hcl, results, entry, tried, now: at, skipGate, gateHours, deps });
+
+describe('lastPullRequest', () => {
+	const answer = (t, pulls) => {
+		process.env.GITHUB_REPOSITORY = 'n8n-io/n8n';
+		t.after(() => delete process.env.GITHUB_REPOSITORY);
+		t.mock.method(globalThis, 'fetch', async (url) => {
+			const branch = /head=n8n-io:([^&]+)/.exec(String(url))[1];
+			return Response.json(pulls[branch] ?? []);
+		});
+	};
+
+	it('gives the newest PR of the auto-merge branch and the review branch', async (t) => {
+		answer(t, {
+			'base-image-refresh/rebuild': [
+				{ state: 'closed', merged_at: ago(3 * DAY), created_at: ago(4 * DAY) },
+			],
+			'base-image-refresh/review-rebuild': [
+				{ state: 'closed', merged_at: null, created_at: ago(DAY) },
+			],
+		});
+		assert.deepEqual(await lastPullRequest(), {
+			closed: true,
+			merged: false,
+			createdAt: ago(DAY),
+		});
+	});
+
+	it('gives null when no branch had a PR', async (t) => {
+		answer(t, {});
+		assert.equal(await lastPullRequest(), null);
+	});
+});
 
 describe('TARGETS', () => {
 	it('rebuilds only the Alpine base: the Debian base gets its fixes from the snapshot', () => {

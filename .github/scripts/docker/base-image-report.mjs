@@ -30,7 +30,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { branchOf, collectPullRequests, upgradesBranchOf } from './base-image-alerts.mjs';
+import { collectPullRequests, upgradesBranchOf } from './base-image-alerts.mjs';
 import {
 	PLATFORMS,
 	SEVERITIES,
@@ -50,6 +50,7 @@ import {
 	commitOf,
 	resolveDigest,
 } from './base-image-chain-pr.mjs';
+import { branchOf } from './base-image-pin-pr.mjs';
 import { upgradesAtBuild } from './base-image-rebuild.mjs';
 
 /**
@@ -147,7 +148,7 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains
 	const removes = (platforms) => platforms?.some((platform) => has(platform.removed, key)) ?? false;
 	const ready = sources.find((result) => result.status === 'ready' && removes(result.platforms));
 	if (ready) {
-		const branch = branchOf(ready);
+		const branch = branchOf(ready, results);
 		return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
 	}
 	// An open upgrades PR comes before a digest that waits: it moves the fix first.

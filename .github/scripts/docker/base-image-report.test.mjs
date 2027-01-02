@@ -86,6 +86,28 @@ describe('statusOf', () => {
 		});
 	});
 
+	it('links the review PR of a Node update when an older Node PR is still open', () => {
+		const distroless = IMAGES.find((image) => image.name === 'runners-distroless');
+		const pin = (source, gateSkipped) => ({
+			source,
+			status: 'ready',
+			group: 'node',
+			gateSkipped,
+			platforms: [platform([finding('CVE-1', 'HIGH', 'libatomic1')])],
+		});
+		// One pin skipped the gate, so a person reviews the PR of all the Node pins.
+		const results = [pin('DEBIAN_BUILDER_IMAGE', false), pin('NODE_IMAGE', true)];
+		const review = {
+			branch: 'base-image-refresh/review-node',
+			url: 'https://github.com/n8n-io/n8n/pull/45009',
+		};
+		const ctx = context(results, new Set(['CVE-1 libatomic1']));
+		assert.deepEqual(statusOf('CVE-1 libatomic1', distroless, { ...ctx, prs: [...prs, review] }), {
+			status: 'pr-open',
+			link: 'https://github.com/n8n-io/n8n/pull/45009',
+		});
+	});
+
 	it('links the Python PR of a Python update that removes the finding', () => {
 		const runners = IMAGES.find((image) => image.name === 'runners');
 		const python = {

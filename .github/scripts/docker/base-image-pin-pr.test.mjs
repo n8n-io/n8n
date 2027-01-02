@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
 	autoMergeOf,
 	autoMergeOutput,
+	refreshBranchOf,
 	nodeUpdateOf,
 	pythonUpdateOf,
 	removedFindings,
@@ -83,6 +84,18 @@ describe('autoMergeOutput', () => {
 			autoMergeOutput({ ready: false, reasons: ['a', 'b'] }),
 			'auto-merge=false\nauto-merge-reason=a; b\n',
 		);
+	});
+});
+
+describe('refreshBranchOf', () => {
+	it('gives a PR that a person must review its own branch', () => {
+		assert.equal(refreshBranchOf('python', true), 'base-image-refresh/python');
+		assert.equal(refreshBranchOf('python', false), 'base-image-refresh/review-python');
+		assert.equal(refreshBranchOf('review', false), 'base-image-refresh/review');
+	});
+
+	it('never gives the review group an auto-merge branch', () => {
+		assert.equal(refreshBranchOf('review', true), 'base-image-refresh/review');
 	});
 });
 

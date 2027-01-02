@@ -132,6 +132,11 @@ when `PYTHON_IMAGE` has the fix. The backport labels copy the removal to the
 release branches too. If the backport of `PYTHON_IMAGE` stops, that branch can lose
 the fix. `#updates-security` gets an alert for the stopped backport.
 
+The branch of a refresh PR tells whether it auto-merges. A PR on
+`base-image-refresh/review` or `base-image-refresh/review-*` waits for a person.
+Any other refresh PR auto-merges after its Docker smoke test. If you add a
+refresh PR, add its branch to the lists in `base-image-alerts.mjs`.
+
 The refresh sets the backport labels of its PRs, and `backport.yml` copies each
 merged PR to the release branches:
 
