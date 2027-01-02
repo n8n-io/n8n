@@ -2,6 +2,7 @@ import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
+import { ManualExecutionCancelledError } from 'n8n-workflow';
 import type { WorkflowExecuteMode } from 'n8n-workflow';
 
 import { InvalidConcurrencyLimitError } from '@/errors/invalid-concurrency-limit.error';
@@ -181,7 +182,12 @@ export class ConcurrencyControlService {
 		}
 
 		// After the queue, so that executions the queue lets through during a hold also wait.
-		if (this.productionHold.shouldHold(mode)) await this.productionHold.wait(executionId);
+		if (
+			this.productionHold.shouldHold(mode) &&
+			!(await this.productionHold.wait(executionId))
+		) {
+			throw new ManualExecutionCancelledError(executionId);
+		}
 	}
 
 	/**

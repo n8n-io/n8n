@@ -1137,11 +1137,12 @@ describe('ConcurrencyControlService', () => {
 			globalConfig.executions.concurrency.productionLimit = 1;
 			const service = createService();
 			hold.start();
-			void service.throttle({ mode: 'webhook', executionId: '1' });
+			const removed = service.throttle({ mode: 'webhook', executionId: '1' });
 			const queued = service.throttle({ mode: 'webhook', executionId: '2' });
 			await new Promise(process.nextTick);
 
 			service.remove({ mode: 'webhook', executionId: '1' });
+			await expect(removed).rejects.toThrow('The execution was cancelled manually');
 			hold.end();
 			hold.admit(10);
 

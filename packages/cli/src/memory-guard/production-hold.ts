@@ -7,7 +7,7 @@ import { isProductionMode } from './memory-guard.utils';
 interface HeldExecution {
 	executionId: string;
 	heldAt: number;
-	admit: () => void;
+	resolve: (admitted: boolean) => void;
 }
 
 /**
@@ -39,11 +39,11 @@ export class ProductionHold {
 		return isProductionMode(mode) && (this.holding || this.held.length > 0);
 	}
 
-	/** Resolves when `admit()` lets the execution start. */
-	async wait(executionId: string) {
+	/** Resolves with whether `admit()` let the execution start. */
+	async wait(executionId: string): Promise<boolean> {
 		this.eventService.emit('memory-guard-execution-held', { executionId });
-		await new Promise<void>((admit) => {
-			this.held.push({ executionId, heldAt: Date.now(), admit });
+		return await new Promise<boolean>((resolve) => {
+			this.held.push({ executionId, heldAt: Date.now(), resolve });
 		});
 	}
 
@@ -53,7 +53,7 @@ export class ProductionHold {
 		while (started < count) {
 			const item = this.held.shift();
 			if (!item) break;
-			item.admit();
+			item.resolve(true);
 			this.release(item, true);
 			started++;
 		}
@@ -66,6 +66,7 @@ export class ProductionHold {
 		if (index === -1) return false;
 		const [item] = this.held.splice(index, 1);
 		this.release(item, false);
+		item.resolve(false);
 		return true;
 	}
 
