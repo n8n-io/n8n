@@ -45,9 +45,9 @@ describe('SystemTaskRunner', () => {
 		const jobRegistrar = mock<SystemTaskJobRegistrar>();
 		const jobs = mock<ScheduledJobRepository>();
 		jobs.findPayloadsByOwnerIds.mockResolvedValue([]);
-		const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs);
 		const eventService = mock<EventService>();
 		const instanceSettings = mock<InstanceSettings>({ isLeader, instanceRole, instanceType });
+		const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs, instanceSettings);
 		const runner = new SystemTaskRunner(
 			mock<Logger>({ scoped: vi.fn().mockReturnValue(logger) }),
 			metadata,
@@ -615,6 +615,20 @@ describe('SystemTaskRunner', () => {
 
 			expect(jobRegistrar.removeStale).toHaveBeenCalledOnce();
 		});
+
+		it('leaves stale jobs on a follower boot and removes them on takeover', async () => {
+			const { runner, jobRegistrar } = setup({
+				...durably,
+				isLeader: false,
+				instanceRole: 'follower',
+			});
+
+			await initRunner(runner);
+			expect(jobRegistrar.removeStale).not.toHaveBeenCalled();
+
+			await runner.removeStaleJobs();
+			expect(jobRegistrar.removeStale).toHaveBeenCalledOnce();
+		});
 	});
 
 	describe('routing', () => {
@@ -717,7 +731,7 @@ describe('SystemTaskRunner', () => {
 			expect(dummy.runCount).toBe(1);
 		});
 
-		it('keeps a task that has not migrated on its timer', async () => {
+		it('keeps a task with no scheduler options on the leader timer while the scheduler is active', async () => {
 			const { runner, metadata, durableScheduler } = setup(durably);
 			metadata.register(DummySystemTask);
 
@@ -754,14 +768,18 @@ describe('SystemTaskRunner', () => {
 			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set(['dummy']));
 		});
 
-		it('does not declare a task it keeps on a timer to the job owner', async () => {
-			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
-			const { runner, metadata, systemTaskOwner } = setup({ schedulerActive: false });
+		it('keeps the job of a task it runs on the leader timer while it is a follower', async () => {
+			const { runner, metadata, systemTaskOwner } = setup({
+				...durably,
+				isLeader: false,
+				instanceRole: 'follower',
+			});
 			metadata.register(DummySystemTask);
 
 			await initRunner(runner);
 
-			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set());
+			await expect(systemTaskOwner.findExisting(['dummy'])).resolves.toEqual(new Set(['dummy']));
+			expect(systemTaskOwner.isAlive('dummy', {})).toBe(true);
 		});
 
 		it.each([0, -5, 2.5, NaN, Infinity, 2_147_484])(

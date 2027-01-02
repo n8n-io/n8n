@@ -9,6 +9,7 @@ import type {
 } from '@n8n/db';
 import type { DesiredJob, ProvisionSummary, ScheduleDefinition } from '@n8n/scheduler';
 import type { EntityManager } from '@n8n/typeorm';
+import type { InstanceSettings } from 'n8n-core';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -71,7 +72,7 @@ describe('DurableJobProvisioner', () => {
 	const workflowOwner = mock<WorkflowScheduledJobOwner>();
 	const agentOwner = mock<AgentScheduledJobOwner>();
 	const agentSessionOwner = mock<AgentSessionScheduledJobOwner>();
-	const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs);
+	const systemTaskOwner = new SystemTaskScheduledJobOwner(jobs, mock<InstanceSettings>());
 
 	let provisioner: DurableJobProvisioner;
 	let logger: Logger;

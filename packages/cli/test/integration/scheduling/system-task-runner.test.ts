@@ -7,10 +7,11 @@ import { DataSource, ScheduledJobRepository, ScheduledTaskRepository } from '@n8
 import {
 	clusterTarget,
 	intervalFromSeconds,
+	leaderTimerTarget,
 	SystemTask,
 	SystemTaskMetadata,
 } from '@n8n/decorators';
-import type { SystemTaskSchedule } from '@n8n/decorators';
+import type { SystemTaskSchedule, SystemTaskTarget } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { Tracing } from 'n8n-core';
@@ -51,7 +52,7 @@ class IntegrationRunnerTask implements SystemTask {
 
 	readonly schedule: SystemTaskSchedule = intervalFromSeconds(3600);
 
-	readonly target = clusterTarget({
+	readonly target: SystemTaskTarget = clusterTarget({
 		scheduler: { retryOnFailure: true },
 		leaderTimer: { runOnTakeover: true },
 	});
@@ -64,13 +65,24 @@ class IntegrationRunnerTask implements SystemTask {
 	}
 }
 
-type Main = { runner: SystemTaskRunner; scheduler: DurableScheduler };
+@SystemTask()
+class LeaderTimerRunnerTask extends IntegrationRunnerTask {
+	// oxlint-disable-next-line typescript/no-deprecated -- the leader timer route is under test
+	readonly target = leaderTimerTarget({ runOnTakeover: true });
+}
+
+type Main = {
+	runner: SystemTaskRunner;
+	scheduler: DurableScheduler;
+	instanceSettings: InstanceSettings;
+};
 
 type MainOptions = {
 	hostId: string;
 	/** `N8N_SCHEDULER_ENABLED` on this main. */
 	durable: boolean;
 	leader?: boolean;
+	task?: typeof IntegrationRunnerTask;
 };
 
 const LOOPS = { intervalMs: 100, timeoutMs: 20_000 };
@@ -87,7 +99,12 @@ describe('system task runner across mains over one database', () => {
 
 	// Every loop runs each second. The lease is long so a held run is not renewed
 	// while a test backdates its expiry.
-	const buildMain = ({ hostId, durable, leader = true }: MainOptions): Main => {
+	const buildMain = ({
+		hostId,
+		durable,
+		leader = true,
+		task = IntegrationRunnerTask,
+	}: MainOptions): Main => {
 		const base = Container.get(GlobalConfig);
 		const globalConfig = {
 			...base,
@@ -115,7 +132,7 @@ describe('system task runner across mains over one database', () => {
 		const errorReporter = mock<ErrorReporter>();
 		const workflowOwner = Container.get(WorkflowScheduledJobOwner);
 		const agentOwner = Container.get(AgentScheduledJobOwner);
-		const owner = new SystemTaskScheduledJobOwner(jobRepo);
+		const owner = new SystemTaskScheduledJobOwner(jobRepo, instanceSettings);
 		const agentSessionOwner = Container.get(AgentSessionScheduledJobOwner);
 
 		const scheduler = new DurableScheduler(
@@ -157,7 +174,7 @@ describe('system task runner across mains over one database', () => {
 			eventService,
 		);
 		const metadata = new SystemTaskMetadata();
-		metadata.register(IntegrationRunnerTask);
+		metadata.register(task);
 		const runner = new SystemTaskRunner(
 			logger,
 			metadata,
@@ -170,7 +187,7 @@ describe('system task runner across mains over one database', () => {
 			eventService,
 			tracing,
 		);
-		const main = { runner, scheduler };
+		const main = { runner, scheduler, instanceSettings };
 		mains.push(main);
 		return main;
 	};
@@ -258,6 +275,28 @@ describe('system task runner across mains over one database', () => {
 
 		expect(await storedJobs()).toBe(0);
 		expect(await storedOccurrences()).toBe(0);
+	});
+
+	it('keeps the stored job of a task that moved to the leader timer until a new main takes over', async () => {
+		await boot({ hostId: 'main-old', durable: true, leader: false });
+		expect(await storedJobs()).toBe(1);
+		expect(await storedOccurrences()).toBe(1);
+
+		const newMain = await boot({
+			hostId: 'main-new',
+			durable: true,
+			leader: false,
+			task: LeaderTimerRunnerTask,
+		});
+		expect(await storedJobs()).toBe(1);
+
+		Object.assign(newMain.instanceSettings, { isLeader: true, instanceRole: 'leader' });
+		await newMain.runner.removeStaleJobs();
+		newMain.runner.startLeaderTimers();
+
+		expect(await storedJobs()).toBe(0);
+		expect(await storedOccurrences()).toBe(0);
+		await retryUntil(() => expect(runs).toEqual([TIMER_RUN]));
 	});
 
 	it("hands a run that outlives its lease to the other main and ignores the stalled main's late finish", async () => {

@@ -1,4 +1,3 @@
-import type { SchedulerConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
 import type { WorkflowStatisticsRollupService } from '../workflow-statistics-rollup.service';
@@ -6,11 +5,7 @@ import { WorkflowStatisticsRollupTask } from '../workflow-statistics-rollup.task
 
 describe('WorkflowStatisticsRollupTask', () => {
 	const rollupService = mock<WorkflowStatisticsRollupService>();
-	const makeTask = (config: Partial<SchedulerConfig> = {}) =>
-		new WorkflowStatisticsRollupTask(
-			rollupService,
-			mock<SchedulerConfig>({ leaseDurationSeconds: 60, ...config }),
-		);
+	const makeTask = () => new WorkflowStatisticsRollupTask(rollupService);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -23,25 +18,16 @@ describe('WorkflowStatisticsRollupTask', () => {
 		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 5 });
 		expect(task.target).toEqual({
 			scope: 'cluster',
-			scheduler: { retryOnFailure: true },
 			leaderTimer: { runOnTakeover: true },
 		});
 	});
 
-	it.each([
-		{ leaseDurationSeconds: 60, runBudgetMs: 4000 },
-		{ leaseDurationSeconds: 5, runBudgetMs: 4000 },
-		{ leaseDurationSeconds: 2, runBudgetMs: 1000 },
-		{ leaseDurationSeconds: 1, runBudgetMs: 0 },
-	])(
-		'should pass the signal and a $runBudgetMs ms budget with a $leaseDurationSeconds second lease',
-		async ({ leaseDurationSeconds, runBudgetMs }) => {
-			const task = makeTask({ leaseDurationSeconds });
-			const signal = new AbortController().signal;
+	it('should pass the signal and a 4000 ms budget to the rollup', async () => {
+		const task = makeTask();
+		const signal = new AbortController().signal;
 
-			await task.run(signal);
+		await task.run(signal);
 
-			expect(rollupService.rollup).toHaveBeenCalledExactlyOnceWith(signal, runBudgetMs);
-		},
-	);
+		expect(rollupService.rollup).toHaveBeenCalledExactlyOnceWith(signal, 4000);
+	});
 });

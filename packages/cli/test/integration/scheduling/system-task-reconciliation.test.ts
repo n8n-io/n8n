@@ -4,6 +4,7 @@ import { ScheduledJobRepository, ScheduledTaskRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { ReconciliationHooks, ScheduledJobOwnerRegistry } from '@n8n/scheduler';
 import { reconcile } from '@n8n/scheduler';
+import { InstanceSettings } from 'n8n-core';
 import { inc } from 'semver';
 
 import { N8N_VERSION } from '@/constants';
@@ -61,7 +62,7 @@ describe('system task reconciliation', () => {
 
 	beforeEach(async () => {
 		await testDb.truncate(['ScheduledTask', 'ScheduledJob']);
-		owner = new SystemTaskScheduledJobOwner(jobRepo);
+		owner = new SystemTaskScheduledJobOwner(jobRepo, Container.get(InstanceSettings));
 		registry = createScheduledJobOwnerRegistry(
 			Container.get(WorkflowScheduledJobOwner),
 			Container.get(AgentScheduledJobOwner),
