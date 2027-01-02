@@ -1,4 +1,6 @@
 import type {
+	CreateExecutionLimitPolicyDto,
+	DuplicateExecutionLimitPolicyDto,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
@@ -27,6 +29,25 @@ export async function updateLimitPolicy(
 	body: UpdateExecutionLimitPolicyDto,
 ): Promise<ExecutionLimitPolicyDto> {
 	return await makeRestApiRequest(context, 'PATCH', policyPath(policyId), body);
+}
+
+export async function createLimitPolicy(
+	context: IRestApiContext,
+	body: CreateExecutionLimitPolicyDto,
+): Promise<ExecutionLimitPolicyDto> {
+	return await makeRestApiRequest(context, 'POST', '/execution-limits/policies', body);
+}
+
+export async function duplicateLimitPolicy(
+	context: IRestApiContext,
+	policyId: string,
+	body: DuplicateExecutionLimitPolicyDto,
+): Promise<ExecutionLimitPolicyDto> {
+	return await makeRestApiRequest(context, 'POST', `${policyPath(policyId)}/duplicate`, body);
+}
+
+export async function deleteLimitPolicy(context: IRestApiContext, policyId: string): Promise<void> {
+	await makeRestApiRequest(context, 'DELETE', policyPath(policyId));
 }
 
 function policyPath(policyId: string) {

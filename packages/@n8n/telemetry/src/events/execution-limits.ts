@@ -74,8 +74,10 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 			'A user saw an error on a field of the shared execution limit policy form, because the server rejected a create, an edit or a duplicate of the policy. Fires once per rejected save that shows a field error. Does not fire for other errors. Never carries policy names.',
 		properties: z.object({
 			error: z
-				.enum(['above_instance_limit'])
-				.describe("'above_instance_limit' when the maximum is above the instance limit"),
+				.enum(['above_instance_limit', 'name_taken'])
+				.describe(
+					"'above_instance_limit' when the maximum is above the instance limit. 'name_taken' when another policy has the name",
+				),
 			action: policySaveAction
 				.exclude(['deleted'])
 				.describe(

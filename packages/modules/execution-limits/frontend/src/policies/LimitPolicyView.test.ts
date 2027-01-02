@@ -66,12 +66,18 @@ async function renderView() {
 function respond({
 	get = async () => policy(),
 	patch = async (body) => ({ ...policy(), ...body }),
+	post = async (body) => policy({ id: 'p2', projectCount: 0, ...body }),
+	del = async () => undefined,
 }: {
 	get?: () => Promise<unknown>;
 	patch?: (body: Partial<ExecutionLimitPolicyDto>) => Promise<unknown>;
+	post?: (body: Partial<ExecutionLimitPolicyDto>) => Promise<unknown>;
+	del?: () => Promise<unknown>;
 } = {}) {
 	vi.mocked(makeRestApiRequest).mockImplementation(async (_context, method, _url, body) => {
 		if (method === 'GET') return await get();
+		if (method === 'POST') return await post(body as Partial<ExecutionLimitPolicyDto>);
+		if (method === 'DELETE') return await del();
 		return await patch(body as Partial<ExecutionLimitPolicyDto>);
 	});
 }
@@ -81,6 +87,26 @@ async function render(stored = policy()) {
 	const result = await renderView();
 	await waitFor(() => expect(result.getByRole('radio', { name: 'Monthly' })).toBeInTheDocument());
 	return result;
+}
+
+async function openMenuItem(
+	getByRole: (role: string, options: { name: string }) => HTMLElement,
+	findByText: (text: string) => Promise<HTMLElement>,
+	label: string,
+) {
+	await userEvent.click(getByRole('button', { name: 'Policy actions' }));
+	await userEvent.click(await findByText(label));
+}
+
+async function submitName(
+	findByRole: (role: string, options: { name: string }) => Promise<HTMLElement>,
+	name: string,
+	submitLabel: string,
+) {
+	const input = await findByRole('textbox', { name: 'Name' });
+	await userEvent.clear(input);
+	await userEvent.type(input, name);
+	await userEvent.click(await findByRole('button', { name: submitLabel }));
 }
 
 async function changeHardLimit(
@@ -270,10 +296,127 @@ describe('LimitPolicyView', () => {
 		expect(await findByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('5,000');
 	});
 
-	it('disables the form without the permission to update the limits', async () => {
+	it('disables the form and shows no menu without the permission to update the limits', async () => {
 		executionLimitsAccess.canUpdate = false;
-		const { getByRole } = await render();
+		const { getByRole, queryByRole } = await render();
 
 		expect(getByRole('spinbutton', { name: 'Hard limit' })).toBeDisabled();
+		expect(queryByRole('button', { name: 'Policy actions' })).not.toBeInTheDocument();
+	});
+
+	it('saves the new name from Edit details and shows it as the title', async () => {
+		const { getByRole, findByText, findByRole, queryByRole } = await render();
+
+		await openMenuItem(getByRole, findByText, 'Edit details');
+		expect(await findByRole('textbox', { name: 'Name' })).toHaveValue('Standard team');
+		await submitName(findByRole, 'Steady team', 'Save');
+
+		expect(await findByRole('heading', { name: 'Steady team' })).toBeInTheDocument();
+		expect(makeRestApiRequest).toHaveBeenLastCalledWith(
+			expect.anything(),
+			'PATCH',
+			'/execution-limits/policies/p1',
+			{ name: 'Steady team' },
+		);
+		await waitFor(() => expect(queryByRole('dialog')).not.toBeInTheDocument());
+	});
+
+	it('duplicates the policy with the default name and opens the page of the copy', async () => {
+		const { getByRole, findByText, findByRole } = await render();
+
+		await openMenuItem(getByRole, findByText, 'Duplicate');
+		expect(await findByRole('textbox', { name: 'Name' })).toHaveValue('Standard team copy');
+		await userEvent.click(await findByRole('button', { name: 'Create policy' }));
+
+		await waitFor(() => expect(router.currentRoute.value.params).toEqual({ policyId: 'p2' }));
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			expect.anything(),
+			'POST',
+			'/execution-limits/policies/p1/duplicate',
+			{ name: 'Standard team copy' },
+		);
+	});
+
+	it.each([
+		{ item: 'Edit details', submitLabel: 'Save', action: 'updated' },
+		{ item: 'Duplicate', submitLabel: 'Create policy', action: 'duplicated' },
+	])(
+		'keeps the $item dialog open on a name in use and sends name_taken with $action',
+		async ({ item, submitLabel, action }) => {
+			const { findByText, findByRole, getByRole } = await render();
+			const nameTaken = async () => {
+				throw new ResponseError('Name in use', { httpStatusCode: 409 });
+			};
+			respond({ patch: nameTaken, post: nameTaken });
+
+			await openMenuItem(getByRole, findByText, item);
+			await submitName(findByRole, 'Large team', submitLabel);
+
+			const name = getByRole('textbox', { name: 'Name' });
+			await waitFor(() => expect(name).toHaveAttribute('aria-invalid', 'true'));
+			expect(name).toHaveAccessibleDescription('A policy with this name already exists');
+			expect(getByRole('dialog')).toBeInTheDocument();
+			expect(track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAW_EXECUTION_LIMIT_POLICY_ERROR,
+				{ error: 'name_taken', action },
+			);
+		},
+	);
+
+	it('deletes an unused policy after the confirmation and opens the policies page', async () => {
+		const { getByRole, findByText, findByRole } = await render(
+			policy({ projectCount: 0, scopes: [] }),
+		);
+
+		await openMenuItem(getByRole, findByText, 'Delete policy');
+		expect(await findByText('Delete Standard team?')).toBeInTheDocument();
+		await userEvent.click(await findByRole('button', { name: 'Delete policy' }));
+
+		await waitFor(() => expect(router.currentRoute.value.name).toBe(EXECUTION_LIMITS_VIEW));
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			expect.anything(),
+			'DELETE',
+			'/execution-limits/policies/p1',
+		);
+	});
+
+	it.each([
+		{ projectCount: 2, scopes: [] },
+		{ projectCount: 0, scopes: ['newProjects' as const] },
+	])(
+		'disables Delete policy for $projectCount projects and scopes $scopes',
+		async ({ projectCount, scopes }) => {
+			const { getByRole, findByRole } = await render(policy({ projectCount, scopes }));
+
+			await userEvent.click(getByRole('button', { name: 'Policy actions' }));
+
+			expect(await findByRole('menuitem', { name: 'Delete policy' })).toHaveAttribute(
+				'aria-disabled',
+				'true',
+			);
+		},
+	);
+
+	it('shows a delete error in a toast and stays on the page', async () => {
+		const error = new ResponseError('Server error', { httpStatusCode: 500 });
+		const { getByRole, findByText, findByRole } = await render(
+			policy({ projectCount: 0, scopes: [] }),
+		);
+		respond({
+			del: async () => {
+				throw error;
+			},
+		});
+
+		await openMenuItem(getByRole, findByText, 'Delete policy');
+		await userEvent.click(await findByRole('button', { name: 'Delete policy' }));
+
+		await waitFor(() =>
+			expect(useToast().showError).toHaveBeenCalledExactlyOnceWith(
+				error,
+				'Could not delete the policy',
+			),
+		);
+		expect(router.currentRoute.value.name).toBe(EXECUTION_LIMITS_POLICY_VIEW);
 	});
 });

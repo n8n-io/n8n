@@ -1,4 +1,6 @@
 import type {
+	CreateExecutionLimitPolicyDto,
+	DuplicateExecutionLimitPolicyDto,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyListDto,
 	UpdateExecutionLimitPolicyDto,
@@ -6,7 +8,14 @@ import type {
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { defineStore } from 'pinia';
 import { readonly, ref } from 'vue';
-import { getLimitPolicies, getLimitPolicy, updateLimitPolicy } from './limit-policy.api';
+import {
+	createLimitPolicy,
+	deleteLimitPolicy,
+	duplicateLimitPolicy,
+	getLimitPolicies,
+	getLimitPolicy,
+	updateLimitPolicy,
+} from './limit-policy.api';
 
 export const useLimitPolicyStore = defineStore('executionLimitsLimitPolicy', () => {
 	const rootStore = useRootStore();
@@ -64,6 +73,33 @@ export const useLimitPolicyStore = defineStore('executionLimitsLimitPolicy', () 
 		policies.value = policies.value?.map((item) => (item.id === policy.id ? policy : item)) ?? null;
 	}
 
+	async function createPolicy(
+		body: CreateExecutionLimitPolicyDto,
+	): Promise<ExecutionLimitPolicyDto> {
+		const policy = await createLimitPolicy(rootStore.restApiContext, body);
+		addToList(policy);
+		return policy;
+	}
+
+	async function duplicatePolicy(
+		policyId: string,
+		body: DuplicateExecutionLimitPolicyDto,
+	): Promise<ExecutionLimitPolicyDto> {
+		const policy = await duplicateLimitPolicy(rootStore.restApiContext, policyId, body);
+		addToList(policy);
+		return policy;
+	}
+
+	async function deletePolicy(policyId: string): Promise<void> {
+		await deleteLimitPolicy(rootStore.restApiContext, policyId);
+		if (currentPolicy.value?.id === policyId) currentPolicy.value = null;
+		policies.value = policies.value?.filter(({ id }) => id !== policyId) ?? null;
+	}
+
+	function addToList(policy: ExecutionLimitPolicyDto) {
+		if (policies.value) policies.value = [...policies.value, policy];
+	}
+
 	return {
 		policies: readonly(policies),
 		nextCursor: readonly(nextCursor),
@@ -72,5 +108,8 @@ export const useLimitPolicyStore = defineStore('executionLimitsLimitPolicy', () 
 		fetchMorePolicies,
 		fetchPolicy,
 		updatePolicy,
+		createPolicy,
+		duplicatePolicy,
+		deletePolicy,
 	};
 });
