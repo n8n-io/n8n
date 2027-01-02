@@ -1,4 +1,5 @@
-import { RecurringCronUnitList } from '@n8n/constants';
+import { RecurringCronUnit, RecurringCronUnitList } from '@n8n/constants';
+import { DateTime } from 'luxon';
 import type { CronExpression } from 'n8n-workflow';
 
 import { InvalidScheduleError } from '../../errors';
@@ -39,31 +40,92 @@ export function validateRecurringCron(schedule: RecurringCronSchedule): void {
 }
 
 /**
- * Whether a candidate fire time should actually fire, for an "every N periods"
- * schedule. It only compares the candidate to the previous fire — there is no
- * hidden counter — so it gives the same answer on any machine and after a
- * restart.
- *
- * The candidate fires when either:
- * - it falls in the same period as the previous fire, so a rule like "every 2
- *   weeks on Monday and Wednesday" fires both days of a chosen week; or
- * - at least N periods have passed since the previous fire. "At least" (rather
- *   than "exactly") means that after downtime it resumes at the next fire
- *   instead of skipping a whole cycle.
- *
- * @param previousFire The last time the schedule fired.
- * @param candidate The fire time being considered.
- * @param schedule The cron schedule plus its "every N periods" rule.
- * @param timezone IANA zone the periods are counted in.
- * @returns Whether the candidate should fire.
+ * Whether the cron expression fires at `wall`, a local wall-clock reading
+ * evaluated as if it were UTC. Used to tell a fire shifted out of a skipped
+ * spring-forward hour (the expression names the skipped hour) from an ordinary
+ * fire that merely sits at the transition instant (an odd-hour schedule's
+ * 03:00).
  */
+function cronFiresAtWallTime(schedule: RecurringCronSchedule, wall: DateTime): boolean {
+	const probe = wall.toMillis();
+	try {
+		const next = parseCron(schedule.cronExpression, new Date(probe - 1), 'UTC').next().toDate().getTime();
+		return next === probe;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Hours between two fires on the local wall clock. A spring-forward transition
+ * skips one local hour, and cron shifts a fire that named the skipped hour to
+ * the first hour that exists (02:00 becomes 03:00, 02:30 becomes 03:30). That
+ * fire stands for the skipped slot, so it is counted from the skipped time: an
+ * every-2-hours schedule keeps its 04:00 or 04:30 run. A fire that names an
+ * existing time (an odd-hour schedule's 03:00) is counted as itself.
+ */
+function hoursBetweenFires(
+	previousFire: Date,
+	candidate: Date,
+	schedule: RecurringCronSchedule,
+	timezone: string,
+): number {
+	const start = DateTime.fromJSDate(previousFire, { zone: timezone });
+	const end = DateTime.fromJSDate(candidate, { zone: timezone });
+	const days = Math.round(end.startOf('day').diff(start.startOf('day'), 'days').days);
+	const startMinutes = start.hour * 60 + start.minute;
+	// A fire counts from the start of its local hour unless it was shifted out
+	// of a skipped slot, in which case it stands for that slot's exact time.
+	let fromMinutes = start.hour * 60;
+	let shifted = false;
+	// On spring-forward day the offset jumps between the previous midnight and
+	// this one; compare against the day's earliest offset so the gap stays
+	// visible through the whole post-transition hour, not just its first minute.
+	const dayStartOffset = Math.min(
+		start.startOf('day').offset,
+		start.minus({ days: 1 }).startOf('day').offset,
+	);
+	const gapMinutes = start.offset - dayStartOffset;
+	if (gapMinutes > 0) {
+		const nominalMinutes = startMinutes - gapMinutes;
+		if (nominalMinutes >= 0) {
+			const nominalHour = Math.floor(nominalMinutes / 60);
+			const nominalMinute = nominalMinutes % 60;
+			const wall = DateTime.utc(
+				start.year,
+				start.month,
+				start.day,
+				nominalHour,
+				nominalMinute,
+				start.second,
+				start.millisecond,
+			);
+			if (cronFiresAtWallTime(schedule, wall)) {
+				fromMinutes = nominalMinutes;
+				shifted = true;
+			}
+		}
+	}
+	// Fires inside the same local hour share one period (e.g. :00 and :30 of
+	// 03:00 on an odd-hour schedule), unless the previous fire was shifted out
+	// of a skipped hour and therefore stands for that earlier slot.
+	if (days === 0 && end.hour === start.hour && !shifted) {
+		return 0;
+	}
+	const endMinutes = shifted ? end.hour * 60 + end.minute : end.hour * 60;
+	return days * 24 + (endMinutes - fromMinutes) / 60;
+}
+
 export function isOnCadence(
 	previousFire: Date,
 	candidate: Date,
 	schedule: RecurringCronSchedule,
 	timezone: string,
 ): boolean {
-	const elapsed = periodsBetween(previousFire, candidate, schedule.recurrenceUnit, timezone);
+	const elapsed =
+		schedule.recurrenceUnit === RecurringCronUnit.Hours
+			? hoursBetweenFires(previousFire, candidate, schedule, timezone)
+			: periodsBetween(previousFire, candidate, schedule.recurrenceUnit, timezone);
 	return elapsed === 0 || elapsed >= schedule.recurrenceSize;
 }
 
