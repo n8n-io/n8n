@@ -41,6 +41,20 @@ describe('N8nPopover', () => {
 		expect(wrapper.html()).toContain('<content></content>');
 	});
 
+	it('should only expand the viewport when outer padding is available', async () => {
+		const wrapper = mount(N8nPopover, {
+			global: { stubs: defaultStubs },
+			slots: { trigger: '<button />', content: '<content />' },
+		});
+		const scrollArea = wrapper.get('.scrollArea');
+
+		expect(scrollArea.classes()).not.toContain('expandedViewport');
+
+		await wrapper.setProps({ hasOuterPadding: true });
+
+		expect(scrollArea.classes()).toContain('expandedViewport');
+	});
+
 	it('should emit update:open with false when close function is called', () => {
 		let closeFunction: (() => void) | undefined;
 
