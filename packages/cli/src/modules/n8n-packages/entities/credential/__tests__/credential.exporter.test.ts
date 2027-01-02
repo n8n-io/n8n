@@ -91,7 +91,7 @@ describe('CredentialExporter', () => {
 		'preserves credential metadata and attribution for $selection consumers',
 		async ({ selection, usedBy }) => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(null);
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([]);
 			const agent = { agentId: 'wf-1', projectId: 'proj-1', credentialId: 'cred_1' };
 			const requirements: CredentialRequirement[] = [agent, agent];
 			if (selection === 'agent-first') requirements.push(makeRequirement());
@@ -118,7 +118,7 @@ describe('CredentialExporter', () => {
 	describe('additional credentials', () => {
 		it('writes a credential that no requirement covers, without a requirement row', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential());
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([makeCredential()]);
 			const writer = new CapturingWriter();
 
 			const result = await exporter.export({
@@ -136,25 +136,32 @@ describe('CredentialExporter', () => {
 			);
 		});
 
-		it('writes a credential once when a requirement also covers it', async () => {
+		it('reads required and additional credentials once and writes each in selection order', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential());
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
+				makeCredential({ id: 'cred_2' }),
+				makeCredential(),
+			]);
 
 			const result = await exporter.export({
 				user,
 				requirements: [makeRequirement()],
 				writer: new CapturingWriter(),
 				credentialExportPolicy: 'no-values',
-				additionalCredentialIds: ['cred_1', 'cred_1'],
+				additionalCredentialIds: ['cred_2', 'cred_1', 'cred_2'],
 			});
 
-			expect(result.entries).toHaveLength(1);
-			expect(result.requirements).toHaveLength(1);
+			expect(finder.findReadableCredentialsByIdsForUser).toHaveBeenCalledExactlyOnceWith(
+				['cred_1', 'cred_2'],
+				user,
+			);
+			expect(result.entries.map(({ id }) => id)).toEqual(['cred_1', 'cred_2']);
+			expect(result.requirements.map(({ id }) => id)).toEqual(['cred_1']);
 		});
 
 		it('fails for a selected credential that the user cannot read', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(null);
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([]);
 			const writer = new CapturingWriter();
 
 			await expect(
@@ -175,7 +182,7 @@ describe('CredentialExporter', () => {
 			makeCredential({ shared: [{ role: 'credential:owner', projectId }] as never });
 		const exportWith = async (credential: CredentialsEntity) => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(credential);
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([credential]);
 			const writer = new CapturingWriter();
 			const result = await exporter.export({
 				user,
@@ -239,14 +246,16 @@ describe('CredentialExporter', () => {
 			expect(result).toEqual({ entries: [], requirements: [] });
 			expect(writer.files).toEqual([]);
 			expect(writer.directories).toEqual([]);
-			expect(finder.findCredentialForUser).not.toHaveBeenCalled();
+			expect(finder.findReadableCredentialsByIdsForUser).not.toHaveBeenCalled();
 		});
 	});
 
 	describe('description', () => {
 		const exportDescription = async (description: string | null) => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential({ description }));
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
+				makeCredential({ description }),
+			]);
 			const writer = new CapturingWriter();
 
 			await exporter.export({
@@ -271,7 +280,7 @@ describe('CredentialExporter', () => {
 	describe('happy path', () => {
 		it('writes one accessible credential to its slugged folder and emits matching entry + requirement', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential());
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([makeCredential()]);
 			const writer = new CapturingWriter();
 
 			const result = await exporter.export({
@@ -281,9 +290,7 @@ describe('CredentialExporter', () => {
 				credentialExportPolicy: 'expressions-and-settings',
 			});
 
-			expect(finder.findCredentialForUser).toHaveBeenCalledWith('cred_1', user, [
-				'credential:read',
-			]);
+			expect(finder.findReadableCredentialsByIdsForUser).toHaveBeenCalledWith(['cred_1'], user);
 
 			expect(result.entries).toEqual([
 				{ id: 'cred_1', name: 'My Credential', target: 'credentials/my-credential-cred_1' },
@@ -315,7 +322,7 @@ describe('CredentialExporter', () => {
 
 		it('dedupes by credential id and aggregates workflow consumers when requirements come from multiple workflows', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential());
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([makeCredential()]);
 			const writer = new CapturingWriter();
 
 			const result = await exporter.export({
@@ -329,7 +336,7 @@ describe('CredentialExporter', () => {
 				credentialExportPolicy: 'expressions-and-settings',
 			});
 
-			expect(finder.findCredentialForUser).toHaveBeenCalledTimes(1);
+			expect(finder.findReadableCredentialsByIdsForUser).toHaveBeenCalledTimes(1);
 			expect(result.entries).toEqual([
 				{ id: 'cred_1', name: 'My Credential', target: 'credentials/my-credential-cred_1' },
 			]);
@@ -349,9 +356,10 @@ describe('CredentialExporter', () => {
 
 		it('disambiguates targets when two credentials share a name', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser
-				.mockResolvedValueOnce(makeCredential({ id: 'cred_a', name: 'Same Name' }))
-				.mockResolvedValueOnce(makeCredential({ id: 'cred_b', name: 'Same Name' }));
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
+				makeCredential({ id: 'cred_b', name: 'Same Name' }),
+				makeCredential({ id: 'cred_a', name: 'Same Name' }),
+			]);
 			const writer = new CapturingWriter();
 
 			const result = await exporter.export({
@@ -364,6 +372,10 @@ describe('CredentialExporter', () => {
 				credentialExportPolicy: 'expressions-and-settings',
 			});
 
+			expect(finder.findReadableCredentialsByIdsForUser).toHaveBeenCalledExactlyOnceWith(
+				['cred_a', 'cred_b'],
+				user,
+			);
 			const targets = result.entries.map((e) => e.target);
 			expect(targets).toEqual(['credentials/same-name-cred_a', 'credentials/same-name-cred_b']);
 
@@ -373,13 +385,9 @@ describe('CredentialExporter', () => {
 		});
 
 		it('emits a requirements-only entry when the credential is unfindable for the caller', async () => {
-			// findCredentialForUser returns null for both "row missing" and
-			// "row exists but the caller lacks credential:read"; the unit
-			// can't (and shouldn't) distinguish them. Either way the
-			// exporter must still pass the credential:read scope so the
-			// finder applies the right policy.
+			// The finder omits both missing and unreadable credentials.
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(null);
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([]);
 			const writer = new CapturingWriter();
 
 			const result = await exporter.export({
@@ -396,9 +404,10 @@ describe('CredentialExporter', () => {
 				credentialExportPolicy: 'expressions-and-settings',
 			});
 
-			expect(finder.findCredentialForUser).toHaveBeenCalledWith('cred_unavailable', user, [
-				'credential:read',
-			]);
+			expect(finder.findReadableCredentialsByIdsForUser).toHaveBeenCalledWith(
+				['cred_unavailable'],
+				user,
+			);
 
 			expect(result.entries).toEqual([]);
 			expect(result.requirements).toEqual([
@@ -415,10 +424,7 @@ describe('CredentialExporter', () => {
 
 		it('handles a mix of accessible and unavailable requirements in one call', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockImplementation(async (id) => {
-				await Promise.resolve();
-				return id === 'cred_1' ? makeCredential() : null;
-			});
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([makeCredential()]);
 			const writer = new CapturingWriter();
 
 			const result = await exporter.export({
@@ -460,14 +466,14 @@ describe('CredentialExporter', () => {
 	describe('credential data policy', () => {
 		it('bundles only expression values under expressions-and-settings', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
 				makeCredential({
 					data: await encryptedData({
 						name: 'X-Api-Key',
 						value: '={{ $secrets.api.key }}',
 					}),
 				}),
-			);
+			]);
 			const writer = new CapturingWriter();
 
 			await exporter.export({
@@ -494,12 +500,12 @@ describe('CredentialExporter', () => {
 					],
 				}.properties,
 			);
-			finder.findCredentialForUser.mockResolvedValue(
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
 				makeCredential({
 					type: 'postgres',
 					data: await encryptedData({ host: '={{ $secrets.db.host }}', port: 5433, ssl: true }),
 				}),
-			);
+			]);
 			const writer = new CapturingWriter();
 
 			await exporter.export({
@@ -521,8 +527,14 @@ describe('CredentialExporter', () => {
 				const { exporter, finder } = makeExporter();
 				const data = await encryptedData({ value: '={{ $secrets.api.key }}' });
 				// Decrypting the read-only credential would fail the export.
-				finder.findCredentialForUser.mockImplementation(async (id) =>
-					makeCredential({ id, name: id, data: id === 'cred_editable' ? data : 'not-ciphertext' }),
+				finder.findReadableCredentialsByIdsForUser.mockImplementation(async (ids) =>
+					ids.map((id) =>
+						makeCredential({
+							id,
+							name: id,
+							data: id === 'cred_editable' ? data : 'not-ciphertext',
+						}),
+					),
 				);
 				finder.findCredentialIdsWithScopeForUser.mockImplementation(
 					async (ids, _user, scopes) =>
@@ -561,7 +573,9 @@ describe('CredentialExporter', () => {
 
 		it('writes no data and never decrypts under no-values', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential({ data: 'not-ciphertext' }));
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
+				makeCredential({ data: 'not-ciphertext' }),
+			]);
 			const writer = new CapturingWriter();
 
 			await exporter.export({
@@ -581,7 +595,9 @@ describe('CredentialExporter', () => {
 
 		it('fails the export when credential data cannot be decrypted', async () => {
 			const { exporter, finder } = makeExporter();
-			finder.findCredentialForUser.mockResolvedValue(makeCredential({ data: 'not-ciphertext' }));
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
+				makeCredential({ data: 'not-ciphertext' }),
+			]);
 			const writer = new CapturingWriter();
 
 			await expect(
@@ -615,9 +631,9 @@ describe('CredentialExporter', () => {
 			const { exporter, finder, credentialTypes } = makeExporter();
 			credentialTypes.recognizes.mockReturnValue(recognized);
 			credentialTypes.getProperties.mockReturnValue(postgresWithPort.properties);
-			finder.findCredentialForUser.mockResolvedValue(
+			finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
 				makeCredential({ type: 'postgres', data: await encryptedData(data) }),
-			);
+			]);
 			const writer = new CapturingWriter();
 
 			await exporter.export({

@@ -121,11 +121,7 @@ export class CredentialImporter {
 		const requested = request.selectedCredentials ?? [];
 		if (requested.length === 0) return { selected, forbidden };
 
-		const requestedIds = [...new Set(requested.map(({ id }) => id))];
-		const credentials = await this.credentialsFinder.findProjectCredentialsByIds(requestedIds, {
-			includeSharedProject: true,
-		});
-		const destinations = new Map(credentials.map((credential) => [credential.id, credential]));
+		const destinations = await this.findDestinations(new Set(requested.map(({ id }) => id)));
 		const ids = [...destinations.keys()];
 		const [readable, updatable] = await Promise.all([
 			this.credentialsFinder.findCredentialIdsWithScopeForUser(ids, context.user, [
@@ -257,6 +253,16 @@ export class CredentialImporter {
 		};
 	}
 
+	private async findDestinations(ids: Set<string>) {
+		const destinations = new Map<string, CredentialsEntity>();
+		if (!ids.size) return destinations;
+		const credentials = await this.credentialsFinder.findProjectCredentialsByIds([...ids], {
+			includeSharedProject: true,
+		});
+		for (const credential of credentials) destinations.set(credential.id, credential);
+		return destinations;
+	}
+
 	/**
 	 * Compares each matched credential in the update scope that has a package file with its
 	 * stored state. A match the operation cannot update is not read. It is `forbidden` unless the
@@ -271,7 +277,11 @@ export class CredentialImporter {
 		const requirementsById = new Map(
 			(request.requirements ?? []).map((requirement) => [requirement.id, requirement]),
 		);
-		const destinations = new Map<string, CredentialsEntity | null>();
+		const targetIds = new Set<string>();
+		for (const [sourceId, targetId] of resolution.successes) {
+			if (request.packageCredentials?.has(sourceId)) targetIds.add(targetId);
+		}
+		const destinations = await this.findDestinations(targetIds);
 		const inScope: Array<{
 			match: CredentialMatch;
 			packageCredential: SerializedCredential;
@@ -284,12 +294,6 @@ export class CredentialImporter {
 			const packageCredential = request.packageCredentials?.get(sourceId);
 			if (packageCredential === undefined) continue;
 
-			if (!destinations.has(targetId)) {
-				destinations.set(
-					targetId,
-					await this.credentialsFinder.findById(targetId, { includeSharedProject: true }),
-				);
-			}
 			const destination = destinations.get(targetId);
 			if (!destination || !isUpdateCandidate(destination, request.updateScope)) continue;
 			const ownerProjectId = credentialOwnerProjectId(destination);

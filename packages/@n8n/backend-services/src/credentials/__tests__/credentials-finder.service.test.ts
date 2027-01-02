@@ -281,6 +281,37 @@ describe('CredentialsFinderService', () => {
 		});
 	});
 
+	describe('findReadableCredentialsByIdsForUser', () => {
+		it('skips role and credential lookups when the selection is empty', async () => {
+			await expect(service.findReadableCredentialsByIdsForUser([], member)).resolves.toEqual([]);
+			expect(roleService.rolesWithScope).not.toHaveBeenCalled();
+			expect(accessRepository.findReadableProjectCredentialsByIds).not.toHaveBeenCalled();
+		});
+
+		it('checks project and credential roles once for a user with only global read access', async () => {
+			const user = makeCustomUser('view-only', ['credential:read']);
+			const ids = ['first', 'second'];
+			const readable = [mock<CredentialsEntity>({ id: 'second' })];
+			accessRepository.findReadableProjectCredentialsByIds.mockResolvedValue(readable);
+
+			await expect(service.findReadableCredentialsByIdsForUser(ids, user)).resolves.toBe(readable);
+			expect(roleService.rolesWithScope).toHaveBeenCalledTimes(2);
+			expect(roleService.rolesWithScope).toHaveBeenCalledWith(
+				'project',
+				['credential:read'],
+				expect.any(Function),
+			);
+			expect(accessRepository.findReadableProjectCredentialsByIds).toHaveBeenCalledExactlyOnceWith(
+				ids,
+				{
+					userId: user.id,
+					projectRoles: ['project:owner', 'project:admin'],
+					credentialRoles: ['credential:owner', 'credential:user'],
+				},
+			);
+		});
+	});
+
 	describe('findCredentialForUser', () => {
 		it('does not load instance credentials unless the caller requests them', async () => {
 			await service.findCredentialForUser('credential-1', owner, ['credential:read']);

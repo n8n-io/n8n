@@ -23,7 +23,7 @@ it('stops the export when a selected value breaks the rule, and writes no file',
 	await credentials.setData({ host: 'db.internal', ssl: 'require' });
 
 	const finder = mock<CredentialsFinderService>();
-	finder.findCredentialForUser.mockResolvedValue(
+	finder.findReadableCredentialsByIdsForUser.mockResolvedValue([
 		mock<CredentialsEntity>({
 			id: 'cred_1',
 			name: 'Postgres',
@@ -32,7 +32,7 @@ it('stops the export when a selected value breaks the rule, and writes no file',
 			description: null,
 			shared: [],
 		}),
-	);
+	]);
 	finder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['cred_1']));
 	const credentialTypes = mock<CredentialTypes>();
 	credentialTypes.recognizes.mockReturnValue(true);
