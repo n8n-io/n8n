@@ -63,7 +63,6 @@
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "n8n-containers": "workspace:*",
-    "n8n-workflow": "workspace:*",
     "oxlint": "catalog:",
     "tsrs": "catalog:",
     "vite": "catalog:",

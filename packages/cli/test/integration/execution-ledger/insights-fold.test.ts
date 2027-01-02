@@ -164,7 +164,6 @@ describe('Insights execution ledger fold', () => {
 			source: options.source,
 			newStaticData: {},
 			executedInThisProcess: true,
-			endedByThisSave: true,
 			runData: {
 				mode,
 				status,
