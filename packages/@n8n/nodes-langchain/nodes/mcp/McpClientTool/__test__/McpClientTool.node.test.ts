@@ -1,3 +1,4 @@
+import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -443,6 +444,59 @@ describe('McpClientTool', () => {
 			const tools = (supplyDataResult.response as StructuredToolkit).getTools();
 			const toolResult: string = await tools[0].invoke({ location: 'Berlin' });
 			expect(toolResult).toEqual('Sunny');
+		});
+
+		it('should send the schemas of $defs references to the model', async () => {
+			vi.spyOn(Client.prototype, 'connect').mockResolvedValue();
+			// The MCP Python SDK and FastMCP send a Pydantic model argument as a $defs reference.
+			vi.spyOn(Client.prototype, 'listTools').mockResolvedValue({
+				tools: [
+					{
+						name: 'search_orders',
+						description: 'Search orders',
+						inputSchema: {
+							type: 'object',
+							properties: { request: { $ref: '#/$defs/SearchRequest' } },
+							required: ['request'],
+							$defs: {
+								SearchRequest: {
+									type: 'object',
+									properties: { customer_id: { type: 'string' } },
+									required: ['customer_id'],
+								},
+							},
+						},
+					},
+				],
+			});
+
+			const supplyDataResult = await new McpClientTool().supplyData.call(
+				mock<ISupplyDataFunctions>({
+					...egressHelpers<ISupplyDataFunctions>(),
+					getNode: vi.fn(() => mock<INode>({ typeVersion: 1, name: 'MCP Client' })),
+					logger: { debug: vi.fn(), error: vi.fn() },
+					addInputData: vi.fn(() => ({ index: 0 })),
+					getNodeParameter: vi.fn((key: string) => {
+						const parameters: Record<string, unknown> = {
+							authentication: 'none',
+						};
+						return parameters[key] as never;
+					}),
+				}),
+				0,
+			);
+
+			const [tool] = (supplyDataResult.response as StructuredToolkit).getTools();
+			expect(convertToOpenAITool(tool).function.parameters).toMatchObject({
+				properties: {
+					request: {
+						type: 'object',
+						properties: { customer_id: { type: 'string' } },
+						required: ['customer_id'],
+					},
+				},
+				required: ['request'],
+			});
 		});
 
 		it('should prioritize structuredContent over content for tool execution', async () => {

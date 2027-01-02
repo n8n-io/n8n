@@ -64,6 +64,11 @@ export type JsonSchemaObject = {
 	not?: JsonSchema;
 	contentEncoding?: string;
 	nullable?: boolean;
+
+	// local references, resolved before parsing
+	$ref?: string;
+	$defs?: { [key: string]: JsonSchema };
+	definitions?: { [key: string]: JsonSchema };
 };
 
 export type ParserSelector = (schema: JsonSchemaObject, refs: Refs) => ZodType;
