@@ -1,0 +1,19 @@
+{
+	"node": "n8n-nodes-base.qualys",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Development"],
+	"alias": ["Security", "Vulnerability", "VMDR", "Scan", "Detection"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://docs.qualys.com/en/vm/api/index.htm"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://docs.qualys.com/en/vm/api/index.htm"
+			}
+		]
+	}
+}
