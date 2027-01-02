@@ -1302,7 +1302,7 @@ export class AwsSes implements INodeType {
 							query['Template.SubjectPart'] = updateFields.subjectPart;
 						}
 
-						if (updateFields.subjectPart) {
+						if (updateFields.htmlPart) {
 							query['Template.HtmlPart'] = updateFields.htmlPart;
 						}
 

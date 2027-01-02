@@ -277,6 +277,58 @@ describe('AwsSes Node', () => {
 				],
 			},
 		},
+		{
+			description: 'should update only the HTML part of a template',
+			input: {
+				workflowData: createWorkflowData({
+					resource: 'template',
+					operation: 'update',
+					templateName,
+					updateFields: { htmlPart: '<p>New body</p>' },
+				}),
+			},
+			output: {
+				nodeData: { 'AWS SES': [[{ json: { success: 'true' } }]] },
+			},
+			nock: {
+				baseUrl: 'https://email.eu-central-1.amazonaws.com',
+				mocks: [
+					{
+						method: 'post',
+						path: `/?Action=UpdateTemplate&Template.TemplateName=${encodeURIComponent(templateName)}&Template.HtmlPart=${encodeURIComponent('<p>New body</p>')}`,
+						statusCode: 200,
+						responseBody:
+							'<UpdateTemplateResponse><success>true</success></UpdateTemplateResponse>',
+					},
+				],
+			},
+		},
+		{
+			description: 'should update only the subject of a template',
+			input: {
+				workflowData: createWorkflowData({
+					resource: 'template',
+					operation: 'update',
+					templateName,
+					updateFields: { subjectPart: 'New subject' },
+				}),
+			},
+			output: {
+				nodeData: { 'AWS SES': [[{ json: { success: 'true' } }]] },
+			},
+			nock: {
+				baseUrl: 'https://email.eu-central-1.amazonaws.com',
+				mocks: [
+					{
+						method: 'post',
+						path: `/?Action=UpdateTemplate&Template.TemplateName=${encodeURIComponent(templateName)}&Template.SubjectPart=${encodeURIComponent('New subject')}`,
+						statusCode: 200,
+						responseBody:
+							'<UpdateTemplateResponse><success>true</success></UpdateTemplateResponse>',
+					},
+				],
+			},
+		},
 	];
 
 	for (const testData of tests) {
