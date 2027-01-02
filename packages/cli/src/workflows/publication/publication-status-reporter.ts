@@ -125,7 +125,7 @@ export class PublicationStatusReporter {
 						record.publishedVersionId,
 						ctx,
 					);
-					await this.outboxRepository.markFailed(record.id, errorMessage, ctx);
+					await this.outboxRepository.markFailed(record, errorMessage, ctx);
 				});
 				await this.pushFailedToActivate(record.workflowId, errorMessage);
 				return;
@@ -157,7 +157,7 @@ export class PublicationStatusReporter {
 							ctx,
 						);
 					}
-					await this.outboxRepository.markFailed(record.id, result.error.message, ctx);
+					await this.outboxRepository.markFailed(record, result.error.message, ctx);
 				});
 				// An expected denial, already logged as a warning by the applier — the
 				// terminal state and the UI push stand, the fault report does not.
@@ -238,7 +238,7 @@ export class PublicationStatusReporter {
 			// The version is now live and workflow.afterActivate fired for it, so the
 			// retries of the failed triggers must not fire it again.
 			await this.retryStateRepository.unmarkFromUserRequest(record.workflowId, ctx);
-			await this.outboxRepository.markPartialSuccess(record.id, errorMessage, ctx);
+			await this.outboxRepository.markPartialSuccess(record, errorMessage, ctx);
 		});
 		this.lifecycleHooks.dispatch(lifecycleHook);
 
@@ -363,7 +363,7 @@ export class PublicationStatusReporter {
 				);
 			}
 			await this.retryStateRepository.clearRetrySuppression(record.workflowId, ctx);
-			await this.outboxRepository.markCompleted(record.id, ctx, warningMessage);
+			await this.outboxRepository.markCompleted(record, ctx, warningMessage);
 		});
 		this.lifecycleHooks.dispatch(lifecycleHook);
 		await this.activationErrorsService.deregister(record.workflowId);

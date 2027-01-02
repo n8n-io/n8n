@@ -358,7 +358,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		await setActiveVersion(workflow.id, newVersionId);
 		await outboxRepository.enqueue(workflow.id, newVersionId, 'publish');
 		const failing = (await outboxRepository.claimNextPendingRecord())!;
-		await outboxRepository.markFailed(failing.id, 'Blocked by policy');
+		await outboxRepository.markFailed(failing, 'Blocked by policy');
 		await retryStateRepository.suppressRetry(workflow.id, newVersionId);
 
 		expect(await publishedVersionRepository.getPublishedVersionId(workflow.id)).toBe(
@@ -394,7 +394,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		await triggerStatusRepository.delete({ workflowId: workflow.id });
 		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
 		const failing = (await outboxRepository.claimNextPendingRecord())!;
-		await outboxRepository.markFailed(failing.id, 'Removing the published version failed');
+		await outboxRepository.markFailed(failing, 'Removing the published version failed');
 		await retryStateRepository.suppressRetry(workflow.id, workflow.versionId);
 
 		expect(await outboxRepository.findVersionSkewedWorkflowIds()).toContain(workflow.id);
@@ -547,7 +547,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
 		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
 		const record = await outboxRepository.claimNextPendingRecord();
-		await outboxRepository.markFailed(record!.id, 'unexpected error before reporting');
+		await outboxRepository.markFailed(record!, 'unexpected error before reporting');
 		await retryStateRepository.suppressRetry(workflow.id, workflow.versionId);
 
 		await reconciler.reconcile('reconcile');
@@ -565,7 +565,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		await publishedVersionRepository.setPublishedVersion(workflow.id, workflow.versionId);
 		await outboxRepository.enqueue(workflow.id, workflow.versionId, 'publish');
 		const record = await outboxRepository.claimNextPendingRecord();
-		await outboxRepository.markFailed(record!.id, 'failure from before retry state existed');
+		await outboxRepository.markFailed(record!, 'failure from before retry state existed');
 
 		expect(await outboxRepository.findUnreportedPublishedWorkflowIds()).toContain(workflow.id);
 
@@ -610,7 +610,7 @@ describe('WorkflowPublicationReconciler (integration)', () => {
 		await publishedVersionRepository.setPublishedVersion(workflow.id, newVersionId);
 		await outboxRepository.enqueue(workflow.id, newVersionId, 'publish');
 		const record = await outboxRepository.claimNextPendingRecord();
-		await outboxRepository.markFailed(record!.id, 'unexpected error before reporting');
+		await outboxRepository.markFailed(record!, 'unexpected error before reporting');
 		await retryStateRepository.suppressRetry(workflow.id, newVersionId);
 
 		await reconciler.reconcile('reconcile');

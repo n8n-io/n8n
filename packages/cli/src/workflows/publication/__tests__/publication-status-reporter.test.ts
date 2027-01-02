@@ -68,11 +68,12 @@ describe('PublicationStatusReporter', () => {
 			status: 'in_progress',
 			errorMessage: null,
 			createdAt: new Date(),
-			updatedAt: new Date(),
+			updatedAt: new Date('2026-01-01T00:00:00.123Z'),
 			...overrides,
 		} as WorkflowPublicationOutbox;
 	}
 
+	const claim = expect.objectContaining({ id: 1, updatedAt: new Date('2026-01-01T00:00:00.123Z') });
 	const userIds = ['user-1', 'user-2'];
 
 	beforeEach(() => {
@@ -121,7 +122,7 @@ describe('PublicationStatusReporter', () => {
 			],
 			operationContext,
 		);
-		expect(outboxRepository.markCompleted).toHaveBeenCalledWith(1, operationContext, undefined);
+		expect(outboxRepository.markCompleted).toHaveBeenCalledWith(claim, operationContext, undefined);
 		expect(retryStateRepository.clearRetrySuppression).toHaveBeenCalledWith(
 			'wf-1',
 			operationContext,
@@ -257,7 +258,7 @@ describe('PublicationStatusReporter', () => {
 			await reporter.report(makeRecord(), { type: 'unpublished', teardownFailures: [failure] });
 
 			expect(outboxRepository.markCompleted).toHaveBeenCalledWith(
-				1,
+				claim,
 				operationContext,
 				'External webhook deregistration failed for: "Trello Trigger": remote unreachable',
 			);
@@ -331,7 +332,7 @@ describe('PublicationStatusReporter', () => {
 			// The activation error stays the record's failure and its own report.
 			expect(errorReporter.error).toHaveBeenCalledWith(activationError, { shouldBeLogged: true });
 			expect(outboxRepository.markFailed).toHaveBeenCalledWith(
-				1,
+				claim,
 				'registration failed',
 				operationContext,
 			);
@@ -352,7 +353,7 @@ describe('PublicationStatusReporter', () => {
 			});
 
 			expect(outboxRepository.markCompleted).toHaveBeenCalledWith(
-				1,
+				claim,
 				operationContext,
 				'External webhook deregistration failed for: "Trello Trigger": remote unreachable',
 			);
@@ -375,7 +376,7 @@ describe('PublicationStatusReporter', () => {
 			[],
 			operationContext,
 		);
-		expect(outboxRepository.markCompleted).toHaveBeenCalledWith(1, operationContext, undefined);
+		expect(outboxRepository.markCompleted).toHaveBeenCalledWith(claim, operationContext, undefined);
 		expect(retryStateRepository.clearRetrySuppression).toHaveBeenCalledWith(
 			'wf-1',
 			operationContext,
@@ -404,7 +405,11 @@ describe('PublicationStatusReporter', () => {
 		async ({ reason, message }) => {
 			await reporter.report(makeRecord(), { type: 'skipped', reason });
 
-			expect(outboxRepository.markCompleted).toHaveBeenCalledWith(1, operationContext, undefined);
+			expect(outboxRepository.markCompleted).toHaveBeenCalledWith(
+				claim,
+				operationContext,
+				undefined,
+			);
 			expect(retryStateRepository.clearRetrySuppression).toHaveBeenCalledWith(
 				'wf-1',
 				operationContext,
@@ -429,7 +434,7 @@ describe('PublicationStatusReporter', () => {
 			operationContext,
 		);
 		expect(outboxRepository.markFailed).toHaveBeenCalledWith(
-			1,
+			claim,
 			'Published version not found',
 			operationContext,
 		);
@@ -459,7 +464,7 @@ describe('PublicationStatusReporter', () => {
 		expect(triggerStatusRepository.replaceForWorkflow).not.toHaveBeenCalled();
 		expect(errorReporter.error).toHaveBeenCalledWith(error, { shouldBeLogged: true });
 		expect(outboxRepository.markFailed).toHaveBeenCalledWith(
-			1,
+			claim,
 			'registration failed',
 			operationContext,
 		);
@@ -519,7 +524,11 @@ describe('PublicationStatusReporter', () => {
 		await reporter.report(makeRecord(), { type: 'failed', error });
 
 		expect(errorReporter.error).not.toHaveBeenCalled();
-		expect(outboxRepository.markFailed).toHaveBeenCalledWith(1, error.message, operationContext);
+		expect(outboxRepository.markFailed).toHaveBeenCalledWith(
+			claim,
+			error.message,
+			operationContext,
+		);
 		expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
 			'wf-1',
 			'v-2',
@@ -577,7 +586,7 @@ describe('PublicationStatusReporter', () => {
 			operationContext,
 		);
 		expect(outboxRepository.markFailed).toHaveBeenCalledWith(
-			1,
+			claim,
 			'cron unavailable',
 			operationContext,
 		);
@@ -637,7 +646,11 @@ describe('PublicationStatusReporter', () => {
 				],
 				operationContext,
 			);
-			expect(outboxRepository.markFailed).toHaveBeenCalledWith(1, error.message, operationContext);
+			expect(outboxRepository.markFailed).toHaveBeenCalledWith(
+				claim,
+				error.message,
+				operationContext,
+			);
 			expect(retryStateRepository.suppressRetry).toHaveBeenCalledWith(
 				'wf-1',
 				'v-2',
@@ -814,7 +827,7 @@ describe('PublicationStatusReporter', () => {
 			'Some triggers failed to activate: "Schedule": cron unavailable; "Kafka": broker down';
 
 		expect(outboxRepository.markPartialSuccess).toHaveBeenCalledWith(
-			1,
+			claim,
 			expectedMessage,
 			operationContext,
 		);
@@ -886,7 +899,7 @@ describe('PublicationStatusReporter', () => {
 			},
 			userIds,
 		);
-		expect(outboxRepository.markCompleted).toHaveBeenCalledWith(1, operationContext, undefined);
+		expect(outboxRepository.markCompleted).toHaveBeenCalledWith(claim, operationContext, undefined);
 		// The rejection is handled asynchronously; flush the microtask queue.
 		await new Promise(process.nextTick);
 		expect(errorReporter.error).toHaveBeenCalledWith(publishError, { shouldBeLogged: true });

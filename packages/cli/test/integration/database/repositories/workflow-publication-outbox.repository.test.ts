@@ -45,7 +45,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		await repository.enqueue('wf-1', 'v-1', 'publish');
 		const first = await repository.claimNextPendingRecord();
 		assert(first);
-		await repository.markCompleted(first.id);
+		await repository.markCompleted(first);
 		await repository.enqueue('wf-1', 'v-2', 'publish');
 		await repository.enqueue('wf-2', 'other-version', 'publish');
 
@@ -55,7 +55,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		});
 		const second = await repository.claimNextPendingRecord();
 		assert(second);
-		await repository.markFailed(second.id, 'Invalid interval');
+		await repository.markFailed(second, 'Invalid interval');
 		expect(await repository.findLatestByWorkflowId('wf-1')).toMatchObject({
 			publishedVersionId: 'v-2',
 			status: 'failed',
@@ -93,9 +93,9 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			// The timestamps have millisecond precision. The wait makes a missing bump visible.
 			await new Promise((resolve) => setTimeout(resolve, 10));
 
-			if (status === 'completed') await repository.markCompleted(record.id);
-			else if (status === 'failed') await repository.markFailed(record.id, 'Activation failed');
-			else await repository.markPartialSuccess(record.id, 'Some triggers failed');
+			if (status === 'completed') await repository.markCompleted(record);
+			else if (status === 'failed') await repository.markFailed(record, 'Activation failed');
+			else await repository.markPartialSuccess(record, 'Some triggers failed');
 
 			const outcome = await repository.findLatestByWorkflowId('wf-1');
 			assert(outcome);
@@ -312,7 +312,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		expect(await repository.claimNextPendingRecord()).toBeNull();
 
 		// Once wf-1's in-progress record completes, its pending record is claimable.
-		await repository.markCompleted(inProgress.id);
+		await repository.markCompleted(inProgress);
 		const next = await repository.claimNextPendingRecord();
 		expect(next?.workflowId).toBe('wf-1');
 		expect(next?.publishedVersionId).toBe('v-2');
@@ -322,7 +322,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		await repository.enqueue('wf-1', 'v-1', 'publish');
 		const claimed = await repository.claimNextPendingRecord();
 		assert(claimed);
-		await repository.markCompleted(claimed.id);
+		await repository.markCompleted(claimed);
 
 		await repository.enqueue('wf-1', 'v-2', 'publish');
 
@@ -336,7 +336,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		const claimed = await repository.claimNextPendingRecord();
 		assert(claimed);
 
-		await repository.markCompleted(claimed.id);
+		await repository.markCompleted(claimed);
 
 		const record = await repository.findOneBy({ id: claimed.id });
 		expect(record?.status).toBe('completed');
@@ -351,7 +351,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		const claimed = await repository.claimNextPendingRecord();
 		assert(claimed);
 
-		await repository.markCompleted(claimed.id, undefined, 'external deregistration abandoned');
+		await repository.markCompleted(claimed, undefined, 'external deregistration abandoned');
 
 		const record = await repository.findOneBy({ id: claimed.id });
 		expect(record?.status).toBe('completed');
@@ -363,7 +363,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		const claimed = await repository.claimNextPendingRecord();
 		assert(claimed);
 
-		await repository.markFailed(claimed.id, 'boom');
+		await repository.markFailed(claimed, 'boom');
 
 		const record = await repository.findOneBy({ id: claimed.id });
 		expect(record?.status).toBe('failed');
@@ -391,11 +391,11 @@ describe('WorkflowPublicationOutboxRepository', () => {
 		await repository.enqueue('wf-1', 'v-1', 'publish');
 		const claimed = await repository.claimNextPendingRecord();
 		assert(claimed);
-		await repository.markCompleted(claimed.id);
+		await repository.markCompleted(claimed);
 
 		// Record is already completed, so it is no longer in progress.
-		await expect(repository.markCompleted(claimed.id)).rejects.toThrow();
-		await expect(repository.markFailed(claimed.id, 'boom')).rejects.toThrow();
+		await expect(repository.markCompleted(claimed)).rejects.toThrow();
+		await expect(repository.markFailed(claimed, 'boom')).rejects.toThrow();
 	});
 
 	describe('returnToPending', () => {
@@ -404,7 +404,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			const claimed = await repository.claimNextPendingRecord();
 			assert(claimed);
 
-			await repository.returnToPending(claimed.id);
+			await repository.returnToPending(claimed);
 
 			const record = await repository.findOneBy({ id: claimed.id });
 			expect(record?.status).toBe('pending');
@@ -421,7 +421,7 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			assert(claimed);
 			await repository.enqueue('wf-1', 'v-2', 'publish');
 
-			await repository.returnToPending(claimed.id);
+			await repository.returnToPending(claimed);
 
 			// The in-progress row is gone; only the superseding pending record remains.
 			expect(await repository.findOneBy({ id: claimed.id })).toBeNull();
@@ -434,9 +434,9 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			await repository.enqueue('wf-1', 'v-1', 'publish');
 			const claimed = await repository.claimNextPendingRecord();
 			assert(claimed);
-			await repository.markCompleted(claimed.id);
+			await repository.markCompleted(claimed);
 
-			await expect(repository.returnToPending(claimed.id)).resolves.toBeUndefined();
+			await expect(repository.returnToPending(claimed)).resolves.toBeUndefined();
 
 			const record = await repository.findOneBy({ id: claimed.id });
 			expect(record?.status).toBe('completed');
@@ -474,6 +474,37 @@ describe('WorkflowPublicationOutboxRepository', () => {
 
 			expect(reclaimed?.id).toBe(claimed.id);
 			expect(reclaimed?.status).toBe('in_progress');
+			const current = await repository.findOneByOrFail({ id: claimed.id });
+			expect(reclaimed?.updatedAt).toEqual(current.updatedAt);
+		});
+
+		it('keeps the new lease when the previous worker reports or returns the record', async () => {
+			await repository.enqueue('wf-1', 'v-1', 'publish');
+			const first = await repository.claimNextPendingRecord();
+			assert(first);
+			await backdateUpdatedAt(first.id);
+			const expired = await repository.findOneByOrFail({ id: first.id });
+			const current = await repository.claimNextPendingRecord();
+			assert(current);
+
+			await repository.returnToPending(expired);
+			expect(await repository.findOneByOrFail({ id: first.id })).toMatchObject({
+				status: 'in_progress',
+				updatedAt: current.updatedAt,
+			});
+			await expect(repository.markCompleted(expired)).rejects.toThrow('0 rows were affected');
+			await expect(repository.markFailed(expired, 'Previous failure')).rejects.toThrow(
+				'0 rows were affected',
+			);
+			await expect(repository.markPartialSuccess(expired, 'Previous failure')).rejects.toThrow(
+				'0 rows were affected',
+			);
+
+			await repository.markCompleted(current);
+			expect(await repository.findLatestByWorkflowId('wf-1')).toMatchObject({
+				status: 'completed',
+				errorMessage: null,
+			});
 		});
 
 		it('does not reclaim a fresh in_progress record', async () => {
@@ -535,9 +566,9 @@ describe('WorkflowPublicationOutboxRepository', () => {
 			await repository.enqueue(workflowId, 'v-1', 'publish');
 			const claimed = await repository.claimNextPendingRecord();
 			assert(claimed);
-			if (outcome === 'completed') await repository.markCompleted(claimed.id);
-			else if (outcome === 'failed') await repository.markFailed(claimed.id, 'boom');
-			else await repository.markPartialSuccess(claimed.id, 'boom');
+			if (outcome === 'completed') await repository.markCompleted(claimed);
+			else if (outcome === 'failed') await repository.markFailed(claimed, 'boom');
+			else await repository.markPartialSuccess(claimed, 'boom');
 			return claimed.id;
 		};
 

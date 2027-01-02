@@ -165,6 +165,24 @@ describe('WorkflowPublicationOutboxConsumer', () => {
 			expect(vi.getTimerCount()).toBe(0);
 		});
 
+		test('a reconciliation that finishes after stepdown leaves the queue for the new leader', async () => {
+			consumer.startPolling();
+			Object.assign(instanceSettings, { isLeader: false });
+			consumer.stopPolling();
+
+			// The reconciliation resumes after it enqueues the records.
+			consumer.startPolling();
+			await consumer.drainPending();
+
+			expect(outboxRepository.claimNextPendingRecord).not.toHaveBeenCalled();
+			expect(vi.getTimerCount()).toBe(0);
+
+			Object.assign(instanceSettings, { isLeader: true });
+			await consumer.wakeUp();
+			await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+			expect(outboxRepository.claimNextPendingRecord).toHaveBeenCalledTimes(2);
+		});
+
 		test('stopPolling clears the interval', () => {
 			consumer.startPolling();
 			expect(vi.getTimerCount()).toBe(1);
@@ -484,7 +502,7 @@ describe('WorkflowPublicationOutboxConsumer', () => {
 
 			await consumer.processRecord(record, abortSignal);
 
-			expect(outboxRepository.returnToPending).toHaveBeenCalledWith(7);
+			expect(outboxRepository.returnToPending).toHaveBeenCalledWith(record);
 			expect(applier.apply).not.toHaveBeenCalled();
 			expect(reporter.report).not.toHaveBeenCalled();
 		});
@@ -507,7 +525,8 @@ describe('WorkflowPublicationOutboxConsumer', () => {
 			await drain;
 
 			// The new leader reprocesses it: not failed here, no outcome emitted.
-			expect(outboxRepository.returnToPending).toHaveBeenCalledWith(8);
+			expect(outboxRepository.returnToPending).toHaveBeenCalledWith(record);
+			expect(outboxRepository.claimNextPendingRecord).toHaveBeenCalledTimes(1);
 			expect(reporter.report).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalledWith(
 				'workflow-publication-outbox-record-processed',
