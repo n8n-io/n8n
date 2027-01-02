@@ -141,6 +141,35 @@ describe('CredentialsView', () => {
 		);
 	});
 
+	it('should sort credentials by name', async () => {
+		mockedStore(useCredentialsStore).allCredentials = ['Middle', 'Alpha', 'Zulu'].map(
+			(name, index) => ({
+				id: String(index),
+				name,
+				type: 'test',
+				createdAt: '2021-05-05T00:00:00Z',
+				updatedAt: '2021-05-05T00:00:00Z',
+				isManaged: false,
+			}),
+		);
+		mockedStore(useProjectsStore).isProjectHome = false;
+		const { getByTestId, getAllByTestId } = renderComponent();
+		// The Name column heading sorts the list, and a second click reverses the direction.
+		const sortByName = async () => await userEvent.click(getByTestId('resources-list-sort-name'));
+		const expectOrder = async (names: string[]) =>
+			await waitFor(() => {
+				const items = getAllByTestId('resources-list-item');
+				expect(items).toHaveLength(names.length);
+				items.forEach((item, index) => expect(item).toHaveTextContent(names[index]));
+			});
+
+		await sortByName();
+		await expectOrder(['Alpha', 'Middle', 'Zulu']);
+
+		await sortByName();
+		await expectOrder(['Zulu', 'Middle', 'Alpha']);
+	});
+
 	it('should disable cards based on permissions', async () => {
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.allCredentials = [

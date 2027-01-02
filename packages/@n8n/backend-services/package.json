@@ -82,7 +82,6 @@
     "eslint": "catalog:",
     "ioredis-mock": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",
     "vitest-mock-extended": "catalog:",

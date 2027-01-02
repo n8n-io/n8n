@@ -1,7 +1,5 @@
 import { test, expect } from '../../../fixtures/base';
 
-test.use({ capability: { env: { TEST_ISOLATION: 'global-credentials' } } });
-
 test.describe(
 	'Global credentials',
 	{
@@ -70,19 +68,39 @@ test.describe(
 		}) => {
 			await n8n.api.signin('member', 0);
 
-			// Create a new workflow
-			await n8n.navigate.toWorkflow('new');
-			await n8n.canvas.setWorkflowName('Test Global Credential Workflow');
-
-			// Add manual trigger and HTTP Request node
-			await n8n.canvas.addNode('Manual Trigger');
-			await n8n.canvas.addNode('HTTP Request');
-
 			// n8n calls this URL, not the browser, so it must resolve from inside the
 			// stack - under container projects the request leaves a worker container.
-			await n8n.ndv.fillParameterInput('URL', `${internalUrl}/rest/settings`);
-			await n8n.ndv.selectOptionInParameterDropdown('authentication', 'Generic Credential Type');
-			await n8n.ndv.selectOptionInParameterDropdown('genericAuthType', 'Header Auth');
+			const workflow = await n8n.api.workflows.createWorkflow({
+				name: 'Test Global Credential Workflow',
+				nodes: [
+					{
+						id: 'manual-trigger',
+						name: 'Manual Trigger',
+						type: 'n8n-nodes-base.manualTrigger',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+					{
+						id: 'http-request',
+						name: 'HTTP Request',
+						type: 'n8n-nodes-base.httpRequest',
+						typeVersion: 4.2,
+						position: [220, 0],
+						parameters: {
+							url: `${internalUrl}/rest/settings`,
+							authentication: 'genericCredentialType',
+							genericAuthType: 'httpHeaderAuth',
+							options: {},
+						},
+					},
+				],
+				connections: {
+					'Manual Trigger': { main: [[{ node: 'HTTP Request', type: 'main', index: 0 }]] },
+				},
+			});
+			await n8n.start.fromExistingWorkflow(workflow.id);
+			await n8n.canvas.openNode('HTTP Request');
 
 			// Verify global credential is available in the credential select
 			const credentialSelect = n8n.ndv.getCredentialSelect();

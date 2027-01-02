@@ -37,7 +37,6 @@
     "@n8n/typescript-config": "workspace:*",
     "@types/bcryptjs": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:",
     "zod": "catalog:"

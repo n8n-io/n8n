@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Mock } from 'vitest';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { EndpointsConfig, PrometheusMetricsConfig } from '@n8n/config';
@@ -50,6 +51,15 @@ describe('RouteMetricsCollector', () => {
 	afterEach(() => {
 		vi.clearAllMocks();
 	});
+
+	const findMcpHandler = (): express.RequestHandler | undefined => {
+		const calls = vi.mocked(app.use).mock.calls as unknown as Array<
+			[string[], express.RequestHandler]
+		>;
+		return calls.find(([paths]) =>
+			isDeepStrictEqual(paths, ['/mcp-server/', '/mcp-servers/']),
+		)?.[1];
+	};
 
 	describe('enabled', () => {
 		it('should be true when includeApiEndpoints is true', () => {
@@ -158,6 +168,32 @@ describe('RouteMetricsCollector', () => {
 			await middleware(req, res, next);
 
 			expect(mockGaugeSet).toHaveBeenCalledTimes(2); // once in init, once in middleware
+		});
+
+		it('updates last_activity for MCP paths', async () => {
+			service.init({ app, promClient });
+			mockGaugeSet.mockClear();
+			const next = vi.fn();
+
+			await findMcpHandler()?.(mock<express.Request>(), mock<express.Response>(), next);
+
+			expect(app.use).toHaveBeenCalledWith(['/mcp-server/', '/mcp-servers/'], expect.any(Function));
+			expect(mockGaugeSet).toHaveBeenCalledTimes(1);
+			expect(next).toHaveBeenCalled();
+		});
+
+		it('does not record request duration for MCP paths', async () => {
+			const durationMiddleware = vi.fn();
+			vi.mocked(promBundle).mockReturnValueOnce(
+				durationMiddleware as unknown as ReturnType<typeof promBundle>,
+			);
+			service.init({ app, promClient });
+
+			const handler = findMcpHandler();
+			await handler?.(mock<express.Request>(), mock<express.Response>(), vi.fn());
+
+			expect(handler).toBeDefined();
+			expect(durationMiddleware).not.toHaveBeenCalled();
 		});
 	});
 });

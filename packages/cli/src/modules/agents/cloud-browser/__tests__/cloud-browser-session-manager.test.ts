@@ -1381,6 +1381,81 @@ describe('CloudBrowserSessionManager', () => {
 			});
 		});
 
+		it.each<[string, (m: CloudBrowserSessionManager) => void, string]>([
+			[
+				'the agent asks the user to sign in',
+				(m) => m.requestUserTakeover('thread-1', { isLoginRequest: true }),
+				'waitingForSignIn',
+			],
+			[
+				'the agent asks the user for something else',
+				(m) => m.requestUserTakeover('thread-1'),
+				'waitingForUserAction',
+			],
+			[
+				'the user takes over without a request',
+				(m) => m.giveControlToUser('thread-1', 'user-1'),
+				'userInControl',
+			],
+		])(
+			'says what the browser waits for, where and since when, after %s',
+			async (_, act, status) => {
+				vi.setSystemTime(new Date('2026-09-01T10:00:00Z'));
+				createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+				await manager.start(scope);
+				expect(manager.getControlState('thread-1')).toEqual({
+					status: 'working',
+					statusChangedAt: new Date('2026-09-01T10:00:00Z'),
+					hostname: 'github.com',
+				});
+
+				vi.setSystemTime(new Date('2026-09-01T10:05:00Z'));
+				act(manager);
+
+				expect(manager.getControlState('thread-1')).toEqual({
+					status,
+					statusChangedAt: new Date('2026-09-01T10:05:00Z'),
+					hostname: 'github.com',
+				});
+			},
+		);
+
+		it('does not read the pages that the user opens while they have control', async () => {
+			vi.setSystemTime(new Date('2026-09-01T10:00:00Z'));
+			const { toolkit, adapter } = fakeToolkit();
+			createBrowserTools.mockReturnValue(toolkit);
+			await manager.start(scope);
+			manager.giveControlToUser('thread-1', 'user-1');
+			adapter.getPageUrl = () => 'https://private.example.com/inbox';
+
+			// The agent asks for a sign-in while the user already has control.
+			vi.setSystemTime(new Date('2026-09-01T10:05:00Z'));
+			manager.requestUserTakeover('thread-1', { isLoginRequest: true });
+			expect(manager.getControlState('thread-1')).toEqual({
+				status: 'waitingForSignIn',
+				statusChangedAt: new Date('2026-09-01T10:05:00Z'),
+				hostname: 'github.com',
+			});
+
+			vi.setSystemTime(new Date('2026-09-01T10:10:00Z'));
+			manager.returnControlToAgent('thread-1');
+			expect(manager.getControlState('thread-1')).toEqual({
+				status: 'working',
+				statusChangedAt: new Date('2026-09-01T10:10:00Z'),
+				hostname: 'private.example.com',
+			});
+		});
+
+		it('gives no state without a session', async () => {
+			createBrowserTools.mockReturnValue(fakeToolkit().toolkit);
+			expect(manager.getControlState('thread-1')).toBeUndefined();
+
+			await manager.start(scope);
+			await manager.release('thread-1');
+
+			expect(manager.getControlState('thread-1')).toBeUndefined();
+		});
+
 		it('gives no control to the user of a thread without a session', () => {
 			expect(manager.requestUserTakeover('thread-1')).toBe(false);
 			expect(() => manager.returnControlToAgent('thread-1')).not.toThrow();

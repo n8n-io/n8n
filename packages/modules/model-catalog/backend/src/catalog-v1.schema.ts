@@ -26,18 +26,18 @@ function isCalendarDate(value: string): boolean {
 const lifecycleDate = z
 	.string()
 	.regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?Z)?$/, {
-		message: 'Expected YYYY-MM-DD or an ISO 8601 UTC time ending in Z',
+		error: 'Expected YYYY-MM-DD or an ISO 8601 UTC time ending in Z',
 	})
 	.refine((value) => isCalendarDate(value) && !Number.isNaN(Date.parse(value)), {
-		message: 'Expected a date that exists',
+		error: 'Expected a date that exists',
 	});
 
 /** `YYYY-MM-DD`, or `YYYY-MM` when only the month is known. The date must exist. */
 const releaseDate = z
 	.string()
-	.regex(/^\d{4}-\d{2}(-\d{2})?$/, { message: 'Expected YYYY-MM-DD or YYYY-MM' })
+	.regex(/^\d{4}-\d{2}(-\d{2})?$/, { error: 'Expected YYYY-MM-DD or YYYY-MM' })
 	.refine((value) => isCalendarDate(value.length === 7 ? `${value}-01` : value), {
-		message: 'Expected a date that exists',
+		error: 'Expected a date that exists',
 	});
 
 const tokenRates = z.object({
@@ -150,7 +150,7 @@ const capabilityVariantSchema = z.object({
 		.object({ endpoint: z.string().optional(), reasoningMode: z.string().optional() })
 		.loose()
 		.refine((when) => Object.keys(when).length > 0, {
-			message: 'A variant needs at least one condition',
+			error: 'A variant needs at least one condition',
 		}),
 	capabilities: capabilitiesSchema,
 });

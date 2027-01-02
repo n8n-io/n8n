@@ -22,13 +22,6 @@ export class WorkflowsPage extends BasePage {
 		await workflowItem.getByTestId('workflow-card-actions').getByRole('button').click();
 	}
 
-	/**
-	 * This is the new workflow button on the workflows page, visible when there are no workflows.
-	 */
-	async clickNewWorkflowButtonFromOverview() {
-		await this.clickByTestId('new-workflow-card');
-	}
-
 	async clickNewWorkflowButtonFromProject() {
 		await this.clickByTestId('add-resource-workflow');
 	}
@@ -74,6 +67,10 @@ export class WorkflowsPage extends BasePage {
 		const workflow = this.cards.getWorkflow(workflowName);
 		await this.openWorkflowCardActions(workflow);
 		await this.page.getByRole('menuitem', { name: 'Share...' }).click();
+	}
+
+	getArchivedLabel(workflowItem: Locator) {
+		return workflowItem.getByTestId('workflow-card-archived');
 	}
 
 	getArchiveMenuItem() {
@@ -185,8 +182,17 @@ export class WorkflowsPage extends BasePage {
 		return this.page.getByTestId('moveFolder-modal');
 	}
 
+	async closeMoveFolderModal() {
+		await this.moveFolderModal().getByRole('button', { name: /close/i }).click();
+	}
+
 	moveFolderDropdown() {
 		return this.moveFolderModal().getByTestId('move-to-folder-dropdown').getByRole('combobox');
+	}
+
+	/** Focus opens the list. A click can hit the project list, which opens when the modal gets focus. */
+	async openMoveFolderDropdown() {
+		await this.moveFolderDropdown().focus();
 	}
 
 	moveFolderOption(folderName: string) {

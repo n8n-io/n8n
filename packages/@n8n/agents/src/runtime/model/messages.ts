@@ -319,9 +319,11 @@ function toModelContentOutput(output: ContentToolResultOutput): ContentToolResul
 			// Keep provider options, the same as `toAiContent` does for user files.
 			const options = candidate.providerOptions && { providerOptions: candidate.providerOptions };
 			if (candidate.data === undefined) {
+				// oxlint-disable-next-line typescript/no-deprecated -- Only another member of the union is deprecated: https://github.com/oxc-project/tsgolint/issues/1566
 				return { type: 'text', text: detachedFileText(candidate), ...options };
 			}
 			return {
+				// oxlint-disable-next-line typescript/no-deprecated -- Only another member of the union is deprecated: https://github.com/oxc-project/tsgolint/issues/1566
 				type: 'file',
 				data: { type: 'data', data: candidate.data },
 				mediaType: candidate.mediaType ?? 'application/octet-stream',

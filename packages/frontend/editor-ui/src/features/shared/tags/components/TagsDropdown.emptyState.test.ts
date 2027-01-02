@@ -25,6 +25,7 @@ const NO_PERMISSION_NOTE = "You don't have permission to create tags";
 type Overrides = {
 	allTags?: ITag[];
 	createEnabled?: boolean;
+	manageEnabled?: boolean;
 	createBlockedI18nKey?: BaseTextKey;
 };
 
@@ -89,6 +90,25 @@ describe('TagsDropdown - empty state', () => {
 
 		await waitFor(() => expect(dropdownText()).toContain('No tags exist'));
 		expect(dropdownText()).not.toContain(NO_PERMISSION_NOTE);
+	});
+
+	it('offers only create and manage, and no tag, when the filter matches no existing tag', async () => {
+		const { container } = renderDropdown({
+			allTags: ALL_TAGS,
+			createEnabled: true,
+			manageEnabled: true,
+		});
+		const options = () => [...document.querySelectorAll('.tags-dropdown li')];
+		const tagOptions = () => options().filter((option) => option.matches('[data-test-id="tag"]'));
+		await waitFor(() => expect(tagOptions()).toHaveLength(ALL_TAGS.length));
+
+		await typeFilter(container, 'gamma');
+
+		await waitFor(() => expect(tagOptions()).toHaveLength(0));
+		expect(options().map((option) => option.textContent?.trim())).toEqual([
+			'Create tag "gamma"',
+			'Manage tags',
+		]);
 	});
 
 	it('keeps the create prompt, and never the note, when the user can create tags', async () => {

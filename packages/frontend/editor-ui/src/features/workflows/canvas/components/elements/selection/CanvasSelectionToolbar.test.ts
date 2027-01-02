@@ -147,6 +147,18 @@ describe('CanvasSelectionToolbar', () => {
 		expect(wrapper.getByTestId('canvas-selection-toolbar-extract')).toBeTruthy();
 	});
 
+	it('shows only Group when more than one output branch leaves the selection', () => {
+		isSelectionExtractableMock.mockReturnValue({
+			valid: false,
+			reason: 'multiple-output-branches',
+		});
+
+		const wrapper = render({ selectedNodes: [makeNode('a'), makeNode('if')] });
+
+		expect(wrapper.getByTestId('canvas-selection-toolbar-group')).toBeTruthy();
+		expect(wrapper.queryByTestId('canvas-selection-toolbar-extract')).toBeNull();
+	});
+
 	it('shows Group and Extract when the selection is valid and not part of a group', () => {
 		const wrapper = render({ selectedNodes: [makeNode('a'), makeNode('b')] });
 		expect(wrapper.getByTestId('canvas-selection-toolbar-group')).toBeTruthy();

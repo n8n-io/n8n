@@ -13,7 +13,7 @@
 				"resume": "webhook",
 				"limitWaitTime": true,
 				"limitType": "afterTimeInterval",
-				"resumeAmount": 5,
+				"resumeAmount": 2,
 				"resumeUnit": "seconds",
 				"options": {}
 			},

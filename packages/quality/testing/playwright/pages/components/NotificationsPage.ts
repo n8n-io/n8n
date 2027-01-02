@@ -68,13 +68,20 @@ export class NotificationsPage {
 		const notifications = this.getNotificationByTitle(text);
 		const deadline = Date.now() + timeout;
 
-		while ((await notifications.count()) > 0 && Date.now() < deadline) {
+		let count = await notifications.count();
+		while (count > 0 && Date.now() < deadline) {
 			// May be mid-dismissal already; the count assertion below is the real contract.
 			await notifications
 				.first()
 				.locator('.el-notification__closeBtn')
 				.click({ timeout: 500 })
 				.catch(() => {});
+			// Let the closed toast leave, or the next click waits on it until its timeout.
+			await notifications
+				.nth(count - 1)
+				.waitFor({ state: 'detached', timeout: 500 })
+				.catch(() => {});
+			count = await notifications.count();
 		}
 
 		await expect(notifications).toHaveCount(0, { timeout });
@@ -103,19 +110,6 @@ export class NotificationsPage {
 		const { timeout = 5000 } = options;
 		await this.waitForNotification(text, { timeout });
 		await this.closeNotificationByText(text, { timeout });
-	}
-
-	/**
-	 * Get all visible notification texts.
-	 * @returns Array of notification title texts
-	 */
-	async getAllNotificationTexts(): Promise<string[]> {
-		try {
-			const titles = this.page.getByRole('alert').locator('.el-notification__title');
-			return await titles.allTextContents();
-		} catch {
-			return [];
-		}
 	}
 
 	/**

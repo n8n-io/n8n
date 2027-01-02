@@ -26,27 +26,6 @@ export class ProjectComposer {
 		return { projectName: projectNameUnique, projectId };
 	}
 
-	/**
-	 * Add a new credential to a project.
-	 * @param projectName - The name of the project to add the credential to.
-	 * @param credentialType - The type of credential to add by visible name e.g 'Notion API'
-	 * @param credentialFieldName - The name of the field to add the credential to. e.g. 'apiKey' which would be data-test-id='parameter-input-apiKey'
-	 * @param credentialValue - The value of the credential to add.
-	 */
-	async addCredentialToProject(
-		projectName: string,
-		credentialType: string,
-		credentialFieldName: string,
-		credentialValue: string,
-	) {
-		await this.n8n.sideBar.openProject(projectName);
-		await this.n8n.sideBar.clickCredentialsLink();
-		await this.n8n.workflows.addResource.credential();
-		await this.n8n.credentials.createCredentialFromCredentialPicker(credentialType, {
-			[credentialFieldName]: credentialValue,
-		});
-	}
-
 	extractIdFromUrl(url: string, beforeWord: string, afterWord: string): string {
 		const path = url.includes('://') ? new URL(url).pathname : url;
 		const match = path.match(new RegExp(`/${beforeWord}/([^/]+)/${afterWord}`));

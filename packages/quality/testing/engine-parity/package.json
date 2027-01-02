@@ -35,7 +35,6 @@
     "@n8n/vitest-config": "workspace:*",
     "@types/node": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
     "tsrs": "catalog:",
     "vitest": "catalog:"

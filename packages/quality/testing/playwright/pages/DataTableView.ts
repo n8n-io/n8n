@@ -60,10 +60,6 @@ export class DataTableView extends BasePage {
 		return new MessageBox(this.getDeleteDataTableModal()).confirmButton;
 	}
 
-	async clickDataTableProjectTab() {
-		await this.clickByTestId('tab-project-data-tables');
-	}
-
 	async clickEmptyStateButton() {
 		await this.getEmptyStateActionBoxButton().click();
 	}

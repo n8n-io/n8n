@@ -1,19 +1,16 @@
-import { NO_OP, prepareTypePolicyInstance, scheduleToNoOpWorkflow, SET } from './policy-helpers';
+import {
+	NO_OP,
+	prepareTypePolicyInstance,
+	typePolicyTestConfig,
+	scheduleToNoOpWorkflow,
+	SET,
+} from './policy-helpers';
 import { expect, test } from '../../../fixtures/base';
 import type { InstancePolicyPage } from '../../../pages/instance-policy-page';
 import type { n8nPage } from '../../../pages/n8nPage';
 import { policyRule as rule } from '../../../services/type-policy-api-helper';
 
-// An instance policy applies to every workflow on the instance, so the spec needs its own.
-test.use({
-	capability: {
-		env: {
-			TEST_ISOLATION: 'instance-policy-bulk',
-			N8N_ENABLED_MODULES: 'type-availability-policies',
-			N8N_ENV_FEAT_NODE_AND_CREDENTIAL_POLICIES_SETTINGS: 'true',
-		},
-	},
-});
+test.use(typePolicyTestConfig);
 
 /** Selects the rows of the types. A search shows each row, and the selection survives it. */
 async function selectRows(page: InstancePolicyPage, types: Array<{ type: string; name: string }>) {

@@ -176,6 +176,23 @@ describe('InstanceAiModule onboarding landing', () => {
 });
 // EOF Experiment cleanup
 
+describe('InstanceAiModule deep links', () => {
+	beforeEach(() => ensurePersonalProjectId.mockResolvedValue('project-1'));
+
+	it.each(['templateId=abc', 'templateId=12ab', 'workflowId=%25%25'])(
+		'opens the empty Assistant view for the invalid query %s',
+		async (query) => {
+			const router = createTestRouter();
+
+			await router.push(`/assistant/new?${query}`);
+
+			expect(router.currentRoute.value.fullPath).toBe('/assistant');
+			expect(router.currentRoute.value.name).toBe(INSTANCE_AI_VIEW);
+			expect(ensurePersonalProjectId).not.toHaveBeenCalled();
+		},
+	);
+});
+
 describe('InstanceAiModule legacy route redirects', () => {
 	it('redirects /instance-ai to the /assistant view', async () => {
 		const router = createTestRouter();

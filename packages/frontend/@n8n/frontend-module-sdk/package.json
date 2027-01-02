@@ -32,7 +32,6 @@
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "tsrs": "catalog:",
     "typescript": "catalog:typescript-tooling",
     "unplugin-icons": "catalog:frontend",

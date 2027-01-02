@@ -606,5 +606,18 @@ describe('MainSidebarAccountMenu', () => {
 			expect(rows).not.toContain('main-sidebar-account-templates');
 			expect(rows).toContain('main-sidebar-account-settings');
 		});
+
+		it('opens the website templates in a new tab without a custom templates host', async () => {
+			const templatesStore = mockedStore(useTemplatesStore);
+			templatesStore.hasCustomTemplatesHost = false;
+			templatesStore.websiteTemplateRepositoryURL = 'https://n8n.io/workflows';
+			const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+			const { getByTestId } = renderComponent();
+			const menu = await openMenu(getByTestId('main-sidebar-account-trigger'));
+
+			await userEvent.click(within(menu).getByTestId('main-sidebar-account-templates'));
+
+			expect(openSpy).toHaveBeenCalledWith('https://n8n.io/workflows', '_blank', 'noopener');
+		});
 	});
 });

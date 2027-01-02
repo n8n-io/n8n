@@ -788,6 +788,11 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		});
 	}
 
+	/**
+	 * Finds workflows by ID, in chunks that stay under the database parameter limit.
+	 *
+	 * @returns The workflows that exist, without duplicates.
+	 */
 	async findByIds(
 		workflowIds: string[],
 		{ fields, ctx = {} }: { fields?: string[]; ctx?: OperationContext } = {},

@@ -25,7 +25,7 @@ export type UsersListSortOptions = (typeof USERS_LIST_SORT_OPTIONS)[number];
 const usersListSortByValidator = z
 	.array(
 		z.enum(USERS_LIST_SORT_OPTIONS, {
-			message: `sortBy must be one of: ${USERS_LIST_SORT_OPTIONS.join(', ')}`,
+			error: `sortBy must be one of: ${USERS_LIST_SORT_OPTIONS.join(', ')}`,
 		}),
 	)
 	.optional();

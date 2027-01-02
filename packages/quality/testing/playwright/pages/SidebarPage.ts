@@ -125,49 +125,8 @@ export class SidebarPage extends BasePage {
 		return this.page.getByTestId('about-modal');
 	}
 
-	getHelp(): Locator {
-		return this.page.getByTestId('main-sidebar-account-help');
-	}
-
-	getWhatsNewMenuItem(): Locator {
-		return this.page.getByTestId('main-sidebar-account-whats-new');
-	}
-
-	async clickHelpMenuItem(): Promise<void> {
-		await this.openAccountMenu();
-		await this.getHelp().click();
-	}
-
-	async clickWhatsNewMenuItem(): Promise<void> {
-		await this.openAccountMenu();
-		await this.getWhatsNewMenuItem().click();
-	}
-
-	async clickAboutMenuItem(): Promise<void> {
-		await this.clickHelpMenuItem();
-		await this.page.getByTestId('main-sidebar-help-about').click();
-	}
-
-	async closeAboutModal(): Promise<void> {
-		await this.getAboutModal().getByTestId('dialog-close-button').click();
-	}
-
-	getAdminPanel(): Locator {
-		return this.page.getByTestId('main-sidebar-account-cloud-console');
-	}
-
 	getTrialBanner(): Locator {
 		return this.page.getByTestId('banners-TRIAL');
-	}
-
-	/** Templates is in the account menu. */
-	getTemplatesMenuItem(): Locator {
-		return this.getAccountMenu().getByTestId('main-sidebar-account-templates');
-	}
-
-	// The sidebar no longer lists updates; the nudge is the one in the What's new modal.
-	getVersionUpdateItem(): Locator {
-		return this.page.getByTestId('whats-new-modal-next-versions-link');
 	}
 
 	getSourceControlPushButton(): Locator {

@@ -125,7 +125,6 @@
     "@vitest/coverage-v8": "catalog:",
     "fast-glob": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "p-limit": "catalog:p-limit-v7",
     "playwright-core": "catalog:",
     "tsx": "catalog:",
