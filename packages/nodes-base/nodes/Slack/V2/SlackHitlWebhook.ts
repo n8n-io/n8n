@@ -1,5 +1,11 @@
 import { isSlackInteractionRequest, parseHitlCallbackReference } from 'n8n-core';
-import { jsonParse, requestPath, type IDataObject, type IWebhookFunctions } from 'n8n-workflow';
+import {
+	jsonParse,
+	requestPath,
+	type IDataObject,
+	type IWebhookFunctions,
+	type IWebhookResponseData,
+} from 'n8n-workflow';
 
 import { slackApiRequest } from './GenericFunctions';
 import { HITL_APPROVE_ACTION_ID, type SectionBlock } from './MessageInterface';
@@ -138,7 +144,9 @@ async function lockSlackMessage(
  * attributed to a responder, and lock the message; everything else — plain-link approvals, form
  * responses — is handed to the shared handler unchanged.
  */
-export async function slackSendAndWaitWebhook(this: IWebhookFunctions) {
+export async function slackSendAndWaitWebhook(
+	this: IWebhookFunctions,
+): Promise<IWebhookResponseData> {
 	// Whether the request came via the `-slack` interaction route is decided by the CLI flagging
 	// the request object, not by the attacker-controlled x-slack-signature header. Unflagged
 	// requests belong to the shared handler, authenticated by the signed resume URL + query param.
@@ -192,7 +200,6 @@ export async function slackSendAndWaitWebhook(this: IWebhookFunctions) {
 		return { noWebhookResponse: true };
 	}
 
-	this.logHitlResponse({ approved, authorized: true });
 	const responder = await extractSlackResponder(this, payload);
 
 	// Slack tells us when the button was clicked via action_ts (epoch seconds). If it's
@@ -207,7 +214,10 @@ export async function slackSendAndWaitWebhook(this: IWebhookFunctions) {
 		| 'showOutcome'
 		| 'removeButtons'
 		| 'keepMessage';
-	if (postDecisionBehavior !== 'keepMessage') {
+	const afterResume = async () => {
+		this.logHitlResponse({ approved, authorized: true });
+		if (postDecisionBehavior === 'keepMessage') return;
+
 		// Rebuild the message: keep everything except the buttons, then (showOutcome) add the outcome line.
 		const keptBlocks = (payload.message?.blocks ?? []).filter(
 			(block) => (block as { type?: string }).type !== 'actions',
@@ -223,9 +233,10 @@ export async function slackSendAndWaitWebhook(this: IWebhookFunctions) {
 			lockedBlocks,
 			approved ? 'Request approved' : 'Request declined',
 		);
-	}
+	};
 
 	return {
+		afterResume,
 		webhookResponse: '',
 		workflowData: [
 			[
