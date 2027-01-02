@@ -199,6 +199,11 @@ export class LmChatMistralCloud implements INodeType {
 			randomSeed: undefined,
 		}) as Partial<ChatMistralAIInput>;
 
+		// -1 is the UI sentinel for "no limit"; Mistral's API does not recognise it.
+		if (options.maxTokens !== undefined && options.maxTokens <= 0) {
+			delete options.maxTokens;
+		}
+
 		const egressFilter = this.helpers.getSecureEgressFilter();
 		const fetchWithTimeout = async (input: RequestInfo | URL, init?: RequestInit) =>
 			await proxyFetch({ input, init, timeoutOptions: {}, egressFilter });
