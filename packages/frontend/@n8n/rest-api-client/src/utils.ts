@@ -349,6 +349,8 @@ export async function streamRequest<T extends object>(
 			async function readStream() {
 				const { done, value } = await reader.read();
 				if (done) {
+					// A character cut off by the end of the stream is still in the decoder.
+					buffer += decoder.decode();
 					if (!response.ok) {
 						onErrorOnce?.(
 							new ResponseError(response.statusText, {
@@ -368,7 +370,7 @@ export async function streamRequest<T extends object>(
 					}
 					return;
 				}
-				const chunk = decoder.decode(value);
+				const chunk = decoder.decode(value, { stream: true });
 				buffer += chunk;
 
 				const splitChunks = buffer.split(separator);

@@ -294,6 +294,65 @@ describe('streamRequest', () => {
 		expect(onErrorMock).not.toHaveBeenCalled();
 	});
 
+	it('keeps multi-byte characters that are split across network chunks', async () => {
+		const message = { text: 'Relatório de março 日本語 🎉' };
+		const bytes = new TextEncoder().encode(`${JSON.stringify(message)}${STREAM_SEPARATOR}`);
+		const mockResponse = new ReadableStream({
+			start(controller) {
+				for (const byte of bytes) {
+					controller.enqueue(new Uint8Array([byte]));
+				}
+				controller.close();
+			},
+		});
+		global.fetch = vi.fn().mockResolvedValue({ ok: true, body: mockResponse });
+
+		const onChunkMock = vi.fn();
+		const onDoneMock = vi.fn();
+		const onErrorMock = vi.fn();
+
+		await streamRequest(
+			{ baseUrl: 'https://api.example.com', pushRef: '' },
+			'/data',
+			{ key: 'value' },
+			onChunkMock,
+			onDoneMock,
+			onErrorMock,
+		);
+
+		expect(onChunkMock).toHaveBeenCalledExactlyOnceWith(message);
+		expect(onDoneMock).toHaveBeenCalledTimes(1);
+		expect(onErrorMock).not.toHaveBeenCalled();
+	});
+
+	it('reports an error when the stream is cut in the middle of a character', async () => {
+		const bytes = new TextEncoder().encode(`${JSON.stringify({ text: 'ok' })}${STREAM_SEPARATOR}€`);
+		const mockResponse = new ReadableStream({
+			start(controller) {
+				controller.enqueue(bytes.subarray(0, -1));
+				controller.close();
+			},
+		});
+		global.fetch = vi.fn().mockResolvedValue({ ok: true, body: mockResponse });
+
+		const onChunkMock = vi.fn();
+		const onDoneMock = vi.fn();
+		const onErrorMock = vi.fn();
+
+		await streamRequest(
+			{ baseUrl: 'https://api.example.com', pushRef: '' },
+			'/data',
+			{ key: 'value' },
+			onChunkMock,
+			onDoneMock,
+			onErrorMock,
+		);
+
+		expect(onChunkMock).toHaveBeenCalledExactlyOnceWith({ text: 'ok' });
+		expect(onDoneMock).not.toHaveBeenCalled();
+		expect(onErrorMock).toHaveBeenCalledTimes(1);
+	});
+
 	it('should stream error response with error data from the API endpoint', async () => {
 		const testError = { code: 500, message: 'Error happened' };
 		const encoder = new TextEncoder();
