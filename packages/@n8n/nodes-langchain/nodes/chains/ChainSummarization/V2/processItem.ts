@@ -82,19 +82,22 @@ export async function processItem(
 				break;
 		}
 
-		let processor: N8nJsonLoader | N8nBinaryLoader;
+		let processedItem: Document[];
 		if (operationMode === 'nodeInputBinary') {
 			const binaryDataKey = ctx.getNodeParameter(
 				'options.binaryDataKey',
 				itemIndex,
 				'data',
 			) as string;
-			processor = new N8nBinaryLoader(ctx, 'options.', binaryDataKey, textSplitter);
+			const loader = new N8nBinaryLoader(ctx, 'options.', binaryDataKey, textSplitter);
+			// `loader.processItem` falls back to the `allInputData` mode of the Default Data Loader,
+			// which reads every binary of every input item. Here each item has its own file.
+			processedItem = await loader.processItemByKey(item, itemIndex, binaryDataKey);
 		} else {
-			processor = new N8nJsonLoader(ctx, 'options.', textSplitter);
+			const loader = new N8nJsonLoader(ctx, 'options.', textSplitter);
+			processedItem = await loader.processItem(item, itemIndex);
 		}
 
-		const processedItem = await processor.processItem(item, itemIndex);
 		return await chain.invoke(
 			{
 				input_documents: processedItem,
