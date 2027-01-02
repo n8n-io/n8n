@@ -17,7 +17,7 @@ import { playwright } from '@vitest/browser-playwright';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { searchForWorkspaceRoot } from 'vite';
-import { defineConfig, mergeConfig } from 'vitest/config';
+import { defineConfig, mergeConfig, type TestProjectConfiguration } from 'vitest/config';
 import type { ProvidedContext } from 'vitest';
 
 import viteConfig from './vite.config';
@@ -49,6 +49,34 @@ if (!wsEndpoint) {
  * images on every computer. Vitest's default names use the host platform.
  */
 const IMAGE_PLATFORM = 'linux';
+
+const visualSetupFile = path.resolve(configDir, 'visual-setup.ts');
+
+/** A new object for each project, because Vitest writes the project name into `instances`. */
+const browserSettings = () => ({
+	enabled: true,
+	headless: true,
+	provider: playwright({
+		// `<loopback>` lets the browser in the container load the Vite server on this computer.
+		connectOptions: { wsEndpoint, exposeNetwork: '<loopback>' },
+	}),
+	instances: [{ browser: 'chromium' as const }],
+	viewport: { width: 1200, height: 900 },
+});
+
+/** Tests `visual-setup.ts` itself. It has no stories and writes no screenshots. */
+const setupTestProject: TestProjectConfiguration = {
+	extends: true,
+	// The decorators in `preview.ts` have templates. For the stories, Storybook sets this alias.
+	resolve: { alias: { vue: 'vue/dist/vue.esm-bundler.js' } },
+	test: {
+		name: 'visual-setup',
+		include: ['.storybook/visual-setup.browser-test.ts'],
+		setupFiles: [visualSetupFile],
+		provide: { visualTheme: 'light', 'storybook/test-provided': { a11y: false } },
+		browser: browserSettings(),
+	},
+};
 
 /** The directory of a stories file, relative to `design-system/src`. */
 function storyDirOf(root: string, testFileDirectory: string): string {
@@ -107,7 +135,7 @@ export default mergeConfig(
 			// sizes the pool from the host's CPUs, and on an 18-core host a run used
 			// 5.9 GiB in the container. Two workers use about 2 GiB and take the same time.
 			maxWorkers: 2,
-			projects: THEMES.map((theme) => ({
+			projects: THEMES.map<TestProjectConfiguration>((theme) => ({
 				extends: true,
 				plugins: [
 					storybookTest({
@@ -119,21 +147,14 @@ export default mergeConfig(
 				test: {
 					name: `visual-${theme}`,
 					exclude: storyFilesWithoutVisualTag(),
-					setupFiles: [path.resolve(configDir, 'visual-setup.ts')],
+					setupFiles: [visualSetupFile],
 					provide: {
 						visualTheme: theme,
 						// The a11y addon has its own checks. A visual test fails only on screenshots.
 						'storybook/test-provided': { a11y: false },
 					},
 					browser: {
-						enabled: true,
-						headless: true,
-						provider: playwright({
-							// `<loopback>` lets the browser in the container load the Vite server on this computer.
-							connectOptions: { wsEndpoint, exposeNetwork: '<loopback>' },
-						}),
-						instances: [{ browser: 'chromium' }],
-						viewport: { width: 1200, height: 900 },
+						...browserSettings(),
 						expect: {
 							toMatchScreenshot: {
 								// `<referenceDir>/<story dir in design-system/src>/<story file>/<name>`.
@@ -171,7 +192,7 @@ export default mergeConfig(
 						},
 					},
 				},
-			})),
+			})).concat(setupTestProject),
 		},
 	}),
 );

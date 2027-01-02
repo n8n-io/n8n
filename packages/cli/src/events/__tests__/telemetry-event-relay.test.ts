@@ -1215,8 +1215,8 @@ describe('TelemetryEventRelay', () => {
 		});
 
 		describe('acting_as', () => {
-			const instanceAdmin = mock<User>({ role: GLOBAL_OWNER_ROLE });
-			const projectAdmin = mock<User>({ role: GLOBAL_MEMBER_ROLE });
+			const instanceAdmin = Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE });
+			const projectAdmin = Object.assign(mock<User>(), { role: GLOBAL_MEMBER_ROLE });
 
 			it.each([
 				['an instance admin', 'instance_admin', instanceAdmin],
@@ -1238,7 +1238,7 @@ describe('TelemetryEventRelay', () => {
 			);
 
 			it('should check the manage scope of the kind of the policy', async () => {
-				const nodePolicyAdmin = mock<User>({
+				const nodePolicyAdmin = Object.assign(mock<User>(), {
 					role: {
 						...GLOBAL_MEMBER_ROLE,
 						scopes: GLOBAL_OWNER_ROLE.scopes.filter(({ slug }) => slug === 'nodeTypePolicy:manage'),
@@ -7232,6 +7232,47 @@ describe('TelemetryEventRelay', () => {
 	});
 
 	describe('workflow review events', () => {
+		it.each([
+			{
+				event: 'project-workflow-review-settings-updated' as const,
+				changedSetting: 'required_by_project',
+				role: 'global:member',
+			},
+			{
+				event: 'project-workflow-review-required-by-instance-updated' as const,
+				changedSetting: 'required_by_instance',
+				role: 'global:owner',
+			},
+		])(
+			'should track $changedSetting changes with both requirements after the change',
+			({ event, changedSetting, role }) => {
+				eventService.emit(event, {
+					user: { id: 'user123', role: { slug: role } },
+					projectId: 'project-1',
+					requiredByProject: true,
+					requiredByInstance: false,
+				});
+
+				const payload = {
+					user_id: 'user123',
+					user_role: role,
+					project_id: 'project-1',
+					changed_setting: changedSetting,
+					required_by_project: true,
+					required_by_instance: false,
+				};
+				expect(telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_UPDATED_PROJECT_WORKFLOW_REVIEW_REQUIREMENT,
+					payload,
+				);
+				expect(
+					TELEMETRY_EVENT.WORKFLOW_REVIEWS.USER_UPDATED_PROJECT_WORKFLOW_REVIEW_REQUIREMENT.getValidationError(
+						payload,
+					),
+				).toBeNull();
+			},
+		);
+
 		it('should track a workflow submitted for review, with how many reviewers were asked', () => {
 			eventService.emit('workflow-review-requested', {
 				user: { id: 'user123' },

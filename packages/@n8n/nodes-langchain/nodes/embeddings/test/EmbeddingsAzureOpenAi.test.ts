@@ -269,12 +269,13 @@ describe('AzureOpenAIEmbeddings', () => {
 					apiKey: 'test-api-key',
 					model: 'text-embedding-3-large',
 					configuration: expect.objectContaining({
-						fetch: aiClientFetch,
+						fetch: expect.any(Function),
 						baseURL: 'https://test.services.ai.azure.com/openai/v1',
 					}),
 				}),
 			);
 			expect(MockedAzureOpenAIEmbeddings).not.toHaveBeenCalled();
+			await expectFetchReachesBoundedFetch(MockedOpenAIEmbeddings, vi.mocked(aiClientFetch));
 		});
 
 		describe('with Entra ID', () => {

@@ -1,3 +1,4 @@
+import mysql2 from 'mysql2/promise';
 import { mock } from 'vitest-mock-extended';
 import type { IDataObject, IExecuteFunctions, INode } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
@@ -18,6 +19,7 @@ import {
 	getTableName,
 	isDatabaseExpression,
 	splitQueryToStatements,
+	quoteAfterBackslashError,
 } from '../../v2/helpers/utils';
 
 const mySqlMockNode: INode = {
@@ -185,6 +187,24 @@ describe('Test MySql V2, prepareQueryAndReplacements', () => {
 			prepareQueryAndReplacements('SELECT * FROM $1:name WHERE id = $2', 2.4, valuesWithNull),
 		).toThrow('Parameter $1 has no value to use as an identifier');
 	});
+
+	it.each([2.4, 2.5])(
+		'keeps the $ characters of an identifier value as they are at typeVersion %s',
+		(nodeVersion) => {
+			const name = "a$'b$&c$$d";
+
+			const preparedQuery = prepareQueryAndReplacements(
+				'SELECT * FROM $1:name WHERE id = $2',
+				nodeVersion,
+				[name, 1],
+			);
+
+			expect(preparedQuery).toEqual({
+				query: `SELECT * FROM \`${name}\` WHERE id = ?`,
+				values: [1],
+			});
+		},
+	);
 });
 
 describe('Test MySql, prepareSafeQuery', () => {
@@ -603,5 +623,38 @@ describe('Test MySql V2, isDatabaseExpression', () => {
 			mySqlMockNode,
 		);
 		expect(isDatabaseExpression(context)).toBe(expected);
+	});
+});
+
+describe('Test MySql V2, quoteAfterBackslashError', () => {
+	const formatterError = () => {
+		const pool = mysql2.createPool({ noBackslashEscapes: true });
+		try {
+			pool.format("SELECT ?, 'a\\'b'", [1]);
+		} catch (error) {
+			return error;
+		} finally {
+			void pool.end();
+		}
+		return undefined;
+	};
+	const formatterMessage =
+		'argument sql has a quote after an odd number of backslashes at position 13, which the SQL modes read differently: pass the string that holds it as a value instead';
+
+	it.each([
+		['another TypeError', new TypeError('Cannot read properties of undefined')],
+		['a plain Error with the formatter text', new Error(formatterMessage)],
+	])('leaves %s to the caller', (_label, error) => {
+		expect(quoteAfterBackslashError(mySqlMockNode, error, 2)).toBeUndefined();
+	});
+
+	it('maps the formatter error to a node error for the item', () => {
+		const result = quoteAfterBackslashError(mySqlMockNode, formatterError(), 2);
+
+		expect(result).toBeInstanceOf(NodeOperationError);
+		expect(result).toMatchObject({
+			message: 'Query text has a quote that follows a backslash',
+			context: { itemIndex: 2 },
+		});
 	});
 });

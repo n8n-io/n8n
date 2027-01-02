@@ -101,7 +101,7 @@ const updateDataTableColumnPublicSchema = z
 	})
 	.strict()
 	.refine(({ name, index }) => name !== undefined || index !== undefined, {
-		message: 'At least one field is required',
+		error: 'At least one field is required',
 	})
 	.meta({ minProperties: 1 });
 
@@ -192,7 +192,7 @@ const publicUpsertUpdateFilterSchema = z.object({
 export class UpsertDataTableRowPublicDto extends Z.class({
 	filter: publicUpsertUpdateFilterSchema.meta(upsertDataTableRowFieldDocs.filter),
 	data: dataTableRowSchema
-		.refine((obj) => Object.keys(obj).length > 0, { message: 'data must not be empty' })
+		.refine((obj) => Object.keys(obj).length > 0, { error: 'data must not be empty' })
 		.meta(upsertDataTableRowFieldDocs.data),
 	returnData: z
 		.boolean()
@@ -238,7 +238,7 @@ export class UpsertDataTableRowResponsePublicDto {
 export class UpdateDataTableRowPublicDto extends Z.class({
 	filter: publicUpsertUpdateFilterSchema.meta(updateDataTableRowFieldDocs.filter),
 	data: dataTableRowSchema
-		.refine((obj) => Object.keys(obj).length > 0, { message: 'data must not be empty' })
+		.refine((obj) => Object.keys(obj).length > 0, { error: 'data must not be empty' })
 		.meta(updateDataTableRowFieldDocs.data),
 	returnData: z
 		.boolean()

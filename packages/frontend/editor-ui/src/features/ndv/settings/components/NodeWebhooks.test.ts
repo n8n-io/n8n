@@ -1,9 +1,24 @@
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises } from '@vue/test-utils';
-import { mockNode, mockNodeTypeDescription } from '@/__tests__/mocks';
+import { waitFor } from '@testing-library/vue';
+import type { INodeTypeDescription } from 'n8n-workflow';
+import { setActivePinia } from 'pinia';
+import { shallowRef } from 'vue';
+import {
+	createTestNode,
+	createTestWorkflow,
+	mockNode,
+	mockNodeTypeDescription,
+} from '@/__tests__/mocks';
 import { renderComponent } from '@/__tests__/render';
 import * as workflowHelpers from '@/app/composables/useWorkflowHelpers';
 import { WEBHOOK_NODE_TYPE } from '@/app/constants';
+import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
+import {
+	createWorkflowDocumentId,
+	useWorkflowDocumentStore,
+} from '@/app/stores/workflowDocument.store';
+import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import NodeWebhooks from './NodeWebhooks.vue';
 
 const useWorkflowHelpers = workflowHelpers.useWorkflowHelpers;
@@ -70,4 +85,50 @@ describe('NodeWebhooks', () => {
 			}
 		},
 	);
+
+	it.each([
+		{ path: '', end: 'webhook-id-1' },
+		{ path: 'test-path', end: 'test-path' },
+	])('should end the URL with $end when the path is "$path"', async ({ path, end }) => {
+		const pinia = createTestingPinia({ stubActions: false });
+		setActivePinia(pinia);
+		const node = createTestNode({
+			name: 'Webhook',
+			type: WEBHOOK_NODE_TYPE,
+			parameters: { path },
+			webhookId: 'webhook-id-1',
+		});
+		const workflow = createTestWorkflow({ nodes: [node] });
+		useWorkflowsStore().setWorkflowId(workflow.id);
+		const documentStore = useWorkflowDocumentStore(createWorkflowDocumentId(workflow.id));
+		documentStore.hydrate(workflow);
+
+		const { container } = renderComponent(NodeWebhooks, {
+			pinia,
+			props: {
+				node,
+				nodeTypeDescription: {
+					name: WEBHOOK_NODE_TYPE,
+					webhooks: [
+						{
+							name: 'default',
+							httpMethod: 'GET',
+							responseMode: 'onReceived',
+							isFullPath: true,
+							path: '={{$parameter["path"]}}',
+						},
+					],
+				} as INodeTypeDescription,
+			},
+			global: {
+				provide: { [WorkflowDocumentStoreKey as symbol]: shallowRef(documentStore) },
+			},
+		});
+
+		await waitFor(() =>
+			expect(container.querySelector('.url-field')?.textContent?.trim()).toMatch(
+				new RegExp(`/webhook-test/${end}$`),
+			),
+		);
+	});
 });

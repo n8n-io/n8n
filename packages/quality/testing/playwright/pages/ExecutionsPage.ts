@@ -24,6 +24,10 @@ export class ExecutionsPage extends BasePage {
 		return this.page.locator('div.execution-card');
 	}
 
+	getExecutionItem(executionId: string): Locator {
+		return this.page.getByTestId(`execution-details-${executionId}`);
+	}
+
 	getLastExecutionItem(): Locator {
 		const executionItems = this.getExecutionItems();
 		return executionItems.nth(0);
@@ -43,6 +47,10 @@ export class ExecutionsPage extends BasePage {
 
 	getPreview(): Locator {
 		return this.page.getByTestId('execution-preview-host');
+	}
+
+	getPreviewId(): Locator {
+		return this.page.getByTestId('execution-preview-id');
 	}
 
 	getPreviewCanvasNodes(): Locator {
@@ -102,7 +110,13 @@ export class ExecutionsPage extends BasePage {
 	 * Scroll the executions list to the bottom to trigger lazy loading
 	 */
 	async scrollExecutionsListToBottom(): Promise<void> {
-		await this.getExecutionsList().evaluate((el) => el.scrollTo(0, el.scrollHeight));
+		// A list that is already at the bottom loads more only after it leaves the bottom
+		await this.getExecutionsList().evaluate(async (el) => {
+			el.scrollTo(0, 0);
+			await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
+			el.scrollTo(0, el.scrollHeight);
+		});
 	}
 
 	/**
@@ -182,10 +196,5 @@ export class ExecutionsPage extends BasePage {
 
 	async resetFilter(): Promise<void> {
 		await this.getFilterResetButton().click();
-	}
-
-	async selectFilterStatus(status: string): Promise<void> {
-		await this.getStatusSelectCombobox().click();
-		await this.getVisiblePopoverOption(status).click();
 	}
 }

@@ -10,7 +10,7 @@ import { Facility, Severity, Transport } from './constants';
 const createEnumSchema = (enumObject: object, name: string) => {
 	const values = Object.values(enumObject).filter((val) => typeof val === 'number');
 	return z.number().refine((val) => values.includes(val), {
-		message: `Invalid ${name} value. Must be one of: ${values.join(', ')}`,
+		error: `Invalid ${name} value. Must be one of: ${values.join(', ')}`,
 	});
 };
 
@@ -32,7 +32,7 @@ export const clientOptionsSchema = z.object({
 	// zod 3 `.ip()` check did. `z.ipv6()` rejects them.
 	udpBindAddress: z
 		.string()
-		.refine((value) => isIP(value) !== 0, { message: 'Invalid IP address' })
+		.refine((value) => isIP(value) !== 0, { error: 'Invalid IP address' })
 		.optional(),
 	transport: createEnumSchema(Transport, 'transport').optional(),
 	tlsCA: z

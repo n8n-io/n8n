@@ -3,6 +3,7 @@ import {
 	DEFAULT_AGENTS_LIST_LIMIT,
 	N8N_CHAT_INTEGRATION_TYPE,
 	isCredentialAgentIntegration,
+	isDraftIntegration,
 	resolveAgentPersonalisation,
 } from '@n8n/api-types';
 import type {
@@ -16,6 +17,7 @@ import type {
 } from '@n8n/api-types';
 import {
 	AgentTagMapping,
+	applyCustomFieldsFilter,
 	BaseRepository,
 	FolderRepository,
 	chunkIds,
@@ -41,6 +43,7 @@ import {
 	type ProjectScoped,
 } from '../entities/agent.entity';
 import { AgentBackgroundJob } from '../entities/agent-background-job.entity';
+import { AgentTaskSnapshot } from '../entities/agent-task-snapshot.entity';
 import type { AgentDefinitionMetadata } from '../utils/agent-definition';
 
 export interface AgentListResult {
@@ -117,6 +120,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 		super(Agent, dataSource.manager, transactions);
 	}
 
+	/** Locks the agent row until the transaction ends. Only PostgreSQL takes the lock. */
+	async lockById(id: string, ctx: OperationContext): Promise<void> {
+		const manager = this.managerFor(ctx);
+		await manager.findOne(Agent, {
+			where: { id },
+			lock:
+				manager.connection.options.type === 'postgres' ? { mode: 'pessimistic_write' } : undefined,
+		});
+	}
+
 	async removeAfterApprovalCleanup(
 		id: string,
 		projectId: string,
@@ -152,6 +165,34 @@ export class AgentRepository extends BaseRepository<Agent> {
 			// The row lock also serializes new job references with the final delete.
 			await manager.remove(agent);
 		});
+	}
+
+	/**
+	 * Mark the cached runtimes of an agent stale on every process. The bump is
+	 * not an edit of the agent, so it keeps `updatedAt`.
+	 */
+	async bumpRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<void> {
+		const manager = this.managerFor(ctx);
+		const updatedAt = manager.connection.driver.escape('updatedAt');
+		const runtimeRevision = manager.connection.driver.escape('runtimeRevision');
+		await manager
+			.createQueryBuilder()
+			.update(Agent)
+			.set({
+				runtimeRevision: () => `${runtimeRevision} + 1`,
+				updatedAt: () => updatedAt,
+			})
+			.where({ id: agentId })
+			.execute();
+	}
+
+	/** The runtime revision of an agent, or null when the agent is gone. */
+	async findRuntimeRevision(agentId: string, ctx: OperationContext = {}): Promise<number | null> {
+		const row = await this.managerFor(ctx).findOne(Agent, {
+			select: { id: true, runtimeRevision: true },
+			where: { id: agentId },
+		});
+		return row?.runtimeRevision ?? null;
 	}
 
 	/**
@@ -556,6 +597,9 @@ export class AgentRepository extends BaseRepository<Agent> {
 		}
 		if (filter?.projectId) {
 			query.andWhere('agent.projectId = :filterProjectId', { filterProjectId: filter.projectId });
+		}
+		if (filter?.customFields) {
+			applyCustomFieldsFilter(query, 'agent', 'agent.id', filter.customFields);
 		}
 	}
 
@@ -1283,6 +1327,37 @@ export class AgentRepository extends BaseRepository<Agent> {
 			})
 			.getMany();
 		return agents.filter((agent) => (agent.integrations ?? []).some((i) => i.type === type));
+	}
+
+	/** Counts published project agents that have an enabled task or a connected channel. */
+	async countLive(): Promise<number> {
+		const query = this.createQueryBuilder('agent');
+		const enabledTask = query
+			.subQuery()
+			.select('1')
+			.from(AgentTaskSnapshot, 'snapshot')
+			.where('snapshot.versionId = agent.activeVersionId')
+			.andWhere('snapshot.enabled = :enabled')
+			.getQuery();
+		const { entities, raw } = await query
+			.select(['agent.id', 'agent.integrations'])
+			.addSelect(`CASE WHEN EXISTS ${enabledTask} THEN 1 ELSE 0 END`, 'has_enabled_task')
+			.where(projectScopeSql)
+			.andWhere('agent.activeVersionId IS NOT NULL')
+			.setParameter('enabled', true)
+			.getRawAndEntities<{ has_enabled_task: number }>();
+
+		return entities.filter(
+			(agent, index) =>
+				raw[index].has_enabled_task === 1 ||
+				(agent.integrations ?? []).some(
+					(integration) =>
+						isCredentialAgentIntegration(integration) &&
+						// Legacy `schedule` entries have no `credentialId`, and `isDraftIntegration` throws on them.
+						typeof integration.credentialId === 'string' &&
+						!isDraftIntegration(integration),
+				),
+		).length;
 	}
 
 	/**

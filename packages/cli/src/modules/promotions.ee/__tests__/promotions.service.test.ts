@@ -315,6 +315,7 @@ describe('PromotionsService', () => {
 			mock(),
 			mock(),
 			credentialSelection,
+			mock(),
 		);
 		service = new PromotionsService(
 			resolver,
@@ -924,7 +925,9 @@ describe('PromotionsService', () => {
 					dependencyPolicy: ExportDependencyPolicy.ReferenceOnly,
 					versionPolicy: ExportVersionPolicy.Latest,
 					credentialExportPolicy: CredentialExportPolicy.ExpressionsAndSettings,
+					allowCredentialValueTransfer: true,
 					omitCredentialsOutsideExportedProjects: true,
+					keepMissingDataTableReferences: true,
 				},
 				{ targetDir: stagingFolder },
 			);
@@ -3321,6 +3324,7 @@ describe('PromotionsService', () => {
 					tagConflictPolicy: 'rename',
 					layoutConflictPolicy: 'follow-package',
 					credentialPersonalRoute: 'exclude',
+					allowCredentialValueTransfer: true,
 					excludedProjectIds: new Set(),
 					projectWriteScope: 'project:update',
 					ctx: {},
@@ -3915,7 +3919,12 @@ describe('PromotionsService', () => {
 							commitSha: 'a'.repeat(40),
 							files: new Map([['manifest.json', Buffer.from(JSON.stringify(emptyManifest))]]),
 						},
-						instance: { manifest: emptyManifest, files: [], contents: new Map() },
+						instance: {
+							manifest: emptyManifest,
+							files: [],
+							contents: new Map(),
+							workflowShasWithoutCredentialNames: new Map(),
+						},
 					}),
 				).rejects.toThrow('planned');
 				expect(n8nPackagesService.planPackageSelection).toHaveBeenCalledWith(
@@ -3980,6 +3989,7 @@ describe('PromotionsService', () => {
 						publishingPolicy: 'preserve-target-state',
 						layoutConflictPolicy: 'follow-package',
 						credentialPersonalRoute: 'exclude',
+						allowCredentialValueTransfer: true,
 						projectWriteScope: 'promotions:apply',
 						ctx: {},
 					},

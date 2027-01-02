@@ -1,11 +1,11 @@
 import type { AgentDefinitionService } from '@/modules/agents/agent-definition.service';
-import { TransactionRunner } from '@n8n/db';
+import type { TransactionRunner } from '@n8n/db';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore a type-only EventService import; keep the import.
-import {
+import type {
 	EventService,
-	type PostHogClient,
-	type TelemetryProxy,
-	type UrlService,
+	PostHogClient,
+	TelemetryProxy,
+	UrlService,
 } from '@n8n/backend-services';
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
@@ -21,7 +21,6 @@ import { N8nChatFlagService } from '../integrations/platforms/n8n-chat/n8n-chat-
 
 import { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
 import { AgentModificationTelemetryService } from '../agent-modification-telemetry.service';
-import type { AgentRuntimeCacheService } from '../agent-runtime-cache.service';
 import type { AgentSetupCompletionService } from '../agent-setup-completion.service';
 import type { AgentSkillVersionTelemetryService } from '../agent-skill-version-telemetry.service';
 import type { ProjectAgent } from '../entities/agent.entity';
@@ -66,7 +65,6 @@ type SetupOptions = {
  */
 function setup(options: SetupOptions = {}) {
 	const agentRepository = mock<AgentRepository>();
-	const runtimeCacheService = mock<AgentRuntimeCacheService>();
 	const chatIntegrationRegistry = mock<ChatIntegrationRegistry>();
 	const eventService = mock<EventService>();
 	const telemetry = mock<TelemetryProxy>();
@@ -113,7 +111,6 @@ function setup(options: SetupOptions = {}) {
 	return {
 		service: new AgentIntegrationPersistenceService(
 			agentRepository,
-			runtimeCacheService,
 			chatIntegrationRegistry,
 			eventService,
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users): remove only the mock<EventService>() argument.
@@ -135,7 +132,6 @@ function setup(options: SetupOptions = {}) {
 		agent,
 		row,
 		agentRepository,
-		runtimeCacheService,
 		chatIntegrationRegistry,
 		eventService,
 		telemetry,
@@ -345,8 +341,8 @@ describe('AgentIntegrationPersistenceService', () => {
 	});
 
 	describe('adding a channel', () => {
-		it('appends to an empty list, starts a draft, and invalidates the runtime cache', async () => {
-			const { service, agent, row, runtimeCacheService, eventService } = setup();
+		it('appends to an empty list and starts a draft', async () => {
+			const { service, agent, row, eventService } = setup();
 
 			const result = await service.applyIntegrationDelta(
 				agent,
@@ -360,7 +356,6 @@ describe('AgentIntegrationPersistenceService', () => {
 			expect(agent.integrations).toEqual(row.integrations);
 			expect(agent.versionId).toBe(row.versionId);
 			expect(agent.revision).toBe(1);
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 			expect(eventService.emit).toHaveBeenCalledWith('agent-saved', { agentId });
 		});
 
@@ -590,7 +585,7 @@ describe('AgentIntegrationPersistenceService', () => {
 
 	describe('removing a channel', () => {
 		it('removes only the matching entry and reports it for runtime teardown', async () => {
-			const { service, agent, row, runtimeCacheService } = setup({
+			const { service, agent, row } = setup({
 				integrations: [
 					{ type: 'slack', credentialId: 'slack-1' },
 					{ type: 'linear', credentialId: 'linear-1' },
@@ -607,7 +602,6 @@ describe('AgentIntegrationPersistenceService', () => {
 			expect(result.removed).toEqual({ type: 'slack', credentialId: 'slack-1' });
 			expect(row.integrations).toEqual([{ type: 'linear', credentialId: 'linear-1' }]);
 			expect(row.versionId).not.toBe(row.activeVersionId);
-			expect(runtimeCacheService.clearRuntimes).toHaveBeenCalledWith(agentId);
 		});
 
 		it('writes nothing when the list is empty', async () => {

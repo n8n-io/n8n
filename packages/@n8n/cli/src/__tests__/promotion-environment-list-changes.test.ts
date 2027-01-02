@@ -136,18 +136,18 @@ const NEEDS_ACTION: PromotionMissingDependency = {
 const PROMOTE_LISTS = [
 	'',
 	'In another project (1)',
-	'These dependencies are in other projects that you can access. This Promote does not include them.',
+	'This promotion excludes these dependencies. They belong to other projects you can access.',
 	'  Credential "CRM" (hubspotApi): used by Weekly report',
 	'',
 	'Warnings (1)',
-	'These references point to something that does not exist on the source instance.',
+	'The source instance lacks these resources or you cannot access them.',
 	'  Variable "API_URL": used by Weekly report',
 ].join('\n');
 
 const APPLY_LISTS = [
 	'',
 	'Needs your action (1)',
-	'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+	'Resolve any dependency marked "stops the Apply" before continuing.',
 	'  Credential "CRM" (hubspotApi): not on this instance; stops the Apply; used by Weekly report',
 ].join('\n');
 
@@ -335,7 +335,7 @@ describe('promotion-environment list-changes command', () => {
 				[
 					'',
 					'Needs your action (1)',
-					'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+					'Resolve any dependency marked "stops the Apply" before continuing.',
 					'  Workflow "Send alert" (id wf-9): not on this instance; used by Weekly report; only when the Apply does not include wf-9',
 				].join('\n'),
 			],
@@ -527,7 +527,7 @@ describe('promotion-environment list-apply-changes command', () => {
 					APPLY_LISTS,
 					'',
 					'Outside your access (1)',
-					'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+					'These dependencies are missing from the branch or belong to a project you cannot access.',
 					'  Credential "Shared CRM" (hubspotApi): not on this instance; stops the Apply; used by Weekly report',
 				].join('\n'),
 			],

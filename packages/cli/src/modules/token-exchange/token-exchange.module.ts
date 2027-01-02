@@ -37,6 +37,15 @@ export class TokenExchangeModule implements ModuleInterface {
 		Container.get(AuthStrategyRegistry).register(Container.get(ScopedJwtStrategy));
 	}
 
+	async prometheusMetrics() {
+		if (!isEnvFeatureEnabled('N8N_ENV_FEAT_TOKEN_EXCHANGE')) {
+			return [];
+		}
+
+		const { TokenExchangeMetricsCollector } = await import('./token-exchange-metrics.collector.js');
+		return [TokenExchangeMetricsCollector];
+	}
+
 	async systemTasks() {
 		if (!isEnvFeatureEnabled('N8N_ENV_FEAT_TOKEN_EXCHANGE')) {
 			return [];

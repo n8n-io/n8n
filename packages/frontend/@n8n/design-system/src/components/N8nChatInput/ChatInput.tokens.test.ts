@@ -64,6 +64,20 @@ describe('N8nChatInput with tokens', () => {
 		wrapper.unmount();
 	});
 
+	it('shows the logo that the host gives for a token', async () => {
+		const logos = ref<Record<string, string>>({});
+		const wrapper = await mountTokenInput(WORKFLOW, true, {
+			tokens: { icon: () => 'workflow', iconUrl: (href: string) => logos.value[href] },
+		});
+		await waitFor(() => expect(wrapper.find('[data-icon="workflow"]').exists()).toBe(true));
+
+		// A logo can load after the token shows.
+		logos.value = { 'n8n-resource://workflow/1': '/logo.svg' };
+		await waitFor(() => expect(wrapper.find('img').attributes('src')).toBe('/logo.svg'));
+		expect(wrapper.find('[data-icon="workflow"]').exists()).toBe(false);
+		wrapper.unmount();
+	});
+
 	it('leaves an image in the strip on an empty draft and inserts later images at the selection', async () => {
 		const images = [
 			{ label: 'Image 1', thumbnail: 'blob:first' },

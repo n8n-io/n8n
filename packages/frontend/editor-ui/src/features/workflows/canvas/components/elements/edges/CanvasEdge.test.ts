@@ -152,17 +152,17 @@ describe('CanvasEdge', () => {
 		expect(edge).toHaveClass('edge');
 	});
 
-	it('should correctly style a pinned connection', () => {
-		const { container } = renderComponent({
-			props: { ...DEFAULT_PROPS, data: { ...DEFAULT_PROPS.data, status: 'pinned' } },
+	it('uses the secondary color for pinned connections and the success color after unpinning', async () => {
+		const { getByTestId, rerender } = renderComponent({
+			props: { data: { ...DEFAULT_PROPS.data, status: 'pinned' } },
 		});
 
-		const edge = container.querySelector('.vue-flow__edge-path');
+		const edge = getByTestId('edge');
+		expect(edge.querySelector('.vue-flow__edge-path')).toHaveClass('edge');
+		expect(edge).toHaveStyle({ '--canvas-edge--color': 'var(--color--secondary)' });
 
-		// Since v-bind in CSS creates dynamic styles, we should test that the edge element exists
-		// and has the expected class rather than testing the specific CSS property
-		expect(edge).toBeInTheDocument();
-		expect(edge).toHaveClass('edge');
+		await rerender({ data: { ...DEFAULT_PROPS.data, status: 'success' } });
+		expect(edge).toHaveStyle({ '--canvas-edge--color': 'var(--color--success)' });
 	});
 
 	it('should render a correct bezier path', () => {

@@ -247,6 +247,31 @@ describe('workflowUtils', () => {
 			expect(result.map((n) => n.node.name)).toEqual(['Trigger', 'C']);
 		});
 
+		it('should include the nodes of each output of a branching node, in output order', () => {
+			const trigger = makeNode('Trigger', [0, 0], true);
+			const onTrue = makeNode('Slack Notification', [440, 100]);
+			// Above the first output, so the canvas order differs from the output order
+			const onFalse = makeNode('Telegram Fallback', [440, -100]);
+
+			const connections = {
+				Trigger: { main: [[{ node: 'Check Condition', type: 'main' as const, index: 0 }]] },
+				'Check Condition': {
+					main: [
+						[{ node: 'Slack Notification', type: 'main' as const, index: 0 }],
+						[{ node: 'Telegram Fallback', type: 'main' as const, index: 0 }],
+					],
+				},
+			};
+
+			const result = sortNodesByExecutionOrder([onFalse, onTrue, trigger], connections);
+
+			expect(result.map((n) => n.node.name)).toEqual([
+				'Trigger',
+				'Slack Notification',
+				'Telegram Fallback',
+			]);
+		});
+
 		it('should follow depth-first order, completing each branch before the next', () => {
 			const trigger = makeNode('Trigger', [0, 0], true);
 			const nodeA = makeNode('A', [100, 0]);

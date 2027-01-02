@@ -1,11 +1,14 @@
 /**
  * The runs that an agent step makes under it, as engine v1 reports them: one
  * run for each tool call, chat model call and memory call, keyed by the name
- * of the sub-node. Read path only.
+ * of the sub-node.
  *
  * A tool call is a spawned step. A chat model call or a memory call is an
  * entry of the step journal. Each run names the run of its parent node as its
  * source, so the logs panel shows it under that node.
+ *
+ * The live relay of the CLI builds the same runs from lifecycle events with
+ * the exported helpers.
  */
 
 import type { JsonValue, StepDetail, StepJournalEntryDetail } from '@n8n/engine';
@@ -153,7 +156,7 @@ interface PendingRun extends SubNodeRun {
 }
 
 /** The node and the run index of the parent step of a run. */
-interface ParentRun {
+export interface ParentRun {
 	name: string;
 	run: number;
 }
@@ -203,16 +206,29 @@ function toToolTaskData(
 		// The source comes when the run index of the parent is known.
 		source: [],
 		executionStatus,
-		// As in engine v1, the run shows only the arguments that the model gave.
-		inputOverride: { [action.type]: [[{ json: action.input }]] },
-		...(outputs === undefined ? {} : { data: { [action.type]: outputs } }),
+		...toToolCallData(action, outputs),
 		...(step.error === null
 			? {}
 			: { error: fromV1ErrorDetails(step.error.name, step.error.message, step.error.details) }),
 	};
 }
 
-function toJournalTaskData(entry: SubNodeRunJournalEntry): ITaskData {
+/**
+ * The input and the outputs of a tool call. As in engine v1, the run shows
+ * only the arguments that the model gave.
+ */
+export function toToolCallData(
+	action: V1Action,
+	outputs: INodeExecutionData[][] | undefined,
+): Pick<ITaskData, 'inputOverride' | 'data'> {
+	return {
+		inputOverride: { [action.type]: [[{ json: action.input }]] },
+		...(outputs === undefined ? {} : { data: { [action.type]: outputs } }),
+	};
+}
+
+/** The run of a chat model call or a memory call, with an empty source. */
+export function toJournalTaskData(entry: SubNodeRunJournalEntry): ITaskData {
 	const run = {
 		startTime: entry.startTime,
 		executionTime: entry.executionTime,
@@ -245,7 +261,7 @@ function toJournalTaskData(entry: SubNodeRunJournalEntry): ITaskData {
  * the parent step, or for a tool behind an approval node, the last run so far
  * of the approval node.
  */
-function toToolSource(
+export function toToolSource(
 	parent: ParentRun,
 	action: V1Action,
 	runsSoFar: Map<string, number>,
@@ -263,14 +279,15 @@ function toToolSource(
  * that names another node as its parent, for example a nested agent that runs
  * in the same step, points to the first run of that node.
  */
-function toJournalSource(parent: ParentRun, parentNode: string | undefined): ISourceData {
+export function toJournalSource(parent: ParentRun, parentNode: string | undefined): ISourceData {
 	if (parentNode === undefined || parentNode === parent.name) {
 		return { previousNode: parent.name, previousNodeRun: parent.run };
 	}
 	return { previousNode: parentNode, previousNodeRun: 0 };
 }
 
-function isSubNodeRunJournalEntry(payload: JsonValue): payload is SubNodeRunJournalEntry {
+/** Whether the payload of a journal entry is a chat model call or a memory call. */
+export function isSubNodeRunJournalEntry(payload: JsonValue): payload is SubNodeRunJournalEntry {
 	if (!isRecord(payload) || payload.type !== 'sub-node-run') return false;
 	if (typeof payload.node !== 'string' || typeof payload.parentNode !== 'string') return false;
 	if (payload.connectionType !== 'ai_languageModel' && payload.connectionType !== 'ai_memory') {

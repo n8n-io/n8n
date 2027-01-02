@@ -12,6 +12,8 @@ import { Container } from '@n8n/di';
  */
 @BackendModule({ name: 'mcp', instanceTypes: ['main'] })
 export class McpModule implements ModuleInterface {
+	private unsubscribe?: () => void;
+
 	async init() {
 		await import('./mcp.controller.js');
 		const { McpSettingsController } = await import('./mcp.settings.controller.js');
@@ -26,6 +28,9 @@ export class McpModule implements ModuleInterface {
 		const { ProtectedResourceRegistry } = await import('@n8n/backend-services/auth');
 		const { McpProtectedResource } = await import('./mcp-protected-resource.js');
 		Container.get(ProtectedResourceRegistry).register(Container.get(McpProtectedResource));
+
+		const { McpConnectionTelemetry } = await import('./mcp-connection-telemetry.service.js');
+		this.unsubscribe ??= Container.get(McpConnectionTelemetry).subscribe();
 	}
 
 	/** Settings exposed to the frontend under `/rest/module-settings`. */
@@ -54,6 +59,14 @@ export class McpModule implements ModuleInterface {
 		};
 	}
 
+	async prometheusMetrics() {
+		const { McpPostSaveMetricsCollector } = await import('./mcp-post-save-metrics.collector.js');
+		return [McpPostSaveMetricsCollector];
+	}
+
 	@OnShutdown()
-	async shutdown() {}
+	async shutdown() {
+		this.unsubscribe?.();
+		this.unsubscribe = undefined;
+	}
 }

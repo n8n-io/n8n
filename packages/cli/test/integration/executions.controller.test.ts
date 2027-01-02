@@ -395,6 +395,7 @@ describe('GET /executions/:id', () => {
 				locateResume: vi.fn(),
 				resolveStep: vi.fn(),
 				readApprovalCallback: vi.fn(),
+				getStepJournal: vi.fn(),
 			});
 		});
 
@@ -493,6 +494,7 @@ describe('GET /executions/:id', () => {
 						nodeId: 'trigger-id',
 						iteration: 0,
 						status: 'completed',
+						awaitsActions: false,
 						outputs: [[{ json: { hello: 'world' } }]],
 						outputSources: null,
 						error: null,
@@ -559,6 +561,7 @@ describe('GET /executions/:id', () => {
 						nodeId: 'trigger-id',
 						iteration: 0,
 						status: 'completed',
+						awaitsActions: false,
 						createdAt: '2026-08-25T10:00:00.000Z',
 						updatedAt: '2026-08-25T10:00:00.250Z',
 					},
@@ -567,6 +570,7 @@ describe('GET /executions/:id', () => {
 						nodeId: 'http-id',
 						iteration: 0,
 						status: 'running',
+						awaitsActions: false,
 						createdAt: '2026-08-25T10:00:01.000Z',
 						updatedAt: '2026-08-25T10:00:01.000Z',
 					},

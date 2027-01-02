@@ -1,3 +1,4 @@
+import type { McpObservability } from '@n8n/backend-services/observability';
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
@@ -83,6 +84,7 @@ function setup(rows: McpServerTool[] = []) {
 		ports.nodes,
 		ports.skills,
 		fakeMcpServerDrafts(),
+		mock<McpObservability>(),
 	);
 	return { service, tools, events, skills: ports.skills };
 }
@@ -334,7 +336,7 @@ describe('McpServerToolsService with skills', () => {
 			tools.findInVersion.mockResolvedValue(row);
 
 			await expect(
-				service.updateTool(PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, actor),
+				service.updateTool(user, PROJECT_ID, SERVER_ID, TOOL_ID, { description: 'New' }, actor),
 			).rejects.toThrow(BadRequestError);
 		});
 	});

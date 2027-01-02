@@ -4,6 +4,8 @@ import { z } from 'zod/v4';
 import { defineTelemetryEvents } from '../define';
 import { publicApiFields } from '../schemas';
 
+const policySaveAction = z.enum(['created', 'updated', 'duplicated', 'deleted']);
+
 export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 	USER_SAVED_EXECUTION_LIMIT_POLICY: {
 		name: 'User saved execution limit policy',
@@ -11,7 +13,7 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 			'A user created, changed, duplicated or deleted an execution limit policy: a shared (named) policy, the own limits of one project, or the instance limit. Fires once per save after it commits, also when the values did not change. Giving a project a shared policy also fires a deleted event for each own limit that it replaces. The instance limit always exists, so its action is always updated. Removing own limits that a project does not have does not fire. Writes that n8n makes on its own, such as a project delete, do not fire. Never carries policy or project names.',
 		properties: z.object({
 			user_id: z.string(),
-			action: z.enum(['created', 'updated', 'duplicated', 'deleted']),
+			action: policySaveAction,
 			policy_scope: z
 				.enum(['shared', 'project', 'instance'])
 				.describe(
@@ -52,6 +54,33 @@ export const EXECUTION_LIMITS_TELEMETRY = defineTelemetryEvents({
 				.nullable()
 				.describe('The project ids in the request. Null when the target is a scope'),
 			...publicApiFields.shape,
+		}),
+	},
+	USER_OPENED_EXECUTION_LIMIT_POLICIES_PAGE: {
+		name: 'User opened execution limit policies page',
+		description:
+			'A user opened the Workflow limits page and the list of shared execution limit policies loaded. Fires once per visit, after the first page loads. Does not fire when the list does not load, or when the project policies UI is off. Never carries policy names.',
+		properties: z.object({
+			policy_count: z
+				.number()
+				.describe(
+					'Shared policies in the first page, not the total. A page has at most 100 policies',
+				),
+		}),
+	},
+	USER_SAW_EXECUTION_LIMIT_POLICY_ERROR: {
+		name: 'User saw execution limit policy error',
+		description:
+			'A user saw an error on a field of the shared execution limit policy form, because the server rejected a create, an edit or a duplicate of the policy. Fires once per rejected save that shows a field error. Does not fire for other errors. Never carries policy names.',
+		properties: z.object({
+			error: z
+				.enum(['above_instance_limit'])
+				.describe("'above_instance_limit' when the maximum is above the instance limit"),
+			action: policySaveAction
+				.exclude(['deleted'])
+				.describe(
+					'The save that failed. Uses the action values of User saved execution limit policy',
+				),
 		}),
 	},
 });

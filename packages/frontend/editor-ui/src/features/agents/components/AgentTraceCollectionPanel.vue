@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useToast } from '@n8n/composables/useToast';
-import { N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nItem, N8nSwitch } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { ref, watch } from 'vue';
@@ -56,21 +56,18 @@ async function onToggle(value: boolean) {
 </script>
 
 <template>
-	<div :class="shared.settingRow">
-		<div :class="shared.settingLabel">
-			<N8nText step="sm" bold :class="shared.dataEntryLabel">
-				{{ i18n.baseText('agents.builder.traceCollection.label') }}
-			</N8nText>
-			<N8nText size="small" :class="shared.dataEntrySubLabel">
-				{{ i18n.baseText('agents.builder.traceCollection.hint') }}
-			</N8nText>
-		</div>
-		<N8nSwitch
-			:model-value="enabled"
-			:disabled="disabled"
-			:class="shared.settingControl"
-			data-testid="agent-collect-traces-toggle"
-			@update:model-value="onToggle"
-		/>
-	</div>
+	<N8nItem
+		:class="shared.agentItem"
+		:title="i18n.baseText('agents.builder.traceCollection.label')"
+		:description="i18n.baseText('agents.builder.traceCollection.hint')"
+	>
+		<template #actions>
+			<N8nSwitch
+				:model-value="enabled"
+				:disabled="disabled"
+				data-testid="agent-collect-traces-toggle"
+				@update:model-value="onToggle"
+			/>
+		</template>
+	</N8nItem>
 </template>

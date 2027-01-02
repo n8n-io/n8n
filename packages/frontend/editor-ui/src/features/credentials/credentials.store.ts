@@ -138,22 +138,19 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		return Object.values(state.value.credentials).sort((a, b) => a.name.localeCompare(b.name));
 	});
 
+	/** Has no prototype, so a type with a name such as `constructor` is not a known key. */
+	const createCredentialsByType = (): { [type: string]: ICredentialsResponse[] } =>
+		Object.create(null);
+
 	const allCredentialsByType = computed(() => {
-		const credentials = allCredentials.value;
-		const types = allCredentialTypes.value;
-		return types.reduce(
-			(accu: { [type: string]: ICredentialsResponse[] }, type: ICredentialType) => {
-				accu[type.name] = credentials.filter(
-					(cred: ICredentialsResponse) => cred.type === type.name,
-				);
-				return accu;
-			},
-			{},
-		);
+		const byType = createCredentialsByType();
+		for (const type of allCredentialTypes.value) byType[type.name] = [];
+		for (const credential of allCredentials.value) byType[credential.type]?.push(credential);
+		return byType;
 	});
 
 	const allUsableCredentialsByType = computed(() => {
-		const byType: { [type: string]: ICredentialsResponse[] } = {};
+		const byType = createCredentialsByType();
 
 		for (const credential of Object.values(usableCredentials.value)) {
 			(byType[credential.type] ??= []).push(credential);

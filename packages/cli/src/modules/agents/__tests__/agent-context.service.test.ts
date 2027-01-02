@@ -47,6 +47,7 @@ function makeService() {
 	gatewayActionsFlagGate.isEnabled.mockResolvedValue(false);
 	agentsSettingsService.assertEnabled.mockResolvedValue(undefined);
 	workflowRepository.findManyByAgentToolReferences.mockResolvedValue([]);
+	workflowRepository.findIdsWithAnyCallerPolicy.mockResolvedValue([]);
 	workflowRepository.findByIds.mockResolvedValue([]);
 	workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
 	const service = new AgentContextService(

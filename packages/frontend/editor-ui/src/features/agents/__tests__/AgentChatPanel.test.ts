@@ -53,7 +53,11 @@ type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => vo
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({ isFeatureEnabled: () => false, isVariantEnabled: () => false }),
+	usePostHog: () => ({
+		isFeatureEnabled: () => false,
+		isVariantEnabled: () => false,
+		getVariant: () => undefined,
+	}),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -6002,6 +6006,8 @@ describe('AgentChatPanel', () => {
 					expect.any(Function),
 					clientContext,
 					undefined,
+					// The text is not in the composer, so a busy notice does not say it is.
+					false,
 				);
 				expect(wrapper.emitted('message-accepted')).toEqual([
 					[{ text: 'fix it', files: [], clientContext }],

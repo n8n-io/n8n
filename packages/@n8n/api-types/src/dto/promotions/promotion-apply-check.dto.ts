@@ -79,8 +79,7 @@ const promotionCredentialDataValueSchema: z.ZodType<PromotionCredentialDataValue
 	.meta({
 		id: dataValueComponentName,
 		description:
-			'Values can be strings, numbers, booleans, arrays, or nested objects. A string leaf is an ' +
-			'expression, except a setting of the credential type or the allowed domains list.',
+			'Strings are expressions, credential settings, or allowed domains. Values can also be numbers, booleans, arrays, or objects.',
 	});
 
 export const promotionCredentialExpressionDataSchema = z
@@ -99,8 +98,7 @@ const credentialSchema = z.object({
 
 export const promotionMissingCredentialBindingSchema = credentialSchema.extend({
 	consumers: z.array(promotionBindingConsumerSchema).meta({
-		description:
-			'Workflows that use the credential. Empty for a selected credential that no workflow uses.',
+		description: 'Workflows that use this credential. Empty if you selected an unused credential.',
 	}),
 	ownerProject: promotionBindingProjectSchema,
 	expressionData: promotionCredentialExpressionDataSchema.optional(),
@@ -250,8 +248,9 @@ export const promotionBindingConflictSchema = z.discriminatedUnion('code', [
 			id: sourceId,
 			name: z.string(),
 			consumers: consumersSchema,
-			/** Every change that the import would make, destructive or not. */
-			changes: z.array(promotionDataTableChangeSchema).min(1),
+			changes: z.array(promotionDataTableChangeSchema).meta({
+				description: "All proposed changes. Empty if you can't read the table.",
+			}),
 		})
 		.meta({ id: 'PromotionDataTableDestructiveChangeConflict' }),
 	/** The import refuses these workflows. `reason` holds the import detail, for logs and support. */
@@ -336,7 +335,12 @@ const promotionVariableShadowedWarningSchema = z.object({
 	consumers: consumersSchema,
 });
 
-export const promotionMissingDependencyKindSchema = z.enum(['credential', 'variable', 'workflow']);
+export const promotionMissingDependencyKindSchema = z.enum([
+	'credential',
+	'variable',
+	'workflow',
+	'dataTable',
+]);
 
 /**
  * Where a missing dependency stands for the user:
@@ -371,55 +375,55 @@ export const promotionMissingDependencyReasonSchema = z.enum([
 ]);
 
 /**
- * A credential, variable, sub-workflow or error workflow that a workflow of the operation uses,
- * and that is not on the branch after a Promote, or not usable on this instance after an Apply.
+ * A credential, variable, data table, sub-workflow or error workflow that a workflow of the operation
+ * uses, and that is not on the branch after a Promote, or not usable on this instance after an Apply.
  * It never names the owner of the dependency. It names the project only when the user can read it.
  */
 export const promotionMissingDependencySchema = z
 	.object({
 		kind: promotionMissingDependencyKindSchema.meta({
-			description: 'A sub-workflow and an error workflow are both `workflow`.',
+			description: '`workflow` includes sub-workflows and error workflows.',
 		}),
 		id: sourceId.optional().meta({
-			description: 'The id that the workflows reference. A variable has no id.',
+			description: 'ID the workflow references. Variables have no ID.',
 		}),
 		name: z.string(),
 		credentialType: z.string().min(1).optional(),
 		group: promotionMissingDependencyGroupSchema.meta({
 			description:
-				'`needs-action` (Apply): you can resolve it on this instance. ' +
-				'`outside-access`: it is in a project that you cannot access, or (Apply, reason `not-on-branch`) the branch does not hold it under a project. ' +
-				'`other-project` (Promote): it is in another project that you can access, and this Promote does not include it. ' +
-				'`personal` (Promote): it is in a personal project, which a promotion does not carry.',
+				'For Apply, `needs-action` means you can fix the issue here. For Promote, `other-project` means the promotion excludes an accessible team project. `personal` means the dependency belongs to a personal project.\n\n' +
+				"`outside-access` means you can't access the project or, for Apply, the branch has no project for the dependency (`not-on-branch`).",
 		}),
 		reason: promotionMissingDependencyReasonSchema,
 		accessible: z.boolean().meta({
-			description: 'Whether you can access the project that holds the dependency.',
+			description: "Whether you can access the dependency's project.",
 		}),
 		project: promotionBindingProjectSchema.optional().meta({
-			description:
-				'The team project that holds the dependency. Only an entry of the group `other-project` has it, because you can access that project.',
+			description: 'Team project that owns the dependency. Only available for `other-project`.',
 		}),
 		blocking: z.boolean().meta({
 			description:
-				'Whether the dependency stops the operation. When false, the operation continues without it if the request has `confirmMissingDependencies: true`. Always false for a Promote.',
+				'If `true`, resolve the dependency before continuing. If `false`, you can continue with `confirmMissingDependencies`. Always `false` for Promote.',
 		}),
 		condition: z.enum(['target-selected', 'target-not-selected']).optional().meta({
 			description:
-				'Only in the Apply preview of a project, for a workflow entry. The entry holds only when the selection includes (`target-selected`) or does not include (`target-not-selected`) the workflow with this `id`. Without it, the entry holds for every selection.',
+				'In a project Apply preview, `target-selected` applies only if you select this workflow ID. `target-not-selected` applies only if you omit it. Without a condition, the issue applies to any selection.',
 		}),
 		consumers: z.array(promotionBindingConsumerSchema).meta({
 			description:
-				'Workflows that use the dependency. Empty only for a selected credential that no workflow uses.',
+				'Workflows that use this dependency. Empty if you selected an unused credential.',
 		}),
 	})
 	.refine(({ kind, consumers }) => kind === 'credential' || consumers.length > 0, {
-		message: 'Only a credential can have no consumers',
+		error: 'Only a credential can have no consumers',
 		path: ['consumers'],
 	})
 	.meta({ id: 'PromotionMissingDependency' });
 
-/** A dependency that a workflow references and that does not exist on the source instance. */
+/**
+ * A dependency that a workflow references and that does not exist on the source instance. A data
+ * table that the user cannot read gives the same warning.
+ */
 export const promotionDependencyWarningSchema = z
 	.object({
 		kind: promotionMissingDependencyKindSchema,
@@ -446,9 +450,7 @@ export const promotionApplyCheckSchema = z
 	.object({
 		missingProjects: z.array(promotionMissingProjectSchema).meta({
 			description:
-				'Projects in the package that do not exist on this instance. ' +
-				'The check keeps their metadata without checking project creation rules. ' +
-				'The project creation API can reject invalid values.',
+				'Projects missing from this instance. The project creation API validates their details when you create them.',
 		}),
 		missingBindings: z.array(
 			z.discriminatedUnion('kind', [
@@ -461,9 +463,7 @@ export const promotionApplyCheckSchema = z
 		warnings: z.array(promotionApplyWarningSchema),
 		missingDependencies: z.array(promotionMissingDependencySchema).meta({
 			description:
-				'Every credential, variable, sub-workflow and error workflow that the applied workflows use, and that is not usable on this instance after the Apply. ' +
-				'An entry of the group `needs-action` can also be in `missingBindings`, `accessRequirements` or `conflicts`, which hold the details to resolve it. ' +
-				'An entry of the group `outside-access` is only in this list.',
+				'Dependencies that workflows would still lack after Apply. For `needs-action`, see `missingBindings`, `accessRequirements`, or `conflicts` for details.',
 		}),
 	})
 	// One component for the Apply results and the Apply preview.

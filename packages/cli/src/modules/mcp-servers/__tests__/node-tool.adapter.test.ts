@@ -11,6 +11,7 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
 
 import { validateNodeToolConfigs } from '@/modules/agents/utils/node-tool-validation';
@@ -434,6 +435,22 @@ describe('NodeToolAdapter.inputSchema', () => {
 			additionalProperties: false,
 		});
 	});
+
+	it('closes the schema of a native tool node that has a zod 4 schema', async () => {
+		const native = nodeType({ name: 'toolWikipedia', description: 'Search Wikipedia' });
+		native.supplyData = vi.fn();
+		const { adapter, executor } = setup(native, '@n8n/n8n-nodes-langchain.toolWikipedia');
+		const node = slackNode({
+			nodeType: '@n8n/n8n-nodes-langchain.toolWikipedia',
+			nodeParameters: {},
+			credentials: {},
+		});
+		executor.introspectSupplyDataToolSchema.mockResolvedValue(z4.object({ query: z4.string() }));
+
+		await expect(adapter.inputSchema(PROJECT_ID, node)).resolves.toMatchObject({
+			additionalProperties: false,
+		});
+	});
 });
 
 describe('NodeToolAdapter.run', () => {
@@ -464,6 +481,30 @@ describe('NodeToolAdapter.run', () => {
 				projectId: PROJECT_ID,
 			}),
 		);
+	});
+
+	it.each([
+		['read', { resource: 'message', operation: 'read' }],
+		['={{ $json.secret }}', { resource: 'message' }],
+	])('returns only a fixed operation for the trace: %s', async (operation, nodeAction) => {
+		const { adapter, executor } = setup(
+			nodeType({
+				properties: ['resource', 'operation'].map((name) => ({
+					displayName: name,
+					name,
+					type: 'options',
+					options: [],
+					default: '',
+				})),
+			}),
+		);
+		executor.executeInline.mockResolvedValue(success({ ok: true }));
+		const node = slackNode({ nodeParameters: { resource: 'message', operation } });
+
+		const run = await adapter.run(PROJECT_ID, node, {}, { ...OPTIONS, collectTrace: true });
+
+		expect(run).toMatchObject({ status: 'success' });
+		expect('nodeAction' in run && run.nodeAction).toEqual(nodeAction);
 	});
 
 	it('refuses an input that does not match the declared inputs, and runs nothing', async () => {

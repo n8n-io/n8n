@@ -25,7 +25,6 @@ on:
         default: ''
 
 env:
-  # Each shard runs two workers with a 6 GB Node heap cap; Backend stays on 8vcpu (30.4 GB) for tsgolint headroom while Frontend runs on 4vcpu (15.2 GB).
   NODE_OPTIONS: --max-old-space-size=6144
   # Read by `turbo --affected`. If the base is missing, turbo lints every package.
   TURBO_SCM_BASE: ${{ inputs.affectedBase }}
@@ -44,11 +43,15 @@ jobs:
       matrix:
         include:
           - name: Backend
-            runner: blacksmith-8vcpu-bmi-n8n
+            runner: blacksmith-4vcpu-bmi-n8n
             command: pnpm turbo run lint --concurrency=2 --filter=!./packages/frontend/** --filter=!./packages/modules/*/frontend --filter=!./packages/extensions/**
             run-global-checks: true
+          - name: Nodes
+            runner: blacksmith-2vcpu-bmi-n8n
+            command: pnpm turbo run lint --concurrency=2
+            run-global-checks: false
           - name: Frontend
-            runner: blacksmith-4vcpu-bmi-n8n
+            runner: blacksmith-2vcpu-bmi-n8n
             command: pnpm turbo run lint lint:styles --concurrency=2 --filter=./packages/frontend/** --filter=./packages/modules/*/frontend --filter=./packages/extensions/**
             run-global-checks: false
     steps:
@@ -68,10 +71,36 @@ jobs:
           done
           git merge-base --is-ancestor "$BASE" HEAD || echo "::warning::Base $BASE is not reachable. Lint runs on all packages."
 
+      # Keep nodes-base and the CLI on separate runners. New backend packages
+      # stay on the larger runner unless we explicitly move them here.
+      - name: Split backend lint packages
+        id: split
+        if: matrix.name != 'Frontend'
+        env:
+          PREFIX: ${{ matrix.name == 'Backend' && '!' || '' }}
+        run: |
+          packages=(
+            n8n-nodes-base
+            @n8n/oxlint-config
+            @n8n/hooks-api
+            @n8n/ai-node-sdk
+            @n8n/codemirror-lang
+            @n8n/chat-hub
+            @n8n/extension-sdk
+            @n8n/efficiency
+            @n8n/app-sdk
+            @n8n/constants
+            @n8n/backend-module-workflow-builder
+            @n8n/errors
+            @n8n/workflow-engine-check
+          )
+          printf -v filters ' --filter=%s' "${packages[@]/#/$PREFIX}"
+          echo "filters=$filters" >> "$GITHUB_OUTPUT"
+
       - name: Build and Test
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: ${{ matrix.command }}${{ inputs.affectedBase != '' && ' --affected' || '' }}
+          build-command: ${{ matrix.command }}${{ steps.split.outputs.filters }}${{ inputs.affectedBase != '' && ' --affected' || '' }}
           node-version: ${{ inputs.nodeVersion }}
 
       - name: Run global lint checks

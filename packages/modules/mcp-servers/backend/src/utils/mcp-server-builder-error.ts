@@ -1,4 +1,10 @@
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	NotFoundError,
+	UnprocessableRequestError,
+} from '@n8n/errors';
 
 import type { McpServerBuilderErrorReason } from './mcp-server-events';
 
@@ -12,6 +18,8 @@ export function classifyMcpServerBuilderError(error: unknown): {
 } {
 	const errorName = error instanceof Error ? error.constructor.name || 'Error' : 'UnknownError';
 	if (error instanceof BadRequestError) return { errorReason: 'validation', errorName };
+	// A publish that a broken tool blocks. The builder must fix the draft, so n8n did not fail.
+	if (error instanceof UnprocessableRequestError) return { errorReason: 'validation', errorName };
 	if (error instanceof ConflictError) return { errorReason: 'conflict', errorName };
 	if (error instanceof NotFoundError) return { errorReason: 'not_found', errorName };
 	if (error instanceof ForbiddenError) return { errorReason: 'permission', errorName };

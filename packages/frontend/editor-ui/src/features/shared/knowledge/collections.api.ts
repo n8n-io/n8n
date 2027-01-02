@@ -37,6 +37,19 @@ export async function fetchProjectCollections(
 	);
 }
 
+export async function fetchProjectCollectionCount(
+	context: IRestApiContext,
+	projectId: string,
+): Promise<number> {
+	const { count } = await makeRestApiRequest<{ count: number }>(
+		context,
+		'GET',
+		`/projects/${projectId}/knowledge/collections/count`,
+	);
+
+	return count;
+}
+
 export async function updateCollectionsSettings(
 	context: IRestApiContext,
 	payload: KnowledgeCollectionsSettingsDto,

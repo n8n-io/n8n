@@ -2,11 +2,7 @@ import { isSafeObjectKey } from '@n8n/api-types';
 import path from 'node:path';
 import { z } from 'zod';
 
-import {
-	EXTENDED_FORMAT_VERSION,
-	FORMAT_VERSION,
-	SKILL_SNAPSHOT_FORMAT_VERSION,
-} from './constants';
+import { FORMAT_VERSION } from './constants';
 import { packageRequirementsSchema } from './requirements.schema';
 
 export const manifestEntrySchema = z.object({
@@ -52,11 +48,7 @@ function assertNoDuplicateIds(
 }
 
 const manifestFieldsSchema = z.object({
-	packageFormatVersion: z.enum([
-		FORMAT_VERSION,
-		EXTENDED_FORMAT_VERSION,
-		SKILL_SNAPSHOT_FORMAT_VERSION,
-	]),
+	packageFormatVersion: z.literal(FORMAT_VERSION),
 	preferences: z.array(manifestEntrySchema.extend({ id: z.guid() })).optional(),
 	sourceN8nVersion: z.string().min(1),
 	sourceId: z.string().min(1),
@@ -75,26 +67,16 @@ const manifestFieldsSchema = z.object({
 
 function validateManifest(manifest: z.infer<typeof manifestFieldsSchema>, ctx: z.RefinementCtx) {
 	assertNoDuplicateIds(manifest.preferences, 'Preference', ctx);
-	if (manifest.preferences !== undefined && manifest.packageFormatVersion === FORMAT_VERSION) {
-		ctx.addIssue({
-			code: 'custom',
-			message: `Preferences require package format ${EXTENDED_FORMAT_VERSION}.`,
-		});
-	}
 	if (manifest.selectedSkillIds !== undefined) {
 		const ids = new Set(manifest.skills?.map(({ id }) => id));
-		if (
-			manifest.packageFormatVersion === FORMAT_VERSION ||
-			manifest.selectedSkillIds.some((id) => !ids.has(id))
-		) {
+		if (manifest.selectedSkillIds.some((id) => !ids.has(id))) {
 			ctx.addIssue({
 				code: 'custom',
-				message: 'Explicit Skill selection requires format 2 or later and matching Skill entries',
+				message: 'Explicit Skill selection requires matching Skill entries',
 			});
 		}
 	}
 	if (
-		manifest.packageFormatVersion !== FORMAT_VERSION &&
 		manifest.skills !== undefined &&
 		!manifest.agents?.length &&
 		manifest.selectedSkillIds === undefined
@@ -115,26 +97,8 @@ function validateManifest(manifest: z.infer<typeof manifestFieldsSchema>, ctx: z
 	assertNoDuplicateIds(manifest.tags, 'tag', ctx);
 }
 
-export const packageManifestSchema = z
-	.union([
-		manifestFieldsSchema.extend({ packageFormatVersion: z.literal(FORMAT_VERSION) }),
-		// Reject new manifest fields until this reader supports them.
-		manifestFieldsSchema
-			.extend({ packageFormatVersion: z.literal(EXTENDED_FORMAT_VERSION) })
-			.strict(),
-		manifestFieldsSchema
-			.extend({ packageFormatVersion: z.literal(SKILL_SNAPSHOT_FORMAT_VERSION) })
-			.strict(),
-	])
-	.superRefine(validateManifest);
-
-export const snapshotPackageManifestSchema = manifestFieldsSchema
-	.extend({ packageFormatVersion: z.literal(SKILL_SNAPSHOT_FORMAT_VERSION) })
-	.strict()
-	.superRefine(validateManifest);
+export const packageManifestSchema = manifestFieldsSchema.strict().superRefine(validateManifest);
 
 export type ManifestEntry = z.infer<typeof manifestEntrySchema>;
 export type WorkflowManifestEntry = z.infer<typeof workflowManifestEntrySchema>;
 export type PackageManifest = z.infer<typeof packageManifestSchema>;
-
-export type SnapshotPackageManifest = z.infer<typeof snapshotPackageManifestSchema>;

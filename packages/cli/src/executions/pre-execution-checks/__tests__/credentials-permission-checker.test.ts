@@ -442,7 +442,7 @@ describe('CredentialsPermissionChecker', () => {
 	});
 
 	it('should skip credential checks if the home project owner may use any credential', async () => {
-		const projectOwner = mock<User>({ role: GLOBAL_OWNER_ROLE });
+		const projectOwner = Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE });
 		ownershipService.getPersonalProjectOwnerCached.mockResolvedValueOnce(projectOwner);
 
 		await expect(permissionChecker.check(workflowId, [node])).resolves.not.toThrow();
@@ -452,7 +452,7 @@ describe('CredentialsPermissionChecker', () => {
 	});
 
 	it('should reject instance credentials even when the home project owner has global scope', async () => {
-		const projectOwner = mock<User>({ role: GLOBAL_OWNER_ROLE });
+		const projectOwner = Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE });
 		ownershipService.getPersonalProjectOwnerCached.mockResolvedValue(projectOwner);
 		const instanceCredential = mock<CredentialsEntity>({
 			id: credentialId,
@@ -1169,7 +1169,7 @@ describe('CredentialsPermissionChecker', () => {
 		});
 
 		it('names the credential and the node when the user cannot use it', async () => {
-			const actingUser = mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE });
+			const actingUser = Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE });
 			userRepository.findOne.mockResolvedValueOnce(actingUser);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
 				{ id: credentialId, name: "Alice's Gmail", exists: true, ownerProject: null },
@@ -1186,7 +1186,7 @@ describe('CredentialsPermissionChecker', () => {
 		});
 
 		it("checks only the user's own access when asked to ignore the instance-wide scope", async () => {
-			const owner = mock<User>({ id: userId, role: GLOBAL_OWNER_ROLE });
+			const owner = Object.assign(mock<User>(), { id: userId, role: GLOBAL_OWNER_ROLE });
 			userRepository.findOne.mockResolvedValueOnce(owner);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
 				{ id: credentialId, name: "Alice's Gmail", exists: true, ownerProject: null },
@@ -1206,7 +1206,7 @@ describe('CredentialsPermissionChecker', () => {
 
 		it('should not throw when the user has access to the credential', async () => {
 			userRepository.findOne.mockResolvedValueOnce(
-				mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE }),
+				Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE }),
 			);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([]);
 
@@ -1218,7 +1218,7 @@ describe('CredentialsPermissionChecker', () => {
 		// a real name to quote.
 		it('keeps the plain message for an instance-scoped credential', async () => {
 			userRepository.findOne.mockResolvedValueOnce(
-				mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE }),
+				Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE }),
 			);
 			credentialsRepository.findNonProjectCredentialsByIds.mockResolvedValueOnce([
 				mock<CredentialsEntity>({ id: credentialId, usageScope: 'instance' }),
@@ -1235,7 +1235,9 @@ describe('CredentialsPermissionChecker', () => {
 		});
 
 		it('rejects an instance-scoped credential before anyone is asked', async () => {
-			userRepository.findOne.mockResolvedValueOnce(mock<User>({ role: GLOBAL_OWNER_ROLE }));
+			userRepository.findOne.mockResolvedValueOnce(
+				Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE }),
+			);
 			credentialsRepository.findNonProjectCredentialsByIds.mockResolvedValueOnce([
 				mock<CredentialsEntity>({ id: credentialId, usageScope: 'instance' }),
 			]);
@@ -1268,7 +1270,9 @@ describe('CredentialsPermissionChecker', () => {
 		});
 
 		it('returns an empty array when the user can use every credential', async () => {
-			userRepository.findOne.mockResolvedValueOnce(mock<User>({ role: GLOBAL_OWNER_ROLE }));
+			userRepository.findOne.mockResolvedValueOnce(
+				Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE }),
+			);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([]);
 
 			await expect(
@@ -1277,7 +1281,7 @@ describe('CredentialsPermissionChecker', () => {
 		});
 
 		it('names the credentials the user cannot use', async () => {
-			const actingUser = mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE });
+			const actingUser = Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE });
 			userRepository.findOne.mockResolvedValueOnce(actingUser);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
 				{ id: credentialId, name: 'Test Credential', exists: true, ownerProject: null },
@@ -1295,7 +1299,7 @@ describe('CredentialsPermissionChecker', () => {
 
 		it('names a deleted credential from the node, since the database has no row', async () => {
 			userRepository.findOne.mockResolvedValueOnce(
-				mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE }),
+				Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE }),
 			);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
 				{ id: credentialId, name: credentialId, exists: false, ownerProject: null },
@@ -1315,7 +1319,7 @@ describe('CredentialsPermissionChecker', () => {
 			});
 
 			userRepository.findOne.mockResolvedValueOnce(
-				mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE }),
+				Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE }),
 			);
 			credentialsRepository.findNonProjectCredentialsByIds.mockResolvedValueOnce([
 				mock<CredentialsEntity>({ id: credentialId }),
@@ -1402,7 +1406,7 @@ describe('CredentialsPermissionChecker', () => {
 			});
 
 			it('asks about the rest without an instance-wide grant', async () => {
-				const owner = mock<User>({ id: userId, role: GLOBAL_OWNER_ROLE });
+				const owner = Object.assign(mock<User>(), { id: userId, role: GLOBAL_OWNER_ROLE });
 				userRepository.findOne.mockResolvedValueOnce(owner);
 				credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
 					{ id: credentialId, name: 'Alice Gmail', exists: true, ownerProject: null },
@@ -1421,7 +1425,7 @@ describe('CredentialsPermissionChecker', () => {
 
 		it("does not treat a personal project as carrying its owner's credentials", async () => {
 			userRepository.findOne.mockResolvedValueOnce(
-				mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE }),
+				Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE }),
 			);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
 				{ id: credentialId, name: 'Test Credential', exists: true, ownerProject: null },
@@ -1435,7 +1439,7 @@ describe('CredentialsPermissionChecker', () => {
 
 		it('does not look up team projects for a workflow in a personal project', async () => {
 			userRepository.findOne.mockResolvedValueOnce(
-				mock<User>({ id: userId, role: GLOBAL_MEMBER_ROLE }),
+				Object.assign(mock<User>(), { id: userId, role: GLOBAL_MEMBER_ROLE }),
 			);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([]);
 
@@ -1504,7 +1508,7 @@ describe('CredentialsPermissionChecker', () => {
 	// tested there. These two only own the layering: instance-scoped ids that
 	// nobody may use, and a user id that cannot be resolved.
 	describe('resolveInaccessibleCredentialIdsForUser', () => {
-		const user = mock<User>({ role: GLOBAL_OWNER_ROLE });
+		const user = Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE });
 
 		it('returns what the shared check reports, and forwards the options', async () => {
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
@@ -1539,7 +1543,7 @@ describe('CredentialsPermissionChecker', () => {
 	});
 
 	it("filterUsableThroughOwnAccess keeps only what the user's own access allows", async () => {
-		const user = mock<User>({ role: GLOBAL_OWNER_ROLE });
+		const user = Object.assign(mock<User>(), { role: GLOBAL_OWNER_ROLE });
 		credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([
 			{ id: 'colleague', name: 'Their Gmail', exists: true, ownerProject: null },
 		]);
@@ -1569,7 +1573,7 @@ describe('CredentialsPermissionChecker', () => {
 		});
 
 		it('loads the user with the role relation and delegates to the core check', async () => {
-			const actingUser = mock<User>({ id: userId, role: GLOBAL_OWNER_ROLE });
+			const actingUser = Object.assign(mock<User>(), { id: userId, role: GLOBAL_OWNER_ROLE });
 			userRepository.findOne.mockResolvedValueOnce(actingUser);
 			credentialsFinderService.findUnusableCredentialsForUser.mockResolvedValueOnce([]);
 
@@ -1589,7 +1593,7 @@ describe('CredentialsPermissionChecker', () => {
 	});
 
 	describe('usesAnyCredentialInOwnWorkflow', () => {
-		const owner = mock<User>({ id: 'owner-id', role: GLOBAL_OWNER_ROLE });
+		const owner = Object.assign(mock<User>(), { id: 'owner-id', role: GLOBAL_OWNER_ROLE });
 
 		it('returns true for the owner of the personal project who may use any credential', async () => {
 			ownershipService.getPersonalProjectOwnerCached.mockResolvedValueOnce(owner);
@@ -1600,7 +1604,7 @@ describe('CredentialsPermissionChecker', () => {
 		});
 
 		it('returns false for a user without an instance-wide `credential:use`', async () => {
-			const member = mock<User>({ id: 'member-id', role: GLOBAL_MEMBER_ROLE });
+			const member = Object.assign(mock<User>(), { id: 'member-id', role: GLOBAL_MEMBER_ROLE });
 			ownershipService.getPersonalProjectOwnerCached.mockResolvedValueOnce(member);
 
 			await expect(
@@ -1611,7 +1615,7 @@ describe('CredentialsPermissionChecker', () => {
 
 		it('returns false when the personal project belongs to another user', async () => {
 			ownershipService.getPersonalProjectOwnerCached.mockResolvedValueOnce(
-				mock<User>({ id: 'other-id', role: GLOBAL_OWNER_ROLE }),
+				Object.assign(mock<User>(), { id: 'other-id', role: GLOBAL_OWNER_ROLE }),
 			);
 
 			await expect(

@@ -575,6 +575,43 @@ describe('ResourceLocator', () => {
 		expect(queryByTestId('rlc-item')).not.toBeInTheDocument();
 	});
 
+	it('asks for a credential when the list needs a search filter', async () => {
+		nodeTypesStore.getNodeType = vi.fn().mockReturnValue({
+			displayName: 'Test Node',
+			credentials: [{ name: 'testAuth', required: true }],
+		});
+		const { getByTestId } = renderComponent({
+			props: {
+				node: TEST_NODE_NO_CREDENTIALS,
+				parameter: {
+					...TEST_PARAMETER_MULTI_MODE,
+					modes: TEST_PARAMETER_MULTI_MODE.modes?.map((mode) => ({
+						...mode,
+						typeOptions: { ...mode.typeOptions, searchFilterRequired: true },
+					})),
+				},
+			},
+		});
+
+		await fireEvent.focus(getByTestId('rlc-input'));
+
+		await waitFor(() =>
+			expect(getByTestId('rlc-error-container')).toHaveTextContent('Add your credential'),
+		);
+	});
+
+	it('clears the value only when a parameter that it depends on changes', async () => {
+		const { emitted, rerender } = renderComponent({ props: { dependentParametersValues: null } });
+
+		await rerender({ dependentParametersValues: 'document-1' });
+		expect(emitted('update:modelValue')).toBeUndefined();
+
+		await rerender({ dependentParametersValues: 'document-2' });
+		expect(emitted('update:modelValue')).toEqual([
+			[{ ...TEST_MODEL_VALUE, value: '', cachedResultName: '', cachedResultUrl: '' }],
+		]);
+	});
+
 	it('renders list items when skipCredentialsCheckInRLC is true even without credentials', async () => {
 		const TEST_ITEMS = [
 			{ name: 'Test Resource', value: 'test-resource', url: 'https://test.com/test-resource' },
@@ -1314,6 +1351,48 @@ describe('ResourceLocator', () => {
 
 			const updates = (emitted('update:modelValue') ?? []) as Array<[typeof SELECTED_MODEL]>;
 			expect(updates.every(([value]) => value.value === 'selected-model')).toBe(true);
+		});
+
+		describe('while a test world gives the lists', () => {
+			beforeEach(() => {
+				nodeTypesStore.isParameterListSourceActive = true;
+			});
+
+			it.each([
+				['does not have the saved value', [{ name: 'Test model', value: 'model-1' }]],
+				[
+					'has the saved value with another name',
+					[{ name: 'Test GPT-4', value: 'selected-model' }],
+				],
+				['is empty', []],
+			])('should keep the saved value and its label when the list %s', async (_case, results) => {
+				nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+					results,
+					paginationToken: undefined,
+				});
+
+				const { emitted, rerender } = renderWithValue(SELECTED_MODEL);
+				await switchCredentials(rerender);
+				await waitFor(() => expect(nodeTypesStore.getResourceLocatorResults).toHaveBeenCalled());
+				await flushPromises();
+
+				expect(emitted('update:modelValue')).toBeUndefined();
+			});
+
+			it('should still save a value that the user picks', async () => {
+				nodeTypesStore.getResourceLocatorResults.mockResolvedValue({
+					results: [{ name: 'Test model', value: 'model-1' }],
+					paginationToken: undefined,
+				});
+
+				const { emitted } = renderWithValue(SELECTED_MODEL);
+				await fireEvent.focus(screen.getByTestId('rlc-input'));
+				await userEvent.click(await screen.findByText('Test model'));
+
+				expect(emitted('update:modelValue')).toContainEqual([
+					expect.objectContaining({ value: 'model-1', cachedResultName: 'Test model' }),
+				]);
+			});
 		});
 
 		it('should not reset value in manual (id) mode', async () => {

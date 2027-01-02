@@ -95,7 +95,7 @@ import { SkillService } from './skill.service';
 import { publicAccessKey, SkillSourceBackoff } from './skill-source-backoff';
 import { SkillSourceToolBudget } from './skill-source-tool-budget';
 import { SkillSyncGate } from './skill-sync-gate';
-import { RecommendedSkillsFlagGate } from './recommended-skills-flag-gate';
+import { SkillsExperimentGate } from './skills-experiment-gate';
 import { SkillUsageProxy } from './skill-usage-proxy.service';
 import {
 	flaggedCodes,
@@ -183,7 +183,7 @@ export class SkillSourceService {
 		private readonly projectScopeService: ProjectScopeService,
 		private readonly toolBudget: SkillSourceToolBudget,
 		private readonly backoff: SkillSourceBackoff,
-		private readonly recommendedSkillsGate: RecommendedSkillsFlagGate,
+		private readonly skillsExperimentGate: SkillsExperimentGate,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
@@ -193,7 +193,7 @@ export class SkillSourceService {
 		projectId: string | null,
 	): Promise<string> {
 		this.skillSyncGate.assertEnabled();
-		if (!(await this.recommendedSkillsGate.isDiscoveryEnabled(user)))
+		if (!(await this.skillsExperimentGate.isDiscoveryEnabled(user)))
 			throw new NotFoundError('Not found');
 		await this.skillAccess.assertCanCreate(user, { projectId });
 		const entry = SKILL_CATALOG.find((item) => item.id === id);
@@ -458,7 +458,7 @@ export class SkillSourceService {
 	): Promise<SkillSourceListItem[]> {
 		this.skillSyncGate.assertEnabled();
 		const showCatalog =
-			includeCatalogSkills && (await this.recommendedSkillsGate.isDiscoveryEnabled(user));
+			includeCatalogSkills && (await this.skillsExperimentGate.isDiscoveryEnabled(user));
 		const writable = !this.instanceWriteAccess.isReadOnly();
 		const projectIds = await this.skillAccess.visibleSourceProjects(user);
 		const sources = await this.sourceRepository.findVisibleSources(projectIds);

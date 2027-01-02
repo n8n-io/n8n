@@ -43,6 +43,7 @@ import { AgentPlanService } from '../agent-plan.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentWakeupTimerService } from '../scheduling/agent-wakeup-timer.service';
+import { createEvalWakeupTimerStore } from '../evaluation/eval-wakeup-timer.service';
 import { SubAgentBackgroundRunner } from '../background/sub-agent-background-runner';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import type { AgentKnowledgeUsageTracker } from '../agent-knowledge-usage-tracker';
@@ -1652,6 +1653,43 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		expect(
 			getInjectedToolNames().filter((name) => name === DELEGATE_SUB_AGENT_TOOL_NAME),
 		).toHaveLength(1);
+	});
+
+	it('wires eval wakeupTimers instrumentation into wakeup_timers without calling the production service', async () => {
+		Container.get(AgentsConfig).backgroundTasksEnabled = true;
+		const prodWakeupService = mock<AgentWakeupTimerService>();
+		Container.set(AgentWakeupTimerService, prodWakeupService);
+
+		const pinnedNow = new Date('2027-09-13T09:00:00.000Z');
+		const evalStore = createEvalWakeupTimerStore();
+		const evalService = evalStore.service(() => pinnedNow);
+
+		await makeReconstructionService().reconstructFromAgentEntity(
+			storedRunSource(makeAgentEntity()),
+			mock<CredentialProvider>(),
+			'test',
+			undefined,
+			undefined,
+			{ wakeupTimers: { service: evalService, now: () => pinnedNow } },
+		);
+
+		const wakeupTool = builtAgent.tool.mock.calls
+			.flatMap(([arg]) => (Array.isArray(arg) ? arg : [arg]))
+			.find((t) => (t as BuiltTool).name === 'wakeup_timers') as BuiltTool | undefined;
+
+		if (!wakeupTool?.handler) throw new Error('Expected wakeup_timers tool');
+		const result = await wakeupTool.handler(
+			{ action: 'schedule', delaySeconds: 1800, reason: 'Check deployment' },
+			{ persistence: { threadId: 'eval-thread-1', resourceId: 'eval-user-1' } },
+		);
+
+		expect(result).toMatchObject({
+			status: 'scheduled',
+			wakeAt: '2027-09-13T09:30:00.000Z',
+			reason: 'Check deployment',
+			mode: 'same_session',
+		});
+		expect(prodWakeupService.scheduleWakeup).not.toHaveBeenCalled();
 	});
 
 	it.each([

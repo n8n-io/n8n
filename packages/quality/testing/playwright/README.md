@@ -21,6 +21,7 @@ Commands in this table run from the repository root. Container-backed tests need
 | Measure Docker image size and layer waste | `@n8n/efficiency` image projects | `pnpm --filter @n8n/efficiency test:images` | [Image efficiency](../../efficiency/images/README.md) |
 | Measure infrastructure throughput and resource use | `benchmarking:infrastructure` | `pnpm --filter n8n-playwright test:benchmark` | [Infrastructure benchmarks](tests/infrastructure/benchmarks/README.md) |
 | Investigate Instance AI memory with a local-only, Docker-backed run | `benchmark-memory-instanceai:infrastructure` | `pnpm --filter n8n-playwright exec playwright test --project=benchmark-memory-instanceai:infrastructure` | [Local benchmark setup](tests/infrastructure/benchmarks-local/README.md) |
+| Reproduce queue and drain bugs on before and after images, local only | `fault-harness` | `pnpm --filter @n8n/fault-harness scenarios` | [Fault harness](../fault-harness/README.md) |
 | Test workflow execution and schemas | `cli-workflows` | `pnpm --filter n8n-playwright test:workflows` | [Workflow tests](tests/cli-workflows/README.md) |
 | Check fixture, reporter, or helper code without a browser | Vitest | `pnpm --filter n8n-playwright test:unit` | [Test-writing patterns](docs/TESTING_PATTERNS.md) |
 | Run evaluation scenarios | `eval` | `pnpm --filter n8n-playwright test:evals` | [Evaluation tests](tests/evals/) |
@@ -310,37 +311,17 @@ For a local stack with one engine container per role:
 `--mains 2 --workers 1` for the topology of the project. For one engine
 container with every role, use `--engine` instead.
 
-### Worker Isolation (Fresh Database)
+### Worker Isolation
 
-Tests that need their own isolated database should use `test.use()` with a unique capability config. This gives the test file its own container with a fresh database:
-
-```typescript
-// my-isolated-tests.spec.ts
-import { test, expect } from '../fixtures/base';
-
-// Unique value breaks worker cache → fresh container with clean DB
-test.use({ capability: { env: { TEST_ISOLATION: 'my-test-name' } } });
-
-test.describe('My isolated tests', () => {
-  test.describe.configure({ mode: 'serial' }); // If tests depend on each other's data
-
-  test('test with clean state', async ({ n8n }) => {
-    // Fresh container with reset database
-  });
-});
-```
-
-**How it works:** The `capability` option is scoped to the worker level. When you pass a unique value via `test.use()`, Playwright creates a new worker with a fresh container. Each container starts with a clean database automatically.
+Each container run of a worker starts with an empty database. Most specs share this stack, so use unique names and assert by identity. See [Choose what a spec needs](docs/ORCHESTRATION.md#choose-what-a-spec-needs).
 
 ### Per-Test Database Reset (@db:reset)
 
-If tests within the same file need a fresh database before **each test** (not just the file), add `@db:reset` to the describe block. **Note:** This tag is container-only - tests with `@db:reset` won't run in local mode.
+If a test needs an empty database, add `@db:reset` to the describe block. You do not need `test.use()`. The harness resets the database before and after each test with the tag, so the spec can share a stack with other specs. **Note:** This tag is container-only. Tests with `@db:reset` do not run in local mode.
 
 ```typescript
 // my-stateful-tests.spec.ts
 import { test, expect } from '../fixtures/base';
-
-test.use({ capability: { env: { TEST_ISOLATION: 'my-stateful-tests' } } });
 
 test.describe('My stateful tests @db:reset', () => {
   test('test 1', async ({ n8n }) => {
@@ -353,7 +334,7 @@ test.describe('My stateful tests @db:reset', () => {
 });
 ```
 
-**When to use `@db:reset`:** When tests modify shared state that would break subsequent tests (e.g., enabling MFA, creating users, changing settings). Since resetting the database would affect all parallel tests in local mode, these tests are excluded from local runs and only execute in container mode where each worker has its own isolated database.
+**When to use `@db:reset`:** When tests modify shared state that would break subsequent tests (e.g., enabling MFA, creating users, changing settings). Put the tag on the outer describe block, so that every test of the spec resets the database. Since resetting the database would affect all parallel tests in local mode, these tests are excluded from local runs and only execute in container mode where each worker has its own isolated database.
 
 ### Enterprise Features (@licensed)
 Use the `@licensed` tag for tests that require enterprise features which are **only available when the license is present at startup**. This differs from features that can be enabled/disabled at runtime.

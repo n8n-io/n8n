@@ -3,7 +3,10 @@ import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { promotionMissingProjectSchema } from './promotion-apply-check.dto';
 import { promotionDisplayNameSchema } from './promotion-common.dto';
-import { promotionGitResultSchema } from './promotion-operations.dto';
+import {
+	promotionGitResultSchema,
+	promotionPromoteWarningSchema,
+} from './promotion-operations.dto';
 import { promotionProviderSummarySchema } from './promotion-provider.dto';
 import { n8nIdSchema } from '../../schemas/id.schema';
 import { Z, type DtoParseParams } from '../../zod-class';
@@ -34,7 +37,7 @@ export type PromotionEnvironmentRemote = z.infer<typeof promotionEnvironmentRemo
 const promotionEnvironmentRemotePublicSchema = promotionEnvironmentRemoteSchema.extend({
 	repositoryPath: z.string().optional().meta({
 		description:
-			'The stored repository path of a Git host remote. URL-encode it before you use it as repositoryId to list branches. Requests do not accept it.',
+			'Repository path from the Git host. URL-encode it for `repositoryId` when listing branches. Read-only.',
 	}),
 });
 
@@ -62,7 +65,10 @@ export const promotionGitPromoteSettingsSchema = z
 	.object({
 		schemaVersion: z.literal(1),
 		baseBranchName: branchNameSchema,
-		createBranchOnPromotion: z.boolean(),
+		createBranchOnPromotion: z.boolean().meta({
+			description:
+				'For GitLab, push to a new branch from `baseBranchName` and open a merge request. Instance review settings take precedence. Generic Git always pushes to `baseBranchName`.',
+		}),
 	})
 	.strict();
 
@@ -134,7 +140,7 @@ const updatePromotionEnvironmentSchema = z
 			providerId !== undefined ||
 			remote !== undefined ||
 			settings !== undefined,
-		{ message: 'At least one field is required' },
+		{ error: 'At least one field is required' },
 	)
 	.meta({ minProperties: 1 });
 
@@ -196,8 +202,7 @@ const promotionEnvironmentFields = {
 	remote: promotionEnvironmentRemotePublicSchema,
 	provider: promotionProviderSummarySchema,
 	projects: z.array(z.object({ id: n8nIdSchema, name: z.string() })).meta({
-		description:
-			'The linked team projects with their names, ordered by project ID. Always empty for scope instance.',
+		description: 'Linked team projects in ID order. Empty for instance environments.',
 	}),
 	createdAt: isoDateTime(),
 	updatedAt: isoDateTime(),
@@ -249,11 +254,16 @@ export class PromotionEnvironmentListPublicDto extends Z.class({
 export const promotionEnvironmentProjectPublicSchema = z.object({
 	projectId: n8nIdSchema,
 	environmentId: n8nIdSchema,
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
 });
 
 export class PromotionEnvironmentProjectPublicDto extends Z.class(
 	promotionEnvironmentProjectPublicSchema.shape,
 ) {}
+
+export class PromotionEnvironmentWarningsPublicDto extends Z.class({
+	warnings: z.array(promotionPromoteWarningSchema).optional(),
+}) {}
 
 export const PROMOTIONS_PROJECT_HAS_OPEN_REVIEWS_CODE =
 	'promotions-project-has-open-reviews' as const;

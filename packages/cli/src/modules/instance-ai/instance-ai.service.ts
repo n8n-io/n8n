@@ -669,7 +669,7 @@ export class InstanceAiService {
 	 */
 	private async loadThreadSessionGrants(threadId: string, userId: string): Promise<Set<string>> {
 		try {
-			return await this.threadGrantRepo.findKeys(threadId, userId);
+			return await this.threadGrantRepo.findKeys(threadId, userId, {});
 		} catch (error) {
 			this.logger.warn('Failed to load Instance AI session grants', {
 				threadId,
@@ -689,7 +689,7 @@ export class InstanceAiService {
 		key: string,
 	): Promise<void> {
 		try {
-			await this.threadGrantRepo.grant(threadId, userId, key);
+			await this.threadGrantRepo.grant(threadId, userId, key, {});
 		} catch (error) {
 			this.logger.warn('Failed to persist Instance AI session grant', {
 				threadId,
@@ -710,7 +710,7 @@ export class InstanceAiService {
 		key: string,
 	): Promise<void> {
 		try {
-			await this.threadGrantRepo.revoke(threadId, userId, key);
+			await this.threadGrantRepo.revoke(threadId, userId, key, {});
 		} catch (error) {
 			this.logger.warn('Failed to revoke Instance AI session grant', {
 				threadId,
@@ -1297,9 +1297,9 @@ export class InstanceAiService {
 	}
 
 	/** Cancel a single background task by ID. */
-	cancelBackgroundTask(threadId: string, taskId: string): void {
+	cancelBackgroundTask(threadId: string, taskId: string): 'cancelled' | 'not-found' {
 		const task = this.backgroundTasks.cancelTask(threadId, taskId);
-		if (!task) return;
+		if (!task) return 'not-found';
 
 		void this.tracing.finalizeBackgroundTaskTracing(task, 'cancelled');
 		this.eventBus.publish(threadId, {
@@ -1311,6 +1311,7 @@ export class InstanceAiService {
 		});
 
 		void this.terminalOutcome.recordBackgroundTerminalOutcome(task);
+		return 'cancelled';
 	}
 
 	// ── Cross-main task-control routing ───────────────────────────────────────
@@ -2175,7 +2176,9 @@ export class InstanceAiService {
 					(await this.sandboxService.getOrCreateWorkspace(threadId, user, context))?.workspace,
 			},
 			touchRun: () => this.runState.touchActiveRun(threadId),
-			cancelBackgroundTask: async (taskId) => this.cancelBackgroundTask(threadId, taskId),
+			cancelBackgroundTask: async (taskId) => ({
+				outcome: this.cancelBackgroundTask(threadId, taskId),
+			}),
 			touchBackgroundTask: (taskId) => this.backgroundTasks.touchTask(threadId, taskId),
 			sendCorrectionToTask: (taskId, correction) =>
 				this.sendCorrectionToTask(threadId, taskId, correction),
@@ -3464,7 +3467,7 @@ export class InstanceAiService {
 		// user's request ID falls through to the existing not-found handling
 		// rather than leaking an "expired" signal. One extra SELECT per click —
 		// the click path isn't hot.
-		if (await this.pendingConfirmationRepo.isPastExpiry(requestId, freshUser.id, new Date())) {
+		if (await this.pendingConfirmationRepo.isPastExpiry(requestId, freshUser.id, new Date(), {})) {
 			this.logger.debug('Rejecting expired confirmation', { requestId });
 			throw new UserError(CONFIRMATION_EXPIRED_MESSAGE);
 		}

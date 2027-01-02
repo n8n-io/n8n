@@ -157,7 +157,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	/** The threads of the database, shared by the mains. */
 	const threads = new Map<
 		string,
-		{ testChat: boolean; simulator: TestChatSimulatorChoice | null }
+		{ testChat: boolean; simulator: TestChatSimulatorChoice | null; hadWorld: boolean }
 	>();
 	const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
 	let globalConfig: GlobalConfig;
@@ -198,11 +198,15 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		skillRefs.refsForDraft.mockResolvedValue([]);
 		const threadRepository = mock<AgentExecutionThreadRepository>();
 		threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
-		threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
-			const thread = threads.get(id) ?? { testChat: false, simulator: null };
+		threadRepository.markTestChat.mockImplementation(async (id, simulator, hadWorld) => {
+			const thread = threads.get(id) ?? { testChat: false, simulator: null, hadWorld: false };
 			const saved = thread.simulator ?? simulator;
-			threads.set(id, { testChat: true, simulator: saved });
-			return saved;
+			threads.set(id, {
+				testChat: true,
+				simulator: saved,
+				hadWorld: thread.hadWorld || !!hadWorld,
+			});
+			return { simulator: saved, started: !thread.testChat };
 		});
 		const executionRepository = mock<AgentExecutionRepository>();
 		executionRepository.hasFinishedByThread.mockResolvedValue(false);
@@ -454,6 +458,21 @@ describe('a test chat on the TypeScript AI Gym', () => {
 			expect.objectContaining({ testChatId: 'chat-llm-mock' }),
 		);
 		expect(threads.get('chat-llm-mock')?.simulator).toEqual({ simulator: 'llm-mock' });
+	});
+
+	it('uses the AI Gym without the flag', async () => {
+		const slackApi = nock('https://slack.com').persist().post(/.*/).reply(200, { ok: true });
+		const session = await openTestChat(main({}), 'chat-default');
+
+		const post = await callTool(session, 'Send_Slack');
+
+		expect(session.takeDecision(post.toolCallId)).toMatchObject({
+			route: 'simulated',
+			reason: 'served_from_world',
+		});
+		expect(slackApi.isDone()).toBe(false);
+		expect(llmMock.openWorld).not.toHaveBeenCalled();
+		expect(threads.get('chat-default')?.simulator).toEqual({ simulator: 'gym' });
 	});
 
 	it('keeps the AI Gym on a main whose view of the flag differs', async () => {

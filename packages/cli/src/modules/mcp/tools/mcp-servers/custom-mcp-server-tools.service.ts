@@ -254,7 +254,7 @@ const updateToolInput = {
 	inputs: z
 		.record(z.string().min(1).max(256), toolInputSettingSchema)
 		.refine((inputs) => Object.keys(inputs).length <= MCP_SERVER_TOOL_INPUTS_MAX_COUNT, {
-			message: `Send at most ${MCP_SERVER_TOOL_INPUTS_MAX_COUNT} inputs.`,
+			error: `Send at most ${MCP_SERVER_TOOL_INPUTS_MAX_COUNT} inputs.`,
 		})
 		.optional()
 		.describe(
@@ -666,7 +666,7 @@ export class McpCustomServerToolsService {
 							};
 						}
 
-						const page = await tools.findCandidates(projectId, input.serverId, {
+						const page = await tools.findCandidates(user, projectId, input.serverId, {
 							query: input.query,
 							limit,
 							includeUnusable,
@@ -722,6 +722,7 @@ export class McpCustomServerToolsService {
 							MCP_SERVER_ACTION_SCOPES.addTools,
 						);
 						const added = await tools.addWorkflowTools(
+							user,
 							projectId,
 							input.serverId,
 							dto.workflowIds,
@@ -901,6 +902,7 @@ export class McpCustomServerToolsService {
 							...(input.inputs !== undefined ? { inputs: input.inputs } : {}),
 						});
 						const updated = await tools.updateTool(
+							user,
 							projectId,
 							input.serverId,
 							input.toolId,

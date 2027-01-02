@@ -132,6 +132,8 @@ properties:
           reorder-columns: promotionDataTableReorderColumnsChange.generated.yml
           rename-table: promotionDataTableRenameTableChange.generated.yml
       type: object
+  columnsHidden:
+    type: boolean
 required:
   - key
   - type

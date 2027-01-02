@@ -18,28 +18,21 @@ test.describe(
 			});
 
 			const ownerCredName = `Owner Credential ${nanoid()}`;
-			await n8n.navigate.toCredentials();
-			await n8n.credentials.addResource.credential();
-			await n8n.credentials.selectCredentialType('Notion API');
-			await n8n.credentials.credentialModal.fillField('apiKey', TEST_API_KEY);
-			await n8n.credentials.credentialModal.renameCredential(ownerCredName);
-			await n8n.credentials.credentialModal.save();
-
-			await n8n.credentials.credentialModal.changeTab('Sharing');
-			await n8n.credentials.credentialModal.addUserToSharing(member.email);
-			await n8n.credentials.credentialModal.saveSharing();
-			await n8n.credentials.credentialModal.close();
+			const ownerCredential = await api.credentials.createCredential({
+				name: ownerCredName,
+				type: 'notionApi',
+				data: { apiKey: TEST_API_KEY },
+			});
 
 			const memberN8n = await n8n.start.withUser(member);
-			await memberN8n.navigate.toCredentials();
+			const memberProject = await memberN8n.api.projects.getMyPersonalProject();
+			await api.credentials.shareCredential(ownerCredential.id, [memberProject.id]);
 			const memberCredName = `Member Credential ${nanoid()}`;
-			await memberN8n.credentialsComposer.createFromList(
-				'Notion API',
-				{ apiKey: TEST_API_KEY },
-				{
-					name: memberCredName,
-				},
-			);
+			await memberN8n.api.credentials.createCredential({
+				name: memberCredName,
+				type: 'notionApi',
+				data: { apiKey: TEST_API_KEY },
+			});
 
 			await memberN8n.navigate.toWorkflow('new');
 			await memberN8n.canvas.addNode('Manual Trigger');
@@ -63,12 +56,11 @@ test.describe(
 			});
 
 			const ownerCredName = `Owner Credential ${nanoid()}`;
-			await n8n.navigate.toCredentials();
-			await n8n.credentialsComposer.createFromList(
-				'Notion API',
-				{ apiKey: TEST_API_KEY },
-				{ name: ownerCredName },
-			);
+			await api.credentials.createCredential({
+				name: ownerCredName,
+				type: 'notionApi',
+				data: { apiKey: TEST_API_KEY },
+			});
 
 			const workflow = await api.workflows.createWorkflow({
 				name: `Test Workflow ${nanoid()}`,
@@ -90,15 +82,12 @@ test.describe(
 			await api.workflows.shareWorkflow(workflow.id, [memberProject.id]);
 
 			const memberN8n = await n8n.start.withUser(member);
-			await memberN8n.navigate.toCredentials();
 			const memberCredName = `Member Credential ${nanoid()}`;
-			await memberN8n.credentialsComposer.createFromList(
-				'Notion API',
-				{ apiKey: TEST_API_KEY },
-				{
-					name: memberCredName,
-				},
-			);
+			await memberN8n.api.credentials.createCredential({
+				name: memberCredName,
+				type: 'notionApi',
+				data: { apiKey: TEST_API_KEY },
+			});
 
 			await memberN8n.navigate.toWorkflow(workflow.id);
 			await expect(memberN8n.canvas.getCanvasNodes().first()).toBeVisible();

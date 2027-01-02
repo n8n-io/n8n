@@ -18,7 +18,7 @@
     "build": "tsdown",
     "build:unchecked": "pnpm run build",
     "preview": "vite preview",
-    "typecheck": "vize check -c vize-check.config.mjs",
+    "typecheck": "tsrs --fast --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest --silent=false",
@@ -51,13 +51,12 @@
     "@testing-library/user-event": "catalog:frontend",
     "@types/lodash": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
     "pinia": "catalog:frontend",
     "tsdown": "catalog:",
-    "typescript": "catalog:",
+    "tsrs": "catalog:",
+    "typescript": "catalog:typescript-tooling",
     "vite": "catalog:",
-    "vitest": "catalog:",
-    "vize": "catalog:"
+    "vitest": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

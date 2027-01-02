@@ -837,7 +837,7 @@ describe('importPackageSelectionFromDirectory with selected credentials', () => 
 			description?: string;
 		}>,
 		selectedCredentialIds: string[],
-		{ withoutFileIds = [] }: { withoutFileIds?: string[] } = {},
+		{ withoutFileIds = [], user = owner }: { withoutFileIds?: string[]; user?: User } = {},
 	) {
 		const dir = await mkdtemp(path.join(tmpdir(), 'n8n-import-selection-'));
 		createdDirs.push(dir);
@@ -858,11 +858,37 @@ describe('importPackageSelectionFromDirectory with selected credentials', () => 
 			});
 		}
 		return await Container.get(N8nPackagesService).importPackageSelectionFromDirectory(
-			{ user: owner, publicApi: false },
+			{ user, publicApi: false },
 			{ sourceDir: dir },
 			{ selectedProjectId: projectId, selectedWorkflowIds: [], selectedCredentialIds },
 		);
 	}
+
+	it('requires update access for a directory import outside Apply', async () => {
+		const project = await createTeamProject('Alpha', owner);
+		const member = await createMember();
+		const role = await createCustomRoleWithScopeSlugs(
+			['project:read', 'project:update', 'promotions:apply', 'credential:read'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, role.slug);
+		const credential = await saveCredential(githubCredentialPayload({ name: 'GitHub' }), {
+			project,
+			role: 'credential:owner',
+		});
+
+		await expect(
+			importCredentials(project.id, [{ id: credential.id, name: 'New name' }], [credential.id], {
+				user: member,
+			}),
+		).rejects.toMatchObject({
+			meta: { issues: [{ type: 'credential-update-forbidden', targetId: credential.id }] },
+		});
+		const stored = await Container.get(CredentialsRepository).findOneByOrFail({
+			id: credential.id,
+		});
+		expect(stored.name).toBe('GitHub');
+	});
 
 	it('blocks a missing credential and creates nothing', async () => {
 		const project = await createTeamProject('Alpha', owner);

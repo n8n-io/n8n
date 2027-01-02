@@ -27,10 +27,14 @@ describe('getEngineV2BuildRules', () => {
 		expect(line).toContain('`@n8n/n8n-nodes-langchain.chatHitlTool`');
 		expect(line).not.toContain('HitlTool` (`*` is any text)');
 		expect(line).not.toContain('agentTool');
-		expect(line).toContain('`memory()`: every node');
-		expect(line).toContain(
-			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
-		);
+		expect(line).toContain('`@n8n/n8n-nodes-langchain.memoryBufferWindow`');
+		expect(line).not.toContain('memoryPostgresChat');
+		expect(line).not.toContain('outputParserAutofixing');
+		expect(line).not.toContain('outputParserItemList');
+		expect(line).not.toContain('toolVectorStore');
+		expect(line).toContain('`tool()`: `@n8n/n8n-nodes-langchain.vectorStoreInMemory`');
+		expect(line).toContain('an `n8n-nodes-base` node as a tool when it does not run that node');
+		expect(line).toContain('such as a vector store or an AI vendor node, can be a sub-node');
 	});
 
 	it('lists the workflow-level limits that the engine check blocks', () => {

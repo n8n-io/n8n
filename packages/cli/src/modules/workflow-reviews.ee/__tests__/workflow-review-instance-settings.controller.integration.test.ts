@@ -156,6 +156,7 @@ describe('setting the review option of a project', () => {
 	});
 
 	test('records one audit event for each change with the project, the user and the new option', async () => {
+		await requireByProjectAdmin(teamProject.id);
 		const eventService = Container.get(EventService);
 		const events: unknown[] = [];
 		const listener = (event: unknown) => events.push(event);
@@ -174,8 +175,12 @@ describe('setting the review option of a project', () => {
 
 		expect(events).toEqual(
 			[true, false, true].map((requiredByInstance) => ({
-				user: expect.objectContaining({ id: owner.id }),
+				user: expect.objectContaining({
+					id: owner.id,
+					role: expect.objectContaining({ slug: 'global:owner' }),
+				}),
 				projectId: teamProject.id,
+				requiredByProject: true,
 				requiredByInstance,
 			})),
 		);

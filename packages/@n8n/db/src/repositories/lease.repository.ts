@@ -102,6 +102,19 @@ export interface StoredLeaseDigest {
 	revoked: boolean;
 }
 
+export interface LeaseStatusRow {
+	key: StoredLeaseKey;
+	fencingToken: number;
+	failedStartAttempts: number;
+	lastError: string | null;
+	ready: boolean;
+	revoked: boolean;
+	/** The `hostId` of the row's session, or null when the row has no session row. */
+	holderHostId: string | null;
+	/** True when the row's session has not expired by the database clock. */
+	holderLive: boolean;
+}
+
 export interface LeaseRemovalResult {
 	deleted: StoredLeaseKey[];
 	marked: StoredLeaseKey[];
@@ -284,32 +297,50 @@ export class LeaseRepository {
 		}
 	}
 
-	/** Marks a held lease ready and clears its failures; returns false when the fence does not match, the lease is revoked or the session expired. */
-	async markReadyIfStillHeld(fence: LeaseHolderFence, ctx: OperationContext): Promise<boolean> {
+	/** Marks a held lease ready and clears its failures; returns false when the fence does not match, the lease is revoked or the session expired; on Postgres the database ends a mark that waits or idles longer than `timeoutMs`, or than a lower `statement_timeout` in force. */
+	async markReadyIfStillHeld(
+		fence: LeaseHolderFence,
+		timeoutMs: number,
+		ctx: OperationContext,
+	): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
-		const query = this.table
-			.managerFor(ctx)
-			.createQueryBuilder()
-			.update(Lease)
-			.set({
-				readyAt: () => dbStatementStartLiteral(this.isPostgres),
-				failedStartAttempts: 0,
-				nextStartAttemptAt: null,
-				lastError: null,
-				lastErrorAt: null,
-			});
-		this.whereFenceMatches(query, fence);
-		const result = await query
-			.andWhere('"revokedAt" IS NULL')
-			.andWhere(`EXISTS ${this.sessionAliveSubquery(query, '"leaseSessionId"')}`)
-			.execute();
-		return result.affected === 1;
+		return await this.table.runInTransaction(ctx, async (manager, txCtx) => {
+			if (this.isPostgres) {
+				// `setting` is in whole milliseconds, and 0 means no limit.
+				const [{ setting }]: Array<{ setting: string }> = await manager.query(
+					"SELECT setting FROM pg_settings WHERE name = 'statement_timeout'",
+				);
+				const inForceMs = Number(setting);
+				const limitMs = inForceMs > 0 ? Math.min(timeoutMs, inForceMs) : timeoutMs;
+				await this.limitFencedTransaction(
+					{ statementTimeoutMs: limitMs, idleInTransactionTimeoutMs: limitMs },
+					txCtx,
+				);
+			}
+			const query = manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set({
+					readyAt: () => dbStatementStartLiteral(this.isPostgres),
+					failedStartAttempts: 0,
+					nextStartAttemptAt: null,
+					lastError: null,
+					lastErrorAt: null,
+				});
+			this.whereFenceMatches(query, fence);
+			const result = await query
+				.andWhere('"revokedAt" IS NULL')
+				.andWhere(`EXISTS ${this.sessionAliveSubquery(query, '"leaseSessionId"')}`)
+				.execute();
+			return result.affected === 1;
+		});
 	}
 
-	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed. */
+	/** Removes the holder when the fence matches and writes the row as the ending decides; deletes the row instead when sync marked it removed; on Postgres the database ends a release that waits or idles longer than `timeoutMs`. */
 	async releaseIfStillHeld(
 		fence: LeaseHolderFence,
 		ending: LeaseHoldEnding,
+		timeoutMs: number,
 		ctx: OperationContext,
 	): Promise<boolean> {
 		assertNonNegativeSafeInteger(fence.fencingToken, 'fencingToken');
@@ -320,10 +351,16 @@ export class LeaseRepository {
 			// The backoff goes into the SQL text as a literal, so it is validated first.
 			throw new UnexpectedError('backoffSeconds must be finite and non-negative');
 		}
-		return await this.table.runInTransaction(ctx, async (manager) => {
+		return await this.table.runInTransaction(ctx, async (manager, txCtx) => {
+			if (this.isPostgres) {
+				await this.limitFencedTransaction(
+					{ statementTimeoutMs: timeoutMs, idleInTransactionTimeoutMs: timeoutMs },
+					txCtx,
+				);
+			}
 			const lockQuery = manager
 				.createQueryBuilder(Lease, 'l')
-				.select(['l.id', 'l.removedAt', 'l.revokedAt'])
+				.select(['l.id', 'l.removedAt', 'l.revokedAt', 'l.readyAt'])
 				.where(
 					'l.leaseKind = :leaseKind AND l.id = :id AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
 					fence,
@@ -342,8 +379,9 @@ export class LeaseRepository {
 					.execute();
 				return true;
 			}
-			// Sync reset this row for new data, so the old holder's failure does not apply to it.
-			const effective: LeaseHoldEnding = row?.revokedAt ? { type: 'released' } : ending;
+			// The holder's failure does not apply to a row that sync reset, and a row marked ready had no failed start.
+			const overridden = row?.revokedAt || (row?.readyAt && ending.type === 'start-failed');
+			const effective: LeaseHoldEnding = overridden ? { type: 'released' } : ending;
 			const query = manager
 				.createQueryBuilder()
 				.update(Lease)
@@ -352,6 +390,75 @@ export class LeaseRepository {
 			const result = await query.execute();
 			return result.affected === 1;
 		});
+	}
+
+	/** Deletes the rows of the session that sync marked removed, writes the start failure on the rows of `startFailed`, and gives back the other rows. */
+	async releaseAllOfSession(
+		leaseKind: string,
+		leaseSessionId: string,
+		startFailed: {
+			fencingTokens: readonly number[];
+			error: string;
+		} | null,
+		ctx: OperationContext,
+	): Promise<void> {
+		await this.table.runInTransaction(ctx, async (manager) => {
+			// A row under a holder's FOR KEY SHARE fence is skipped here and given back by the last update, which keeps its removal mark.
+			const removed = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'pessimistic_write');
+			removed.andWhere('l.removedAt IS NOT NULL');
+			await manager
+				.createQueryBuilder()
+				.delete()
+				.from(Lease)
+				.where(`"id" IN (${removed.getQuery()})`, removed.getParameters())
+				.execute();
+			if (startFailed !== null && startFailed.fencingTokens.length > 0) {
+				const failed = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'for_no_key_update');
+				// Fencing tokens never repeat within a kind, so a token names one claim of one row.
+				failed.andWhere('l.fencingToken IN (:...failedTokens)', {
+					failedTokens: startFailed.fencingTokens,
+				});
+				// The holder's failure does not apply to a row that sync reset, and a row marked ready had no failed start.
+				failed.andWhere('l.revokedAt IS NULL');
+				failed.andWhere('l.readyAt IS NULL');
+				await manager
+					.createQueryBuilder()
+					.update(Lease)
+					.set(
+						this.getColumnValuesToReleaseWithEnding({
+							type: 'start-failed',
+							error: startFailed.error,
+						}),
+					)
+					.where(`"id" IN (${failed.getQuery()})`, failed.getParameters())
+					.execute();
+			}
+			const rest = this.sessionRowIds(manager, leaseKind, leaseSessionId, 'for_no_key_update');
+			await manager
+				.createQueryBuilder()
+				.update(Lease)
+				.set(this.getColumnValuesToReleaseWithEnding({ type: 'start-given-back' }))
+				.where(`"id" IN (${rest.getQuery()})`, rest.getParameters())
+				.execute();
+		});
+	}
+
+	/** Selects the IDs of the rows of the session; on Postgres it locks them and skips rows that another transaction locks. */
+	private sessionRowIds(
+		manager: EntityManager,
+		leaseKind: string,
+		leaseSessionId: string,
+		lock: 'pessimistic_write' | 'for_no_key_update',
+	): SelectQueryBuilder<Lease> {
+		const query = manager
+			.createQueryBuilder(Lease, 'l')
+			.select('l.id')
+			.where('l.leaseKind = :leaseKind AND l.leaseSessionId = :leaseSessionId', {
+				leaseKind,
+				leaseSessionId,
+			});
+		if (this.isPostgres) query.setLock(lock).setOnLocked('skip_locked');
+		return query;
 	}
 
 	private getColumnValuesToReleaseWithEnding(
@@ -552,6 +659,53 @@ export class LeaseRepository {
 			}
 		}
 		return digests;
+	}
+
+	/** Returns the status facts of each key that has a lease row that is not removed. */
+	async fetchStatusRows(
+		leaseKind: string,
+		keys: readonly StoredLeaseKey[],
+		ctx: OperationContext,
+	): Promise<LeaseStatusRow[]> {
+		const manager = this.table.managerFor(ctx);
+		const statusRows: LeaseStatusRow[] = [];
+		for (const batch of chunk(keys, KEY_QUERY_CHUNK_SIZE)) {
+			const { condition, parameters } = keysMatch(batch, aliasedKeyColumn);
+			const { entities, raw } = await manager
+				.createQueryBuilder(Lease, 'l')
+				.select([
+					...LEASE_KEY_COLUMNS.map(aliasedKeyColumn),
+					'l.fencingToken',
+					'l.failedStartAttempts',
+					'l.lastError',
+					'l.readyAt',
+					'l.revokedAt',
+				])
+				.addSelect('s.hostId', 'holderHostId')
+				.addSelect(
+					`CASE WHEN s.expiresAt > ${dbClockNowLiteral(this.isPostgres)} THEN 1 ELSE 0 END`,
+					'holderLive',
+				)
+				.leftJoin(LeaseSession, 's', 's.id = l.leaseSessionId')
+				.where('l.leaseKind = :leaseKind', { leaseKind })
+				.andWhere('l.removedAt IS NULL')
+				.andWhere(condition, parameters)
+				.getRawAndEntities<{ holderHostId: string | null; holderLive: number }>();
+			// The join adds no rows, so `raw` and `entities` have the same order.
+			entities.forEach((row, index) => {
+				statusRows.push({
+					key: keyOf(row),
+					fencingToken: row.fencingToken,
+					failedStartAttempts: row.failedStartAttempts,
+					lastError: row.lastError,
+					ready: row.readyAt !== null,
+					revoked: row.revokedAt !== null,
+					holderHostId: raw[index].holderHostId,
+					holderLive: raw[index].holderLive === 1,
+				});
+			});
+		}
+		return statusRows;
 	}
 
 	/** Inserts the leases and skips keys that already have a row. */

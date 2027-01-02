@@ -409,26 +409,53 @@ const otherFilesText = computed(() => {
 
 	const variables = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.variables];
 	if (variables?.length) {
-		parts.push(`Variables (${variables.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.variables', {
+				interpolate: { count: `${variables.length}` },
+			}),
+		);
 	}
 
 	const tags = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.tags];
 	if (tags?.length) {
-		parts.push(`Tags (${tags.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.tags', {
+				interpolate: { count: `${tags.length}` },
+			}),
+		);
 	}
 
 	const folders = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.folders];
 	if (folders?.length) {
-		parts.push(`Folders (${folders.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.folders', {
+				interpolate: { count: `${folders.length}` },
+			}),
+		);
 	}
 
 	const projects = groupedFilesByType.value[SOURCE_CONTROL_FILE_TYPE.project];
 	if (projects?.length) {
-		parts.push(`Projects (${projects.length})`);
+		parts.push(
+			i18n.baseText('settings.sourceControl.modals.pull.otherChanges.projects', {
+				interpolate: { count: `${projects.length}` },
+			}),
+		);
 	}
 
 	return parts.join(', ');
 });
+
+function getTransferText(file: SourceControlledFile) {
+	const localProject = file.owner?.projectName ?? '';
+	return file.transferTo === null
+		? i18n.baseText('settings.sourceControl.modals.pull.moveToPersonal', {
+				interpolate: { localProject },
+			})
+		: i18n.baseText('settings.sourceControl.modals.pull.moveOwner', {
+				interpolate: { localProject, incomingProject: file.transferTo ?? '' },
+			});
+}
 
 function close() {
 	// Clear the store here. router.back() drops the query that opened this
@@ -645,6 +672,7 @@ onMounted(() => {
 													: row.count,
 											row.id,
 											row.depth,
+											row.type === 'file' ? row.file.transferTo : undefined,
 										]"
 										:data-index="index"
 									>
@@ -748,6 +776,13 @@ onMounted(() => {
 														{{ i18n.baseText('settings.sourceControl.modals.pull.willBeArchived') }}
 													</N8nText>
 												</div>
+												<N8nText
+													v-if="row.file.transferTo !== undefined && !isBlockedByPolicy(row.file)"
+													color="text-light"
+													step="2xs"
+												>
+													{{ getTransferText(row.file) }}
+												</N8nText>
 											</div>
 											<span :class="[$style.badges]">
 												<N8nHoverCard
@@ -825,7 +860,9 @@ onMounted(() => {
 			</N8nNotice>
 
 			<div v-if="otherFiles.length" class="mb-xs">
-				<N8nText bold size="medium">Additional changes to be pulled:</N8nText>
+				<N8nText bold size="medium">{{
+					i18n.baseText('settings.sourceControl.modals.pull.otherChanges')
+				}}</N8nText>
 				<N8nText size="small">{{ otherFilesText }}</N8nText>
 			</div>
 			<N8nCallout

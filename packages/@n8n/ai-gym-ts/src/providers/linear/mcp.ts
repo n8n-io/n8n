@@ -14,10 +14,13 @@ import {
 	findTeam,
 	findUser,
 	issueIndex,
+	issueUrl,
 	KIND,
 	newIssue,
 	put,
+	slug,
 	str,
+	textLimitError,
 	viewer,
 } from './world';
 
@@ -417,17 +420,10 @@ function saveIssue(context: ServiceContext, args: Record<string, unknown>): Tool
 			'Error: give a state of the new team when you move an issue to another team. Nothing was changed.',
 		);
 	}
-	const { maxLinearTitleBytes, maxLinearDescriptionBytes } = context.limits;
-	if (Buffer.byteLength(str(args.title)) > maxLinearTitleBytes) {
-		return failText(
-			`Error: title is too long (${maxLinearTitleBytes} bytes at most). Nothing was changed.`,
-		);
-	}
-	if (Buffer.byteLength(str(args.description)) > maxLinearDescriptionBytes) {
-		return failText(
-			`Error: description is too long (${maxLinearDescriptionBytes} bytes at most). Nothing was changed.`,
-		);
-	}
+	const error =
+		textLimitError(context, 'title', args.title) ??
+		textLimitError(context, 'description', args.description);
+	if (error) return failText(`Error: ${error}. Nothing was changed.`);
 	const edits: StoredRecord = {};
 	for (const key of ['title', 'description', 'dueDate'])
 		if (key in args) edits[key] = str(args[key]);
@@ -564,7 +560,6 @@ function renderIssue(context: ServiceContext, issue: StoredRecord, mode: IssueMo
 	const team = store.get(KIND.team, str(issue.teamId));
 	const state = store.get(KIND.state, str(issue.stateId));
 	const identifier = str(issue.identifier);
-	const urlKey = str(store.get(KIND.meta, 'org')?.urlKey);
 	const localPart = str(creator?.email).split('@')[0];
 	const out: Record<string, unknown> = {
 		id: identifier,
@@ -572,7 +567,7 @@ function renderIssue(context: ServiceContext, issue: StoredRecord, mode: IssueMo
 		title,
 		description: mode === 'row' ? rowDescription(description) : description || null,
 		priority: { value: priority, name: PRIORITY_NAMES[priority] ?? PRIORITY_NAMES[0] },
-		url: `https://linear.app/${urlKey}/issue/${identifier}/${slug(title, 60)}`,
+		url: issueUrl(context, issue),
 		gitBranchName: `${slug(localPart, 30) || 'user'}/${identifier.toLowerCase()}-${slug(title, 40)}`,
 		createdAt: issue.createdAt || null,
 		updatedAt: issue.updatedAt || null,
@@ -797,26 +792,4 @@ function reply(eventType: string, status: number, body: unknown): ServiceReply {
 
 function isRpcId(id: unknown): boolean {
 	return id === undefined || id === null || typeof id === 'string' || typeof id === 'number';
-}
-
-/**
- * Lower case ASCII letters and digits, with a dash for each run of other bytes, as the reference Gym
- * builds URLs. The slug stops after `max` characters, and a dash before the
- * last letter can take it one past `max`, as there.
- */
-function slug(text: string, max: number): string {
-	let out = '';
-	let dash = false;
-	for (const byte of Buffer.from(text)) {
-		if (out.length >= max) break;
-		const lower = byte >= 65 && byte <= 90 ? byte + 32 : byte;
-		if (!((lower >= 48 && lower <= 57) || (lower >= 97 && lower <= 122))) {
-			dash = true;
-			continue;
-		}
-		if (dash && out.length > 0) out += '-';
-		out += String.fromCharCode(lower);
-		dash = false;
-	}
-	return out;
 }

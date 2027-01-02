@@ -189,6 +189,10 @@ export class WorkflowTriggerActivator {
 		this.asyncTriggerRegistrar = registrar;
 	}
 
+	getAsyncTriggerRegistrar(): AsyncTriggerRegistrar | undefined {
+		return this.asyncTriggerRegistrar;
+	}
+
 	private isHandledByAsyncRegistrar(node: INode): boolean {
 		return this.asyncTriggerRegistrar?.handles(node) ?? false;
 	}

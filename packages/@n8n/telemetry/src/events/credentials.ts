@@ -23,16 +23,25 @@ const managedAppVersion = z
 	);
 
 const topUpNudgesVariant = z.enum(['control', 'variant']);
-
 const adoptionNudgesVariant = z.enum(['control', 'variant']);
 
 export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
 		name: 'Gateway credits adoption nudge exposed',
 		description:
-			'The Assistant showed starter prompts to a user in either group of the Gateway credits adoption experiment.',
+			'A user in either group of the Gateway credits adoption experiment reached a point where the experiment applies, such as the Assistant starter prompts, the @ menu, the backup option of a node credential, or the lower-cost model suggestion of a chat model. Fires for the control group too, which sees no change.',
 		properties: z.object({
-			placement: z.literal('assistant_starter_prompts').describe('Where the user saw the prompts'),
+			placement: z
+				.enum([
+					'assistant_starter_prompts',
+					'assistant_offer',
+					'assistant_mention_picker',
+					'agent_tools_modal',
+					'blank_agent',
+					'node_credential_backup',
+					'chat_model_suggestion',
+				])
+				.describe('Where the experiment applies'),
 			variant: adoptionNudgesVariant,
 			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),
@@ -56,6 +65,32 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 				.describe('Where the nudge applies'),
 			variant: topUpNudgesVariant,
 			'$feature/168_gateway_credits_top_up_nudges': topUpNudgesVariant,
+		}),
+	},
+	USER_CLICKED_BYOK_MODEL_SUGGESTION: {
+		name: 'User clicked BYOK model suggestion',
+		description:
+			'A user in the Gateway credits adoption experiment clicked an action in the suggestion to try a lower-cost model on Gateway credits: replace the chat model with a suggested one, switch back to the original model, or dismiss.',
+		properties: z.object({
+			node_type: z.string(),
+			action: z.enum(['try_model', 'dismiss', 'switch_back']),
+			suggested_node_type: z.string().optional(),
+			/** The model of the suggested node, for example `qwen4-max`. */
+			suggested_model: z.string().optional(),
+			/** How much less the suggested model costs than the current one at list prices, in percent. */
+			savings_percent: z.number().optional(),
+		}),
+	},
+	USER_TOGGLED_GATEWAY_CREDITS_BACKUP: {
+		name: 'User toggled Gateway credits backup',
+		description:
+			'A user in the Gateway credits adoption experiment turned the "Use Gateway credits as backup" option of a node credential on or off. When it is on, a node whose own credential fails runs again with Gateway credits.',
+		properties: z.object({
+			node_type: z.string(),
+			credential_type: z.string(),
+			enabled: z.boolean(),
+			variant: adoptionNudgesVariant,
+			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
 		}),
 	},
 	USER_VIEWED_GATEWAY_CREDITS_CREDENTIAL_ERROR_NUDGE: {

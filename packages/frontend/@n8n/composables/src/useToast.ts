@@ -78,7 +78,7 @@ function resolveNotify(): NotifyFn {
 	return noopNotify;
 }
 
-const stickyNotificationQueue: NotificationHandle[] = [];
+const stickyNotificationQueue: Array<{ notification: NotificationHandle; keepOnRun: boolean }> = [];
 
 export function useToast() {
 	const telemetry = useTelemetry();
@@ -101,6 +101,8 @@ export function useToast() {
 		messageData: Partial<NotificationOptions> & {
 			/** Turns off the capital first letter, for a title that starts with a user-supplied name. */
 			keepTitleCase?: boolean;
+			/** Keeps a sticky toast (`duration: 0`) open when a workflow runs. */
+			keepOnRun?: boolean;
 		},
 		track = true,
 	) {
@@ -117,7 +119,7 @@ export function useToast() {
 			appendTo: '#n8n-app',
 			customClass: 'content-toast',
 		};
-		const { keepTitleCase, ...notificationData } = messageData;
+		const { keepTitleCase, keepOnRun = false, ...notificationData } = messageData;
 		const { message, title } = notificationData;
 		const params = { ...messageDefaults, ...notificationData };
 
@@ -143,7 +145,7 @@ export function useToast() {
 		if (!notification) return noopHandle;
 
 		if (params.duration === 0) {
-			stickyNotificationQueue.push(notification);
+			stickyNotificationQueue.push({ notification, keepOnRun });
 		}
 
 		if (params.type === 'error' && track) {
@@ -278,14 +280,21 @@ export function useToast() {
 		});
 	}
 
-	function clearAllStickyNotifications() {
-		stickyNotificationQueue.forEach((notification) => {
-			if (notification) {
-				notification.close();
-			}
-		});
+	function closeStickyNotifications(shouldClose: (entry: { keepOnRun: boolean }) => boolean) {
+		const entries = stickyNotificationQueue.splice(0);
+		for (const entry of entries) {
+			if (shouldClose(entry)) entry.notification.close();
+			else stickyNotificationQueue.push(entry);
+		}
+	}
 
-		stickyNotificationQueue.length = 0;
+	function clearAllStickyNotifications() {
+		closeStickyNotifications(() => true);
+	}
+
+	/** Closes the sticky toasts of the previous run, but not those with `keepOnRun`. */
+	function clearStickyNotificationsOnRun() {
+		closeStickyNotifications(({ keepOnRun }) => !keepOnRun);
 	}
 
 	return {
@@ -293,5 +302,6 @@ export function useToast() {
 		showToast,
 		showError,
 		clearAllStickyNotifications,
+		clearStickyNotificationsOnRun,
 	};
 }

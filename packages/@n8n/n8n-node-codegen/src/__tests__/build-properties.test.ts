@@ -113,6 +113,73 @@ describe('buildProperties', () => {
 		]);
 	});
 
+	it('should show a required parameter outside Options and without required when a field override sets required to false', () => {
+		const properties = build(
+			row(
+				'updateOtelSettings',
+				{
+					method: 'PUT',
+					parameters: [parameter('exporterHeaders', { location: 'body', required: true })],
+				},
+				{ exporterHeaders: { required: false } },
+			),
+		);
+
+		const headers = named(properties, 'exporterHeaders');
+		expect(headers).toMatchObject({
+			routing: { send: { type: 'body', property: 'exporterHeaders' } },
+		});
+		expect(headers).not.toHaveProperty('required');
+		expect(named(properties, 'options')).toBeUndefined();
+	});
+
+	it('should show a topLevel parameter outside Options, without required unless a field override sets it', () => {
+		const properties = build({
+			...row(
+				'createLogStreamingDestination',
+				{
+					method: 'POST',
+					parameters: ['sendHeaders', 'jsonHeaders', 'method'].map((name) =>
+						parameter(name, { location: 'body' }),
+					),
+				},
+				{ jsonHeaders: { required: true } },
+			),
+			topLevel: ['sendHeaders', 'jsonHeaders'],
+		});
+
+		expect(named(properties, 'sendHeaders')).not.toHaveProperty('required');
+		expect(named(properties, 'sendHeaders')).toMatchObject({
+			routing: { send: { type: 'body', property: 'sendHeaders' } },
+		});
+		expect(named(properties, 'jsonHeaders')).toMatchObject({ required: true });
+		expect(choicesOf(named(properties, 'options')).map((option) => option.name)).toEqual([
+			'method',
+		]);
+	});
+
+	it('should add the display conditions of a field override to the generated conditions, and keep the generated ones for the same key', () => {
+		const properties = build(
+			row(
+				'createLogStreamingDestination',
+				{ method: 'POST', parameters: [parameter('url', { location: 'body', required: true })] },
+				{
+					url: {
+						displayOptions: { show: { sendHeaders: [true], operation: ['getWorkflow'] } },
+					},
+				},
+			),
+		);
+
+		expect(named(properties, 'url')?.displayOptions).toEqual({
+			show: {
+				sendHeaders: [true],
+				resource: ['workflow'],
+				operation: ['createLogStreamingDestination'],
+			},
+		});
+	});
+
 	it('should send a field with a request property to that path in the body', () => {
 		const properties = build(
 			row('addUsersToProject', {
@@ -129,6 +196,40 @@ describe('buildProperties', () => {
 
 		expect(named(properties, 'userId')?.routing).toEqual({
 			send: { type: 'body', property: 'relations[0].userId' },
+		});
+	});
+
+	it('should send null for an empty nullable string field that is required or has a minimum length, and the value for other optional ones', () => {
+		const properties = build(
+			row('updateSkill', {
+				method: 'PUT',
+				parameters: [
+					parameter('projectId', {
+						location: 'body',
+						required: true,
+						schema: { type: 'string', nullable: true },
+					}),
+					parameter('folderId', {
+						location: 'body',
+						schema: { type: 'string', nullable: true, minLength: 1 },
+					}),
+					parameter('description', {
+						location: 'body',
+						schema: { type: 'string', nullable: true },
+					}),
+				],
+			}),
+		);
+
+		expect(named(properties, 'projectId')?.routing).toEqual({
+			send: { type: 'body', property: 'projectId', value: '={{ $value || null }}' },
+		});
+		const options = named(properties, 'options')?.options as INodeProperties[];
+		expect(named(options, 'folderId')?.routing).toEqual({
+			send: { type: 'body', property: 'folderId', value: '={{ $value || null }}' },
+		});
+		expect(named(options, 'description')?.routing).toEqual({
+			send: { type: 'body', property: 'description' },
 		});
 	});
 
@@ -343,6 +444,63 @@ describe('buildProperties', () => {
 		expect(limit.typeOptions).toEqual({ minValue: 10 });
 	});
 
+	it('should start a limit at 1 when the spec excludes a minimum of 0', () => {
+		const [, , , limit] = build(
+			row('getWorkflows', {
+				paginated: true,
+				parameters: [
+					parameter('limit', {
+						schema: { type: 'integer', default: 100, minimum: 0, exclusiveMinimum: true },
+					}),
+				],
+			}),
+		);
+
+		expect(limit.typeOptions).toEqual({ minValue: 1 });
+	});
+
+	it('should set the minimum and the default of an integer field above an excluded minimum', () => {
+		const properties = build(
+			row('updateRateLimitSettings', {
+				method: 'PUT',
+				parameters: [
+					parameter('windowSeconds', {
+						location: 'body',
+						required: true,
+						schema: { type: 'integer', minimum: 0, exclusiveMinimum: true },
+					}),
+				],
+			}),
+		);
+
+		expect(named(properties, 'windowSeconds')).toMatchObject({
+			type: 'number',
+			default: 1,
+			typeOptions: { minValue: 1 },
+		});
+	});
+
+	it('should keep an excluded minimum of a decimal field as the minimum and the default', () => {
+		const properties = build(
+			row('updateSampling', {
+				method: 'PUT',
+				parameters: [
+					parameter('sampleRate', {
+						location: 'body',
+						required: true,
+						schema: { type: 'number', minimum: 0, exclusiveMinimum: true },
+					}),
+				],
+			}),
+		);
+
+		expect(named(properties, 'sampleRate')).toMatchObject({
+			type: 'number',
+			default: 0,
+			typeOptions: { minValue: 0 },
+		});
+	});
+
 	it('should show a required limit of a paginated operation once, as a required field, when Return All is off', () => {
 		const properties = build(
 			row('getWorkflows', {
@@ -488,6 +646,18 @@ describe('buildProperties', () => {
 		});
 	});
 
+	it('should return one item for each element of data only for an operation with splitItems', () => {
+		const [, operation] = build(
+			{ ...row('getLogStreamingDestinations'), splitItems: true },
+			row('getLogStreamingEventTypes'),
+		);
+
+		expect(choicesOf(operation).map((option) => option.routing?.output)).toEqual([
+			{ postReceive: [{ type: 'rootProperty', properties: { property: 'data' } }] },
+			undefined,
+		]);
+	});
+
 	it('should mark a deprecated operation in its name and action', () => {
 		const [, operation] = build(
 			row('activateWorkflow', { summary: 'Publish a workflow', deprecated: true }),
@@ -513,11 +683,15 @@ describe('buildProperties', () => {
 		).toEqual(['workflow', 'getWorkflows', 'getTag']);
 	});
 
-	it('should write the display names and the operation names in title case, with ID in upper case', () => {
-		const [, operation, versionId] = build(
+	it('should write the display names and the operation names in title case, with acronyms in upper case', () => {
+		const [, operation, versionId, workflowIds, connectionUrl] = build(
 			row('getWorkflowVersion', {
 				summary: 'Retrieve a workflow version',
-				parameters: [parameter('workflowVersionId', { required: true })],
+				parameters: [
+					parameter('workflowVersionId', { required: true }),
+					parameter('workflowIds', { required: true }),
+					parameter('connectionUrl', { required: true }),
+				],
 			}),
 		);
 
@@ -526,9 +700,11 @@ describe('buildProperties', () => {
 			action: 'Retrieve a workflow version',
 		});
 		expect(versionId.displayName).toBe('Workflow Version ID');
+		expect(workflowIds.displayName).toBe('Workflow IDs');
+		expect(connectionUrl.displayName).toBe('Connection URL');
 	});
 
-	it('should name each enum option from its value in title case, with ID in upper case and : / _ - as word breaks', () => {
+	it('should name each enum option from its value in title case, with acronyms in upper case and : / _ - as word breaks', () => {
 		const values = [
 			'createdAt:desc',
 			'global:chatUser',
@@ -536,6 +712,7 @@ describe('buildProperties', () => {
 			'select_account',
 			'reference-only',
 			'http/protobuf',
+			'startTls',
 		];
 		const properties = build(
 			row('getWorkflows', {
@@ -555,7 +732,8 @@ describe('buildProperties', () => {
 			id: 'ID',
 			select_account: 'Select Account',
 			'reference-only': 'Reference Only',
-			'http/protobuf': 'Http Protobuf',
+			'http/protobuf': 'HTTP Protobuf',
+			startTls: 'Start TLS',
 		});
 	});
 

@@ -31,6 +31,7 @@ export interface ChatInputTokenEditorProps {
 	/** Reports a token query while the user types after `@`. */
 	trigger?: boolean;
 	icon?: (href: string) => IconName | undefined;
+	iconUrl?: (href: string) => string | undefined;
 	images?: () => ChatInputImage[];
 	imagesOnly?: boolean;
 	blockCanvasShortcuts?: boolean;
@@ -48,6 +49,7 @@ const props = withDefaults(defineProps<ChatInputTokenEditorProps>(), {
 	maxLength: undefined,
 	trigger: false,
 	icon: undefined,
+	iconUrl: undefined,
 	images: undefined,
 	imagesOnly: false,
 	blockCanvasShortcuts: true,
@@ -128,6 +130,7 @@ const editor = useEditor({
 		ChatTokenNode.configure({
 			imagesOnly: props.imagesOnly,
 			icon: (href: string) => props.icon?.(href),
+			iconUrl: (href: string) => props.iconUrl?.(href),
 		}),
 		createSubmitKeymap(
 			() => emit('submit'),

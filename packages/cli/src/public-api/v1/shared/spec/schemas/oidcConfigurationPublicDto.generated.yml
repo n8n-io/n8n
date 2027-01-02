@@ -2,7 +2,7 @@ type: object
 properties:
   clientId:
     type: string
-    description: The client ID issued when registering n8n with the OIDC provider.
+    description: The client ID issued when registering n8n with the OIDC provider
     example: n8n-client
   clientSecret:
     type: string
@@ -11,11 +11,11 @@ properties:
   discoveryEndpoint:
     type: string
     format: uri
-    description: The OIDC provider's well-known discovery endpoint.
+    description: The OIDC provider's well-known discovery endpoint
     example: https://accounts.google.com/.well-known/openid-configuration
   loginEnabled:
     type: boolean
-    description: Whether OIDC single sign-on is enabled.
+    description: Whether OIDC single sign-on is enabled
     example: false
   prompt:
     type: string

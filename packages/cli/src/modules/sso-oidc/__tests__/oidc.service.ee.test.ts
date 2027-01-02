@@ -264,18 +264,21 @@ describe('OidcService', () => {
 			settingsRepository.findByKey = vi.fn().mockResolvedValue(mockConfigFromDB);
 
 			// Mock the discovery endpoint response
-			global.fetch = vi.fn().mockResolvedValue({
-				ok: true,
-				json: async () => {
-					return await Promise.resolve({
-						issuer: 'https://example.com',
-						authorization_endpoint: 'https://example.com/auth',
-						token_endpoint: 'https://example.com/token',
-						userinfo_endpoint: 'https://example.com/userinfo',
-						jwks_uri: 'https://example.com/jwks',
-					});
-				},
-			});
+			vi.stubGlobal(
+				'fetch',
+				vi.fn().mockResolvedValue({
+					ok: true,
+					json: async () => {
+						return await Promise.resolve({
+							issuer: 'https://example.com',
+							authorization_endpoint: 'https://example.com/auth',
+							token_endpoint: 'https://example.com/token',
+							userinfo_endpoint: 'https://example.com/userinfo',
+							jwks_uri: 'https://example.com/jwks',
+						});
+					},
+				}),
+			);
 
 			await oidcService.reload();
 
@@ -401,18 +404,21 @@ describe('OidcService', () => {
 				loadOnStartup: true,
 			});
 
-			global.fetch = vi.fn().mockResolvedValue({
-				ok: true,
-				json: async () => {
-					return await Promise.resolve({
-						issuer: 'https://example.com',
-						authorization_endpoint: 'https://example.com/auth',
-						token_endpoint: 'https://example.com/token',
-						userinfo_endpoint: 'https://example.com/userinfo',
-						jwks_uri: 'https://example.com/jwks',
-					});
-				},
-			});
+			vi.stubGlobal(
+				'fetch',
+				vi.fn().mockResolvedValue({
+					ok: true,
+					json: async () => {
+						return await Promise.resolve({
+							issuer: 'https://example.com',
+							authorization_endpoint: 'https://example.com/auth',
+							token_endpoint: 'https://example.com/token',
+							userinfo_endpoint: 'https://example.com/userinfo',
+							jwks_uri: 'https://example.com/jwks',
+						});
+					},
+				}),
+			);
 
 			const result = await oidcService.loadConfigurationFromDatabase(true);
 
@@ -1408,6 +1414,28 @@ describe('OidcService', () => {
 			expect(provisioningService.provisionProjectRolesForUser).toHaveBeenCalledWith(
 				user.id,
 				'project-1:editor',
+			);
+		});
+
+		it('provisions project roles when the project role claim is missing', async () => {
+			provisioningService.isExpressionMappingEnabled = vi.fn().mockResolvedValue(false);
+			provisioningService.getConfig = vi.fn().mockResolvedValue({
+				scopesInstanceRoleClaimName: 'n8n_instance_role',
+				scopesProjectsRolesClaimName: 'n8n_projects',
+			});
+			provisioningService.provisionInstanceRoleForUser = vi.fn().mockResolvedValue(undefined);
+			provisioningService.provisionProjectRolesForUser = vi.fn().mockResolvedValue(undefined);
+			authIdentityRepository.findOne = vi.fn().mockResolvedValue({ user });
+
+			const callbackUrl = new URL('https://example.com/callback');
+			const storedState = oidcService.generateState().signed;
+			const storedNonce = oidcService.generateNonce().signed;
+			await oidcService.loginUser(callbackUrl, storedState, storedNonce);
+
+			// The provisioning service treats the missing claim as "no project roles".
+			expect(provisioningService.provisionProjectRolesForUser).toHaveBeenCalledWith(
+				user.id,
+				undefined,
 			);
 		});
 	});

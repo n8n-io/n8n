@@ -8,16 +8,16 @@ import { createAgent } from '@test-integration/db/agents';
 
 import { AgentMemoryEntryCandidateEntity } from '@/modules/agents/entities/agent-memory-entry-candidate.entity';
 import { AgentMessageEntity } from '@/modules/agents/entities/agent-message.entity';
+import { AgentResourceEntity } from '@/modules/agents/entities/agent-resource.entity';
 import { AgentMemoryEntryCandidateRepository } from '@/modules/agents/repositories/agent-memory-entry-candidate.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import { AgentResourceRepository } from '@/modules/agents/repositories/agent-resource.repository';
 import { AgentThreadRepository } from '@/modules/agents/repositories/agent-thread.repository';
 
 describe('AgentMemoryEntryCandidateRepository', () => {
 	let candidateRepository: AgentMemoryEntryCandidateRepository;
 	let candidateTable: Repository<AgentMemoryEntryCandidateEntity>;
 	let agentRepository: AgentRepository;
-	let resourceRepository: AgentResourceRepository;
+	let resourceRepository: Repository<AgentResourceEntity>;
 	let threadRepository: AgentThreadRepository;
 	let agentId: string;
 	let resourceId: string;
@@ -29,7 +29,7 @@ describe('AgentMemoryEntryCandidateRepository', () => {
 		candidateRepository = Container.get(AgentMemoryEntryCandidateRepository);
 		candidateTable = Container.get(DataSource).getRepository(AgentMemoryEntryCandidateEntity);
 		agentRepository = Container.get(AgentRepository);
-		resourceRepository = Container.get(AgentResourceRepository);
+		resourceRepository = Container.get(DataSource).getRepository(AgentResourceEntity);
 		threadRepository = Container.get(AgentThreadRepository);
 	}, 30_000);
 

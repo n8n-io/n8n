@@ -1,5 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { TelemetryProxy } from '@n8n/backend-services';
+import { getGlobalState, setGlobalState } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -130,6 +131,50 @@ describe('saving and restoring a Gym world', () => {
 
 	afterAll(async () => {
 		for (const { gym } of mains) await gym.shutdown();
+	});
+
+	it('puts the simulated calendar in the instance time zone, also after a restore', async () => {
+		const calendar = async (world: SimulationWorld, method: string, body?: unknown) => {
+			const reply = await world.handleRequest(
+				{
+					protocol: 'http',
+					method,
+					url: 'https://www.googleapis.com/calendar/v3/calendars/primary/events',
+					headers: { 'content-type': 'application/json' },
+					body,
+				},
+				{ toolName: 'Calendar', nodeType: 'n8n-nodes-base.googleCalendarTool' },
+			);
+			if (reply.outcome !== 'served') throw new Error(`The call was ${reply.outcome}`);
+			return reply.body;
+		};
+		const zone = getGlobalState().defaultTimezone;
+		try {
+			setGlobalState({ defaultTimezone: 'America/New_York' });
+			const mainA = main();
+			const world = await mainA.backend.openWorld(openInput);
+			const event = await calendar(world, 'POST', {
+				start: { dateTime: '2026-12-15T14:00:00Z', timeZone: 'America/New_York' },
+				end: { dateTime: '2026-12-15T15:00:00Z', timeZone: 'America/New_York' },
+			});
+			const start = { dateTime: '2026-12-15T09:00:00-05:00', timeZone: 'America/New_York' };
+			expect(event).toMatchObject({ start });
+			const saved = await mainA.backend.saveWorld(world.worldId);
+
+			// A changed setting changes how the time is written, not the moment.
+			setGlobalState({ defaultTimezone: 'Europe/Berlin' });
+			const restored = await main().backend.restoreWorld(
+				world.worldId,
+				JSON.parse(saved!),
+				openInput,
+			);
+			expect(await calendar(restored, 'GET')).toMatchObject({
+				timeZone: 'Europe/Berlin',
+				items: [{ start: { ...start, dateTime: '2026-12-15T15:00:00+01:00' } }],
+			});
+		} finally {
+			setGlobalState({ defaultTimezone: zone });
+		}
 	});
 
 	it('restores the world of one main on another main, under the same world ID', async () => {
@@ -313,7 +358,10 @@ describe('saving and restoring a Gym world', () => {
 			fallbackReason: 'gym_unknown_host',
 			body: { items: [] },
 		});
-		expect(llmMock.openWorld).toHaveBeenCalledWith(turnInput);
+		expect(llmMock.openWorld).toHaveBeenCalledWith({
+			...turnInput,
+			signal: expect.any(AbortSignal),
+		});
 	});
 
 	it('saves a world that only the LLM mock answers, and restores it on another main', async () => {
@@ -450,6 +498,81 @@ describe('saving and restoring a Gym world', () => {
 			body: turn1.outcome === 'served' ? turn1.body : {},
 		});
 		expect(onC.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('keeps the scenario of a newer world when the LLM mock world of an older copy opens late', async () => {
+		const onA = scenarioMock();
+		// The LLM mock on main B keeps each scenario under the world ID that it gets, as the real
+		// LLM mock does. The first restore ends only when the test lets it, and it writes its
+		// scenario when it ends.
+		const scenariosOnB = new Map<string, string>();
+		let endFirstRestore = () => {};
+		const firstRestoreEnds = new Promise<void>((resolve) => {
+			endFirstRestore = resolve;
+		});
+		let restores = 0;
+		const restoreWorld = vi.fn(
+			async (worldId: string, saved: unknown): Promise<SimulationWorld> => {
+				const { scenario } = saved as { scenario: string };
+				if (++restores === 1) await firstRestoreEnds;
+				scenariosOnB.set(worldId, scenario);
+				return {
+					worldId,
+					backend: 'llm-mock',
+					handleRequest: async () => ({
+						outcome: 'served',
+						source: 'made_up',
+						status: 200,
+						body: { scenario },
+					}),
+				};
+			},
+		);
+		const closeOnB = vi.fn(async (worldId: string) => {
+			scenariosOnB.delete(worldId);
+		});
+		const onB: SimulationBackend = {
+			id: 'llm-mock',
+			describeTools: async () => [],
+			openWorld: vi.fn(),
+			saveWorld: async (worldId) => {
+				const scenario = scenariosOnB.get(worldId);
+				return scenario === undefined ? undefined : JSON.stringify({ scenario });
+			},
+			restoreWorld,
+			closeWorld: closeOnB,
+		};
+		const [mainA, mainB] = [main(onA), main(onB)];
+		const world = await mainA.backend.openWorld(openInput);
+		await unknownHost(world);
+		const savedOnA = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
+
+		// Main B holds an older copy. Its LLM mock world does not open before the turn ends.
+		const older = await mainB.backend.restoreWorld(world.worldId, savedOnA, openInput);
+		const lateCall = unknownHost(older);
+		await vi.waitFor(() => expect(restoreWorld).toHaveBeenCalledTimes(1));
+		// Another main saved a newer world. Main B drops its older copy and restores the newer one.
+		await mainB.backend.closeWorld(world.worldId);
+		const newer = await mainB.backend.restoreWorld(
+			world.worldId,
+			{ ...savedOnA, mock: { scenario: 'newer' } },
+			openInput,
+		);
+		await expect(unknownHost(newer)).resolves.toMatchObject({
+			outcome: 'served',
+			body: { scenario: 'newer' },
+		});
+
+		// The LLM mock world of the older copy opens now. Its close runs before the next timer.
+		endFirstRestore();
+		await lateCall;
+		await new Promise((resolve) => setTimeout(resolve, 0));
+
+		const savedOnB = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
+		expect(savedOnB.mock).toEqual({ scenario: 'newer' });
+		// The LLM mock world of the older copy is closed all the same.
+		expect(closeOnB).toHaveBeenCalledTimes(1);
+		expect([...scenariosOnB.values()]).toEqual(['newer']);
 	});
 
 	it('restores a world that only the LLM mock answers from a save without its scenario', async () => {

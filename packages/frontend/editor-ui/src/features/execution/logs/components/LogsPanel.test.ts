@@ -64,6 +64,7 @@ vi.mock('@n8n/composables/useToast', () => {
 				showMessage,
 				showError,
 				clearAllStickyNotifications: vi.fn(),
+				clearStickyNotificationsOnRun: vi.fn(),
 			};
 		},
 	};

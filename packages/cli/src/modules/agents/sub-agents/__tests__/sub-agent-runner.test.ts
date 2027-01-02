@@ -1,5 +1,5 @@
 import { getModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
-import type { EventService } from '@n8n/backend-services';
+import type { EventService, TelemetryProxy } from '@n8n/backend-services';
 import type { AgentKnowledgeUsageTracker } from '../../agent-knowledge-usage-tracker';
 import type { AgentMessageSteeringService } from '../../agent-message-steering.service';
 import {
@@ -26,6 +26,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { AiConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import type { Mocked } from 'vitest';
 import { UserError } from '@n8n/errors';
@@ -36,7 +37,12 @@ import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import { AgentTurnExecutionService } from '../../agent-turn-execution.service';
+import { AgentTurnTimeoutError } from '../../agent-turn-timeout.error';
 import type { AgentToolApprovalService } from '../../agent-tool-approval.service';
+import {
+	ToolGuardrailApprovalService,
+	type ToolGuardrailApprovalContext,
+} from '../../guardrail-approval';
 import { AgentRuntimeReconstructionService } from '../../agent-runtime-reconstruction.service';
 import {
 	encodeAgentSandboxHostMetadata,
@@ -56,6 +62,11 @@ import type {
 	SubAgentSourceResolver,
 } from '../sub-agent-source-resolver';
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
+import { AgentSimulationGymProvider } from '../../simulation/gym/agent-simulation-gym';
+import { GymSimulationBackend } from '../../simulation/gym/gym-simulation-backend';
+import { SimulationBackendRegistry } from '../../simulation/simulation-backend-registry';
+import { SimulationSession } from '../../simulation/simulation-session';
+import type { SimulationBackend } from '../../simulation/tool-simulation.contracts';
 
 const aiConfigMock = mock<AiConfig>();
 const toolApprovalService = mock<AgentToolApprovalService>();
@@ -231,6 +242,111 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledTimes(1);
+	});
+
+	it('records a simulated request of a child under the test chat, not under the child session', async () => {
+		// The Gym is not bound, so the LLM mock answers each request of the world.
+		const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+		llmMock.openWorld.mockResolvedValue({
+			worldId: 'world-1',
+			backend: 'llm-mock',
+			handleRequest: async () => ({
+				outcome: 'served',
+				source: 'made_up',
+				status: 200,
+				body: { ok: true },
+			}),
+		});
+		const registry = new SimulationBackendRegistry();
+		registry.register(llmMock);
+		const telemetry = mock<TelemetryProxy>();
+		logger.scoped.mockReturnValue(logger);
+		const world = await new GymSimulationBackend(
+			new AgentSimulationGymProvider(),
+			logger,
+			registry,
+			telemetry,
+		).openWorld({
+			ownerId: 'user-1',
+			testChatId: parentThreadId,
+			agent: { agentId: parentAgentId, projectId, name: 'Parent', instructions: '', tools: [] },
+			firstMessage: 'hi',
+		});
+		const session = new SimulationSession({
+			testChatId: parentThreadId,
+			world,
+			capabilities: [{ toolName: 'web_search', kind: 'web_search', testability: 'simulated' }],
+		});
+		childAgent.stream.mockImplementation(async () => {
+			// The child runtime gets its seams from the reconstruction, as a real child does.
+			const { instrumentation } =
+				reconstructionService.reconstructFromResolvedSource.mock.calls[0][0];
+			await instrumentation!.toolCallInterceptor!(
+				{ tool: { name: 'web_search', description: '' }, toolCallId: 'tc-1', input: {} },
+				async () => await instrumentation!.webSearch!({ query: 'n8n' }),
+			);
+			return makeStreamResult(defaultStreamChunks);
+		});
+
+		const { threadId: childThreadId } = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'test',
+			instrumentation: session.instrumentation(),
+		});
+
+		expect(childThreadId).not.toBe(parentThreadId);
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+			expect.objectContaining({ thread_id: parentThreadId, protocol: 'web_search' }),
+		);
+	});
+
+	it('stops a background child at its own time limit and fails it', async () => {
+		const execution = new AbortController();
+		agentExecutionService.getAbortSignal.mockReturnValue(execution.signal);
+		let childSignal: AbortSignal | undefined;
+		childAgent.stream.mockImplementation(async (_input, options) => {
+			childSignal = options?.abortSignal;
+			execution.abort(new AgentTurnTimeoutError(5));
+			return makeStreamResult([{ type: 'finish', finishReason: 'cancelled' }]);
+		});
+
+		// A background child has no parent signal.
+		await expect(
+			runner.run(spawnRequest, { parentAgentId, projectId, credentialProvider, runType: 'test' }),
+		).rejects.toBeInstanceOf(AgentTurnTimeoutError);
+
+		expect(childSignal?.aborted).toBe(true);
+		expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+			'agent-execution-1',
+			expect.objectContaining({
+				record: expect.objectContaining({ finishReason: 'cancelled', error: null }),
+			}),
+		);
+	});
+
+	it('keeps the result of a child that finished just before its time limit fired', async () => {
+		const execution = new AbortController();
+		agentExecutionService.getAbortSignal.mockReturnValue(execution.signal);
+		childAgent.stream.mockImplementation(async () => {
+			execution.abort(new AgentTurnTimeoutError(5));
+			return makeStreamResult(defaultStreamChunks);
+		});
+
+		const result = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'test',
+		});
+
+		expect(result.status).toBe('completed');
+		expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+			'agent-execution-1',
+			expect.objectContaining({ record: expect.objectContaining({ finishReason: 'stop' }) }),
+		);
 	});
 
 	it('records the model calls of the child for its own agent, thread and execution', async () => {
@@ -1924,6 +2040,156 @@ describe('SubAgentRunner', () => {
 
 		expect(options?.guardrails?.hooks).toHaveLength(0);
 		expect(options?.guardrails?.onNotice).toBeDefined();
+	});
+
+	describe('review routing redaction', () => {
+		const guardrailApproval: ToolGuardrailApprovalContext = {
+			agentId: 'agent-1',
+			projectId,
+			published: true,
+			integrations: [],
+			configurations: [],
+		};
+		const approvalGuardrail = {
+			kind: 'keywords' as const,
+			id: 'g1',
+			stage: 'before' as const,
+			keywords: ['secret'],
+			response: 'approval' as const,
+			approvalConfigurationId: 'hitl-1',
+		};
+		const flaggedCall = {
+			toolCallId: 'tc-1',
+			toolName: 'read_file',
+			input: { note: 'a secret' },
+			runId: 'run-1',
+		};
+
+		function setupApprovalRouting() {
+			Container.set(AgentSpendLedger, mock<AgentSpendLedger>());
+			const approvalService = mock<ToolGuardrailApprovalService>();
+			approvalService.route.mockResolvedValue({ routed: true });
+			Container.set(ToolGuardrailApprovalService, approvalService);
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
+				agent: childAgent as never,
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+				toolGuardrails: [approvalGuardrail],
+				guardrailApproval,
+			});
+			return approvalService;
+		}
+
+		it('withholds the flagged value from review routing when the calling workflow redacts', async () => {
+			const approvalService = setupApprovalRouting();
+
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+				approvalArgumentsRedacted: true,
+			});
+
+			const options = childAgent.stream.mock.calls[0]?.[1];
+			expect(options?.persistence?.hostMetadata).toMatchObject({
+				approvalArgumentsRedacted: true,
+			});
+			const toolHook = options?.guardrails?.hooks?.find((hook) => hook.beforeTool !== undefined);
+			await toolHook?.beforeTool?.(flaggedCall);
+			expect(approvalService.route).toHaveBeenCalledWith(
+				{ ...guardrailApproval, argumentsRedacted: true },
+				approvalGuardrail,
+				expect.objectContaining({ toolCallId: 'tc-1' }),
+				expect.objectContaining({ stage: 'before' }),
+			);
+		});
+
+		it('routes the flagged value as today when the calling workflow does not redact', async () => {
+			const approvalService = setupApprovalRouting();
+
+			await runner.run(spawnRequest, {
+				parentAgentId,
+				projectId,
+				credentialProvider,
+				runType: 'production',
+			});
+
+			const options = childAgent.stream.mock.calls[0]?.[1];
+			expect(options?.persistence?.hostMetadata).not.toHaveProperty('approvalArgumentsRedacted');
+			const toolHook = options?.guardrails?.hooks?.find((hook) => hook.beforeTool !== undefined);
+			await toolHook?.beforeTool?.(flaggedCall);
+			expect(approvalService.route).toHaveBeenCalledWith(
+				guardrailApproval,
+				approvalGuardrail,
+				expect.objectContaining({ toolCallId: 'tc-1' }),
+				expect.objectContaining({ stage: 'before' }),
+			);
+		});
+
+		it('gives the test chat instrumentation to a new, a background, and a resumed child', async () => {
+			setupApprovalRouting();
+			const instrumentation = { onReviewSimulated: vi.fn() };
+			const runContext = {
+				projectId,
+				parentAgentId,
+				credentialProvider,
+				runType: 'test' as const,
+				instrumentation,
+			};
+
+			await runner.run(spawnRequest, runContext);
+			await runner.run(spawnRequest, { ...runContext, backgroundJobId: 'job-1' });
+			await runner.resumeForeground(
+				{
+					...delegatedRequest,
+					childRunId: 'child-run-1',
+					childToolCallId: 'tool-call-1',
+					childThreadId: 'child-thread-1',
+					resumeData: { approved: true },
+					resumeContext: { agentId: 'agent-1' },
+					parentThreadId,
+				},
+				runContext,
+			);
+
+			const calls = reconstructionService.reconstructFromResolvedSource.mock.calls;
+			expect(calls.map(([params]) => params.instrumentation)).toEqual([
+				instrumentation,
+				instrumentation,
+				instrumentation,
+			]);
+		});
+
+		it('keeps the redaction setting of the calling workflow when the child resumes', async () => {
+			const approvalService = setupApprovalRouting();
+			checkpointStorage.load.mockResolvedValue({
+				persistence: { hostMetadata: { approvalArgumentsRedacted: true } },
+			} as never);
+
+			await runner.resumeForeground(
+				{
+					...delegatedRequest,
+					childRunId: 'child-run-1',
+					childToolCallId: 'tool-call-1',
+					childThreadId: 'child-thread-1',
+					resumeData: { approved: true },
+					resumeContext: { agentId: 'agent-1' },
+					parentThreadId,
+				},
+				{ projectId, parentAgentId, credentialProvider, runType: 'production' },
+			);
+
+			const options = childAgent.resume.mock.calls[0]?.[2];
+			const toolHook = options?.guardrails?.hooks?.find((hook) => hook.beforeTool !== undefined);
+			await toolHook?.beforeTool?.(flaggedCall);
+			expect(approvalService.route).toHaveBeenCalledWith(
+				{ ...guardrailApproval, argumentsRedacted: true },
+				approvalGuardrail,
+				expect.objectContaining({ toolCallId: 'tc-1' }),
+				expect.objectContaining({ stage: 'before' }),
+			);
+		});
 	});
 
 	it('applies the self-delegation model while preserving the parent draft', async () => {

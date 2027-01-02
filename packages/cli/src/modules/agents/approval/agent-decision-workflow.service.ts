@@ -33,6 +33,7 @@ import { CallableWorkflowLoader } from '@/workflows/callable/callable-workflow-l
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
+import type { SimulatedReview } from '../evaluation/agent-evaluation.contracts';
 import { buildApprovalArgs } from '../execution-recorder';
 import { buildApprovalCardPayload } from '../integrations/agent-chat-suspension-cards';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
@@ -56,7 +57,12 @@ interface ApprovalRunIdentity {
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
 	allowBackgroundTasks?: boolean;
+	/** Set for a test chat: the review counts as approved and does not start. */
+	simulatedReview?: SimulatedReview;
 }
+
+/** Stands for the execution of a simulated review, which has none. */
+const SIMULATED_REVIEW_EXECUTION_ID = 'simulated-review';
 
 const RESUME_SCHEMA = z.object({ type: z.string().optional(), value: z.string().optional() });
 
@@ -194,8 +200,9 @@ export class AgentDecisionWorkflowService {
 			? wrapToolForApproval(reviewed, {
 					requireApproval: true,
 					allowSessionApproval: false,
-					approvalNotice:
-						'If you approve, the Agent will request approval from the configured reviewers before running this tool.',
+					approvalNotice: identity.simulatedReview
+						? 'If you approve, this test chat simulates the approval of the configured reviewers. No reviewer gets a request.'
+						: 'If you approve, the Agent will request approval from the configured reviewers before running this tool.',
 				})
 			: reviewed;
 	}
@@ -283,13 +290,17 @@ export class AgentDecisionWorkflowService {
 			if (!(await isHumanReviewEnabled(this.config)))
 				throw new UserError('Human review is not enabled on this instance');
 			if (tool.metadata?.kind === 'workflow' && typeof tool.metadata.workflowId === 'string') {
+				// A workflow tool target can live in another project. Use the same
+				// load semantics as the tool factory so the recorded version matches
+				// the version the tool handler checks later. The decision workflow
+				// lookup below stays project-scoped.
 				const target = await this.loader.loadWorkflow(
 					identity.projectId,
 					{
 						workflowId: tool.metadata.workflowId,
 						workflowName: String(tool.metadata.workflowName ?? tool.name),
 					},
-					{ usePublishedVersion: identity.published },
+					{ usePublishedVersion: identity.published, includeCrossProjectCallable: true },
 				);
 				if (!target) throw new UserError('The tool workflow is unavailable');
 				if (workflowVersionId && workflowVersionId !== target.versionId)
@@ -329,6 +340,18 @@ export class AgentDecisionWorkflowService {
 				throw new UserError('Select a workflow with an Request from agent trigger');
 			if (configuration.method === 'workflow' && workflow.id === caller?.workflowId)
 				throw new UserError('A decision workflow cannot call itself');
+			// After the checks above, so a test chat still reports a review that is not set up.
+			if (identity.simulatedReview) {
+				if (ctx.toolCallId) identity.simulatedReview.onSimulated(ctx.toolCallId);
+				return await this.runApprovedTool(
+					tool,
+					input,
+					ctx,
+					SIMULATED_REVIEW_EXECUTION_ID,
+					definitionHash,
+					workflowVersionId,
+				);
+			}
 			const scope = decodeAgentSandboxHostMetadata(ctx.persistence.hostMetadata);
 			if (!scope) throw new OperationalError('Approval execution scope is unavailable');
 			const { WorkflowRunner } = await import('@/workflow-runner.js');
@@ -528,6 +551,24 @@ export class AgentDecisionWorkflowService {
 		}
 		if (!decision.approved)
 			return { declined: true, message: `Tool "${tool.name}" was not approved` };
+		return await this.runApprovedTool(
+			tool,
+			input,
+			ctx,
+			executionId,
+			definitionHash,
+			workflowVersionId,
+		);
+	}
+
+	private async runApprovedTool(
+		tool: BuiltTool,
+		input: unknown,
+		ctx: InterruptibleToolContext,
+		executionId: string,
+		definitionHash: string,
+		workflowVersionId: string | undefined,
+	): Promise<unknown> {
 		return await tool.handler?.call(tool, input, {
 			...this.approvedContext(ctx, executionId, definitionHash),
 			resumeData: undefined,

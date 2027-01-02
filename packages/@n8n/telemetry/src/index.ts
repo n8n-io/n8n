@@ -16,6 +16,8 @@ export { SERVICE_ACCOUNT_USAGE_JSON_FIELDS } from './events/service-accounts';
 export { POLICY_KINDS } from './events/type-availability-policies';
 export type { PolicyKind, RestrictedTypeSurface } from './events/type-availability-policies';
 export type { SelfHealingEntryAction, SelfHealingEntrySource } from './events/self-healing';
+export { posthogInstanceGroupPropertiesSchema } from './posthog-instance-group-properties';
+export type { PosthogInstanceGroupProperties } from './posthog-instance-group-properties';
 export { findPageHideEvent, PAGE_HIDE_EVENTS } from './page-hide-events';
 export type { PageHideEvent } from './page-hide-events';
 export { redactTelemetryProperties, redactTelemetryText } from './redaction';

@@ -12,6 +12,7 @@ describe('ExecuteWorkflow', () => {
 	const executeWorkflow = new ExecuteWorkflow();
 	const executeFunctions = mock<IExecuteFunctions>({
 		getNodeParameter: vi.fn(),
+		getExecutionCancelSignal: vi.fn(),
 		getInputData: vi.fn(),
 		getWorkflowDataProxy: vi.fn(),
 		executeWorkflow: vi.fn(),
@@ -101,6 +102,66 @@ describe('ExecuteWorkflow', () => {
 				},
 			},
 		);
+	});
+
+	describe('cancellation in each mode', () => {
+		let parent: AbortController;
+
+		beforeEach(() => {
+			parent = new AbortController();
+			executeFunctions.getExecutionCancelSignal.mockReturnValue(parent.signal);
+			executeFunctions.continueOnFail.mockReturnValue(true);
+			executeFunctions.getNode.mockReturnValue(mock<INode>({ typeVersion: 1.3 }));
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }, { json: {} }]);
+			executeFunctions.getNodeParameter
+				.mockReturnValueOnce('database')
+				.mockReturnValueOnce('each')
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce([])
+				.mockReturnValueOnce(true);
+			vi.mocked(getWorkflowInfo).mockResolvedValue({ id: 'child' });
+		});
+
+		afterEach(() => {
+			executeFunctions.getExecutionCancelSignal.mockReset();
+		});
+
+		test('does not start the next item after the parent stops', async () => {
+			executeFunctions.executeWorkflow.mockImplementationOnce(async () => {
+				parent.abort();
+				return await Promise.resolve({ executionId: 'child-1', data: [[]] });
+			});
+
+			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toThrow(
+				'The execution was canceled',
+			);
+			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(1);
+		});
+
+		test('continues on failure for child errors when the parent is not canceled', async () => {
+			executeFunctions.getNodeParameter.mockReturnValueOnce(true);
+			executeFunctions.executeWorkflow
+				.mockRejectedValueOnce(new Error('Child timed out'))
+				.mockResolvedValueOnce({ executionId: 'child-2', data: [[{ json: { ok: true } }]] });
+
+			const result = await executeWorkflow.execute.call(executeFunctions);
+
+			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(2);
+			expect(result[0][0]).toMatchObject({ json: { error: 'Child timed out' } });
+			expect(result[0][1]).toMatchObject({ json: { ok: true } });
+		});
+
+		test('propagates a wrapped child error when the parent stops', async () => {
+			const error = new Error('Child stopped');
+			executeFunctions.executeWorkflow.mockImplementationOnce(async () => {
+				parent.abort();
+				return await Promise.reject(error);
+			});
+
+			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toBe(error);
+			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	test('should execute workflow in "once" mode and not wait for sub-workflow completion', async () => {

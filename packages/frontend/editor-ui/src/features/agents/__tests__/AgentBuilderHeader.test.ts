@@ -95,6 +95,11 @@ vi.mock('@n8n/design-system', async () => ({
 		props: ['items', 'placement', 'extraPopperClass', 'searchable'],
 		emits: ['select', 'search'],
 	},
+	N8nDropdownMenuItem: {
+		template: '<button :data-test-id="testId" @click="$emit(\'select\', id)">{{ label }}</button>',
+		props: ['id', 'testId', 'label'],
+		emits: ['select'],
+	},
 	'n8n-dropdown-menu': {
 		name: 'N8nDropdownMenu',
 		template: '<div v-bind="$attrs"><slot name="trigger" /><slot name="footer" /></div>',
@@ -367,7 +372,7 @@ describe('AgentBuilderHeader', () => {
 		const wrapper = mountHeader();
 		await flushPromises();
 		const options = getSwitcherOptions(wrapper);
-		expect(options.map((option) => option.id)).toEqual(['a2', '__new_agent__']);
+		expect(options.map((option) => option.id)).toEqual(['a2']);
 	});
 
 	it('filters agents by name and keeps agent creation available when no agents match', async () => {
@@ -381,21 +386,20 @@ describe('AgentBuilderHeader', () => {
 
 		switcher.vm.$emit('search', ' SUPPORT ');
 		await flushPromises();
-		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['a2', '__new_agent__']);
+		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['a2']);
 		switcher.vm.$emit('select', 'a2');
 		expect(wrapper.emitted('switch-agent')).toEqual([['a2']]);
 
 		switcher.vm.$emit('search', 'no match');
 		await flushPromises();
-		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['__new_agent__']);
+		expect(getSwitcherOptions(wrapper)).toEqual([]);
+		expect(switcher.get('[data-test-id="agent-header-new-agent"]').text()).toBe(
+			'agents.builder.header.switcher.newAgent',
+		);
 
 		switcher.vm.$emit('search', '');
 		await flushPromises();
-		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual([
-			'a2',
-			'a3',
-			'__new_agent__',
-		]);
+		expect(getSwitcherOptions(wrapper).map((option) => option.id)).toEqual(['a2', 'a3']);
 	});
 
 	it('shows a disabled "No other agents" entry when the project has only this agent', async () => {
@@ -404,7 +408,7 @@ describe('AgentBuilderHeader', () => {
 		const wrapper = mountHeader();
 		await flushPromises();
 		const options = getSwitcherOptions(wrapper);
-		expect(options).toHaveLength(2);
+		expect(options).toHaveLength(1);
 		expect(options[0].disabled).toBe(true);
 		expect(options[0].label).toBe('agents.builder.header.switcher.empty');
 	});
@@ -452,7 +456,7 @@ describe('AgentBuilderHeader', () => {
 	it('navigates to the builder with a pending agent for agent creation from the switcher', async () => {
 		const wrapper = mountHeader();
 
-		getDropdown(wrapper, 'agent-header-switcher').vm.$emit('select', '__new_agent__');
+		await wrapper.get('[data-test-id="agent-header-new-agent"]').trigger('click');
 		expect(wrapper.emitted('switch-agent')).toBeUndefined();
 
 		// Goes through `useCreateAgent` like every other entry point: the same

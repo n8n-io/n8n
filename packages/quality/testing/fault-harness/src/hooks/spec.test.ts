@@ -17,8 +17,23 @@ describe('hookSpecSchema', () => {
 			],
 			detail: { id: 'args.0.id' },
 			phase: 'after',
+			roles: ['main', 'worker'],
+			lazy: true,
 		};
 		expect(hookSpecSchema.parse(spec)).toEqual(spec);
+	});
+
+	it.each([
+		{ kind: 'fault', phase: 'after', preserve: ['cancel'] },
+		{ kind: 'drop', returns: { ok: true } },
+	])('accepts %j', (fields) => {
+		const spec = { ...base, point: 'p', ...fields };
+		expect(hookSpecSchema.parse(spec)).toEqual(spec);
+	});
+
+	it('rejects a drop hook after the call', () => {
+		const spec = { ...base, point: 'p', kind: 'drop', phase: 'after' };
+		expect(hookSpecSchema.safeParse(spec).success).toBe(false);
 	});
 
 	it.each(['has space', 'dot.point', 'slash/point', ''])('rejects the point %j', (point) => {
@@ -86,12 +101,15 @@ describe('parseHookSpecs', () => {
 });
 
 describe('setHookSpecSchema', () => {
-	const set = { point: 'timers', kind: 'set', file: FILES.jobProcessor, target: '' };
+	const set = { point: 'timers', kind: 'set', file: FILES.engineStaleness, target: '' };
 
 	it('accepts a full spec', () => {
 		const spec = {
 			...set,
 			values: { a: 1, b: { c: true } },
+			roles: ['engine'],
+			lazy: false,
+			optional: true,
 		};
 		expect(setHookSpecSchema.parse(spec)).toEqual(spec);
 	});
@@ -122,7 +140,7 @@ describe('parseHookSpecs with set hooks', () => {
 	const set = {
 		point: 'timers',
 		kind: 'set',
-		file: FILES.jobProcessor,
+		file: FILES.engineStaleness,
 		target: '',
 		values: { a: 1 },
 	};

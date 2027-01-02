@@ -128,6 +128,65 @@ describe('useAgentRegistryMcpConfig', () => {
 		scope.stop();
 	});
 
+	describe('when the server cannot load', () => {
+		const modalData: AgentRegistryMcpModalData = {
+			kind: 'registryMcpServer',
+			projectId: 'project-1',
+			mcpServer: {
+				name: 'github',
+				authentication: 'none',
+				credential: AI_GATEWAY_MANAGED_TAG,
+				metadata: { nodeTypeName: '@n8n/mcp-registry.github' },
+			},
+			onConfirm: vi.fn(),
+		};
+
+		function createConfig(fetchCatalog: () => Promise<McpRegistryServerResponse[]>) {
+			vi.mocked(useAgentMcpDiscovery).mockReturnValue({
+				createCredentialAdapter: vi.fn().mockReturnValue({}),
+				discoverRegistry,
+				fetchCatalog,
+				preloadCredentials: vi.fn().mockResolvedValue(undefined),
+			});
+			const scope = effectScope();
+			const config = scope.run(() =>
+				useAgentRegistryMcpConfig(
+					computed(() => modalData),
+					vi.fn(),
+				),
+			);
+			if (!config) throw new Error('Failed to create registry MCP config');
+			return { config, scope };
+		}
+
+		it('reports a server that the catalog does not have as unavailable', async () => {
+			const { config, scope } = createConfig(vi.fn().mockResolvedValue([]));
+			expect(config.loadFailure.value).toBeNull();
+			await flushPromises();
+
+			expect(config.loadFailure.value).toBe('unavailable');
+			expect(config.canSave.value).toBe(false);
+			expect(discoverRegistry).not.toHaveBeenCalled();
+			scope.stop();
+		});
+
+		it('reports a failed request, and loads the server on a retry', async () => {
+			const fetchCatalog = vi
+				.fn()
+				.mockRejectedValueOnce(new Error('offline'))
+				.mockResolvedValue([catalogServer]);
+			const { config, scope } = createConfig(fetchCatalog);
+			await flushPromises();
+			expect(config.loadFailure.value).toBe('request-failed');
+
+			await config.reload();
+
+			expect(config.loadFailure.value).toBeNull();
+			expect(config.item.value?.status).toBe('connected');
+			scope.stop();
+		});
+	});
+
 	it('persists the timeout when it saves a discovered server', async () => {
 		const onConfirm = vi.fn();
 		const modalData: AgentRegistryMcpModalData = {

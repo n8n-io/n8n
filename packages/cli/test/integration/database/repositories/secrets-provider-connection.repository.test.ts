@@ -247,4 +247,29 @@ describe('SecretsProviderConnectionRepository', () => {
 			expect(providerKeys).not.toContain('project2Vault');
 		});
 	});
+
+	describe('findAllAccessibleProviderKeysByProjectId', () => {
+		beforeEach(async () => {
+			await createConnection('globalVault', 'awsSecretsManager');
+			await createConnection('project1Vault', 'awsSecretsManager', [project1.id]);
+			await createConnection('project2Vault', 'awsSecretsManager', [project2.id]);
+			const disabled = await createConnection('disabledVault', 'awsSecretsManager', [project1.id]);
+			await connectionRepository.update(disabled.id, { isEnabled: false });
+		});
+
+		it('returns the enabled global providers and the enabled providers granted to the project', async () => {
+			const providerKeys = await connectionRepository.findAllAccessibleProviderKeysByProjectId(
+				project1.id,
+			);
+
+			expect(providerKeys.sort()).toEqual(['globalVault', 'project1Vault']);
+		});
+
+		it('returns only the enabled global providers when there is no project', async () => {
+			const providerKeys =
+				await connectionRepository.findAllAccessibleProviderKeysByProjectId(null);
+
+			expect(providerKeys).toEqual(['globalVault']);
+		});
+	});
 });

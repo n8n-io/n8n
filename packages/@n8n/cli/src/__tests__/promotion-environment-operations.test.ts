@@ -314,12 +314,12 @@ describe('promotion-environment apply command', () => {
 
 		const message = logToStderr.mock.calls[0][0];
 		expect(message).toContain(
-			'Apply deletes these projects with everything in them:\n' +
+			'If you confirm, n8n deletes these projects and all their contents:\n' +
 				'  Sales (proj-2)\n' +
-				'While project environments are on, a project can use its own environment on the source instance, or the source instance did not promote it back yet. Check this before you confirm the deletion.',
+				'Check whether the source uses a separate Promote environment for these projects or has yet to promote them.',
 		);
 		expect(message).toContain(
-			"To also delete the projects listed above, add --confirm-destructive-changes. You can't undo this.",
+			"To confirm project deletions, add --confirm-destructive-changes. Without --expected-preview-revision, n8n can also delete projects created since your review. You can't undo this.",
 		);
 		expect(exit).toHaveBeenCalledWith(4);
 	});
@@ -375,7 +375,7 @@ describe('missing dependencies of a blocked Apply', () => {
 	const CONTINUE = `  n8n-cli promotion-environment apply-continue env-1 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`;
 	const OUTSIDE_ACCESS_LIST = [
 		'Outside your access (1)',
-		'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+		'These dependencies are missing from the branch or belong to a project you cannot access.',
 		'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 	];
 
@@ -486,12 +486,12 @@ describe('missing dependencies of a blocked Apply', () => {
 				'  Outside your access: 0',
 				'',
 				'Needs your action (2)',
-				'Resolve these dependencies on this instance. An entry that stops the Apply must be resolved before you apply.',
+				'Resolve any dependency marked "stops the Apply" before continuing.',
 				'  Credential "Billing API" (httpHeaderAuth): not on this instance; stops the Apply; used by Weekly report',
 				'  Workflow "Send alert": archived on this instance; used by Weekly report',
 				'',
 				'Outside your access (1)',
-				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'These dependencies are missing from the branch or belong to a project you cannot access.',
 				'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 				'',
 				'Run with --json for the details. After you resolve them, run:',
@@ -526,7 +526,7 @@ describe('missing dependencies of a blocked Apply', () => {
 				'  Outside your access: 1',
 				'',
 				'Outside your access (2)',
-				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'These dependencies are missing from the branch or belong to a project you cannot access.',
 				'  Credential "Shared CRM" (hubspotApi): this project cannot use it; stops the Apply; used by Weekly report',
 				'  Credential "Old CRM" (hubspotApi): not on this instance; used by Weekly report',
 				'',
@@ -675,7 +675,7 @@ describe.each([
 				'Apply needs a confirmation. Nothing was imported.',
 				'',
 				'Outside your access (1)',
-				'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+				'These dependencies are missing from the branch or belong to a project you cannot access.',
 				'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 				'',
 				'Run with --json for the details.',
@@ -742,7 +742,7 @@ describe('promotion-environment apply-continue command', () => {
 	const CONTINUE = `  n8n-cli promotion-environment apply-continue env-1 --expected-environment-id=env-1 --expected-branch=release --expected-commit-sha=${SHA}`;
 	const OUTSIDE_ACCESS_LIST = [
 		'Outside your access (1)',
-		'You cannot add these dependencies from here: they are in a project that you cannot access, or the branch does not hold them.',
+		'These dependencies are missing from the branch or belong to a project you cannot access.',
 		'  Credential "Shared CRM" (hubspotApi): not on this instance; used by Weekly report',
 	];
 	const projectDeletion = (name: string) => ({
@@ -777,15 +777,15 @@ describe('promotion-environment apply-continue command', () => {
 		expect(message).toBe(
 			[
 				'Apply needs a confirmation. Nothing was imported.',
-				'Apply deletes these projects with everything in them:',
+				'If you confirm, n8n deletes these projects and all their contents:',
 				'  Sales (proj-2)',
-				'While project environments are on, a project can use its own environment on the source instance, or the source instance did not promote it back yet. Check this before you confirm the deletion.',
+				'Check whether the source uses a separate Promote environment for these projects or has yet to promote them.',
 				'',
 				...OUTSIDE_ACCESS_LIST,
 				'',
 				'Run with --json for the details. To apply without these dependencies, run:',
 				`${CONTINUE} --expected-preview-revision=${PREVIEW_REVISION} --confirm-destructive-changes --confirm-missing-dependencies`,
-				"With --confirm-destructive-changes, this command deletes the projects listed above. You can't undo this.",
+				"This command includes --confirm-destructive-changes to delete projects. Without --expected-preview-revision, n8n can also delete projects created since your review. You can't undo this.",
 			].join('\n'),
 		);
 	});
@@ -804,16 +804,16 @@ describe('promotion-environment apply-continue command', () => {
 				'  Access requirements: 0',
 				'  Conflicts:           1',
 				'  Outside your access: 0',
-				'Apply deletes these projects with everything in them:',
+				'If you confirm, n8n deletes these projects and all their contents:',
 				'  Sales (proj-2)',
-				'While project environments are on, a project can use its own environment on the source instance, or the source instance did not promote it back yet. Check this before you confirm the deletion.',
+				'Check whether the source uses a separate Promote environment for these projects or has yet to promote them.',
 				'',
 				...OUTSIDE_ACCESS_LIST,
 				'',
 				'Run with --json for the details. To apply without these dependencies, run:',
 				`${CONTINUE} --expected-preview-revision=${PREVIEW_REVISION} --confirm-missing-dependencies`,
 				'This command stays blocked until you also add --confirm-destructive-changes.',
-				"To also delete the projects listed above, add --confirm-destructive-changes. You can't undo this.",
+				"To confirm project deletions, add --confirm-destructive-changes. Without --expected-preview-revision, n8n can also delete projects created since your review. You can't undo this.",
 			].join('\n'),
 		);
 	});

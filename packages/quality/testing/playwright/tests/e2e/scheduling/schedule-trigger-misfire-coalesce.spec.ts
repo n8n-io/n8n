@@ -1,24 +1,11 @@
 import { expectScheduleTriggerFires } from './schedule-trigger-helpers';
 import { makeScheduleTriggerWorkflow } from './schedule-trigger-workflow';
+import { misfireScheduleTestConfig } from './scheduler-test-config';
 import { test, expect } from '../../../fixtures/base';
 
 const SCHEDULE_INTERVAL_SECONDS = 2;
 
-// Grace comfortably above the executor interval and materialization window
-// (both required by `warnOnMisfireGrace`), but well under the backlog this test
-// backdates past it.
-test.use({
-	capability: {
-		env: {
-			N8N_SCHEDULER_ENABLED: 'true',
-			N8N_USE_WORKFLOW_PUBLICATION_SERVICE: 'true',
-			N8N_SCHEDULER_MATERIALIZATION_INTERVAL: '1',
-			N8N_SCHEDULER_MATERIALIZATION_WINDOW: '2',
-			N8N_SCHEDULER_EXECUTOR_INTERVAL: '1',
-			N8N_SCHEDULER_MISFIRE_GRACE: '3',
-		},
-	},
-});
+test.use(misfireScheduleTestConfig);
 
 test.describe(
 	'Schedule Trigger misfire policy: coalesce',

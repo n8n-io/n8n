@@ -163,6 +163,29 @@ describe('SourceControlPullModal', () => {
 		expect(getByText('Pull')).toBeInTheDocument();
 	});
 
+	it.each([
+		['New', 'Moves from Old to New.'],
+		[null, 'Moves from Old to your personal project.'],
+	] as const)('shows the transfer destination %s', (transferTo, message) => {
+		const { getByText } = renderModal({
+			pinia,
+			props: {
+				data: {
+					eventBus,
+					status: [
+						{
+							...sampleFiles[0],
+							status: 'modified',
+							owner: { type: 'team', projectId: 'old', projectName: 'Old' },
+							transferTo,
+						},
+					],
+				},
+			},
+		});
+		expect(getByText(message)).toBeInTheDocument();
+	});
+
 	it('follows the modal store and closes through the router', async () => {
 		const { getByRole, getByTestId } = renderModal({
 			pinia,

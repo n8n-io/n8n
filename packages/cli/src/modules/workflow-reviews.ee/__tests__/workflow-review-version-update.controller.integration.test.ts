@@ -3,11 +3,12 @@ import { mockInstance, testDb } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import {
 	WorkflowHistoryRepository,
-	WorkflowReviewRequestAuthorRepository,
+	WorkflowReviewRequestAuthor,
 	WorkflowReviewRequestRepository,
-	WorkflowReviewRequestWorkflowRepository,
+	WorkflowReviewRequestWorkflow,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource, type Repository } from '@n8n/typeorm';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { WorkflowReviewPolicyService } from '@/services/workflow-review-policy.service';
@@ -43,16 +44,16 @@ let ownerAgent: SuperAgentTest;
 let memberAgent: SuperAgentTest;
 
 let requestRepository: WorkflowReviewRequestRepository;
-let workflowRepository: WorkflowReviewRequestWorkflowRepository;
-let authorRepository: WorkflowReviewRequestAuthorRepository;
+let workflowRepository: Repository<WorkflowReviewRequestWorkflow>;
+let authorRepository: Repository<WorkflowReviewRequestAuthor>;
 let workflowHistoryRepository: WorkflowHistoryRepository;
 let policyService: WorkflowReviewPolicyService;
 
 beforeAll(async () => {
 	await utils.initNodeTypes();
 	requestRepository = Container.get(WorkflowReviewRequestRepository);
-	workflowRepository = Container.get(WorkflowReviewRequestWorkflowRepository);
-	authorRepository = Container.get(WorkflowReviewRequestAuthorRepository);
+	workflowRepository = Container.get(DataSource).getRepository(WorkflowReviewRequestWorkflow);
+	authorRepository = Container.get(DataSource).getRepository(WorkflowReviewRequestAuthor);
 	workflowHistoryRepository = Container.get(WorkflowHistoryRepository);
 	policyService = Container.get(WorkflowReviewPolicyService);
 });

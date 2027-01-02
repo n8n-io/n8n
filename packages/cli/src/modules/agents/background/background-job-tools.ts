@@ -134,6 +134,11 @@ export function createBackgroundSubAgentHandler(
 					projectId: options.projectId,
 					parentAgentId: options.parentAgentId,
 					...options.runContext,
+					// Thread-scoped like the rest of the parent identity: the redaction
+					// setting of the calling workflow rides its host metadata.
+					...(ctx.persistence?.hostMetadata?.approvalArgumentsRedacted === true
+						? { approvalArgumentsRedacted: true }
+						: {}),
 				},
 			)
 			.catch((error: unknown) => {

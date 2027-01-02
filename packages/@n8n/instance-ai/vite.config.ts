@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { mergeConfig, type Plugin } from 'vite';
-import { createVitestConfig } from '@n8n/vitest-config/node';
+import { createVitestConfig, sharedWorkerProjects } from '@n8n/vitest-config/node';
 
 const INDEX_LAZY_REQUIRE_TEST_SPECS = new Set([
 	'./tracing/langsmith-tracing',
@@ -83,9 +83,15 @@ function rewriteLazyRequireForTests(): Plugin {
 // `zod` is pinned to its CJS build (via `pinCjs`) so `instanceof` checks (e.g. in
 // sanitize-mcp-schemas) hold against zod objects created in externalized CJS workspace
 // deps. See `cjsPinAliases` in @n8n/vitest-config/node for the rationale.
-export default mergeConfig(createVitestConfig({}, { pinCjs: ['zod', 'zod/v3'] }), {
-	plugins: [rewriteLazyRequireForTests()],
-	resolve: {
-		alias: [{ find: '@', replacement: path.resolve(__dirname, './src') }],
+export default mergeConfig(
+	createVitestConfig(
+		{ projects: sharedWorkerProjects({ cwd: __dirname, include: ['**/*.{test,spec}.ts'] }) },
+		{ pinCjs: ['zod', 'zod/v3'], sharedWorkers: true },
+	),
+	{
+		plugins: [rewriteLazyRequireForTests()],
+		resolve: {
+			alias: [{ find: '@', replacement: path.resolve(__dirname, './src') }],
+		},
 	},
-});
+);

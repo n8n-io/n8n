@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseOneOf } from '../../src/parsers/parse-one-of';
 
@@ -26,9 +26,8 @@ describe('parseOneOf', () => {
 				);
 				if (schemas.length - errors.length !== 1) {
 					ctx.addIssue({
-						path: ctx.path,
 						code: 'invalid_union',
-						unionErrors: errors,
+						errors: errors.map((error) => error.issues),
 						message: 'Invalid input: Should pass single schema',
 					});
 				}

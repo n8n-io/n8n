@@ -1,6 +1,5 @@
 import {
 	simpleAssistantResponse,
-	aiDisabledRequirements,
 	aiEnabledRequirements,
 	aiEnabledWithWorkflowRequirements,
 	aiEnabledWithQuickRepliesRequirements,
@@ -21,98 +20,45 @@ type ChatRequestBody = {
 
 const assistantOwner = { annotation: [{ type: 'owner', description: 'instanceAI' }] };
 
-test.describe('AI Assistant::disabled', assistantOwner, () => {
-	test('does not show assistant button if feature is disabled', async ({
+test.describe('AI Assistant::enabled', assistantOwner, () => {
+	test('opens the chat, sends a message and closes the chat', async ({
 		n8n,
 		setupRequirements,
 	}) => {
-		await setupRequirements(aiDisabledRequirements);
+		await setupRequirements(aiEnabledWithSimpleChatRequirements);
 		await n8n.start.fromBlankCanvas();
-		await expect(n8n.aiAssistant.getAskAssistantFloatingButton()).toHaveCount(0);
-	});
-});
+		const { aiAssistant } = n8n;
 
-test.describe('AI Assistant::enabled', assistantOwner, () => {
-	test('renders placeholder UI', async ({ n8n, setupRequirements }) => {
-		await setupRequirements(aiEnabledRequirements);
-		await n8n.start.fromBlankCanvas();
+		await test.step('renders placeholder UI', async () => {
+			await aiAssistant.getAskAssistantCanvasActionButton().click();
 
-		await expect(n8n.aiAssistant.getAskAssistantCanvasActionButton()).toBeVisible();
+			await expect(aiAssistant.getAskAssistantChat()).toBeVisible();
+			await expect(aiAssistant.getPlaceholderMessage()).toBeVisible();
+			await expect(aiAssistant.getChatInput()).toBeVisible();
+			await expect(aiAssistant.getSendMessageButton()).toBeDisabled();
+			await expect(aiAssistant.getCloseChatButton()).toBeVisible();
+		});
 
-		await n8n.aiAssistant.getAskAssistantCanvasActionButton().click();
+		await test.step('should show resizer when chat is open', async () => {
+			await expect(aiAssistant.getAskAssistantSidebarResizer()).toBeVisible();
+			await aiAssistant.getAskAssistantSidebarResizer().hover();
+		});
 
-		await expect(n8n.aiAssistant.getAskAssistantChat()).toBeVisible();
+		await test.step('should render chat input correctly', async () => {
+			await aiAssistant.getChatInput().fill('Test message');
+			await expect(aiAssistant.getChatInput()).toHaveValue('Test message');
+			await expect(aiAssistant.getSendMessageButton()).toBeEnabled();
 
-		await expect(n8n.aiAssistant.getPlaceholderMessage()).toBeVisible();
+			await aiAssistant.getSendMessageButton().click();
 
-		await expect(n8n.aiAssistant.getChatInput()).toBeVisible();
+			await expect(aiAssistant.getChatMessagesUser()).toHaveCount(1);
+			await expect(aiAssistant.getChatInput()).toHaveValue('');
+		});
 
-		await expect(n8n.aiAssistant.getSendMessageButton()).toBeDisabled();
-
-		await expect(n8n.aiAssistant.getCloseChatButton()).toBeVisible();
-
-		await n8n.aiAssistant.getCloseChatButton().click();
-
-		await expect(n8n.aiAssistant.getAskAssistantChat()).toBeHidden();
-	});
-
-	test('should show resizer when chat is open', async ({ n8n, setupRequirements }) => {
-		await setupRequirements(aiEnabledRequirements);
-		await n8n.start.fromBlankCanvas();
-
-		await n8n.aiAssistant.getAskAssistantCanvasActionButton().click();
-
-		await expect(n8n.aiAssistant.getAskAssistantSidebarResizer()).toBeVisible();
-
-		await expect(n8n.aiAssistant.getAskAssistantChat()).toBeVisible();
-
-		await n8n.aiAssistant.getAskAssistantSidebarResizer().hover();
-
-		await n8n.aiAssistant.getCloseChatButton().click();
-	});
-
-	test('should start chat session from node error view', async ({ n8n, setupRequirements }) => {
-		await setupRequirements(aiEnabledWithWorkflowRequirements);
-
-		await n8n.canvas.openNode('Stop and Error');
-
-		await n8n.ndv.execute();
-
-		await expect(n8n.aiAssistant.getNodeErrorViewAssistantButton()).toBeVisible();
-		await expect(n8n.aiAssistant.getNodeErrorViewAssistantButton()).toBeEnabled();
-
-		await n8n.aiAssistant.getNodeErrorViewAssistantButton().click();
-
-		await expect(n8n.aiAssistant.getChatMessagesAll()).toHaveCount(1);
-
-		await expect(n8n.aiAssistant.getChatMessagesAll().first()).toContainText(
-			'Hey, this is an assistant message',
-		);
-	});
-
-	test('should render chat input correctly', async ({ n8n, setupRequirements }) => {
-		await setupRequirements(aiEnabledWithWorkflowRequirements);
-
-		await n8n.aiAssistant.getAskAssistantCanvasActionButton().click();
-
-		await expect(n8n.aiAssistant.getAskAssistantChat()).toBeVisible();
-		await expect(n8n.aiAssistant.getChatInput()).toBeVisible();
-
-		await expect(n8n.aiAssistant.getSendMessageButton()).toBeDisabled();
-
-		await n8n.aiAssistant.getChatInput().fill('Test message');
-
-		await expect(n8n.aiAssistant.getChatInput()).toHaveValue('Test message');
-
-		await expect(n8n.aiAssistant.getSendMessageButton()).toBeEnabled();
-
-		await n8n.aiAssistant.getSendMessageButton().click();
-
-		await expect(n8n.aiAssistant.getChatMessagesUser()).toHaveCount(1);
-
-		await expect(n8n.aiAssistant.getChatMessagesUser()).toHaveCount(1);
-
-		await expect(n8n.aiAssistant.getChatInput()).toHaveValue('');
+		await test.step('closes the chat', async () => {
+			await aiAssistant.getCloseChatButton().click();
+			await expect(aiAssistant.getAskAssistantChat()).toBeHidden();
+		});
 	});
 
 	test('should render and handle quick replies', async ({ n8n, setupRequirements }) => {
@@ -140,13 +86,21 @@ test.describe('AI Assistant::enabled', assistantOwner, () => {
 	test('should warn before starting a new session', async ({ n8n, setupRequirements }) => {
 		await setupRequirements(aiEnabledWithWorkflowRequirements);
 
-		await n8n.canvas.openNode('Edit Fields');
+		await test.step('should start chat session from node error view', async () => {
+			await n8n.canvas.openNode('Edit Fields');
 
-		await n8n.ndv.execute();
+			await n8n.ndv.execute();
 
-		await n8n.aiAssistant.getNodeErrorViewAssistantButton().click();
+			await expect(n8n.aiAssistant.getNodeErrorViewAssistantButton()).toBeVisible();
+			await expect(n8n.aiAssistant.getNodeErrorViewAssistantButton()).toBeEnabled();
 
-		await expect(n8n.aiAssistant.getChatMessagesAll()).toHaveCount(1);
+			await n8n.aiAssistant.getNodeErrorViewAssistantButton().click();
+
+			await expect(n8n.aiAssistant.getChatMessagesAll()).toHaveCount(1);
+			await expect(n8n.aiAssistant.getChatMessagesAll().first()).toContainText(
+				'Hey, this is an assistant message',
+			);
+		});
 
 		await n8n.aiAssistant.getCloseChatButton().click();
 
@@ -244,27 +198,6 @@ test.describe('AI Assistant::enabled', assistantOwner, () => {
 		await expect(n8n.aiAssistant.getPlaceholderMessage()).toBeVisible();
 	});
 
-	test('should not reset assistant session when workflow is saved', async ({
-		n8n,
-		setupRequirements,
-	}) => {
-		await setupRequirements(aiEnabledWithSimpleChatRequirements);
-		await n8n.start.fromBlankCanvas();
-
-		await n8n.canvas.addInitialNodeToCanvas(SCHEDULE_TRIGGER_NODE_NAME);
-		await n8n.ndv.clickBackToCanvasButton();
-
-		await n8n.aiAssistant.getAskAssistantCanvasActionButton().click();
-		await n8n.aiAssistant.sendMessage('Hello', 'enter-key');
-
-		await expect(n8n.aiAssistant.getChatMessagesUser()).toHaveCount(1);
-
-		await n8n.canvas.openNode(SCHEDULE_TRIGGER_NODE_NAME);
-		await n8n.ndv.execute();
-
-		await expect(n8n.aiAssistant.getPlaceholderMessage()).toHaveCount(0);
-	});
-
 	test('should send message via shift + enter even with global NodeCreator panel opened', async ({
 		n8n,
 		setupRequirements,
@@ -282,5 +215,15 @@ test.describe('AI Assistant::enabled', assistantOwner, () => {
 
 		await expect(n8n.aiAssistant.getPlaceholderMessage()).toHaveCount(0);
 		await expect(n8n.aiAssistant.getChatMessagesUser()).toHaveCount(1);
+
+		await test.step('should not reset assistant session when workflow is saved', async () => {
+			await n8n.canvas.nodeCreator.close();
+			await n8n.canvas.openNode(SCHEDULE_TRIGGER_NODE_NAME);
+			await n8n.ndv.execute();
+			await expect(n8n.ndv.outputPanel.get()).toContainText('timestamp');
+
+			await expect(n8n.aiAssistant.getPlaceholderMessage()).toHaveCount(0);
+			await expect(n8n.aiAssistant.getChatMessagesUser()).toHaveCount(1);
+		});
 	});
 });

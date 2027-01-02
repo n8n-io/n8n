@@ -7,7 +7,7 @@ properties:
     type: string
     enum:
       - reused
-    description: The import kept the channel connection that the destination Agent already had.
+    description: The Agent kept its existing channel connection.
 required:
   - type
   - status

@@ -52,7 +52,7 @@ import {
 import { getN8nVersion, Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import { AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
-import type { OperationContext, User } from '@n8n/db';
+import type { OperationContext, User, WorkflowEntity } from '@n8n/db';
 import { WorkflowRepository } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -93,7 +93,10 @@ import {
 } from './agent-sandbox-runtime.service';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentWorkspaceService } from './agent-workspace.service';
-import type { AgentRuntimeInstrumentation } from './evaluation/agent-evaluation.contracts';
+import type {
+	AgentRuntimeInstrumentation,
+	SimulatedReview,
+} from './evaluation/agent-evaluation.contracts';
 import { ChatIntegrationRegistry } from './integrations/agent-chat-integration';
 import {
 	buildChannelToolGroupDescription,
@@ -233,10 +236,10 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	/**
 	 * Telemetry classification of the run this runtime serves. Baked in at build
 	 * time because it is a property of the runtime itself — a draft runtime is
-	 * always a test run, a published one always production — and the runtime
-	 * cache keys on exactly that split. Delegated children inherit it and
-	 * resolve their referenced entities to match: test runs use current drafts,
-	 * production runs use published versions (sub-agents and workflow tools).
+	 * always a test run, a published one always production. Delegated children
+	 * inherit it and resolve their referenced entities to match: test runs use
+	 * current drafts, production runs use published versions (sub-agents and
+	 * workflow tools).
 	 */
 	runType: AgentRunTelemetryType;
 	/**
@@ -393,41 +396,6 @@ async function getWorkflowRunner(): Promise<WorkflowRunner> {
 }
 
 /**
- * The access grants verified when a runtime's tools and draft integrations
- * were filtered for a user. Cached runtimes re-check these grants
- * periodically so access revoked after the build stops being honored (see
- * `AgentRuntimeCacheService`).
- */
-export interface UserToolAccessSnapshot {
-	/** Credential ids that passed a `credential:read` check. */
-	credentialIds: string[];
-	/** Workflow ids that passed a `workflow:execute` check. */
-	workflowIds: string[];
-	/** Draft integration credential ids that passed the agent-usable check. */
-	integrationCredentialIds?: string[];
-	/**
-	 * False when no node/workflow tool was kept. Kept tools always require
-	 * `workflow:execute` on the project, integrations do not.
-	 */
-	requiresWorkflowExecute?: boolean;
-}
-
-/** Add the kept draft integration credentials to the snapshot so cached runtimes re-check them. */
-function withIntegrationCredentials(
-	snapshot: UserToolAccessSnapshot | undefined,
-	integrations: AgentIntegrationConfig[],
-): UserToolAccessSnapshot | undefined {
-	const integrationCredentialIds = integrations
-		.filter(isCredentialAgentIntegration)
-		.map((integration) => integration.credentialId);
-	if (integrationCredentialIds.length === 0) return snapshot;
-	return {
-		...(snapshot ?? { credentialIds: [], workflowIds: [], requiresWorkflowExecute: false }),
-		integrationCredentialIds,
-	};
-}
-
-/**
  * A configured node/workflow tool the runtime cannot use, and why. `no_access`
  * tools are dropped; the rest stay as stubs that report the reason when called.
  */
@@ -513,7 +481,16 @@ function buildToolGuardrailApprovalContext(
 		published: options.runType === 'production',
 		integrations: options.credentialIntegrations,
 		configurations: options.config.hitlConfigurations ?? [],
+		...simulatedReviewOf(options),
 	};
+}
+
+/** Only a test chat sets the callback, and its sub-agents inherit it. */
+function simulatedReviewOf({ instrumentation }: RuntimeReconstructionOptions): {
+	simulatedReview?: SimulatedReview;
+} {
+	const onSimulated = instrumentation?.onReviewSimulated;
+	return onSimulated ? { simulatedReview: { onSimulated } } : {};
 }
 
 @Service()
@@ -572,15 +549,15 @@ export class AgentRuntimeReconstructionService {
 			/** Disable background jobs for task-triggered runtimes. */
 			allowBackgroundTasks?: boolean;
 			allowPlanTools?: boolean;
-			/** Pre-resolved goal-based flags from the runtime cache so the key and built tools match. */
+			/** Pre-resolved goal-based flags from the runtime loader. */
 			goalBasedFlags?: AgentGoalBasedFlags;
 			attributionUserId?: string;
 			abortSignal?: AbortSignal;
 			ctx?: OperationContext;
-			/** Pre-resolved safe testing flag from the runtime cache so the key and the guard match. */
+			/** Pre-resolved safe testing flag from the runtime loader. */
 			safeTestingEnabled?: boolean;
 		} = {},
-	): Promise<ReconstructedAgentRuntime & { userToolAccessSnapshot?: UserToolAccessSnapshot }> {
+	): Promise<ReconstructedAgentRuntime> {
 		if (!agentEntity.schema) {
 			throw new UserError('Agent has no JSON config.');
 		}
@@ -596,7 +573,6 @@ export class AgentRuntimeReconstructionService {
 		// chat, resume, task-now), drop node/workflow tools the user can't
 		// execute or lacks credential/workflow access to before the runtime is
 		// built, so denied tools never reach the LLM or the executor.
-		let userToolAccessSnapshot: UserToolAccessSnapshot | undefined;
 		let unavailableTools: UnavailableTool[] = [];
 		if (user && config.tools?.length) {
 			const tools = config.tools;
@@ -605,7 +581,6 @@ export class AgentRuntimeReconstructionService {
 				abortSignal,
 			);
 			config = { ...config, tools: filtered.tools };
-			userToolAccessSnapshot = filtered.snapshot;
 			unavailableTools = filtered.unavailable;
 		}
 
@@ -616,10 +591,6 @@ export class AgentRuntimeReconstructionService {
 				async () => await this.filterIntegrationsForUser(integrations, agentEntity.projectId, user),
 				abortSignal,
 			);
-			userToolAccessSnapshot = withIntegrationCredentials(
-				userToolAccessSnapshot,
-				credentialIntegrations,
-			);
 		}
 
 		const { toolDescriptors, toolCodeByName } = getAgentRuntimeAssets(agentEntity, skills);
@@ -628,7 +599,7 @@ export class AgentRuntimeReconstructionService {
 			abortSignal,
 		);
 
-		const runtime = await this.reconstructRuntime({
+		return await this.reconstructRuntime({
 			config,
 			memoryOwnerAgentId: agentEntity.id,
 			projectId: agentEntity.projectId,
@@ -662,10 +633,6 @@ export class AgentRuntimeReconstructionService {
 			...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
 			previewChat,
 		});
-		return {
-			...runtime,
-			...(userToolAccessSnapshot !== undefined ? { userToolAccessSnapshot } : {}),
-		};
 	}
 
 	/**
@@ -684,7 +651,6 @@ export class AgentRuntimeReconstructionService {
 		user: User,
 	): Promise<{
 		tools: AgentJsonToolConfig[];
-		snapshot?: UserToolAccessSnapshot;
 		unavailable: UnavailableTool[];
 	}> {
 		const canExecute = await userHasScopes(user, ['workflow:execute'], false, { projectId });
@@ -694,9 +660,6 @@ export class AgentRuntimeReconstructionService {
 			await (usableIdsLoad ??= this.loadAgentUsableCredentialIds(projectId, user));
 		const filtered: AgentJsonToolConfig[] = [];
 		const unavailable: UnavailableTool[] = [];
-		const grantedCredentialIds = new Set<string>();
-		const grantedWorkflowIds = new Set<string>();
-		let keptGatedTool = false;
 
 		for (const ref of tools) {
 			if (ref.enabled === false) continue;
@@ -704,28 +667,17 @@ export class AgentRuntimeReconstructionService {
 				filtered.push(ref);
 				continue;
 			}
-			const access = await this.checkToolAccess(ref, projectId, user, canExecute, loadUsableIds);
-			if ('reason' in access) {
-				unavailable.push(access);
+			const denied = await this.checkToolAccess(ref, projectId, user, canExecute, loadUsableIds);
+			if (denied) {
+				unavailable.push(denied);
 				continue;
 			}
 			filtered.push(ref);
-			keptGatedTool = true;
-			for (const id of access.credentialIds) grantedCredentialIds.add(id);
-			for (const id of access.workflowIds) grantedWorkflowIds.add(id);
 		}
 
 		return {
 			tools: filtered,
 			unavailable,
-			...(keptGatedTool
-				? {
-						snapshot: {
-							credentialIds: [...grantedCredentialIds],
-							workflowIds: [...grantedWorkflowIds],
-						},
-					}
-				: {}),
 		};
 	}
 
@@ -755,6 +707,18 @@ export class AgentRuntimeReconstructionService {
 		});
 		return new Set(usable.map((credential) => credential.id));
 	}
+	/**
+	 * Whether the workflow is owned by another project and its own caller policy lets
+	 * this project call it.
+	 */
+	private isForeignCallableWorkflow(workflow: WorkflowEntity, projectId: string): boolean {
+		const sameOwner = workflow.shared.some(
+			(share) => share.role === 'workflow:owner' && share.projectId === projectId,
+		);
+		return (
+			!sameOwner && Container.get(SubworkflowPolicyChecker).isCallableByProject(workflow, projectId)
+		);
+	}
 
 	private async checkToolAccess(
 		ref: Exclude<AgentJsonToolConfig, { type: 'custom' }>,
@@ -762,7 +726,7 @@ export class AgentRuntimeReconstructionService {
 		user: User,
 		canExecute: boolean,
 		loadUsableIds: () => Promise<Set<string>>,
-	): Promise<UserToolAccessSnapshot | UnavailableTool> {
+	): Promise<UnavailableTool | undefined> {
 		const denied = (message: string): UnavailableTool => ({
 			toolName: toolRefName(ref),
 			toolType: ref.type,
@@ -790,65 +754,21 @@ export class AgentRuntimeReconstructionService {
 			if (usableIds && !credentialIds.every((id) => usableIds.has(id))) {
 				return denied('The tool uses a credential that this agent cannot use');
 			}
-			return { credentialIds, workflowIds: [] };
+			return undefined;
 		}
 
-		const workflow = await findWorkflowToolWorkflow(this.workflowRepository, ref, projectId);
+		const workflow = await findWorkflowToolWorkflow(this.workflowRepository, ref, projectId, true);
 		// Missing workflows stay in the list so the tool factory can return a stub.
-		if (!workflow) return { credentialIds: [], workflowIds: [] };
+		if (!workflow) return undefined;
 		const accessibleWorkflow = await this.workflowFinderService.findWorkflowForUser(
 			workflow.id,
 			user,
 			['workflow:execute'],
 		);
-		if (!accessibleWorkflow) {
+		if (!accessibleWorkflow && !this.isForeignCallableWorkflow(workflow, projectId)) {
 			return denied(`The user cannot execute workflow "${workflow.name}"`);
 		}
-		return { credentialIds: [], workflowIds: [workflow.id] };
-	}
-
-	/**
-	 * Re-run the access checks recorded in `snapshot` against current DB state.
-	 * Returns false when any grant no longer holds — a runtime built from that
-	 * snapshot is over-privileged and must be rebuilt so its tool list is
-	 * re-filtered.
-	 */
-	async userStillHasToolAccess(
-		snapshot: UserToolAccessSnapshot,
-		projectId: string,
-		user: User,
-	): Promise<boolean> {
-		const requiresExecute = snapshot.requiresWorkflowExecute !== false;
-		if (
-			requiresExecute &&
-			!(await userHasScopes(user, ['workflow:execute'], false, { projectId }))
-		) {
-			return false;
-		}
-
-		const credentials = await Promise.all(
-			snapshot.credentialIds.map(
-				async (id) =>
-					await this.credentialsFinderService.findCredentialForUser(id, user, ['credential:read']),
-			),
-		);
-		if (credentials.some((credential) => credential === null)) return false;
-		const agentCredentialIds = [
-			...snapshot.credentialIds,
-			...(snapshot.integrationCredentialIds ?? []),
-		];
-		if (agentCredentialIds.length > 0) {
-			const usableIds = await this.loadAgentUsableCredentialIds(projectId, user);
-			if (!agentCredentialIds.every((id) => usableIds.has(id))) return false;
-		}
-
-		const workflows = await Promise.all(
-			snapshot.workflowIds.map(
-				async (id) =>
-					await this.workflowFinderService.findWorkflowForUser(id, user, ['workflow:execute']),
-			),
-		);
-		return workflows.every((workflow) => Boolean(workflow));
+		return undefined;
 	}
 
 	/**
@@ -872,8 +792,6 @@ export class AgentRuntimeReconstructionService {
 		let config = skillWorkflows.config;
 		let unavailableTools: UnavailableTool[] = [];
 		if (params.user && config.tools?.length) {
-			// Sub-agent runtimes are built per delegation and never cached, so the
-			// grant snapshot is not needed here.
 			const user = params.user;
 			const tools = config.tools;
 			const filtered = await raceWithAbort(
@@ -1011,11 +929,14 @@ export class AgentRuntimeReconstructionService {
 		const toolGuardrailsEnabled = await isHumanReviewEnabled(Container.get(AgentsConfig));
 		const guardrailWorkflowContext =
 			toolGuardrailsEnabled && hasWorkflowGuardrail(options.config)
-				? await this.buildWorkflowToolContext(
-						this.toolRunIdentity(options, backgroundTasksEnabled),
-						options.instrumentation?.configureToolAdditionalData,
-						options.user,
-					)
+				? {
+						...(await this.buildWorkflowToolContext(
+							this.toolRunIdentity(options, backgroundTasksEnabled),
+							options.instrumentation?.configureToolAdditionalData,
+							options.user,
+						)),
+						simulateGuardrailCheck: options.instrumentation?.simulateGuardrailCheck,
+					}
 				: undefined;
 		const guardrailApproval = toolGuardrailsEnabled
 			? buildToolGuardrailApprovalContext(options)
@@ -1332,6 +1253,7 @@ export class AgentRuntimeReconstructionService {
 						options.runType === 'production' &&
 						options.integrationType === N8N_CHAT_INTEGRATION_TYPE &&
 						options.attributionUserId !== undefined,
+					...simulatedReviewOf(options),
 				},
 				options.toolCodeByName,
 			),
@@ -2062,16 +1984,21 @@ export class AgentRuntimeReconstructionService {
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				...(rootSessionCapUsd !== undefined ? { rootSessionCapUsd } : {}),
 			});
-			const { AgentWakeupTimerService } = await import(
-				'./scheduling/agent-wakeup-timer.service.js'
-			);
+			const evalWakeupTimers = instrumentation?.wakeupTimers;
 			const { createWakeupTimersTool } = await import('./scheduling/wakeup-timer-tools.js');
+			const wakeupTimerService =
+				evalWakeupTimers?.service ??
+				Container.get(
+					(await import('./scheduling/agent-wakeup-timer.service.js')).AgentWakeupTimerService,
+				);
 			throwIfAborted(params.abortSignal);
 			agent.tool(
 				createWakeupTimersTool({
 					agentId,
 					projectId,
-					wakeupTimerService: Container.get(AgentWakeupTimerService),
+					wakeupTimerService,
+					...(evalWakeupTimers?.now !== undefined ? { now: evalWakeupTimers.now } : {}),
+					...(evalWakeupTimers !== undefined ? { allowEvalResourceId: true } : {}),
 				}),
 			);
 		}

@@ -44,7 +44,7 @@ export const folderNameSchema = z
 	})
 	.pipe(
 		z.string().max(FOLDER_NAME_MAX_LENGTH, {
-			message: `Folder name cannot be longer than ${FOLDER_NAME_MAX_LENGTH} characters`,
+			error: `Folder name cannot be longer than ${FOLDER_NAME_MAX_LENGTH} characters`,
 		}),
 	);
 export const folderIdSchema = z.string().max(36);

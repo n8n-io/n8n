@@ -125,8 +125,7 @@ export interface BuildFromJsonOptions {
 	/**
 	 * When provided, each entry in `config.mcpServers` is built into an
 	 * `McpClient` and attached to the agent via `agent.mcp(client)`. The
-	 * platform layer is responsible for tracking returned clients for
-	 * teardown when the runtime is evicted.
+	 * platform layer is responsible for closing the runtime when the run ends.
 	 *
 	 */
 	buildMcpClient?: McpClientBuilder;
@@ -161,9 +160,7 @@ export interface BuildFromJsonOptions {
 	attachAuthPendingMcpServers?: boolean;
 	/**
 	 * Build for the in-app preview chat, which appends
-	 * {@link PREVIEW_SELF_MODIFICATION_POLICY} to the instructions. Runtimes
-	 * built with this differ from every other surface, so callers must keep
-	 * them on their own cache key.
+	 * {@link PREVIEW_SELF_MODIFICATION_POLICY} to the instructions.
 	 */
 	previewChat?: boolean;
 	/** Called when each vector store search starts. The returned function gets the size of the output that the model gets. */
@@ -255,6 +252,7 @@ export async function buildFromJson(
 		config.skills ?? [],
 		options.skills ?? {},
 		createRuntimeSkillRegistry,
+		options.previewChat === true,
 	);
 	agent.instructions(buildInstructions(config, options));
 
@@ -508,6 +506,7 @@ function getConfiguredSkillSource(
 	refs: AgentJsonSkillConfig[],
 	skills: Record<string, AgentSkill>,
 	createRegistry: (skills: RuntimeSkill[]) => RuntimeSkillSource['registry'],
+	checkSkillUpdates: boolean,
 ): RuntimeSkillSource {
 	const seen = new Set<string>();
 	const configured: RuntimeSkill[] = [];
@@ -539,6 +538,11 @@ function getConfiguredSkillSource(
 	const skillsById = new Map(configured.map((skill) => [skill.id, skill]));
 	return {
 		registry: createRegistry(configured),
+		// A load_skill result in the thread can be out of date after a skill save,
+		// a version pin change or a removal. Check every skill the model loaded.
+		...(checkSkillUpdates
+			? { shouldAppendSkillUpdates: () => true, includeSkillContentInUpdates: true }
+			: {}),
 		loadSkill: async (skillId) => (await Promise.resolve(skillsById.get(skillId))) ?? null,
 		loadFile: async (skillId, filePath) => {
 			const reference = referencesBySkillId.get(skillId)?.get(filePath);

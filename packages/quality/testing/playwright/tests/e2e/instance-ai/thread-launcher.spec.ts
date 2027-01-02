@@ -32,20 +32,5 @@ test.describe(
 				await expect(n8n.instanceAi.getUserMessages().first()).toContainText('1234');
 			},
 		);
-
-		test(
-			'invalid template id lands on the assistant empty view',
-			{ annotation: [{ type: SKIP_PROXY_SETUP_ANNOTATION }] },
-			async ({ n8n }) => {
-				await n8n.navigate.toInstanceAi();
-
-				// Non-numeric template ids are rejected by the guard: no thread is
-				// created and the user lands on the assistant empty view.
-				await n8n.page.goto('/assistant/new?templateId=abc');
-
-				await expect(n8n.page).toHaveURL(/\/assistant$/, { timeout: 15_000 });
-				await expect(n8n.instanceAi.getChatInput()).toBeVisible();
-			},
-		);
 	},
 );

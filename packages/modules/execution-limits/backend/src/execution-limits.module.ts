@@ -59,6 +59,13 @@ export class ExecutionLimitsModule implements ModuleInterface {
 		Container.get(FoldStepRegistry).register(Container.get(ExecutionLimitUsageFoldStep));
 	}
 
+	async prometheusMetrics() {
+		const { ExecutionLimitsMetricsCollector } = await import(
+			'./execution-limits-metrics.collector.js'
+		);
+		return [ExecutionLimitsMetricsCollector];
+	}
+
 	async systemTasks() {
 		const { ExecutionLimitUsagePruningTask } = await import(
 			'./execution-limit-usage-pruning.task.js'

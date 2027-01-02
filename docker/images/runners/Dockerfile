@@ -85,7 +85,10 @@ RUN set -eu; \
 
 # Alpine: keep the Python image and the tools to extend both runners.
 FROM ${PYTHON_IMAGE} AS alpine
+# Inherited packages with a fix, as pkg>=version (see docker-bake.hcl).
+ARG PYTHON_ALPINE_UPGRADES
 RUN apk add --no-cache ca-certificates tini libstdc++ libatomic libc6-compat && \
+    if [ -n "$PYTHON_ALPINE_UPGRADES" ]; then apk add --no-cache --upgrade $PYTHON_ALPINE_UPGRADES; fi && \
     python -m pip uninstall --yes pip && apk del apk-tools && \
     addgroup -g 1000 -S runner && adduser -u 1000 -S -G runner -h /home/runner -D runner
 COPY --from=node-source /usr/local/bin/node /usr/local/bin/node

@@ -28,6 +28,8 @@ export interface N8nChatInputTokenOptions {
 	images?: () => ChatInputImage[];
 	/** The icon of a token, from its target. */
 	icon?: (href: string) => IconName | undefined;
+	/** The logo of a token, from its target. It replaces the icon. */
+	iconUrl?: (href: string) => string | undefined;
 }
 
 /** Why a token query ended without a pick. */
@@ -47,6 +49,7 @@ const TRIGGER_CHARACTERS = new Set(['@', '＠']);
 export interface ChatTokenNodeOptions {
 	imagesOnly?: boolean;
 	icon?: (href: string) => IconName | undefined;
+	iconUrl?: (href: string) => string | undefined;
 }
 
 /** An inline atom: the caret skips it, and one Backspace deletes it whole. */
@@ -59,7 +62,7 @@ export const ChatTokenNode = Node.create<ChatTokenNodeOptions>({
 	draggable: false,
 
 	addOptions() {
-		return { icon: undefined };
+		return { icon: undefined, iconUrl: undefined };
 	},
 
 	addAttributes() {
