@@ -8,7 +8,7 @@ import {
 	useStorage,
 } from '@vueuse/core';
 import { useRouter } from 'vue-router';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -49,44 +49,30 @@ import {
 	MAILBOX_NODE_TYPE,
 	SLACK_CREDENTIAL_TYPE,
 	SLACK_NODE_TYPE,
-	type SlackTarget,
 	type DigestNodeNames,
 	type DigestStep,
 	usesAi,
 } from '@/experiments/forceFirstWorkflow/workflows/dailyInboxDigest';
 import { forgetDraftId, openDraft } from '@/experiments/forceFirstWorkflow/workflows/draftWorkflow';
 import FirstWorkflowCanvas from './FirstWorkflowCanvas.vue';
-import FirstWorkflowChannelCard from './FirstWorkflowChannelCard.vue';
 import FirstWorkflowConnectCard from './FirstWorkflowConnectCard.vue';
-import FirstWorkflowMessage from './FirstWorkflowMessage.vue';
 import FirstWorkflowPublished from './FirstWorkflowPublished.vue';
-import FirstWorkflowSlackKindCard from './FirstWorkflowSlackKindCard.vue';
 import FirstWorkflowQuestions from './FirstWorkflowQuestions.vue';
 import FirstWorkflowTopBar from './FirstWorkflowTopBar.vue';
 import FirstWorkflowLogos from './FirstWorkflowLogos.vue';
 import FirstWorkflowIntro from './FirstWorkflowIntro.vue';
 import FirstWorkflowWelcome from './FirstWorkflowWelcome.vue';
 
-type FlowStage = 'questions' | 'connect' | 'slackKind' | 'slackTarget' | 'test' | 'live';
+type FlowStage = 'questions' | 'connect' | 'test' | 'live';
 
 /**
  * The flow builds the first workflow, and then it can add Slack to it. The Slack phase uses the
- * same steps again: connect, choose, test and publish.
+ * same steps again: connect, test and publish.
  */
 type FlowPhase = 'build' | 'slack';
 
-interface ChatMessage {
-	id: number;
-	role: 'assistant' | 'user';
-	text: string;
-}
-
-/** The connection of an account. It stays in the chat and shows when the account is connected. */
-interface ConnectEntry {
-	id: number;
-	role: 'connect';
-	target: ConnectTarget;
-}
+/** A step after the questions. Like a question, it stays in the chat with its answer. */
+type FlowStep = { kind: 'connect'; target: ConnectTarget };
 
 // The telemetry names the steps by what they ask for, and the provider question is the email step.
 const TELEMETRY_STEP_BY_QUESTION: Record<QuestionId, ForceFirstWorkflowStep> = {
@@ -113,10 +99,8 @@ const phase = ref<FlowPhase>('build');
 const questionIndex = ref(0);
 /** The user answered the first question. The intro has done its job then. */
 const hasStarted = computed(() => questionIndex.value > 0 || stage.value !== 'questions');
-// What the flow said after the questions: the connections, the build, the test and the Slack step.
-const flowMessages = ref<Array<ChatMessage | ConnectEntry>>([]);
-// Each message keeps its id, so a message that the flow says again counts as new in the chat.
-let nextMessageId = 0;
+// The steps after the questions: the connections. The test comes after them.
+const flowSteps = ref<FlowStep[]>([]);
 // Answers stay when the user steps back, so a question opens on what they chose before.
 const answers = ref<Partial<Record<QuestionId, QuestionAnswer>>>({});
 const trackedSteps = new Set<ForceFirstWorkflowStep>();
@@ -145,6 +129,9 @@ const nodeNames = computed<DigestNodeNames>(() => {
 		),
 		ai: i18n.baseText(`experiments.forceFirstWorkflow.node.build.${options.format}`),
 		send: i18n.baseText('experiments.forceFirstWorkflow.node.send.email'),
+		slackAccount: i18n.baseText('experiments.forceFirstWorkflow.node.slack.account'),
+		slackDms: i18n.baseText('experiments.forceFirstWorkflow.node.slack.dms'),
+		slackMentions: i18n.baseText('experiments.forceFirstWorkflow.node.slack.mentions'),
 		slack: i18n.baseText('experiments.forceFirstWorkflow.node.send.slack'),
 	};
 });
@@ -187,19 +174,22 @@ useSkipPublishModal(workflowId);
 // swap it for a loading view.
 const latestWorkflow = ref<Pick<IWorkflowDb, 'nodes' | 'connections'>>();
 const isCanvasLoaded = ref(false);
+// The first nodes fade in, so they do not jump onto the canvas.
+const hasShownNodes = ref(false);
 const testRequest = ref(0);
 const isTesting = ref(false);
+// The Test button waits for the save before the test starts. Back and the answers stay locked then.
+const isStartingTest = ref(false);
+const isTestBusy = computed(() => isTesting.value || isStartingTest.value);
 const isTestSuccessful = ref(false);
 const hasTested = ref(false);
+// What went wrong in the last test. The test step shows it.
+const testError = ref<string>();
 
 const currentQuestion = computed<QuestionId>(() => QUESTION_IDS[questionIndex.value]);
 
-function say(role: ChatMessage['role'], text: string) {
-	flowMessages.value.push({ id: nextMessageId++, role, text });
-}
-
 function showConnect(target: ConnectTarget) {
-	flowMessages.value.push({ id: nextMessageId++, role: 'connect', target });
+	flowSteps.value.push({ kind: 'connect', target });
 }
 
 // The flow has its own success state, so the "workflow is active" modal must not open on top of it.
@@ -271,9 +261,7 @@ async function openWorkflow() {
 	}
 }
 
-const isConnectStage = computed(() =>
-	['connect', 'slackKind', 'slackTarget'].includes(stage.value),
-);
+const isConnectStage = computed(() => stage.value === 'connect');
 
 // The telemetry step names what the user was doing, so a skip after a good test counts as `publish`.
 const telemetryStep = computed<ForceFirstWorkflowStep>(() => {
@@ -313,6 +301,7 @@ function showLatestWorkflow() {
 	// The first nodes have no earlier view to move from, so the view jumps to them.
 	const isFirstFit = shownNodeIds.size === 0;
 	shownNodeIds = nodeIds;
+	if (nodeIds.size > 0) hasShownNodes.value = true;
 	const fitOptions = { duration: isFirstFit || prefersReducedMotion() ? 0 : FIT_DURATION_MS };
 
 	if (hasNewNode) {
@@ -494,16 +483,15 @@ function syncConversationTop() {
 }
 useResizeObserver(scrollArea, syncConversationTop);
 
-const conversation = computed<Array<ChatMessage | ConnectEntry>>(() =>
-	stage.value === 'questions' ? [] : flowMessages.value,
+const conversation = computed<FlowStep[]>(() =>
+	stage.value === 'questions' ? [] : flowSteps.value,
 );
 
 type ChatItem =
 	| { key: string; kind: 'question'; questionId: QuestionId; isCurrent: boolean }
-	| { key: string; kind: 'message'; role: ChatMessage['role']; text: string }
 	| { key: string; kind: 'connect'; target: ConnectTarget };
 
-/** Everything in the chat, in order: each question, then what the flow said and showed. */
+/** Everything in the chat, in order: each question, then the steps after the questions. */
 const chatItems = computed<ChatItem[]>(() => [
 	...questionBlocks.value.flatMap((block): ChatItem[] => [
 		{
@@ -513,24 +501,15 @@ const chatItems = computed<ChatItem[]>(() => [
 			isCurrent: block.isCurrent,
 		},
 	]),
+	// One key for each service, so the block stays in place when an earlier answer changes.
 	...conversation.value.map(
-		(message): ChatItem =>
-			message.role === 'connect'
-				? // One key for each service, so the block stays in place when an earlier answer changes.
-					{ key: `connect-${message.target}`, kind: 'connect', target: message.target }
-				: {
-						key: `message-${message.id}`,
-						kind: 'message',
-						role: message.role,
-						text: message.text,
-					},
+		(step): ChatItem => ({ key: `connect-${step.target}`, kind: 'connect', target: step.target }),
 	),
 ]);
 
-// New items come one at a time, like a conversation: the Assistant takes a moment to write, a card
-// follows the text before it. The actions of a step show when the chat has caught up. On load and on
-// reload the chat shows at once.
-const REVEAL_DELAY_MS = { assistant: 550, user: 150, question: 350, actions: 350 } as const;
+// New items come one at a time, like a conversation. The actions of a step show when the chat has
+// caught up. On load and on reload the chat shows at once.
+const REVEAL_DELAY_MS = { step: 350, actions: 350 } as const;
 
 const revealedCount = ref(0);
 const visibleChatItems = computed(() => chatItems.value.slice(0, revealedCount.value));
@@ -541,9 +520,9 @@ let settleTimer: ReturnType<typeof setTimeout> | undefined;
 let revealedKeys: string[] = [];
 let revealTimer: ReturnType<typeof setTimeout> | undefined;
 
-function revealDelay(item: ChatItem) {
+function revealDelay() {
 	if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
-	return item.kind === 'message' ? REVEAL_DELAY_MS[item.role] : REVEAL_DELAY_MS.question;
+	return REVEAL_DELAY_MS.step;
 }
 
 function revealNext() {
@@ -555,7 +534,7 @@ function revealNext() {
 		revealTimer = undefined;
 		revealedCount.value++;
 		revealNext();
-	}, revealDelay(next));
+	}, revealDelay());
 }
 
 watch(
@@ -602,7 +581,7 @@ onBeforeUnmount(() => {
 
 /** The answers can change while the first workflow is built, but not while the test runs. */
 const areAnswersLocked = computed(
-	() => phase.value !== 'build' || stage.value === 'live' || isTesting.value,
+	() => phase.value !== 'build' || stage.value === 'live' || isTestBusy.value,
 );
 
 // Each update saves the workflow with the version of the one before it, so they run one at a time.
@@ -661,11 +640,12 @@ async function onAnswer(answer: QuestionAnswer) {
 
 /** The questions are answered. The user connects the mailbox before the test. */
 function askToConnectMailbox() {
-	// The user can come back to the last question after a test. What the flow said since belongs to
-	// the old answers.
-	flowMessages.value = [];
+	// The user can come back to the last question after a test. The steps since belong to the old
+	// answers.
+	flowSteps.value = [];
 	isTestSuccessful.value = false;
 	hasTested.value = false;
+	testError.value = undefined;
 
 	// The mailbox is connected already. Its connection shows as done, and the test comes next.
 	if (digestOptions.value.mailboxCredential) {
@@ -680,23 +660,21 @@ function askToConnectMailbox() {
 	stage.value = 'connect';
 }
 
-/** The title of the Test step, then of the Publish step. A failed test has its own message. */
-const testStepTitle = computed(() => {
-	const isSlack = phase.value === 'slack';
-	if (!hasTested.value) {
-		return i18n.baseText(
-			isSlack
-				? 'experiments.forceFirstWorkflow.test.titleSlack'
-				: 'experiments.forceFirstWorkflow.test.title',
-		);
-	}
-	if (!isTestSuccessful.value) return undefined;
-	return i18n.baseText(
-		isSlack
+const testStepTitle = computed(() =>
+	i18n.baseText(
+		phase.value === 'slack'
+			? 'experiments.forceFirstWorkflow.test.titleSlack'
+			: 'experiments.forceFirstWorkflow.test.title',
+	),
+);
+
+const publishStepTitle = computed(() =>
+	i18n.baseText(
+		phase.value === 'slack'
 			? 'experiments.forceFirstWorkflow.chat.testSuccessUpdate'
 			: 'experiments.forceFirstWorkflow.chat.testSuccess',
-	);
-});
+	),
+);
 
 /** The connection shows as done in place, so the Test step follows it with no message. */
 function startTesting() {
@@ -708,15 +686,14 @@ type ConnectTarget = 'mailbox' | 'slack';
 const isConnecting = ref(false);
 const hasConnectFailed = ref(false);
 const connectTarget = ref<ConnectTarget>('mailbox');
-const slackKind = ref<SlackTarget['kind']>('channel');
 let stopWatchingCredentials: (() => void) | undefined;
 // The connect step counts once, however often the user comes back to it.
 let hasTrackedConnect = false;
 
-/** The account that a connection in the chat shows, once it is connected. */
-const connectedName = (target: ConnectTarget) =>
-	(target === 'slack' ? digestOptions.value.slackCredential : digestOptions.value.mailboxCredential)
-		?.name;
+const isConnected = (target: ConnectTarget) =>
+	(target === 'slack'
+		? digestOptions.value.slackCredential
+		: digestOptions.value.mailboxCredential) !== undefined;
 const connectCredentialType = () =>
 	connectTarget.value === 'slack'
 		? SLACK_CREDENTIAL_TYPE
@@ -738,31 +715,11 @@ function finishConnecting() {
 	startTesting();
 }
 
-function askSlackKind() {
-	say('assistant', i18n.baseText('experiments.forceFirstWorkflow.slackKind.prompt'));
-	stage.value = 'slackKind';
-}
-
-/** Where the digest goes in Slack is a step of its own, so only the chosen list loads. */
-function onSlackKindSelected(kind: SlackTarget['kind']) {
-	slackKind.value = kind;
-	say(
-		'user',
-		i18n.baseText(
-			kind === 'user'
-				? 'experiments.forceFirstWorkflow.slackKind.user'
-				: 'experiments.forceFirstWorkflow.slackKind.channel',
-		),
-	);
-	say(
-		'assistant',
-		i18n.baseText(
-			kind === 'user'
-				? 'experiments.forceFirstWorkflow.channel.promptUser'
-				: 'experiments.forceFirstWorkflow.channel.promptChannel',
-		),
-	);
-	stage.value = 'slackTarget';
+/** Resets the test, so a changed answer needs a new one. */
+function resetTest() {
+	isTestSuccessful.value = false;
+	hasTested.value = false;
+	testError.value = undefined;
 }
 
 async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>) {
@@ -773,24 +730,7 @@ async function onConnected(credential: Pick<ICredentialsResponse, 'id' | 'name'>
 
 	await syncCanvas();
 
-	// The connection shows as done in place. Next is where the digest goes in Slack, or the test.
-	if (isSlack) askSlackKind();
-	else finishConnecting();
-}
-
-async function onTargetSelected(target: SlackTarget) {
-	digestOptions.value.slackTarget = target;
-	say('user', target.kind === 'user' ? target.name : `#${target.name}`);
-	say(
-		'assistant',
-		i18n.baseText(
-			target.kind === 'user'
-				? 'experiments.forceFirstWorkflow.channel.replyUser'
-				: 'experiments.forceFirstWorkflow.channel.reply',
-			{ interpolate: { name: target.name } },
-		),
-	);
-	await syncCanvas();
+	// The connection shows as done in place, and the test comes next.
 	finishConnecting();
 }
 
@@ -845,29 +785,24 @@ async function connectSelected() {
 }
 
 /**
- * After the first workflow is live, the user can add Slack to it. The Slack node joins the
- * workflow on the canvas right away, and the usual steps follow: connect, choose where it goes,
- * test and publish the update.
+ * After the first workflow is live, the user can add Slack to it. The Slack nodes join the
+ * workflow on the canvas right away, and the usual steps follow: connect, test and publish the
+ * update. The digest then reads the user's Slack messages, and it goes to the user in Slack, so
+ * there is nothing to choose.
  */
 async function startSlackStep() {
 	if (!workflowId.value) return;
 
 	phase.value = 'slack';
-	isTestSuccessful.value = false;
-	hasTested.value = false;
+	resetTest();
 	hasConnectFailed.value = false;
 	connectTarget.value = 'slack';
+	flowSteps.value = [];
 
-	say('user', i18n.baseText('experiments.forceFirstWorkflow.published.slack.cta'));
-
-	if (digestOptions.value.slackCredential) {
-		// Slack is connected already, so only the place for the digest is left.
-		showConnect('slack');
-		askSlackKind();
-	} else {
-		showConnect('slack');
-		stage.value = 'connect';
-	}
+	showConnect('slack');
+	// Slack is connected already, so the test comes next.
+	if (digestOptions.value.slackCredential) startTesting();
+	else stage.value = 'connect';
 
 	// Publishing can change the version of the workflow, so the next save starts from the latest.
 	const latestVersionId = useWorkflowDocumentStore(
@@ -883,23 +818,16 @@ async function startSlackStep() {
 const isBackAvailable = computed(() => isConnectStage.value || stage.value === 'test');
 
 async function goBackFromStep() {
-	if (!isBackAvailable.value || isTesting.value) return;
+	if (!isBackAvailable.value || isTestBusy.value) return;
 
 	stopWatchingCredentials?.();
 	connectAttempt += 1;
 	isConnecting.value = false;
 	hasConnectFailed.value = false;
-	isTestSuccessful.value = false;
-	hasTested.value = false;
+	resetTest();
 
 	if (phase.value === 'slack') {
-		// From the place for the digest or the test, back to choosing where it goes.
-		if (stage.value === 'slackTarget' || stage.value === 'test') {
-			askSlackKind();
-			return;
-		}
-
-		// From the Slack connection, back to the page of the live workflow, without the Slack node.
+		// Back to the page of the live workflow, without the Slack nodes.
 		phase.value = 'build';
 		stage.value = 'live';
 		await syncCanvas();
@@ -907,7 +835,7 @@ async function goBackFromStep() {
 	}
 
 	// Every step of the first workflow goes back to the last question.
-	flowMessages.value = [];
+	flowSteps.value = [];
 	questionIndex.value = QUESTION_IDS.length - 1;
 	stage.value = 'questions';
 }
@@ -925,14 +853,25 @@ function publish() {
 }
 
 async function runTest() {
-	// Each save builds the workflow from all the answers, so a new save makes up for the failed one.
-	if (hasUnsavedAnswers.value) {
-		await syncCanvas();
-		if (hasUnsavedAnswers.value) return;
-	}
+	if (isTestBusy.value) return;
 
-	isTesting.value = true;
-	testRequest.value++;
+	isStartingTest.value = true;
+	try {
+		// A save can still run, for example when the user adds Slack again. The test waits for it, so
+		// it runs the workflow that the canvas shows.
+		await pendingUpdate;
+
+		// Each save builds the workflow from all the answers, so a new save makes up for the failed one.
+		if (hasUnsavedAnswers.value) {
+			await syncCanvas();
+			if (hasUnsavedAnswers.value) return;
+		}
+
+		isTesting.value = true;
+		testRequest.value++;
+	} finally {
+		isStartingTest.value = false;
+	}
 }
 
 function onTested(succeeded: boolean, message?: string) {
@@ -946,15 +885,13 @@ function onTested(succeeded: boolean, message?: string) {
 	if (phase.value === 'build') forceFirstWorkflowStore.trackStepCompleted('test', succeeded);
 
 	// A passed test needs no message. The Publish step comes next and says it.
-	if (!succeeded) {
-		say(
-			'assistant',
-			message
-				? i18n.baseText('experiments.forceFirstWorkflow.chat.testError', {
-						interpolate: { message },
-					})
-				: i18n.baseText('experiments.forceFirstWorkflow.chat.testErrorGeneric'),
-		);
+	if (succeeded) testError.value = undefined;
+	else {
+		testError.value = message
+			? i18n.baseText('experiments.forceFirstWorkflow.chat.testError', {
+					interpolate: { message },
+				})
+			: i18n.baseText('experiments.forceFirstWorkflow.chat.testErrorGeneric');
 	}
 }
 
@@ -971,7 +908,14 @@ async function onPublished() {
 
 <template>
 	<div :class="$style.view" data-test-id="first-workflow-view">
-		<div ref="canvasArea" :class="$style.canvas" :style="canvasShiftStyle">
+		<div
+			ref="canvasArea"
+			:class="[
+				$style.canvas,
+				{ [$style.canvasShown]: isCanvasLoaded, [$style.nodesShown]: hasShownNodes },
+			]"
+			:style="canvasShiftStyle"
+		>
 			<FirstWorkflowCanvas
 				v-if="workflowId"
 				:workflow-id="workflowId"
@@ -1043,43 +987,73 @@ async function onPublished() {
 								<FirstWorkflowConnectCard
 									v-else-if="item.kind === 'connect'"
 									:service="item.target === 'slack' ? 'slack' : digestOptions.provider"
-									:connected-as="connectedName(item.target)"
+									:connected="isConnected(item.target)"
 									:is-connecting="isConnecting && connectTarget === item.target"
 									:has-failed="hasConnectFailed && connectTarget === item.target"
 									@connect="connectSelected"
 								/>
-								<FirstWorkflowMessage v-else :role="item.role" :text="item.text" />
 							</template>
 
-							<template v-if="isChatSettled">
-								<FirstWorkflowSlackKindCard
-									v-if="stage === 'slackKind'"
-									@select="onSlackKindSelected"
-								/>
-								<FirstWorkflowChannelCard
-									v-else-if="stage === 'slackTarget' && digestOptions.slackCredential"
-									:kind="slackKind"
-									:credential="digestOptions.slackCredential"
-									:workflow-id="workflowId"
-									@select="onTargetSelected"
-								/>
-								<!-- Test, and after a passed test Publish, are steps of their own, like the others. -->
-								<div
-									v-else-if="stage === 'test'"
-									:key="isTestSuccessful ? 'publish' : 'test'"
-									:class="[$style.actions, testStepTitle && $style.step]"
-								>
-									<p v-if="testStepTitle" :class="$style.stepTitle">{{ testStepTitle }}</p>
+							<template v-if="isChatSettled && stage === 'test'">
+								<!-- Test and Publish are two steps. After a passed test, the Test button stays as its status. -->
+								<section :class="$style.step" data-test-id="first-workflow-test-step">
+									<N8nText v-if="!testError" tag="h2" step="sm" bold color="text-dark">
+										{{ testStepTitle }}
+									</N8nText>
 									<N8nButton
-										v-if="!hasTested"
+										v-if="isTestSuccessful"
+										variant="outline"
+										size="large"
+										disabled
+										:class="$style.stepAction"
+										:label="i18n.baseText('experiments.forceFirstWorkflow.test.done')"
+										data-test-id="first-workflow-tested"
+									>
+										<template #icon>
+											<N8nIcon icon="check" size="small" />
+										</template>
+									</N8nButton>
+									<N8nButton
+										v-else-if="!hasTested"
+										variant="outline"
+										size="large"
+										:class="$style.stepAction"
 										:label="i18n.baseText('experiments.forceFirstWorkflow.test.button')"
-										:loading="isTesting"
+										:loading="isTestBusy"
 										data-test-id="first-workflow-test-button"
 										data-attr="first-workflow-test-button"
 										@click="runTest"
 									/>
+									<N8nText
+										v-if="testError"
+										size="small"
+										color="danger"
+										data-test-id="first-workflow-test-error"
+									>
+										{{ testError }}
+									</N8nText>
+									<!-- Slack does not notify the user of a message to themselves, so the step says where to look. -->
+									<N8nText
+										v-if="phase === 'slack'"
+										size="small"
+										color="text-light"
+										data-test-id="first-workflow-slack-note"
+									>
+										{{ i18n.baseText('experiments.forceFirstWorkflow.test.slackNote') }}
+									</N8nText>
+								</section>
+
+								<section
+									v-if="isTestSuccessful"
+									:class="$style.step"
+									data-test-id="first-workflow-publish-step"
+								>
+									<N8nText tag="h2" step="sm" bold color="text-dark">
+										{{ publishStepTitle }}
+									</N8nText>
 									<N8nButton
-										v-else-if="isTestSuccessful"
+										size="large"
+										:class="$style.stepAction"
 										:label="
 											i18n.baseText(
 												phase === 'slack'
@@ -1091,27 +1065,19 @@ async function onPublished() {
 										data-attr="first-workflow-publish"
 										@click="publish"
 									/>
-									<N8nButton
-										v-if="phase === 'slack'"
-										variant="outline"
-										:disabled="isTesting"
-										:label="i18n.baseText('experiments.forceFirstWorkflow.edit')"
-										data-test-id="first-workflow-edit"
-										data-attr="first-workflow-edit"
-										@click="goBackFromStep"
-									/>
-								</div>
-								<N8nButton
-									v-if="isConnectStage && phase === 'slack'"
-									variant="ghost"
-									:disabled="isTesting"
-									:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
-									:class="$style.action"
-									data-test-id="first-workflow-back"
-									data-attr="first-workflow-back"
-									@click="goBackFromStep"
-								/>
+								</section>
 							</template>
+
+							<N8nButton
+								v-if="isChatSettled && isBackAvailable && phase === 'slack'"
+								variant="ghost"
+								:disabled="isTestBusy"
+								:label="i18n.baseText('experiments.forceFirstWorkflow.back')"
+								:class="$style.action"
+								data-test-id="first-workflow-back"
+								data-attr="first-workflow-back"
+								@click="goBackFromStep"
+							/>
 						</div>
 					</div>
 				</section>
@@ -1122,9 +1088,14 @@ async function onPublished() {
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/mixins';
+@use '@/experiments/forceFirstWorkflow/styles/step';
 
 .view {
 	--chat--width: 28rem;
+	--chat--height: 36rem;
+	// The reveal of the page and of the first nodes take longer than a step, so they read as soft.
+	--reveal--duration: calc(var(--duration--base) * 1.5);
+	--nodes-in--duration: calc(var(--duration--base) * 1.75);
 
 	position: relative;
 	width: 100%;
@@ -1138,8 +1109,28 @@ async function onPublished() {
 .canvas {
 	position: absolute;
 	inset: 0;
+	opacity: 0;
 
-	:global(.vue-flow__transformationpane) {
+	@media (prefers-reduced-motion: no-preference) {
+		transition: opacity var(--reveal--duration) var(--easing--ease-out);
+	}
+
+	// Before the first nodes, the layers that hold them are hidden and a little to the left.
+	:global(.vue-flow__nodes),
+	:global(.vue-flow__edges) {
+		opacity: 0;
+		translate: calc(-1 * var(--spacing--lg)) 0;
+
+		@media (prefers-reduced-motion: no-preference) {
+			transition:
+				opacity var(--nodes-in--duration) var(--easing--ease-out-quint) var(--duration--snappy),
+				translate var(--nodes-in--duration) var(--easing--ease-out-quint) var(--duration--snappy);
+		}
+	}
+
+	// The pane that pans and zooms the nodes. Vue Flow 2 names it `viewport`, and it scales from its
+	// top left corner.
+	:global(.vue-flow__viewport) {
 		translate: var(--canvas--shift-x, 0) var(--canvas--shift-y, 0);
 		scale: var(--canvas--scale, 1);
 
@@ -1154,6 +1145,20 @@ async function onPublished() {
 	// The chat is a sheet at the bottom, so the canvas ends where the sheet starts.
 	@media (max-width: 47.999rem) {
 		inset: 0 0 60%;
+	}
+}
+
+// The canvas fades in when the workflow is open, so the page does not show an empty frame first.
+.canvasShown {
+	opacity: 1;
+}
+
+// The first nodes come in from the left, from the side of the chat.
+.nodesShown {
+	:global(.vue-flow__nodes),
+	:global(.vue-flow__edges) {
+		opacity: 1;
+		translate: 0 0;
 	}
 }
 
@@ -1179,8 +1184,9 @@ async function onPublished() {
 	padding: 0 var(--spacing--md) var(--spacing--md);
 }
 
-// The chat floats at the left. It has a height of its own, so it scrolls inside and the newest
-// message stays at the bottom.
+// The chat floats at the left. It has one height for every step, so it does not jump when a step
+// or the page of the live workflow comes in. It scrolls inside, and the newest step stays at the
+// bottom.
 .chat {
 	--chat--title-height: calc(var(--height--sm) + 2 * var(--spacing--sm));
 
@@ -1188,8 +1194,7 @@ async function onPublished() {
 	display: flex;
 	flex-direction: column;
 	width: min(100%, var(--chat--width));
-	max-height: 90%;
-	min-height: 60vh;
+	height: min(var(--chat--height), 100%);
 	pointer-events: auto;
 	background: var(--background--surface);
 	border: var(--border);
@@ -1200,6 +1205,18 @@ async function onPublished() {
 	@media (max-width: 47.999rem) {
 		width: 100%;
 		height: 60%;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		animation: chat-in var(--reveal--duration) var(--easing--ease-out-quint) both;
+	}
+}
+
+// The chat rises in when the page opens.
+@keyframes chat-in {
+	from {
+		opacity: 0;
+		transform: translateY(var(--spacing--sm));
 	}
 }
 
@@ -1306,39 +1323,16 @@ async function onPublished() {
 	padding-top: 0;
 }
 
-.actions {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: var(--spacing--xs);
-
-	@media (prefers-reduced-motion: no-preference) {
-		animation: rise var(--duration--base) var(--easing--ease-out) both;
-	}
-}
-
-@keyframes rise {
-	from {
-		opacity: 0;
-		transform: translateY(var(--spacing--4xs));
-	}
-}
-
 .action {
 	align-self: flex-start;
 }
 
-// The same space and title as the question and connect steps.
+// The same space as the question and connect steps.
 .step {
-	padding-top: var(--spacing--md);
+	@include step.step;
 }
 
-.stepTitle {
-	flex-basis: 100%;
-	margin: 0;
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--lg);
-	color: var(--text-color);
+.stepAction {
+	@include step.action;
 }
 </style>

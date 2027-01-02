@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
-import { N8nBadge, N8nButton, N8nIcon } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -56,7 +56,7 @@ const nodeTypesStore = useNodeTypesStore();
 // The number keys work in the whole card, so they also work while the heading has the focus.
 const card = ref<HTMLElement>();
 const repeatGroup = ref<HTMLElement>();
-const heading = ref<HTMLElement>();
+const heading = ref<InstanceType<typeof N8nText>>();
 
 // The answer that the user just picked, until the next question replaces this one.
 const chosen = ref<QuestionAnswer>();
@@ -185,16 +185,25 @@ useNumberKeyChoice(
 
 // The heading takes the focus, so a screen reader announces the new question.
 onMounted(() => {
-	if (props.active) heading.value?.focus({ preventScroll: true });
+	const element: unknown = heading.value?.$el;
+	if (props.active && element instanceof HTMLElement) element.focus({ preventScroll: true });
 });
 onBeforeUnmount(() => clearTimeout(advanceTimer));
 </script>
 
 <template>
 	<section ref="card" :class="$style.card" data-test-id="first-workflow-question">
-		<h2 ref="heading" :class="$style.title" tabindex="-1">
+		<N8nText
+			ref="heading"
+			tag="h2"
+			step="sm"
+			bold
+			color="text-dark"
+			:class="$style.title"
+			tabindex="-1"
+		>
 			{{ i18n.baseText(questionTitleKeys[questionId]) }}
-		</h2>
+		</N8nText>
 
 		<div
 			v-if="questionId === 'schedule'"
@@ -277,22 +286,10 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 </template>
 
 <style lang="scss" module>
-// Space above each question separates the steps. The question has no panel or line of its own.
-.card {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	padding-top: var(--spacing--md);
-	color: var(--text-color--subtle);
-}
+@use '@/experiments/forceFirstWorkflow/styles/step';
 
-// The question reads like a chat message, a little heavier.
-.title {
-	margin: 0;
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--medium);
-	line-height: var(--line-height--lg);
-	color: var(--text-color);
+.card {
+	@include step.step;
 }
 
 // The heading takes the focus to announce the question. It needs no ring for that.
@@ -310,41 +307,9 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	gap: var(--spacing--4xs);
 }
 
-// One style for every choice: a border shows that it is clickable.
 .option,
 .pill {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--xs);
-	min-width: 0;
-	padding: var(--spacing--2xs) var(--spacing--xs);
-	font: inherit;
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--md);
-	color: var(--text-color--subtle);
-	text-align: start;
-	cursor: pointer;
-	background: var(--background--surface);
-	border: var(--border);
-	border-radius: var(--radius);
-	transition:
-		border-color var(--duration--snappy) var(--easing--ease-out),
-		opacity var(--duration--snappy) var(--easing--ease-out);
-
-	@media (hover: hover) {
-		&:hover {
-			border-color: var(--border-color--strong);
-		}
-	}
-
-	&:focus-visible {
-		outline: var(--focus--border-width) solid var(--focus--outline-color);
-		border-color: var(--focus--border-color);
-	}
-
-	&:disabled {
-		cursor: default;
-	}
+	@include step.option;
 }
 
 .pill {
@@ -355,12 +320,9 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 	font-size: var(--font-size--xs);
 }
 
-// The chosen answer gets a dark border, so it reads as the answer and not as hover.
 .optionSelected,
-.optionSelected:hover,
-.pillSelected,
-.pillSelected:hover {
-	border-color: var(--color--primary);
+.pillSelected {
+	@include step.option-selected;
 }
 
 // After an answer, the other choices step back. They come back on hover or keyboard focus. The
@@ -414,19 +376,6 @@ onBeforeUnmount(() => clearTimeout(advanceTimer));
 		padding: var(--spacing--4xs) var(--spacing--xs);
 		font-size: var(--font-size--xs);
 		font-variant-numeric: tabular-nums;
-	}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.card {
-		animation: rise var(--duration--base) var(--easing--ease-out) both;
-	}
-}
-
-@keyframes rise {
-	from {
-		opacity: 0;
-		transform: translateY(var(--spacing--2xs));
 	}
 }
 </style>

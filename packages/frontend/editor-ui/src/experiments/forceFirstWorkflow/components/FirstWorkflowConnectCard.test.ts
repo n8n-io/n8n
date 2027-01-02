@@ -12,7 +12,7 @@ const renderComponent = createComponentRenderer(FirstWorkflowConnectCard);
 
 const renderCard = (
 	service: Service,
-	props: { isConnecting?: boolean; hasFailed?: boolean } = {},
+	props: { isConnecting?: boolean; hasFailed?: boolean; connected?: boolean } = {},
 ) =>
 	renderComponent({
 		props: { service, isConnecting: false, hasFailed: false, ...props },
@@ -21,8 +21,8 @@ const renderCard = (
 
 describe('FirstWorkflowConnectCard', () => {
 	it.each([
-		{ provider: 'gmail' as const, button: 'Continue with Google', name: 'Gmail' },
-		{ provider: 'outlook' as const, button: 'Continue with Microsoft', name: 'Outlook' },
+		{ provider: 'gmail' as const, button: 'Connect with Google', name: 'Gmail' },
+		{ provider: 'outlook' as const, button: 'Connect with Microsoft', name: 'Outlook' },
 	])('offers $button for $provider', ({ provider, button, name }) => {
 		const { getByTestId, getByText } = renderCard(provider);
 
@@ -32,12 +32,14 @@ describe('FirstWorkflowConnectCard', () => {
 		).toBeInTheDocument();
 	});
 
-	it('offers to connect Slack for the destination', () => {
+	it('offers to connect Slack to read it and to send the digest there', () => {
 		const { getByTestId, getByText } = renderCard('slack');
 
-		expect(getByTestId('first-workflow-connect-button')).toHaveTextContent('Continue with Slack');
+		expect(getByTestId('first-workflow-connect-button')).toHaveTextContent('Connect with Slack');
 		expect(
-			getByText('Connect Slack so the workflow can post your digest there'),
+			getByText(
+				'Connect Slack to add your DMs and mentions to the digest. You get it in Slack too.',
+			),
 		).toBeInTheDocument();
 	});
 
@@ -55,6 +57,21 @@ describe('FirstWorkflowConnectCard', () => {
 		expect(queryByTestId('first-workflow-connect-skip')).not.toBeInTheDocument();
 		expect(queryByText('Skip for now')).not.toBeInTheDocument();
 	});
+
+	it.each([
+		{ service: 'gmail' as const, status: 'Gmail connected' },
+		{ service: 'outlook' as const, status: 'Outlook connected' },
+		{ service: 'slack' as const, status: 'Slack connected' },
+	])(
+		'turns the button into a disabled $status status, without the account name',
+		({ service, status }) => {
+			const { getByTestId, queryByTestId } = renderCard(service, { connected: true });
+
+			expect(getByTestId('first-workflow-connect-done')).toHaveTextContent(status);
+			expect(getByTestId('first-workflow-connect-done')).toBeDisabled();
+			expect(queryByTestId('first-workflow-connect-button')).not.toBeInTheDocument();
+		},
+	);
 
 	it('shows an error only after a failed attempt', () => {
 		const first = renderCard('gmail');

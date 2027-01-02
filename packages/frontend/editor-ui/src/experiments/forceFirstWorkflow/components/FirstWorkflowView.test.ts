@@ -25,22 +25,6 @@ vi.mock('vue-router', async (importOriginal) => ({
 	useRouter: () => ({ replace: vi.fn() }),
 }));
 
-vi.mock('./FirstWorkflowChannelCard.vue', async () => {
-	const { defineComponent, h } = await import('vue');
-	return {
-		default: defineComponent({
-			emits: ['select'],
-			setup:
-				(_props, { emit }) =>
-				() =>
-					h('button', {
-						'data-test-id': 'first-workflow-channel-confirm',
-						onClick: () => emit('select', { kind: 'channel', id: 'C1', name: 'general' }),
-					}),
-		}),
-	};
-});
-
 // The sign-in of the mailbox and of Slack is a popup, so the tests answer it.
 const { createAndAuthorize } = vi.hoisted(() => ({ createAndAuthorize: vi.fn() }));
 vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
@@ -147,12 +131,6 @@ async function connect(view: View, nextStep: string) {
 	// The chat shows its items one at a time, so the button can come a moment later.
 	await fireEvent.click(await view.findByTestId('first-workflow-connect-button'));
 	await waitFor(() => expect(view.getByTestId(nextStep)).toBeInTheDocument());
-}
-
-/** Chooses a Slack channel. The list of the card has its own tests, so the card is a stub here. */
-async function chooseSlackChannel(view: View) {
-	await fireEvent.click(view.getByTestId('first-workflow-slack-kind-channel'));
-	await fireEvent.click(await view.findByTestId('first-workflow-channel-confirm'));
 }
 
 /** Connects the mailbox, and arrives at the test step. */
@@ -405,8 +383,9 @@ describe('FirstWorkflowView', () => {
 				'n8n-nodes-base.gmail',
 				expect.anything(),
 			);
-			// The connection shows as done in place, with the name of the account.
-			expect(view.getByTestId('first-workflow-connect-done')).toHaveTextContent('Account');
+			// The connection shows as done in place. The name of the account does not show.
+			expect(view.getByTestId('first-workflow-connect-done')).toHaveTextContent('Gmail connected');
+			expect(view.getByTestId('first-workflow-connect-done')).not.toHaveTextContent('Account');
 			expect(view.queryByTestId('first-workflow-connect-button')).not.toBeInTheDocument();
 		});
 
@@ -466,7 +445,7 @@ describe('FirstWorkflowView', () => {
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
 		});
 
-		it('offers Publish after a passed test, and no second test', async () => {
+		it('offers Publish as a step of its own after a passed test, and no second test', async () => {
 			const view = renderView();
 			await reachTheTest(view);
 
@@ -474,7 +453,13 @@ describe('FirstWorkflowView', () => {
 
 			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
 			expect(view.getByTestId('first-workflow-publish')).toHaveTextContent('Publish');
+			expect(view.getByTestId('first-workflow-publish-step')).toContainElement(
+				view.getByTestId('first-workflow-publish'),
+			);
 			expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument();
+			// The Test step stays, with its button as the status.
+			expect(view.getByTestId('first-workflow-tested')).toHaveTextContent('Tested');
+			expect(view.getByTestId('first-workflow-tested')).toBeDisabled();
 		});
 
 		it('offers no action after a failed test, and tests again when the user changes an answer', async () => {
@@ -487,6 +472,8 @@ describe('FirstWorkflowView', () => {
 				expect(view.queryByTestId('first-workflow-test-button')).not.toBeInTheDocument(),
 			);
 			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+			// The error shows in the Test step, not as a chat message.
+			expect(view.getByTestId('first-workflow-test-error')).toBeInTheDocument();
 
 			await fireEvent.click(view.getByTestId('first-workflow-option-gmail'));
 			await waitFor(() =>
@@ -538,20 +525,19 @@ describe('FirstWorkflowView', () => {
 
 			await waitFor(() =>
 				expect(view.getByTestId('first-workflow-connect-button')).toHaveTextContent(
-					'Continue with Slack',
+					'Connect with Slack',
 				),
 			);
 			await waitFor(() => expect(lastSavedNodeTypes(view)).toContain('n8n-nodes-base.slack'));
 		});
 
-		it('tests the workflow and offers to publish the update after the user chooses a Slack channel', async () => {
+		it('tests the workflow and offers to publish the update after Slack is connected', async () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
 			await view.findByTestId('first-workflow-connect-button');
 
-			await connect(view, 'first-workflow-slack-kind');
-			await chooseSlackChannel(view);
+			await connect(view, 'first-workflow-test-button');
 
 			await waitFor(() =>
 				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
@@ -562,13 +548,39 @@ describe('FirstWorkflowView', () => {
 			);
 		});
 
+		it('asks nothing about where the digest goes, and says where to find it', async () => {
+			const view = renderView();
+			await reachTheLivePage(view);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+			await view.findByTestId('first-workflow-connect-button');
+
+			await connect(view, 'first-workflow-test-button');
+
+			expect(view.getByTestId('first-workflow-slack-note')).toHaveTextContent(
+				'Slack does not notify you of messages to yourself',
+			);
+			expect(view.queryByTestId('first-workflow-slack-kind')).not.toBeInTheDocument();
+			expect(view.queryByTestId('first-workflow-channel')).not.toBeInTheDocument();
+		});
+
+		it('reads Slack and sends the digest to the user in Slack', async () => {
+			const view = renderView();
+			await reachTheLivePage(view);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+
+			await waitFor(() =>
+				expect(lastSavedNodeTypes(view)).toEqual(
+					expect.arrayContaining(['n8n-nodes-base.httpRequest', 'n8n-nodes-base.slack']),
+				),
+			);
+		});
+
 		it('shows that the digest goes to Slack after the update, and does not complete again', async () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
 			await view.findByTestId('first-workflow-connect-button');
-			await connect(view, 'first-workflow-slack-kind');
-			await chooseSlackChannel(view);
+			await connect(view, 'first-workflow-test-button');
 			await waitFor(() =>
 				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
 			);
@@ -577,7 +589,7 @@ describe('FirstWorkflowView', () => {
 			await fireEvent.click(await view.findByTestId('canvas-published'));
 
 			await waitFor(() =>
-				expect(view.getByText('Your digest now goes to Slack too')).toBeInTheDocument(),
+				expect(view.getByText('Your digest now includes Slack')).toBeInTheDocument(),
 			);
 			expect(view.queryByTestId('first-workflow-add-slack')).not.toBeInTheDocument();
 			expect(view.forceFirstWorkflowStore.complete).toHaveBeenCalledTimes(1);
@@ -594,6 +606,45 @@ describe('FirstWorkflowView', () => {
 			await waitFor(() => expect(view.getByTestId('first-workflow-published')).toBeInTheDocument());
 			expect(view.getByTestId('first-workflow-add-slack')).toBeInTheDocument();
 			await waitFor(() => expect(lastSavedNodeTypes(view)).not.toContain('n8n-nodes-base.slack'));
+		});
+
+		it('waits for the save of the Slack nodes before it runs the test, and keeps the user on the step, when the user adds Slack again', async () => {
+			const view = renderView();
+			await reachTheLivePage(view);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+			await view.findByTestId('first-workflow-connect-button');
+			await connect(view, 'first-workflow-test-button');
+			await fireEvent.click(await view.findByTestId('first-workflow-back'));
+			await view.findByTestId('first-workflow-add-slack');
+			await flushPromises();
+
+			// The save of the Slack nodes is still running when the user presses Test.
+			const updateWorkflow = vi.mocked(view.workflowsStore.updateWorkflow);
+			let finishSave = () => {};
+			updateWorkflow.mockImplementationOnce(
+				async () =>
+					await new Promise((resolve) => {
+						finishSave = () =>
+							resolve({ versionId: 'v3', nodes: [], connections: {} } as unknown as Awaited<
+								ReturnType<typeof updateWorkflow>
+							>);
+					}),
+			);
+			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
+			await fireEvent.click(await view.findByTestId('first-workflow-test-button'));
+			await fireEvent.click(view.getByTestId('canvas-test-passed'));
+
+			expect(view.queryByTestId('first-workflow-publish')).not.toBeInTheDocument();
+			// The test starts when the save is done, so the user cannot leave the step before that.
+			expect(view.getByTestId('first-workflow-back')).toBeDisabled();
+			await fireEvent.click(view.getByTestId('first-workflow-back'));
+			expect(view.queryByTestId('first-workflow-published')).not.toBeInTheDocument();
+
+			finishSave();
+			await flushPromises();
+			await fireEvent.click(view.getByTestId('canvas-test-passed'));
+
+			await waitFor(() => expect(view.getByTestId('first-workflow-publish')).toBeInTheDocument());
 		});
 	});
 
@@ -686,8 +737,7 @@ describe('FirstWorkflowView', () => {
 			const view = renderView();
 			await reachTheLivePage(view);
 			await fireEvent.click(view.getByTestId('first-workflow-add-slack'));
-			await connect(view, 'first-workflow-slack-kind');
-			await chooseSlackChannel(view);
+			await connect(view, 'first-workflow-test-button');
 			await waitFor(() =>
 				expect(view.getByTestId('first-workflow-test-button')).toBeInTheDocument(),
 			);

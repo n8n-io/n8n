@@ -26,7 +26,7 @@ describe('FirstWorkflowPublished', () => {
 	it('offers to integrate Slack and to start something new', async () => {
 		const { getByTestId, getByText, emitted } = renderPage();
 
-		expect(getByText('Send my digest to Slack')).toBeInTheDocument();
+		expect(getByText('Add Slack to my digest')).toBeInTheDocument();
 		expect(getByText('Build your next workflow')).toBeInTheDocument();
 
 		await fireEvent.click(getByTestId('first-workflow-add-slack'));
@@ -39,7 +39,7 @@ describe('FirstWorkflowPublished', () => {
 	it('does not offer Slack again once the digest goes to Slack', () => {
 		const { getByText, queryByTestId } = renderPage(true);
 
-		expect(getByText('Your digest now goes to Slack too')).toBeInTheDocument();
+		expect(getByText('Your digest now includes Slack')).toBeInTheDocument();
 		expect(queryByTestId('first-workflow-add-slack')).not.toBeInTheDocument();
 		expect(queryByTestId('first-workflow-start-new')).toBeInTheDocument();
 	});
