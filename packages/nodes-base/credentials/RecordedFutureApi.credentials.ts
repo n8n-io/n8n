@@ -33,7 +33,7 @@ export class RecordedFutureApi implements ICredentialType {
 		type: 'generic',
 		properties: {
 			headers: {
-				'X-RFToken': '={{$credentials.accessToken}}',
+				'X-RFToken': '={{$credentials.apiKey}}',
 			},
 		},
 	};
