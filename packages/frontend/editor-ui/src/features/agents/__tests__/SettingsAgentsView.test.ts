@@ -121,6 +121,29 @@ it('loads the disabled setting and saves enable and disable choices', async () =
 	expect(useSettingsStore().moduleSettings.agents?.enabled).toBe(false);
 });
 
+it('shows no Preview badge in the page header', async () => {
+	const { findByRole, getByTestId } = render();
+	await findByRole('switch', { name: 'Enable Agents' });
+	expect(getByTestId('agents-settings')).not.toHaveTextContent('Preview');
+});
+
+it('shows the enterprise readiness badge next to the Enable Agents toggle on Enterprise', async () => {
+	useSettingsStore().$patch({ settings: { license: { planName: 'Enterprise' } } });
+	const { findByRole, getByTestId } = render();
+	const toggle = await findByRole('switch', { name: 'Enable Agents' });
+
+	const badge = getByTestId('settings-enable-row-enterprise-readiness-badge');
+	expect(badge).toHaveTextContent('Limited enterprise readiness');
+	expect(toggle.closest('[data-item]')).toContainElement(badge);
+	expect(getByTestId('agents-settings')).not.toHaveTextContent('Preview');
+});
+
+it('hides the enterprise readiness badge on other plans', async () => {
+	const { findByRole, queryByTestId } = render();
+	await findByRole('switch', { name: 'Enable Agents' });
+	expect(queryByTestId('settings-enable-row-enterprise-readiness-badge')).not.toBeInTheDocument();
+});
+
 it('keeps the saved choice when the update fails', async () => {
 	const error = new Error('Save failed');
 	vi.mocked(updateAgentsSettings).mockRejectedValue(error);
