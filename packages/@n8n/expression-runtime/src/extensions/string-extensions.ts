@@ -45,6 +45,19 @@ const URL_REGEXP_EXACT =
 const CHAR_TEST_REGEXP = /\p{L}/u;
 const PUNC_TEST_REGEXP = /[!?.]/;
 
+// Dates with dots are written as day.month.year: 03.12.2026 is 3 December.
+// Date.parse would read them as month.day.year and return 12 March.
+const DOTTED_DATE_FORMATS = ['d.M.yyyy', 'd.M.yyyy H:mm', 'd.M.yyyy H:mm:ss'];
+
+function parseDottedDate(dateString: string, zone?: string): DateTime | undefined {
+	// Some dates have a comma before the time: 3.12.2026, 14:30
+	const withoutComma = dateString.replace(',', '');
+
+	return DOTTED_DATE_FORMATS.map((format) =>
+		DateTime.fromFormat(withoutComma, format, { zone }),
+	).find((date) => date.isValid);
+}
+
 /**
  * Inline version of tryToParseDateTime from n8n-workflow/type-validation.ts
  * Avoids circular dependency.
@@ -78,6 +91,11 @@ function tryToParseDateTime(value: unknown, defaultZone?: string): DateTime {
 	const sqlDate = DateTime.fromSQL(dateString, { zone: defaultZone, setZone: true });
 	if (sqlDate.isValid) {
 		return sqlDate;
+	}
+
+	const dottedDate = parseDottedDate(dateString, defaultZone);
+	if (dottedDate) {
+		return dottedDate;
 	}
 
 	const parsedDateTime = DateTime.fromMillis(Date.parse(dateString), { zone: defaultZone });
