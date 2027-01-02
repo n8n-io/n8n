@@ -850,6 +850,27 @@ describe('fromFile.operation - xlsx parsing logic', () => {
 			expect(result[0].json).toEqual({ id: '1', name: 'Alice', city: '' });
 			expect(result[1].json).toEqual({ id: '2', name: 'Bob', city: 'NYC' });
 		});
+
+		it.each([undefined, false, true])(
+			'should return rows as arrays without a header row when includeEmptyCells is %s',
+			async (includeEmptyCells) => {
+				mockExecuteFunctions.getNodeParameter.mockImplementation((paramName: string) => {
+					if (paramName === 'fileFormat') return 'csv';
+					if (paramName === 'binaryPropertyName') return 'data';
+					if (paramName === 'options') return { headerRow: false, includeEmptyCells };
+					return undefined;
+				});
+				mockExecuteFunctions.helpers.assertBinaryData.mockReturnValue(buildBinaryData());
+
+				const result = await execute.call(mockExecuteFunctions, [{ json: {} }]);
+
+				expect(result.map((item) => item.json)).toEqual([
+					{ row: ['id', 'name', 'city'] },
+					{ row: ['1', 'Alice', ''] },
+					{ row: ['2', 'Bob', 'NYC'] },
+				]);
+			},
+		);
 	});
 
 	describe('CSV parsing with empty lines', () => {
