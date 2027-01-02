@@ -94,6 +94,7 @@ const defaultRuleSettings: RuleSettingsMap = {
 				'Catalysts',
 				'Core Application',
 				'Core Execution',
+				'Developer Platform',
 				'Governance & Observability',
 				'Identity & Access',
 				'Nodes',
