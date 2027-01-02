@@ -37,6 +37,7 @@ WORKDIR /app
 COPY --chown=node:node ./pnpm-lock.yaml /app/pnpm-lock.yaml
 COPY --chown=node:node ./pnpm-workspace.yaml /app/pnpm-workspace.yaml
 COPY --chown=node:node ./package.json /app/package.json
+COPY --chown=node:node ./packages/quality/efficiency/package.json /app/packages/quality/efficiency/package.json
 COPY --chown=node:node ./packages/quality/efficiency/scale/benchmark/package.json /app/packages/quality/efficiency/scale/benchmark/package.json
 COPY --chown=node:node ./patches /app/patches
 COPY --chown=node:node ./scripts /app/scripts
