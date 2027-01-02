@@ -1,3 +1,4 @@
+import { ExecuteContext } from 'n8n-core';
 import { NodeTestHarness } from '@nodes-testing/node-test-harness';
 import { WorkflowExecute } from 'n8n-core/dist/execution-engine/workflow-execute';
 import { NodeConnectionTypes, type EngineResponse, type WorkflowTestData } from 'n8n-workflow';
@@ -292,6 +293,101 @@ describe('Agent V3 Integration', () => {
 		};
 
 		testHarness.setupTest(testData, { credentials });
+	});
+
+	describe.each([true, false])('tool image passthrough (%s)', (passthroughBinaryImages) => {
+		const png =
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1cAAAAASUVORK5CYII=';
+		const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+		const modelRequests: Array<{ messages: Array<{ role: string; tool_call_id?: string }> }> = [];
+		const workflow = testHarness.readWorkflowJSON('workflows/agent-v3-with-tool.json');
+		delete workflow.pinData;
+		workflow.nodes.find((node) => node.name === 'AI Agent')!.parameters.options = {
+			passthroughBinaryImages,
+		};
+		workflow.nodes.push({
+			id: 'image-tool',
+			name: 'Image',
+			type: '@n8n/n8n-nodes-langchain.toolWorkflow',
+			typeVersion: 2.2,
+			position: [600, 200],
+			parameters: {
+				source: 'parameter',
+				workflowJson: '{}',
+				description: 'Get a test image',
+			},
+		});
+		workflow.connections.Image = {
+			ai_tool: [[{ node: 'AI Agent', type: NodeConnectionTypes.AiTool, index: 0 }]],
+		};
+
+		beforeEach(() => {
+			modelRequests.length = 0;
+			vi.spyOn(ExecuteContext.prototype, 'executeWorkflow').mockResolvedValue({
+				executionId: 'fixture-workflow',
+				data: [
+					[
+						{
+							json: { description: 'Test image' },
+							binary: {
+								data: { mimeType: 'Image/PNG; charset=utf-8', fileName: 'fixture.png', data: png },
+								vector: { mimeType: 'image/svg+xml', fileName: 'fixture.svg', data: svg },
+							},
+						},
+					],
+				],
+			});
+			const openAi = nock(baseUrl);
+			for (const answer of [
+				toolCallResponse([{ id: 'image_call', name: 'Image', arguments: '{}' }]),
+				toolCallResponse([{ id: 'calc_call', name: 'Calculator', arguments: '{"input":"1+1"}' }]),
+				chatCompletionResponse('Done'),
+			]) {
+				openAi.post('/v1/chat/completions').reply(200, (_uri, body) => {
+					modelRequests.push(body as (typeof modelRequests)[number]);
+					return answer;
+				});
+			}
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+			nock.cleanAll();
+		});
+
+		testHarness.setupTest(
+			{
+				description: 'passes the tool image to the model across later tool rounds when enabled',
+				input: { workflowData: workflow },
+				output: { nodeData: { 'AI Agent': [[{ json: { output: 'Done' } }]] } },
+			},
+			{
+				credentials,
+				customAssertions: () => {
+					expect(modelRequests).toHaveLength(3);
+					for (const { messages } of modelRequests.slice(1)) {
+						expect(JSON.stringify(messages)).not.toContain(svg);
+						expect(messages).toContainEqual(
+							expect.objectContaining({
+								role: 'tool',
+								tool_call_id: 'image_call',
+								content: JSON.stringify([{ description: 'Test image' }]),
+							}),
+						);
+						if (!passthroughBinaryImages) {
+							expect(JSON.stringify(messages)).not.toContain(png);
+							continue;
+						}
+						expect(messages.at(-1)).toMatchObject({
+							role: 'user',
+							content: expect.arrayContaining([
+								{ type: 'image_url', image_url: { url: `data:image/png;base64,${png}` } },
+							]),
+						});
+					}
+				},
+			},
+		);
 	});
 
 	describe('Custom System Message', () => {
