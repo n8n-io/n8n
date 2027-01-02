@@ -18,6 +18,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { NodeTypes } from '@/node-types';
 import { TaskCancelledError } from '@/task-runners/errors/task-cancelled.error';
+import { TaskRequestShutdownError } from '@/task-runners/errors/task-request-shutdown.error';
 import { TaskRequestTimeoutError } from '@/task-runners/errors/task-request-timeout.error';
 import type { Task } from '@/task-runners/task-managers/task-requester';
 import { TaskRequester } from '@/task-runners/task-managers/task-requester';
@@ -334,8 +335,52 @@ describe('TaskRequester', () => {
 
 		const TIMEOUT_HINT = 'N8N_RUNNERS_TASK_REQUEST_TIMEOUT';
 
+		it('reports instance shutdown when a request expires because n8n is draining', async () => {
+			const requester = new TestTaskRequester(
+				mockNodeTypes,
+				mockEventService,
+				mock<TaskRunnersConfig>({ taskRequestTimeout: 60 }),
+				mock<GlobalConfig>({ deployment: { type: 'default' } }),
+				mockErrorReporter,
+			);
+			const task = requester.startTask(
+				mock<IWorkflowExecuteAdditionalData>(),
+				'javascript',
+				{},
+				mock<IExecuteFunctions>(),
+				{},
+				mock<INode>(),
+				mock<Workflow>(),
+				mock<IRunExecutionData>(),
+				0,
+				0,
+				'Code',
+				[],
+				{},
+				'manual',
+				mock<EnvProviderState>(),
+			);
+			const [{ requestId }] = requester.sentMessages as Array<{ requestId: string }>;
+
+			requester.onMessage({ type: 'broker:requestexpired', requestId, reason: 'draining' });
+
+			const error = await task.then(
+				() => assert.fail('Expected the task to be rejected'),
+				(rejection: unknown) => rejection,
+			);
+
+			expect(error).toBeInstanceOf(TaskRequestShutdownError);
+			expect((error as TaskRequestShutdownError).message).toBe(
+				'Task aborted because the n8n instance was shutting down',
+			);
+			expect((error as TaskRequestShutdownError).description).toContain('shutting down');
+			expect((error as TaskRequestShutdownError).description).not.toContain(
+				'N8N_RUNNERS_TASK_REQUEST_TIMEOUT',
+			);
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+		});
+
 		it.each([
-			{ reason: 'draining', cause: 'n8n is shutting down', hasTimeoutHint: false },
 			{
 				reason: 'no-runner',
 				cause: 'No JavaScript task runner is connected',
