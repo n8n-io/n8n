@@ -1153,6 +1153,62 @@ describe('Test PostgresV2, insert operation', () => {
 			},
 		]);
 	});
+
+	it('should preserve itemIndex on surviving insert queries after an earlier continueOnFail validation error', async () => {
+		const nodeParameters: IDataObject = {
+			operation: 'insert',
+			schema: { __rl: true, mode: 'list', value: 'public' },
+			table: { __rl: true, mode: 'list', value: 'my_table' },
+			columns: {
+				mappingMode: 'defineBelow',
+				value: { id: 1 },
+			},
+			options: { nodeVersion: 2.6, queryBatching: 'independently' },
+		};
+		const nodeOptions = nodeParameters.options as IDataObject;
+		const columnsInfo: ColumnInfo[] = [
+			{ column_name: 'id', data_type: 'integer', is_nullable: 'NO', udt_name: '' },
+		];
+		const error = new Error('Item 0 invalid');
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters);
+		fakeExecuteFunction.continueOnFail = () => true;
+		const originalGetNodeParameter = fakeExecuteFunction.getNodeParameter;
+		fakeExecuteFunction.getNodeParameter = ((
+			parameterName: string,
+			itemIndex: number,
+			fallbackValue?: IDataObject,
+			options?: IGetNodeParameterOptions,
+		) => {
+			if (parameterName === 'columns.value' && itemIndex === 0) {
+				throw error;
+			}
+
+			return originalGetNodeParameter(parameterName, itemIndex, fallbackValue, options);
+		}) as typeof fakeExecuteFunction.getNodeParameter;
+
+		const localRunQueries = vi.fn<QueriesRunner>().mockResolvedValue([
+			{ json: { id: 1 }, pairedItem: [{ item: 1 }] },
+		]);
+
+		const result = await insert.execute.call(
+			fakeExecuteFunction,
+			localRunQueries,
+			[{ json: {} }, { json: {} }],
+			nodeOptions,
+			createMockDb(columnsInfo),
+			pgPromise(),
+		);
+
+		expect(localRunQueries).toHaveBeenCalledWith(
+			[expect.objectContaining({ itemIndex: 1 })],
+			nodeOptions,
+		);
+		expect(result).toEqual([
+			{ json: { error }, pairedItem: { item: 0 } },
+			{ json: { id: 1 }, pairedItem: [{ item: 1 }] },
+		]);
+	});
 });
 
 describe('Test PostgresV2, insert operation with COPY', () => {
@@ -2458,6 +2514,68 @@ describe('Test PostgresV2, update operation', () => {
 			},
 		]);
 	});
+
+	it('should preserve itemIndex on surviving update queries after an earlier continueOnFail validation error', async () => {
+		const nodeParameters: IDataObject = {
+			operation: 'update',
+			schema: { __rl: true, mode: 'list', value: 'public' },
+			table: { __rl: true, mode: 'list', value: 'my_table' },
+			columns: {
+				mappingMode: 'defineBelow',
+				value: { id: 1, name: 'Alice' },
+				matchingColumns: ['id'],
+			},
+			options: { nodeVersion: 2.6, queryBatching: 'independently' },
+		};
+		const nodeOptions = nodeParameters.options as IDataObject;
+		const columnsInfo: ColumnInfo[] = [
+			{ column_name: 'id', data_type: 'integer', is_nullable: 'NO', udt_name: '' },
+			{ column_name: 'name', data_type: 'text', is_nullable: 'YES', udt_name: '' },
+		];
+		const error = new Error('Item 0 invalid');
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters);
+		fakeExecuteFunction.continueOnFail = () => true;
+		const originalGetNodeParameter = fakeExecuteFunction.getNodeParameter;
+		fakeExecuteFunction.getNodeParameter = ((
+			parameterName: string,
+			itemIndex: number,
+			fallbackValue?: IDataObject,
+			options?: IGetNodeParameterOptions,
+		) => {
+			if (parameterName === 'columns.value' && itemIndex === 0) {
+				throw error;
+			}
+
+			return originalGetNodeParameter(parameterName, itemIndex, fallbackValue, options);
+		}) as typeof fakeExecuteFunction.getNodeParameter;
+
+		const localRunQueries = vi.fn<QueriesRunner>().mockResolvedValue([
+			{ json: { id: 1, name: 'Alice' }, pairedItem: [{ item: 1 }] },
+		]);
+		const mockDb = {
+			any: vi.fn(async (query: string) =>
+				query.startsWith('SELECT EXISTS') ? [{ exists: true }] : columnsInfo,
+			),
+		} as unknown as PgpDatabase;
+
+		const result = await update.execute.call(
+			fakeExecuteFunction,
+			localRunQueries,
+			[{ json: {} }, { json: {} }],
+			nodeOptions,
+			mockDb,
+		);
+
+		expect(localRunQueries).toHaveBeenCalledWith(
+			[expect.objectContaining({ itemIndex: 1 })],
+			nodeOptions,
+		);
+		expect(result).toEqual([
+			{ json: { error }, pairedItem: { item: 0 } },
+			{ json: { id: 1, name: 'Alice' }, pairedItem: [{ item: 1 }] },
+		]);
+	});
 });
 
 describe('Test PostgresV2, upsert operation', () => {
@@ -2706,6 +2824,63 @@ describe('Test PostgresV2, upsert operation', () => {
 				json: { error },
 				pairedItem: { item: 0 },
 			},
+		]);
+	});
+
+	it('should preserve itemIndex on surviving upsert queries after an earlier continueOnFail validation error', async () => {
+		const nodeParameters: IDataObject = {
+			operation: 'upsert',
+			schema: { __rl: true, mode: 'list', value: 'public' },
+			table: { __rl: true, mode: 'list', value: 'my_table' },
+			columns: {
+				mappingMode: 'defineBelow',
+				value: { id: 1, name: 'Alice' },
+				matchingColumns: ['id'],
+			},
+			options: { nodeVersion: 2.6, queryBatching: 'independently' },
+		};
+		const nodeOptions = nodeParameters.options as IDataObject;
+		const columnsInfo: ColumnInfo[] = [
+			{ column_name: 'id', data_type: 'integer', is_nullable: 'NO', udt_name: '' },
+			{ column_name: 'name', data_type: 'text', is_nullable: 'YES', udt_name: '' },
+		];
+		const error = new Error('Item 0 invalid');
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters);
+		fakeExecuteFunction.continueOnFail = () => true;
+		const originalGetNodeParameter = fakeExecuteFunction.getNodeParameter;
+		fakeExecuteFunction.getNodeParameter = ((
+			parameterName: string,
+			itemIndex: number,
+			fallbackValue?: IDataObject,
+			options?: IGetNodeParameterOptions,
+		) => {
+			if (parameterName === 'columns.value' && itemIndex === 0) {
+				throw error;
+			}
+
+			return originalGetNodeParameter(parameterName, itemIndex, fallbackValue, options);
+		}) as typeof fakeExecuteFunction.getNodeParameter;
+
+		const localRunQueries = vi.fn<QueriesRunner>().mockResolvedValue([
+			{ json: { id: 1, name: 'Alice' }, pairedItem: [{ item: 1 }] },
+		]);
+
+		const result = await upsert.execute.call(
+			fakeExecuteFunction,
+			localRunQueries,
+			[{ json: {} }, { json: {} }],
+			nodeOptions,
+			createMockDb(columnsInfo),
+		);
+
+		expect(localRunQueries).toHaveBeenCalledWith(
+			[expect.objectContaining({ itemIndex: 1 })],
+			nodeOptions,
+		);
+		expect(result).toEqual([
+			{ json: { error }, pairedItem: { item: 0 } },
+			{ json: { id: 1, name: 'Alice' }, pairedItem: [{ item: 1 }] },
 		]);
 	});
 });

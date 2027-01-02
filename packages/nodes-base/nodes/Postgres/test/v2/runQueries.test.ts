@@ -236,6 +236,64 @@ describe('Test PostgresV2, runQueries', () => {
 			});
 		});
 	});
+
+	it('should preserve query itemIndex in pairedItem and parsed errors in independently mode', async () => {
+		const pgp = pgPromise();
+		const nestedMulti = vi
+			.fn()
+			.mockResolvedValueOnce([[{ id: 10 }, { id: 11 }]])
+			.mockRejectedValueOnce(new Error('duplicate key value violates unique constraint'));
+		const nested = {
+			any: vi.fn(),
+			multi: nestedMulti,
+			one: vi.fn().mockResolvedValue({ standard_conforming_strings: 'on' }),
+		};
+		const db = {
+			multi: vi.fn(),
+			async tx<T>(cb: (t: typeof nested) => Promise<T>) {
+				return await cb(nested);
+			},
+			async task<T>(cb: (t: typeof nested) => Promise<T>) {
+				return await cb(nested);
+			},
+		} as unknown as PgpDatabase;
+
+		const thisArg = mockDeep<IExecuteFunctions>({
+			helpers: {
+				constructExecutionMetaData: (
+					inputData: INodeExecutionData[],
+					options: { itemData: IPairedItemData | IPairedItemData[] },
+				) =>
+					inputData.map(
+						(data) =>
+							({
+								...data,
+								pairedItem: Array.isArray(options.itemData)
+									? options.itemData
+									: [options.itemData],
+							}) as NodeExecutionWithMetadata,
+					),
+			},
+		});
+
+		const runQueries = configureQueryRunner.call(thisArg, node, true, pgp, db);
+		const result = await runQueries(
+			[
+				{ query: 'INSERT INTO t VALUES ($1)', values: [1], itemIndex: 1 },
+				{ query: 'INSERT INTO t VALUES ($1)', values: [2], itemIndex: 3 },
+			],
+			{ queryBatching: 'independently', nodeVersion: 2.9 },
+		);
+
+		expect(result).toHaveLength(3);
+		expect(result[0]).toEqual({ json: { id: 10 }, pairedItem: [{ item: 1 }] });
+		expect(result[1]).toEqual({ json: { id: 11 }, pairedItem: [{ item: 1 }] });
+		expect(result[2].pairedItem).toEqual({ item: 3 });
+		expect((result[2].json.error as { context?: { itemIndex?: number }; description?: string }).context?.itemIndex).toBe(3);
+		expect((result[2].json.error as { description?: string }).description).toContain(
+			'INSERT INTO t VALUES ($1)',
+		);
+	});
 });
 
 describe('formatPostgresQuery', () => {
