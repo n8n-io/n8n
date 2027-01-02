@@ -12,6 +12,7 @@ import { INSTANCE_TELEMETRY } from './events/instance';
 import { INSTANCE_AI_TELEMETRY } from './events/instance-ai';
 import { INTERNAL_API_TELEMETRY } from './events/internal-api';
 import { MCP_TELEMETRY } from './events/mcp';
+import { MICRO_SURVEYS_TELEMETRY } from './events/micro-surveys';
 import { MIGRATION_REPORT_TELEMETRY } from './events/migration-report';
 import { PLATFORM_TELEMETRY } from './events/platform';
 import { POLICIES_TELEMETRY } from './events/policies';
@@ -46,6 +47,7 @@ export const TELEMETRY_EVENT = {
 	INSTANCE_AI: INSTANCE_AI_TELEMETRY,
 	INTERNAL_API: INTERNAL_API_TELEMETRY,
 	MCP: MCP_TELEMETRY,
+	MICRO_SURVEYS: MICRO_SURVEYS_TELEMETRY,
 	MIGRATION_REPORT: MIGRATION_REPORT_TELEMETRY,
 	PUBLIC_API: PUBLIC_API_TELEMETRY,
 	SCIM: SCIM_TELEMETRY,
