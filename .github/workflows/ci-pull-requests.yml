@@ -463,8 +463,8 @@ jobs:
 
   # Design-system screenshots, compared with the base branch tip. `base-ref` is
   # `lockfile_base`, because `affected_base` is an earlier PR commit on an
-  # incremental run. Not required yet: Part B3 (CAP-746) adds it to
-  # `required-checks` once the check has proved itself.
+  # incremental run. The `visual` filter skips it in the merge queue, where
+  # nobody can approve a change, and `required-checks` accepts the skip.
   visual-tests:
     name: Visual tests
     needs: [install-and-build, format-check]
@@ -639,6 +639,7 @@ jobs:
         e2e-matrix,
         e2e,
         e2e-engine,
+        visual-tests,
         dev-server-smoke,
         frontend-declarations,
         db-tests,

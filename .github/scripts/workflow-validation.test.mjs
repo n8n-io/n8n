@@ -343,7 +343,7 @@ describe('merge queue gates', () => {
 		});
 	}
 
-	it('requires every selected job but not the review-only E2E jobs', () => {
+	it('requires every selected job but not the review-only jobs', () => {
 		const workflow = workflowFile('ci-pull-requests.yml');
 		const gate = 'required-checks';
 		const check = stepNamed(workflow, gate, 'Check required merge queue jobs');
@@ -374,7 +374,7 @@ describe('merge queue gates', () => {
 		needs['install-and-build'].outputs = Object.fromEntries(
 			Object.entries(results).map(([key, value]) => [key.replaceAll('-', '_'), String(value)]),
 		);
-		for (const name of ['e2e', 'e2e-engine', 'e2e-matrix', 'dev-server-smoke']) {
+		for (const name of ['e2e', 'e2e-engine', 'e2e-matrix', 'visual-tests', 'dev-server-smoke']) {
 			needs[name].result = 'skipped';
 		}
 		assert.equal(evaluateStepCondition(check.if, queue), false);
