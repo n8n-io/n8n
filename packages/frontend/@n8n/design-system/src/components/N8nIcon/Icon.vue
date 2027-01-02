@@ -5,8 +5,7 @@ import { resolveIconColor } from './iconColor';
 import { resolveIconSize } from './iconSize';
 import { deprecatedIconSet, updatedIconSet } from './icons';
 import type { IconName, NodeIconName } from './icons';
-import type { brandIconSet as BrandIconSetType } from './brand-picker-icons';
-import { isBrandIcon } from './brandIcons';
+import { isBrandIcon, loadBrandIcons, loadedBrandIcons } from './brandIcons';
 import type { nodeIconSet as NodeIconSetType } from './node-icons';
 import { vSvgContent } from './svgContentDirective';
 import { useInjectIconBodyLoader } from '../../composables/useIconBodyLoader';
@@ -68,12 +67,12 @@ const styles = computed(() => {
 });
 
 const nodeIconSetRef = shallowRef<typeof NodeIconSetType | null>(null);
-// The brand icons of the icon picker load on the first `brand:` name, like node icons.
-const brandIconSetRef = shallowRef<typeof BrandIconSetType | null>(null);
+// The brand icons of the icon picker load on the first `brand:` name, once for all icons.
+const brandIconSet = computed(() => loadedBrandIcons.value?.brandIconSet ?? null);
 
 const findComponent = (name: string) =>
 	nodeIconSetRef.value?.[name as keyof typeof NodeIconSetType] ??
-	brandIconSetRef.value?.[name] ??
+	brandIconSet.value?.[name] ??
 	updatedIconSet[name as keyof typeof updatedIconSet] ??
 	deprecatedIconSet[name as keyof typeof deprecatedIconSet] ??
 	null;
@@ -97,9 +96,8 @@ watch(
 			const { nodeIconSet } = await import('./node-icons');
 			nodeIconSetRef.value = nodeIconSet;
 		}
-		if (isBrandIcon(icon) && !brandIconSetRef.value) {
-			const { brandIconSet } = await import('./brand-picker-icons');
-			brandIconSetRef.value = brandIconSet;
+		if (isBrandIcon(icon) && !brandIconSet.value) {
+			await loadBrandIcons();
 		}
 	},
 	{ immediate: true },
@@ -111,7 +109,7 @@ const fallbackBody = ref<string | null>(null);
 let fallbackRequestId = 0;
 
 watch(
-	() => [displayedIcon.value, resolvedComponent.value, brandIconSetRef.value] as const,
+	() => [displayedIcon.value, resolvedComponent.value, brandIconSet.value] as const,
 	async ([iconName, resolvedIcon, brandIcons]) => {
 		const requestId = ++fallbackRequestId;
 		if (resolvedIcon) {

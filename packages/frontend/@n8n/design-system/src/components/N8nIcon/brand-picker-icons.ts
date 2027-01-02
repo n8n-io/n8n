@@ -4,7 +4,7 @@ import { BRAND_ICON_FILLED_SUFFIX, BRAND_ICON_PREFIX } from './brandIcons';
 
 /**
  * The 16px n8n brand icons, for the icon picker. Each one has a filled name; an icon without
- * a solid version draws its outline for that name too. `N8nIcon` loads this module on the
+ * a solid version draws its outline for that name too. `loadBrandIcons` loads this module once, on the
  * first `brand:` icon. See `brandIcons.ts` for the names.
  *
  * The outline SVGs are in the main bundle already, because `icons.ts` draws many Lucide names

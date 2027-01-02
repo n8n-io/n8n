@@ -7,7 +7,12 @@ import { useScrollEdges } from '../../composables/useScrollEdges';
 import { getIconColor, type IconOrEmoji } from '../../utils/iconOrEmoji';
 import N8nButton from '../N8nButton';
 import N8nIcon from '../N8nIcon';
-import { BRAND_ICON_PREFIX, isBrandIcon, withBrandIconStyle } from '../N8nIcon/brandIcons';
+import {
+	BRAND_ICON_PREFIX,
+	isBrandIcon,
+	loadBrandIcons,
+	withBrandIconStyle,
+} from '../N8nIcon/brandIcons';
 import { deprecatedIconSet, updatedIconSet, type IconName } from '../N8nIcon/icons';
 import N8nIconButton from '../N8nIconButton';
 import N8nInput from '../N8nInput';
@@ -158,7 +163,8 @@ async function loadIconData() {
 	try {
 		const [module, brandModule] = await Promise.all([
 			import('./lucideIconData'),
-			import('../N8nIcon/brand-picker-icons'),
+			// The shared load, so the icons of the grid draw without their own import.
+			loadBrandIcons(),
 		]);
 		lucideData.value = module.lucideIcons;
 		brandIconNames.value = brandModule.brandIconNames;

@@ -2,6 +2,7 @@ import { render, waitFor } from '@testing-library/vue';
 import { vi } from 'vitest';
 import { h } from 'vue';
 
+import { loadBrandIcons } from './brandIcons';
 import Icon from './Icon.vue';
 import { deprecatedIconSet, isSupportedIconName, type IconName } from './icons';
 import { IconBodyLoaderKey } from '../../composables/useIconBodyLoader';
@@ -129,6 +130,15 @@ describe('Icon', () => {
 			expect(wrapper.container.querySelector('[data-brand-icon="home"]')).toBeTruthy(),
 		);
 		expect(loaderStub).not.toHaveBeenCalled();
+	});
+
+	it('should draw an n8n icon at once when its icon set has loaded', async () => {
+		await loadBrandIcons();
+
+		const wrapper = render(Icon, { props: { icon: 'brand:home' }, ...renderOptions });
+
+		// An icon that mounts later, such as a row that scrolls into the picker, does not wait.
+		expect(wrapper.container.querySelector('[data-brand-icon="home"]')).toBeTruthy();
 	});
 
 	it('should draw the fallback icon for an n8n icon name that does not exist', async () => {
