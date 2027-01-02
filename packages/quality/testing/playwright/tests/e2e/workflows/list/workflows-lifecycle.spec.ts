@@ -86,7 +86,7 @@ test.describe(
 			await expect(workflow).toBeVisible();
 
 			// The open button shows first, so the check for the absent indicator waits for the editor
-			await workflow.click();
+			await n8n.workflows.cards.clickWorkflowCard(workflowName);
 			await expect(n8n.canvas.getOpenPublishModalButton()).toBeVisible();
 			await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
 		});

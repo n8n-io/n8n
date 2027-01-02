@@ -8,7 +8,14 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
 import { useRoute, useRouter } from 'vue-router';
 
-import { N8nButton, N8nIcon, N8nText, N8nTooltip, N8nVisuallyHidden } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nIcon,
+	N8nIconButton,
+	N8nText,
+	N8nTooltip,
+	N8nVisuallyHidden,
+} from '@n8n/design-system';
 defineProps<{
 	isCollapsed: boolean;
 }>();
@@ -19,7 +26,7 @@ const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
-const tooltipOpenDelay = ref(300);
+const tooltipOpenDelay = ref(600);
 const pullReasonId = useId();
 const pushReasonId = useId();
 
@@ -41,6 +48,14 @@ const hasPushPermission = computed(() => {
 const hasPullPermission = computed(() => {
 	return hasPermission(['rbac'], { rbac: { scope: 'sourceControl:pull' } });
 });
+
+const isConnected = computed(
+	() => sourceControlStore.preferences.connected && !!sourceControlStore.preferences.branchName,
+);
+
+const isPushDisabled = computed(
+	() => sourceControlStore.preferences.branchReadOnly || !hasPushPermission.value,
+);
 
 const sourceControlAvailable = computed(
 	() =>
@@ -99,8 +114,73 @@ function pullWorkfolder() {
 		}"
 		data-test-id="main-sidebar-source-control"
 	>
+		<!-- One row like the nav rows: the branch icon with a dot in the branch color, the branch
+		name, then Pull and Push as icon buttons. -->
 		<div
-			v-if="sourceControlStore.preferences.connected && sourceControlStore.preferences.branchName"
+			v-if="isConnected && !isCollapsed"
+			:class="$style.row"
+			data-test-id="main-sidebar-source-control-connected"
+		>
+			<span :class="$style.branchIcon">
+				<N8nIcon icon="git-branch" size="large" />
+				<span
+					:class="$style.swatch"
+					:style="{ background: sourceControlStore.preferences.branchColor }"
+				/>
+			</span>
+			<span :class="$style.rowLabel" :title="currentBranch">{{ currentBranch }}</span>
+			<N8nTooltip :show-after="tooltipOpenDelay" placement="top">
+				<template #content>
+					{{
+						hasPullPermission
+							? i18n.baseText('settings.sourceControl.button.pull')
+							: i18n.baseText('settings.sourceControl.button.pull.forbidden')
+					}}
+				</template>
+				<N8nIconButton
+					variant="ghost"
+					size="small"
+					icon="arrow-down"
+					:class="$style.rowAction"
+					data-test-id="main-sidebar-source-control-pull"
+					:disabled="!hasPullPermission"
+					focusable-when-disabled
+					:aria-describedby="!hasPullPermission ? pullReasonId : undefined"
+					:aria-label="i18n.baseText('settings.sourceControl.button.pull')"
+					@click="pullWorkfolder"
+				/>
+			</N8nTooltip>
+			<N8nTooltip :show-after="tooltipOpenDelay" placement="top">
+				<template #content>
+					{{
+						isPushDisabled
+							? i18n.baseText('settings.sourceControl.button.push.forbidden')
+							: i18n.baseText('settings.sourceControl.button.push')
+					}}
+				</template>
+				<N8nIconButton
+					variant="ghost"
+					size="small"
+					icon="arrow-up"
+					:class="$style.rowAction"
+					data-test-id="main-sidebar-source-control-push"
+					:disabled="isPushDisabled"
+					focusable-when-disabled
+					:aria-describedby="isPushDisabled ? pushReasonId : undefined"
+					:aria-label="i18n.baseText('settings.sourceControl.button.push')"
+					@click="pushWorkfolder"
+				/>
+			</N8nTooltip>
+			<N8nVisuallyHidden v-if="!hasPullPermission" :id="pullReasonId">{{
+				i18n.baseText('settings.sourceControl.button.pull.forbidden')
+			}}</N8nVisuallyHidden>
+			<N8nVisuallyHidden v-if="isPushDisabled" :id="pushReasonId">{{
+				i18n.baseText('settings.sourceControl.button.push.forbidden')
+			}}</N8nVisuallyHidden>
+		</div>
+		<!-- Collapsed: the stacked layout of the legacy sidebar. -->
+		<div
+			v-else-if="isConnected"
 			:class="$style.connected"
 			data-test-id="main-sidebar-source-control-connected"
 		>
@@ -216,13 +296,69 @@ function pullWorkfolder() {
 .sync {
 	display: flex;
 
-	button {
-		font-size: var(--font-size--2xs);
-		border-radius: 0;
-	}
-
 	&.collapsed {
 		padding: var(--spacing--2xs) 0 0;
+
+		button {
+			font-size: var(--font-size--2xs);
+			border-radius: 0;
+		}
+	}
+}
+
+// Same box, padding, gap and text as the nav rows, so the icon and the label line up with them.
+.row {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	width: 100%;
+	min-width: 0;
+	height: var(--spacing--xl);
+	padding: var(--spacing--4xs);
+	// The nav rows have a transparent border too.
+	border: var(--border-width) solid transparent;
+	color: var(--n8n-menu-item--label-color, var(--text-color));
+}
+
+.branchIcon {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: var(--spacing--lg);
+	height: var(--spacing--lg);
+	color: var(--n8n-menu-item--icon-color, var(--text-color--subtle));
+}
+
+// A dot in the branch color, the same as on the rail, so the row still tells branches apart.
+.swatch {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: var(--spacing--3xs);
+	height: var(--spacing--3xs);
+	border-radius: var(--radius--full);
+	box-shadow: 0 0 0 2px var(--app-shell--color--background);
+}
+
+.rowLabel {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-size--sm);
+	line-height: var(--font-size--lg);
+}
+
+.rowAction {
+	flex: none;
+	color: var(--text-color--subtler);
+
+	&:hover,
+	&:focus-visible {
+		color: var(--text-color);
 	}
 }
 

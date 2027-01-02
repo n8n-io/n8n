@@ -38,6 +38,15 @@ export class WorkflowComposer {
 		await this.n8n.canvas.saveNewWorkflow(workflowName);
 	}
 
+	/**
+	 * Opens a new workflow from a project's page. The navigation has no create menu.
+	 * @param projectName - The project to create the workflow in, such as 'Personal'
+	 */
+	async addWorkflowToProject(projectName: string) {
+		await this.n8n.sideBar.openProject(projectName);
+		await this.n8n.workflows.addResource.workflow();
+	}
+
 	async duplicateWorkflow(name: string, tag?: string): Promise<n8nPage> {
 		const menu = this.n8n.workflowMenu;
 		await menu.openDuplicate();

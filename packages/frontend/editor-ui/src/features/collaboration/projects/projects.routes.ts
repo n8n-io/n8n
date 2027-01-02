@@ -1,8 +1,7 @@
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from './projects.store';
-import { ProjectTypes } from './projects.types';
-import { getResourcePermissions } from '@n8n/permissions';
+import { hasProjectSettings } from './projects.utils';
 import { CHAT_VIEW } from '@/features/ai/chatHub/constants';
 import { hasRole } from '@/app/utils/rbac/checks';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -92,6 +91,12 @@ const commonChildRouteExtensions = {
 	home: [
 		{
 			name: VIEWS.WORKFLOWS,
+			// Only Overview > Workflows shows the weekly summary, so only it loads the summary.
+			// The import is lazy and unawaited: this module is in the boot graph through the
+			// router, and a chunk that fails to load must not hold up navigation.
+			beforeEnter: () => {
+				refreshInsightsSummary();
+			},
 		},
 		{
 			name: VIEWS.CREDENTIALS,
@@ -148,7 +153,7 @@ export const projectsRoutes: RouteRecordRaw[] = [
 					}))
 					.concat([
 						{
-							path: 'settings',
+							path: 'settings/:section?',
 							name: VIEWS.PROJECT_SETTINGS,
 							component: ProjectSettings,
 							meta: {
@@ -158,15 +163,8 @@ export const projectsRoutes: RouteRecordRaw[] = [
 										const project = useProjectsStore().myProjects.find(
 											(p) => p.id === options?.to.params.projectId,
 										);
-										const permissions = getResourcePermissions(project?.scopes);
-										// Mirrors ProjectHeader's showSettings: only team projects have
-										// settings, and any one section's scope is enough to enter.
-										return (
-											project?.type === ProjectTypes.Team &&
-											(!!permissions.project.update ||
-												!!permissions.project.manageMembers ||
-												!!permissions.externalSecretsProvider.read)
-										);
+										// Mirrors ProjectHeader's showSettings.
+										return hasProjectSettings(project);
 									},
 								},
 							},
@@ -189,16 +187,11 @@ export const projectsRoutes: RouteRecordRaw[] = [
 				return next({ name: CHAT_VIEW });
 			}
 
-			// Refresh the weekly summary when entering the home route. The import is lazy and
-			// unawaited: this module is in the boot graph through the router, and a chunk that
-			// fails to load must not hold up navigation — the summary only stays stale.
-			refreshInsightsSummary();
-
 			next();
 		},
 		children: commonChildRoutes.map((route, idx) => ({
 			...route,
-			name: commonChildRouteExtensions.home[idx].name,
+			...commonChildRouteExtensions.home[idx],
 			middleware: ['authenticated'],
 		})),
 	},
@@ -208,30 +201,22 @@ export const projectsRoutes: RouteRecordRaw[] = [
 		meta: {
 			middleware: ['authenticated'],
 		},
-		redirect: '/shared/workflows',
+		// "Shared with you" is now the "Shared with me" ownership filter on Overview. Old links open that filter.
+		redirect: { name: VIEWS.WORKFLOWS, query: { ownership: 'sharedWithMe' } },
 		children: [
 			{
 				path: 'workflows',
 				name: VIEWS.SHARED_WORKFLOWS,
-				component: WorkflowsView,
-				meta: {
-					middleware: ['authenticated', 'custom'],
-					middlewareOptions: {
-						custom: (options) => checkProjectAvailability(options?.to),
-					},
-				},
+				redirect: { name: VIEWS.WORKFLOWS, query: { ownership: 'sharedWithMe' } },
 			},
 			{
 				path: 'credentials/:credentialId?',
-				props: true,
 				name: VIEWS.SHARED_CREDENTIALS,
-				component: CredentialsView,
-				meta: {
-					middleware: ['authenticated', 'custom'],
-					middlewareOptions: {
-						custom: (options) => checkProjectAvailability(options?.to),
-					},
-				},
+				redirect: (to) => ({
+					name: VIEWS.CREDENTIALS,
+					params: to.params,
+					query: { ...to.query, ownership: 'sharedWithMe' },
+				}),
 			},
 		],
 	},

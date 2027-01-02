@@ -66,18 +66,29 @@ export function isEmptyStateResourceKey(key: string): key is EmptyStateResourceK
 <script lang="ts" setup>
 import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { N8nEmptyState } from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nTooltip } from '@n8n/design-system';
 
 const props = withDefaults(
 	defineProps<{
 		resourceKey: EmptyStateResourceKey;
 		buttonDisabled?: boolean;
 		disabledTooltipText?: string;
+		/** Optional second action, shown next to the main button. */
+		secondaryButtonText?: string;
+		secondaryButtonIcon?: IconName;
 	}>(),
-	{ buttonDisabled: false, disabledTooltipText: undefined },
+	{
+		buttonDisabled: false,
+		disabledTooltipText: undefined,
+		secondaryButtonText: undefined,
+		secondaryButtonIcon: undefined,
+	},
 );
 
-const emit = defineEmits<{ 'click:button': [event: Event] }>();
+const emit = defineEmits<{
+	'click:button': [event: Event];
+	'click:secondaryButton': [event: Event];
+}>();
 
 const i18n = useI18n();
 
@@ -93,11 +104,43 @@ const tooltipText = computed(
 		:icon="{ type: 'icon', value: config.icon }"
 		:heading="i18n.baseText(config.headingKey)"
 		:description="i18n.baseText(config.descriptionKey)"
-		:button-text="i18n.baseText(config.ctaKey)"
+		:button-text="secondaryButtonText ? undefined : i18n.baseText(config.ctaKey)"
 		:button-disabled="buttonDisabled"
 		:button-icon="buttonDisabled ? 'lock' : undefined"
 		@click:button="emit('click:button', $event)"
 	>
 		<template #disabledButtonTooltip>{{ tooltipText }}</template>
+		<template v-if="secondaryButtonText" #additionalContent>
+			<div :class="$style.actions">
+				<N8nTooltip :disabled="!buttonDisabled">
+					<template #content>{{ tooltipText }}</template>
+					<N8nButton
+						:label="i18n.baseText(config.ctaKey)"
+						:disabled="buttonDisabled"
+						:icon="buttonDisabled ? 'lock' : undefined"
+						size="large"
+						data-test-id="empty-resources-list-button"
+						@click="emit('click:button', $event)"
+					/>
+				</N8nTooltip>
+				<N8nButton
+					:label="secondaryButtonText"
+					:icon="secondaryButtonIcon"
+					variant="outline"
+					size="large"
+					data-test-id="empty-resources-list-secondary-button"
+					@click="emit('click:secondaryButton', $event)"
+				/>
+			</div>
+		</template>
 	</N8nEmptyState>
 </template>
+
+<style lang="scss" module>
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--spacing--2xs);
+}
+</style>

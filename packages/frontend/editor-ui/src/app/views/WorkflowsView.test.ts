@@ -1,8 +1,10 @@
+import { onTestFinished } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import * as usersApi from '@n8n/rest-api-client/api/users';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
+import { DEFAULT_WORKFLOW_PAGE_SIZE } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import type { WorkflowListResource } from '@/Interface';
 import type { IUser } from '@n8n/rest-api-client/api/users';
@@ -23,7 +25,7 @@ import WorkflowsView from '@/app/views/WorkflowsView.vue';
 import { STORES } from '@n8n/stores';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { waitFor, within } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
 import { useEmptyStateDetection } from '@/features/workflows/readyToRun/composables/useEmptyStateDetection';
@@ -119,6 +121,25 @@ let workflowsListStore: ReturnType<typeof mockedStore<typeof useWorkflowsListSto
 let settingsStore: ReturnType<typeof mockedStore<typeof useSettingsStore>>;
 let projectPages: ReturnType<typeof useProjectPages>;
 
+/**
+ * The view fetches ranges of rows. Most tests give the rows as pages, so the range stub answers
+ * from the page stub, with the counts that the test sets on the store.
+ */
+function answerRangesFromPages(
+	store: ReturnType<typeof mockedStore<typeof useWorkflowsListStore>>,
+) {
+	store.fetchWorkflowsRange.mockImplementation(async (projectId, range, ...rest) => ({
+		data: await store.fetchWorkflowsPage(
+			projectId,
+			Math.floor(range.skip / range.take) + 1,
+			range.take,
+			...rest,
+		),
+		count: store.totalWorkflowCount,
+		executionBlockedCounts: store.executionBlockedCounts,
+	}));
+}
+
 const renderComponent = createComponentRenderer(WorkflowsView, {
 	global: {
 		plugins: [router],
@@ -141,6 +162,7 @@ describe('WorkflowsView', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 		settingsStore = mockedStore(useSettingsStore);
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
@@ -188,6 +210,19 @@ describe('WorkflowsView', () => {
 			expect(getByTestId('show-archived-link')).toBeVisible();
 			const emptyState = getByTestId('empty-resources-list');
 			expect(within(emptyState).getByText('Create your first automation')).toBeVisible();
+		});
+
+		it('without the archived hint while the list is still loading', async () => {
+			foldersStore.totalWorkflowCount = 3;
+			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(3);
+			// The stored count is known, but the rows are still on their way.
+			workflowsListStore.fetchWorkflowsPage.mockReturnValue(new Promise(() => {}));
+
+			const { queryByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(queryByTestId('show-archived-link')).not.toBeInTheDocument();
+			expect(queryByTestId('empty-resources-list')).not.toBeInTheDocument();
 		});
 
 		describe('when onboardingExperiment -> False', () => {
@@ -250,7 +285,13 @@ describe('WorkflowsView', () => {
 
 			await router.push({ name: routeName });
 			settingsStore.isFoldersFeatureEnabled = true;
-			mockedStore(useInsightsStore).isSummaryEnabled = true;
+			const insightsStore = mockedStore(useInsightsStore);
+			insightsStore.isSummaryEnabled = true;
+			// The summary hides itself when it has no data and does not load.
+			insightsStore.weeklySummary.isLoading = true;
+			onTestFinished(async () => {
+				await router.replace('/');
+			});
 
 			await vi.mocked(useProjectPages).withImplementation(useActualProjectPages, async () => {
 				const { queryByTestId } = renderComponent({ pinia });
@@ -701,6 +742,7 @@ describe('WorkflowsView', () => {
 			foldersStore.totalWorkflowCount = 0;
 			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(0);
 			workflowsListStore = mockedStore(useWorkflowsListStore);
+			answerRangesFromPages(workflowsListStore);
 
 			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 			workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
@@ -742,6 +784,7 @@ describe('Folders', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 		settingsStore = mockedStore(useSettingsStore);
 
 		settingsStore.isFoldersFeatureEnabled = true;
@@ -812,7 +855,141 @@ describe('Folders', () => {
 		}
 	});
 
-	it('should show folder actions menu when not in the overview or sharing pages', async () => {
+	it('should append the next batch when the list asks for more rows', async () => {
+		foldersStore.totalWorkflowCount = 3;
+		const NEXT_WORKFLOW: WorkflowListResource = { ...TEST_WORKFLOW_RESOURCE, id: '3' };
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+		workflowsListStore.totalWorkflowCount = 3;
+		const { getByTestId } = renderComponent({
+			pinia,
+			global: {
+				stubs: {
+					ResourcesListLayout: {
+						props: ['resources', 'initialize'],
+						emits: ['load-more'],
+						// The real layout starts the first fetch when it mounts
+						mounted() {
+							void (this as unknown as { initialize: () => Promise<void> }).initialize();
+						},
+						template: `<div>
+							<span data-test-id="resource-ids">{{ resources.map((r) => r.id).join(',') }}</span>
+							<button data-test-id="load-more" @click="$emit('load-more')" />
+						</div>`,
+					},
+				},
+			},
+		});
+		await waitAllPromises();
+		expect(getByTestId('resource-ids')).toHaveTextContent('1');
+
+		// The batch repeats a loaded row, which moved between batches
+		workflowsListStore.fetchWorkflowsRange.mockResolvedValue({
+			count: 3,
+			data: [TEST_WORKFLOW_RESOURCE, TEST_FOLDER_RESOURCE, NEXT_WORKFLOW],
+		});
+		await userEvent.click(getByTestId('load-more'));
+		await waitAllPromises();
+
+		// The batch starts after the one loaded row
+		expect(workflowsListStore.fetchWorkflowsRange.mock.calls.at(-1)?.[1]).toEqual({
+			skip: 1,
+			take: DEFAULT_WORKFLOW_PAGE_SIZE,
+		});
+		expect(getByTestId('resource-ids')).toHaveTextContent(/^1,2,3$/);
+	});
+
+	it('keeps the count of the current list when a replaced load-more answers last', async () => {
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+		workflowsListStore.totalWorkflowCount = 60;
+		const { getByTestId } = renderComponent({
+			pinia,
+			global: {
+				stubs: {
+					ResourcesListLayout: {
+						props: ['resources', 'initialize', 'totalItems'],
+						emits: ['load-more'],
+						mounted() {
+							void (this as unknown as { initialize: () => Promise<void> }).initialize();
+						},
+						template: `<div>
+							<span data-test-id="total">{{ totalItems }}</span>
+							<button data-test-id="load-more" @click="$emit('load-more')" />
+							<button data-test-id="refresh" @click="initialize()" />
+						</div>`,
+					},
+				},
+			},
+		});
+		await waitAllPromises();
+
+		let answerLoadMore!: (value: { data: WorkflowListResource[]; count: number }) => void;
+		workflowsListStore.fetchWorkflowsRange.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answerLoadMore = resolve)),
+		);
+		await userEvent.click(getByTestId('load-more'));
+
+		// The list changes, for example to another project, before the batch answers.
+		workflowsListStore.totalWorkflowCount = 5;
+		await userEvent.click(getByTestId('refresh'));
+		await waitAllPromises();
+		expect(getByTestId('total')).toHaveTextContent(/^5$/);
+
+		answerLoadMore({ data: [], count: 60 });
+		await waitAllPromises();
+		expect(getByTestId('total')).toHaveTextContent(/^5$/);
+	});
+
+	it('should refresh every loaded batch in ranges the server accepts', async () => {
+		const workflow = (id: number): WorkflowListResource => ({
+			...TEST_WORKFLOW_RESOURCE,
+			id: `${id}`,
+		});
+		const workflows = (from: number, to: number) =>
+			Array.from({ length: to - from + 1 }, (_, i) => workflow(from + i));
+		foldersStore.totalWorkflowCount = 200;
+		workflowsListStore.fetchWorkflowsRange.mockImplementation(async (_projectId, range) => ({
+			count: 200,
+			data: workflows(range.skip + 1, range.skip + range.take),
+		}));
+		const { getByTestId } = renderComponent({
+			pinia,
+			global: {
+				stubs: {
+					ResourcesListLayout: {
+						props: ['resources', 'initialize'],
+						emits: ['load-more'],
+						mounted() {
+							void (this as unknown as { initialize: () => Promise<void> }).initialize();
+						},
+						template: `<div>
+							<span data-test-id="resource-count">{{ resources.length }}</span>
+							<button data-test-id="load-more" @click="$emit('load-more')" />
+							<button data-test-id="refresh" @click="initialize()" />
+						</div>`,
+					},
+				},
+			},
+		});
+		await waitAllPromises();
+		await userEvent.click(getByTestId('load-more'));
+		await waitAllPromises();
+		await userEvent.click(getByTestId('load-more'));
+		await waitAllPromises();
+		expect(getByTestId('resource-count')).toHaveTextContent(/^150$/);
+		workflowsListStore.fetchWorkflowsRange.mockClear();
+
+		await userEvent.click(getByTestId('refresh'));
+		await waitAllPromises();
+
+		// The workflows endpoint takes at most 100 rows a request.
+		expect(workflowsListStore.fetchWorkflowsRange.mock.calls.map((call) => call[1])).toEqual([
+			{ skip: 0, take: 100 },
+			{ skip: 100, take: 50 },
+		]);
+		expect(getByTestId('resource-count')).toHaveTextContent(/^150$/);
+	});
+
+	it('should not show the folder path at the project root', async () => {
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
 		const projectsStore = mockedStore(useProjectsStore);
@@ -824,12 +1001,12 @@ describe('Folders', () => {
 		} as Project;
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
-		const { getByTestId } = renderComponent({
+		const { queryByTestId } = renderComponent({
 			pinia,
 		});
 		await waitAllPromises();
 
-		expect(getByTestId('folder-breadcrumbs-actions')).toBeInTheDocument();
+		expect(queryByTestId('main-breadcrumbs')).not.toBeInTheDocument();
 	});
 
 	it('should keep the folder name in edit mode after the breadcrumb rename action', async () => {
@@ -848,7 +1025,7 @@ describe('Folders', () => {
 		const { getByTestId, queryByTestId, unmount } = renderComponent({ pinia });
 		await waitAllPromises();
 
-		await userEvent.click(getByTestId('folder-breadcrumbs-actions'));
+		await userEvent.click(getByTestId('project-header-actions'));
 		await userEvent.click(getByTestId('action-rename'));
 
 		await waitFor(() => expect(queryByTestId('action-rename')).not.toBeInTheDocument());
@@ -1092,6 +1269,7 @@ describe('Simplified Layout', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
@@ -1219,6 +1397,7 @@ describe('onboarding loading state', () => {
 		pinia = createTestingPinia({ initialState });
 		foldersStore = mockedStore(useFoldersStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
@@ -1344,5 +1523,56 @@ describe('onboarding loading state', () => {
 			expect(mockShowError).toHaveBeenCalledWith(error, expect.any(String));
 			expect(getByTestId('add-resource-buttons')).toBeInTheDocument();
 		});
+	});
+});
+
+describe('project MCP access action', () => {
+	const TEAM_PROJECT = {
+		id: '1',
+		name: 'Project 1',
+		type: 'team',
+		scopes: ['workflow:update'],
+	} as unknown as Project;
+
+	beforeEach(async () => {
+		pinia = createTestingPinia({ initialState });
+		workflowsListStore = mockedStore(useWorkflowsListStore);
+		answerRangesFromPages(workflowsListStore);
+		foldersStore = mockedStore(useFoldersStore);
+		settingsStore = mockedStore(useSettingsStore);
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
+		foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(0);
+		settingsStore.isModuleActive.mockImplementation((name: string) => name === 'mcp');
+		mockedStore(useProjectsStore).currentProject = TEAM_PROJECT;
+	});
+
+	it('shows the MCP access action in the project header at the project root', async () => {
+		await router.push('/1');
+		const { getByTestId } = renderComponent({ pinia });
+		await waitAllPromises();
+
+		expect(getByTestId('project-header-actions')).toBeInTheDocument();
+	});
+
+	it('holds the folder actions in the page header inside a folder', async () => {
+		settingsStore.isFoldersFeatureEnabled = true;
+		foldersStore.breadcrumbsCache = {
+			'1': { id: '1', name: 'Parent' },
+			'2': { id: '2', name: 'Folder 2', parentFolder: '1' },
+		};
+		await router.push('/1/folders/2');
+		const { getByTestId, queryByTestId } = renderComponent({ pinia });
+		await waitAllPromises();
+
+		// The header path replaces the breadcrumbs above the list.
+		expect(queryByTestId('main-breadcrumbs')).not.toBeInTheDocument();
+		expect(getByTestId('folder-header-path-page')).toHaveTextContent('Workflows');
+		expect(getByTestId('folder-header-path-parent')).toHaveTextContent('Parent');
+
+		await userEvent.click(getByTestId('project-header-actions'));
+		expect(await screen.findByTestId('action-manageMcpAccess')).toBeInTheDocument();
+		expect(screen.getByTestId('action-rename')).toBeInTheDocument();
+		expect(screen.getByTestId('action-move')).toBeInTheDocument();
 	});
 });

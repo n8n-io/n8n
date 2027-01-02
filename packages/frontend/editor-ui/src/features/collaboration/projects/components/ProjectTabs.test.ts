@@ -131,12 +131,12 @@ describe('ProjectTabs', () => {
 			'agents',
 			'CredentialsView',
 			'Executions',
-			'HomeVariables',
 			'dataTables',
+			'HomeVariables',
 		]);
 	});
 
-	it('appends the additional tab when insertAfter does not match any base tab', () => {
+	it('appends the additional tab before variables when insertAfter does not match any base tab', () => {
 		const { container } = renderComponent({
 			props: {
 				additionalTabs: [{ label: 'Agents', value: 'agents', insertAfter: 'NonExistent' }],
@@ -144,7 +144,7 @@ describe('ProjectTabs', () => {
 		});
 
 		const tabValues = getTabValuesInOrder(container);
-		expect(tabValues[tabValues.length - 1]).toBe('agents');
+		expect(tabValues.slice(-2)).toEqual(['agents', 'HomeVariables']);
 	});
 
 	it('hides an additional tab that is not available', () => {

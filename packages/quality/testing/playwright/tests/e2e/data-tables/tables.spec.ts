@@ -94,23 +94,21 @@ test.describe(
 			await expect(card).toBeHidden();
 		});
 
-		test('Should paginate data table list correctly', async ({ n8n, api }) => {
-			const TOTAL_DATA_TABLES = 11;
-			const PAGE_SIZE = 10;
+		test('Should load more data tables on scroll', async ({ n8n }) => {
+			const BATCH_SIZE = 50;
+			const TOTAL_DATA_TABLES = BATCH_SIZE + 5;
 
-			const { id: projectId } = await api.projects.createProject();
+			const { id: projectId } = await n8n.api.projects.createProject();
 			for (let i = 0; i < TOTAL_DATA_TABLES; i++) {
-				await api.dataTables.create(projectId, { name: `Data Table ${i + 1}`, columns: [] });
+				await n8n.api.dataTables.create(projectId, { name: `Data Table ${i + 1}`, columns: [] });
 			}
 
 			await n8n.navigate.toDatatables(projectId);
+
+			// The list shows the first batch, then loads the rest near the end of the list
+			await expect(n8n.dataTable.getDataTableCards()).toHaveCount(BATCH_SIZE);
+			await n8n.dataTable.getDataTableCards().last().scrollIntoViewIfNeeded();
 			await expect(n8n.dataTable.getDataTableCards()).toHaveCount(TOTAL_DATA_TABLES);
-
-			await n8n.dataTable.selectDataTablePageSize(PAGE_SIZE.toString());
-			await expect(n8n.dataTable.getDataTableCards()).toHaveCount(PAGE_SIZE);
-
-			await n8n.dataTable.getPaginationNextButton().click();
-			await expect(n8n.dataTable.getDataTableCards()).toHaveCount(TOTAL_DATA_TABLES - PAGE_SIZE);
 		});
 	},
 );

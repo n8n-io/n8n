@@ -43,7 +43,6 @@ defineExpose({
 			ref="actionDropdownRef"
 			:items="dropdownItems"
 			placement="bottom-end"
-			:teleported="false"
 			@select="emit('action', $event)"
 		>
 			<template #activator>

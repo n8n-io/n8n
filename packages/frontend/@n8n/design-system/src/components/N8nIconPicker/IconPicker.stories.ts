@@ -122,7 +122,9 @@ DefaultOpen.play = async ({ canvasElement }) => {
 			await expect(picker.querySelector('[data-test-id="icon-picker-loading"]')).toBeNull();
 			const icons = picker.querySelectorAll('[data-test-id="icon-picker-icon"]');
 			await expect(icons.length).toBeGreaterThan(0);
-			for (const icon of icons) await expect(icon.querySelector('svg')).not.toBeNull();
+			// One assertion for all icons: an assertion for each icon is too slow for the wait time.
+			const iconsWithoutSvg = [...icons].filter((icon) => !icon.querySelector('svg'));
+			await expect(iconsWithoutSvg.map((icon) => icon.getAttribute('aria-label'))).toEqual([]);
 		},
 		{ timeout: ICON_LOAD_TIMEOUT_MS },
 	);

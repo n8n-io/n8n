@@ -20,8 +20,8 @@ test.describe(
 			test('should not show project add button and projects to a member if not invited to any project @auth:member', async ({
 				n8n,
 			}) => {
-				await n8n.sideBar.universalAdd();
-				await expect(n8n.sideBar.getProjectButtonInUniversalAdd()).toContainClass('is-disabled');
+				await n8n.sideBar.openProjectsPanel();
+				await expect(n8n.sideBar.getCreateProjectButton()).toHaveAttribute('aria-disabled', 'true');
 				await expect(n8n.sideBar.getProjectMenuItems()).toHaveCount(0);
 			});
 
@@ -126,19 +126,19 @@ test.describe(
 				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
 				const savedWorkflowUrl = n8n.page.url();
 
-				await n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
-
-				// Close dropdown/menu
-				await n8n.sideBar.dismissMenu();
+				await n8n.workflowComposer.addWorkflowToProject('Personal');
 
 				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(0);
 
+				// The new workflow opens from the project's list, which is one step back.
+				await n8n.page.goBack();
+				await n8n.page.waitForURL(/\/projects\/[^/]+\/workflows/);
 				await n8n.page.goBack();
 
 				await expect(n8n.page).toHaveURL(savedWorkflowUrl);
 				await expect(n8n.canvas.getCanvasNodes()).toHaveCount(2);
 
-				await n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
+				await n8n.workflowComposer.addWorkflowToProject('Personal');
 
 				// New workflows redirect to /workflow/<id>?new=true
 				await n8n.page.waitForURL(/\/workflow\/[a-zA-Z0-9_-]+\?.*new=true/);

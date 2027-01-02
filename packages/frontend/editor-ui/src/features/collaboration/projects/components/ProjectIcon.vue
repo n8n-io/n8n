@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { type IconOrEmoji } from '@n8n/design-system';
-
-import { N8nIcon, N8nText } from '@n8n/design-system';
+import { getIconColor, N8nIcon, N8nText, type IconOrEmoji } from '@n8n/design-system';
 type Props = {
 	icon: IconOrEmoji;
 	size?: 'mini' | 'small' | 'medium' | 'large';
@@ -22,6 +20,7 @@ const props = withDefaults(defineProps<Props>(), {
 		:class="[
 			$style.container,
 			$style[props.size],
+			$style[props.color],
 			{ [$style.round]: props.round, [$style.borderless]: props.borderLess },
 		]"
 	>
@@ -29,7 +28,7 @@ const props = withDefaults(defineProps<Props>(), {
 			v-if="icon.type === 'icon'"
 			:icon="icon.value"
 			:class="$style.icon"
-			:color="icon.color ?? color"
+			:color="getIconColor(icon.color) ?? color"
 		></N8nIcon>
 		<N8nText v-else-if="icon.type === 'emoji'" color="text-light" :class="$style.emoji">
 			{{ icon.value }}
@@ -38,6 +37,19 @@ const props = withDefaults(defineProps<Props>(), {
 </template>
 
 <style lang="scss" module>
+// The icon inherits this color when its saved color names a variable that no theme defines.
+.text-light {
+	color: var(--color--text--tint-1);
+}
+
+.text-base {
+	color: var(--color--text);
+}
+
+.text-dark {
+	color: var(--color--text--shade-1);
+}
+
 .container {
 	display: flex;
 	align-items: center;
@@ -71,8 +83,9 @@ const props = withDefaults(defineProps<Props>(), {
 	min-width: var(--spacing--lg);
 	height: var(--spacing--lg);
 
+	// A parent can set the emoji size, such as the navigation rail with larger icons.
 	.emoji {
-		font-size: var(--font-size--2xs);
+		font-size: var(--project-icon--emoji--font-size, var(--font-size--2xs));
 	}
 }
 

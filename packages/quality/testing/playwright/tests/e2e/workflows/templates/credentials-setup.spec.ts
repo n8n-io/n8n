@@ -112,7 +112,8 @@ test.describe(
 				fields: { accessToken: 'bot-token' },
 			});
 
-			await n8n.notifications.quickCloseAll();
+			// The notifications stack in the corner of the Continue button.
+			await n8n.notifications.closeAll();
 
 			const workflowCreatePromise = n8n.page.waitForResponse('**/rest/workflows');
 			await n8n.templateCredentialSetup.getContinueButton().click();
@@ -177,7 +178,8 @@ test.describe(
 			await n8n.templatesComposer.fillDummyCredentialForApp('Email (IMAP)');
 			await n8n.templatesComposer.fillDummyCredentialForApp('Nextcloud');
 
-			await n8n.notifications.quickCloseAll();
+			// The notifications stack in the corner of the Continue button.
+			await n8n.notifications.closeAll();
 
 			const workflowCreatePromise = n8n.page.waitForResponse('**/rest/workflows');
 			await n8n.templateCredentialSetup.getContinueButton().click();
