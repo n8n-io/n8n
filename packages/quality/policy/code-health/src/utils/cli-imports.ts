@@ -135,6 +135,18 @@ export function importReferences(file: SourceFile | ts.SourceFile): ImportRef[] 
 			return;
 		}
 
+		if (ts.isImportEqualsDeclaration(node)) {
+			const ref = node.moduleReference;
+			if (ts.isExternalModuleReference(ref) && ts.isStringLiteralLike(ref.expression)) {
+				references.push({
+					specifier: ref.expression.text,
+					typeOnly: node.isTypeOnly,
+					line: lineOf(sourceFile, node),
+				});
+			}
+			return;
+		}
+
 		if (ts.isExportDeclaration(node)) {
 			if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
 				references.push({
@@ -157,27 +169,11 @@ export function importReferences(file: SourceFile | ts.SourceFile): ImportRef[] 
 		} else if (ts.isCallExpression(node) && node.arguments.length > 0) {
 			const [argument] = node.arguments;
 			const expression = node.expression;
-			if (expression.kind === ts.SyntaxKind.ImportKeyword) {
-				if (ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) {
-					references.push({
-						specifier: argument.text,
-						typeOnly: false,
-						line: lineOf(sourceFile, argument),
-					});
-				}
-			} else if (
-				ts.isIdentifier(expression) &&
-				expression.text === 'require' &&
-				ts.isStringLiteral(argument)
-			) {
-				references.push({
-					specifier: argument.text,
-					typeOnly: false,
-					line: lineOf(sourceFile, argument),
-				});
-			} else if (
-				(ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)) &&
-				MODULE_SPECIFIER_CALLS.has(expression.getText(sourceFile))
+			if (
+				ts.isStringLiteralLike(argument) &&
+				(expression.kind === ts.SyntaxKind.ImportKeyword ||
+					(ts.isIdentifier(expression) && expression.text === 'require') ||
+					MODULE_SPECIFIER_CALLS.has(expression.getText(sourceFile)))
 			) {
 				references.push({
 					specifier: argument.text,
