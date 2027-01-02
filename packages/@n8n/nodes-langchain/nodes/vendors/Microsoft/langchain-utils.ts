@@ -12,7 +12,9 @@ import { createAgentExecutor } from '../../agents/Agent/agents/ToolsAgent/V2/exe
 import type { RunnableConfig } from '@langchain/core/runnables';
 
 import { createRunCancellation } from '../../../utils/agent-execution/createRunCancellation';
+import { assertUniqueToolNames } from '../../../utils/helpers';
 import { getOptionalOutputParser } from '../../../utils/output_parsers/N8nOutputParser';
+import { shortenMcpToolNames } from '../../../utils/shorten-mcp-tool-names';
 
 import type { ChatPromptTemplate, BaseMessagePromptTemplateLike } from '@langchain/core/prompts';
 
@@ -53,11 +55,10 @@ export async function invokeAgent(
 	}
 
 	const outputParser = await getOptionalOutputParser(nodeContext, 0);
-	let tools = await getTools(nodeContext, outputParser);
-
-	if (microsoftMcpToolkits?.length) {
-		tools = tools.concat(microsoftMcpToolkits.flatMap((toolkit) => toolkit.tools));
-	}
+	const canvasTools = await getTools(nodeContext, outputParser, { enforceUniqueNames: false });
+	const tools = canvasTools.concat(microsoftMcpToolkits.flatMap((toolkit) => toolkit.tools));
+	shortenMcpToolNames(tools);
+	assertUniqueToolNames(canvasTools, nodeContext);
 
 	const options = nodeContext.getNodeParameter('options', {}) as {
 		systemMessage?: string;
