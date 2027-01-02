@@ -10,8 +10,10 @@ import {
  * goes in the `sso-login` block. `identity` keeps its defaults, so the provider can be shared with
  * other surfaces without carrying SSO-specific rules.
  *
- * With `onTriggers`, the source is also accepted on the trigger surface for tokens issued to the
- * SSO client, and `authentication.client` holds the SSO client, so a trigger can sign users in.
+ * With `onTriggers`, the source is also accepted on the trigger surface for access tokens with the
+ * audience of the settings, the client ID when the settings have none. `authentication.client`
+ * holds the SSO client, so a trigger can sign users in. The trigger surface also holds the user
+ * claim of the settings, so the claim identifies only the trigger caller.
  */
 export function fromOidcSettings(
 	settings: OidcConfigDto,
@@ -45,6 +47,10 @@ export function fromOidcSettings(
 				acrValues: settings.authenticationContextClassReference,
 				additionalScopes: settings.additionalScopes,
 				rpInitiatedLogoutEnabled: settings.rpInitiatedLogoutEnabled,
+				accessTokenAudience: settings.accessTokenAudience || undefined,
+				userClaim: settings.userClaim || undefined,
+				// A new source gets all of them. A save over an existing source records its own list.
+				givenTriggerSettings: trigger ? ['surface', 'client'] : [],
 			},
 		},
 	};
@@ -73,5 +79,7 @@ export function toOidcSettings(config: TrustedSourceConfigLatest): OidcConfigDto
 		additionalScopes: oidc.additionalScopes,
 		emailVerifiedRequired: oidc.emailVerifiedRequired,
 		rpInitiatedLogoutEnabled: oidc.rpInitiatedLogoutEnabled,
+		...(oidc.accessTokenAudience && { accessTokenAudience: oidc.accessTokenAudience }),
+		...(oidc.userClaim && { userClaim: oidc.userClaim }),
 	};
 }

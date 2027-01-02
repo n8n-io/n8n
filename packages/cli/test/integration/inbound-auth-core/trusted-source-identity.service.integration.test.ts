@@ -322,6 +322,41 @@ describe('TrustedSourceIdentityService (integration)', () => {
 
 			expect(rejectReason(result)).toBe('unknown-subject');
 		});
+
+		describe('when the surface names its own user claim', () => {
+			const withSurfaceClaim = (source: TrustedSource, subjectClaim: string): TrustedSource => ({
+				...source,
+				config: { ...source.config, surfaces: { 'instance-mcp': { subjectClaim } } },
+			});
+
+			it('resolves the binding by that claim', async () => {
+				const source = await seedSource();
+				const member = await createMember();
+				await bind(source, 'okta-uid', member.id);
+
+				const context = expectOk(
+					await service.identify(
+						verified(withSurfaceClaim(source, 'uid'), {
+							sub: 'alice@example.com',
+							uid: 'okta-uid',
+						}),
+					),
+				);
+
+				expect(context.subject.id).toBe(member.id);
+				expect(context.subjectClaim?.subject).toBe('okta-uid');
+			});
+
+			it('rejects claims without that claim', async () => {
+				const source = await seedSource();
+
+				const result = await service.identify(
+					verified(withSurfaceClaim(source, 'uid'), { sub: 'alice' }),
+				);
+
+				expect(rejectReason(result)).toBe('unknown-subject');
+			});
+		});
 	});
 
 	describe('n8n-user-id mode on a system-managed source', () => {

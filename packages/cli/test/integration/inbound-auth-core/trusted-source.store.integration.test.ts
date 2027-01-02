@@ -5,6 +5,7 @@ import { type OperationContext, SettingsRepository, TransactionRunner } from '@n
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import {
+	oidcTriggerFor,
 	trustedSourceConfigSchemaFor,
 	type SurfaceId,
 	type TrustedSource,
@@ -766,6 +767,8 @@ describe('TrustedSourceStore (integration)', () => {
 				discoveryEndpoint: `${SSO_ISSUER}/.well-known/openid-configuration`,
 				clientId: 'sso-client',
 				clientSecret: 'sso-secret',
+				// As the OIDC settings save writes it.
+				givenTriggerSettings: [],
 			},
 		});
 		const ssoConfig = (enabled = true): TrustedSourceConfigInput => ({
@@ -1488,6 +1491,42 @@ describe('TrustedSourceStore (integration)', () => {
 				oidc: expect.objectContaining({ clientId: 'sso-client' }),
 				saml: expect.objectContaining({ metadata: '<md:EntityDescriptor/>' }),
 			});
+		});
+
+		it('replaces the trigger client of a source of the SAML type on the next OIDC save', async () => {
+			const saveOidcOnTriggers = async (clientSecret: string) => {
+				const trigger = oidcTriggerFor({ clientId: 'sso-client', clientSecret });
+				return await store.saveSsoLogin({
+					name: 'SSO (OIDC)',
+					issuer: SAML_ISSUER,
+					protocol: 'oidc',
+					config: {
+						version: 3,
+						authentication: { type: 'oauth2', client: trigger.client },
+						surfaces: { 'sso-login': { audiences: ['sso-client'] }, trigger: trigger.surface },
+						'sso-login': {
+							oidc: {
+								discoveryEndpoint: `${SAML_ISSUER}/.well-known/openid-configuration`,
+								clientId: 'sso-client',
+								clientSecret,
+								givenTriggerSettings: ['surface', 'client'],
+							},
+						},
+					},
+				});
+			};
+			await saveSaml();
+			const { id } = await samlRow();
+
+			await saveOidcOnTriggers('old-secret');
+			await saveOidcOnTriggers('new-secret');
+
+			const source = await loadSource(id);
+			expect(source.config.authentication).toMatchObject({
+				type: 'oauth2',
+				client: { kind: 'registered', clientId: 'sso-client', clientSecret: 'new-secret' },
+			});
+			expect(source.config['sso-login']?.oidc?.givenTriggerSettings).toEqual(['surface', 'client']);
 		});
 
 		it('deletes the old source of the SAML type when the identity provider changes', async () => {

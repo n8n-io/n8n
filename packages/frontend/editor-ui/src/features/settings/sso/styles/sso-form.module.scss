@@ -187,6 +187,10 @@
 	color: var(--color--text--tint-1);
 }
 
+.claimHint {
+	padding-inline-start: var(--spacing--xs);
+}
+
 .footer {
 	color: var(--color--text);
 	font-size: var(--font-size--2xs);

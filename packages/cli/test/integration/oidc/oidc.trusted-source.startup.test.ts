@@ -110,6 +110,7 @@ describe('OIDC settings saved before the upgrade', () => {
 			acrValues: [],
 			additionalScopes: '',
 			rpInitiatedLogoutEnabled: false,
+			givenTriggerSettings: [],
 		});
 		expect(await settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY)).toEqual(settingsBefore);
 		expect(oidcService.getRedactedConfig()).toMatchObject({

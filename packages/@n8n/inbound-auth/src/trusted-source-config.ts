@@ -50,6 +50,12 @@ export const HttpsUrl = z
 	.url()
 	.refine((url) => url.startsWith('https://'), { error: 'must be an https URL' });
 
+/**
+ * What n8n does with a token that has no `typ` header. `accept-unless-id-token` refuses a token
+ * that carries an ID token claim, or that has a client ID of the source as its audience.
+ */
+export const MissingTokenTypeSchema = z.enum(['reject', 'accept-unless-id-token']);
+
 export const Oauth2AuthenticationSchema = z.object({
 	type: z.literal('oauth2'),
 	discovery: z
@@ -80,7 +86,7 @@ export const Oauth2AuthenticationSchema = z.object({
 	 * `allowedTokenTypes`. `accept-unless-id-token` refuses a token that carries an ID token claim.
 	 * An ID token can carry none of these claims, so also set an audience that only n8n accepts.
 	 */
-	missingTokenType: z.enum(['reject', 'accept-unless-id-token']).default('reject'),
+	missingTokenType: MissingTokenTypeSchema.default('reject'),
 	algorithms: z
 		.array(JwtAlgorithmSchema)
 		.min(1)
@@ -118,17 +124,6 @@ export const AuthenticationSchema = z.discriminatedUnion('type', [
 export type TrustedSourceAuthentication = z.infer<typeof AuthenticationSchema>;
 
 /**
- * `audiences` absent means the surface's canonical audience is required. It never means the `aud`
- * check is skipped, and an empty list is refused so it cannot be read that way either.
- */
-export const SurfaceSettingsSchema = z.object({
-	audiences: z.array(z.string().min(1)).min(1).optional(),
-});
-/** A key present means the source is accepted on that surface. Unregistered keys are rejected by zod. */
-export const SurfacesSchema = z.partialRecord(SurfaceIdSchema, SurfaceSettingsSchema);
-export type TrustedSourceSurfaces = z.infer<typeof SurfacesSchema>;
-
-/**
  * A claim name, or an n8n expression over `$claims` when prefixed with `=`, the same convention
  * node parameters use. `={{ $claims.email ?? $claims.upn }}` covers IdPs whose claims differ.
  */
@@ -140,6 +135,25 @@ const claimSource = z.string().min(1);
 const claimName = claimSource.refine((value) => !value.startsWith('='), {
 	error: 'must be a claim name, not an expression',
 });
+
+/**
+ * `audiences` absent means the surface's canonical audience is required. It never means the `aud`
+ * check is skipped, and an empty list is refused so it cannot be read that way either.
+ *
+ * `subjectClaim` and `missingTokenType` change the values of the source only for requests on this
+ * surface, so one provider can identify users differently on each surface.
+ */
+export const SurfaceSettingsSchema = z.object({
+	audiences: z.array(z.string().min(1)).min(1).optional(),
+	/** The claim that identifies the user. Absent means `identity.claimMapping.subject`. */
+	subjectClaim: claimName.optional(),
+	/** Absent means `authentication.missingTokenType`. */
+	missingTokenType: MissingTokenTypeSchema.optional(),
+});
+export type TrustedSourceSurfaceSettings = z.infer<typeof SurfaceSettingsSchema>;
+/** A key present means the source is accepted on that surface. Unregistered keys are rejected by zod. */
+export const SurfacesSchema = z.partialRecord(SurfaceIdSchema, SurfaceSettingsSchema);
+export type TrustedSourceSurfaces = z.infer<typeof SurfacesSchema>;
 
 export const ClaimMappingSchema = z.object({
 	subject: claimName.default('sub'),
@@ -187,6 +201,10 @@ export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
 export const OidcPromptSchema = z.enum(['none', 'login', 'consent', 'select_account', 'create']);
 
+/** A trigger setting that the OIDC login can write: the trigger surface or the client. */
+export const OidcTriggerSettingSchema = z.enum(['surface', 'client']);
+export type OidcTriggerSetting = z.infer<typeof OidcTriggerSettingSchema>;
+
 /** The OIDC sign-in of the n8n SSO login: its switch, its client and its settings. */
 export const OidcSsoLoginSchema = z.object({
 	enabled: z.boolean().default(false),
@@ -200,6 +218,16 @@ export const OidcSsoLoginSchema = z.object({
 	acrValues: z.array(z.string()).default([]),
 	additionalScopes: z.string().default(''),
 	rpInitiatedLogoutEnabled: z.boolean().default(false),
+	/** The audience that triggers accept in an access token. Absent means the client ID. */
+	accessTokenAudience: z.string().min(1).optional(),
+	/** The access-token claim that identifies the user on triggers. Absent means `sub`. */
+	userClaim: claimName.optional(),
+	/**
+	 * The trigger settings that this login wrote to the source. A later OIDC save changes or removes
+	 * only these, so settings that an admin set stay. Absent on a source that an earlier n8n version
+	 * wrote: then a setting with the value of this login counts as written by it.
+	 */
+	givenTriggerSettings: z.array(OidcTriggerSettingSchema).optional(),
 });
 export type OidcSsoLogin = z.infer<typeof OidcSsoLoginSchema>;
 

@@ -14,4 +14,12 @@ export class OidcConfigDto extends Z.class({
 	additionalScopes: z.string().prefault(''),
 	emailVerifiedRequired: z.boolean().optional(),
 	rpInitiatedLogoutEnabled: z.boolean().prefault(false),
+	/** The audience that triggers accept in an access token. Absent or empty means the client ID. */
+	accessTokenAudience: z.string().trim().optional(),
+	/** The access-token claim that identifies the user on triggers. Absent or empty means `sub`. */
+	userClaim: z
+		.string()
+		.trim()
+		.refine((value) => !value.startsWith('='), { message: 'must be a claim name' })
+		.optional(),
 }) {}

@@ -14,7 +14,11 @@ import { testDb } from '@n8n/backend-test-utils';
 import { DbLockService, PersonRepository, SettingsRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { OperationalError, UserError } from '@n8n/errors';
-import { isSsoTriggerUnavailable, type TrustedSource } from '@n8n/inbound-auth';
+import {
+	isSsoTriggerUnavailable,
+	type TrustedSource,
+	type TrustedSourceSurfaceSettings,
+} from '@n8n/inbound-auth';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
@@ -142,6 +146,8 @@ describe('OIDC settings as a trusted source', () => {
 				acrValues: [],
 				additionalScopes: '',
 				rpInitiatedLogoutEnabled: false,
+				// The login put no setting on triggers, which are off here.
+				givenTriggerSettings: [],
 			},
 		});
 	});
@@ -309,6 +315,100 @@ describe('OIDC settings as a trusted source', () => {
 				...ssoClient,
 				clientId: 'new-client',
 				clientSecret: 'new-secret',
+			});
+		});
+
+		describe('with the audience and the user claim of the settings', () => {
+			const oktaSettings = () =>
+				settings({ accessTokenAudience: 'api://default', userClaim: 'uid' });
+			const oktaTrigger: TrustedSourceSurfaceSettings = {
+				audiences: ['api://default'],
+				subjectClaim: 'uid',
+				missingTokenType: 'accept-unless-id-token',
+			};
+			const sourceRulesOf = ({ config }: TrustedSource) => ({
+				missingTokenType:
+					config.authentication.type === 'oauth2'
+						? config.authentication.missingTokenType
+						: undefined,
+				subject: config.identity.claimMapping.subject,
+			});
+			const createAdminSource = async (trigger: TrustedSourceSurfaceSettings) =>
+				await store.create({
+					name: 'Okta triggers',
+					issuer: ISSUER,
+					config: {
+						version: 3,
+						authentication: { type: 'oauth2' },
+						surfaces: { trigger },
+					},
+				});
+
+			it('puts them on the trigger surface only', async () => {
+				await oidcService.updateConfig(oktaSettings());
+
+				const source = await ssoSource();
+				expect(source.config.surfaces.trigger).toEqual(oktaTrigger);
+				expect(source.config.surfaces['sso-login']).toEqual({ audiences: ['sso-client'] });
+				expect(sourceRulesOf(source)).toEqual({ missingTokenType: 'reject', subject: 'sub' });
+				expect(oidcService.getRedactedConfig()).toMatchObject({
+					accessTokenAudience: 'api://default',
+					userClaim: 'uid',
+				});
+			});
+
+			it('goes back to the client ID when the admin clears them', async () => {
+				await oidcService.updateConfig(oktaSettings());
+
+				await oidcService.updateConfig(settings({ accessTokenAudience: '', userClaim: '' }));
+
+				expect((await ssoSource()).config.surfaces.trigger).toEqual({ audiences: ['sso-client'] });
+			});
+
+			it('keeps the user claim and the token type rule that an admin set on the source', async () => {
+				await store.create({
+					name: 'Entra triggers',
+					issuer: ISSUER,
+					config: {
+						version: 3,
+						authentication: { type: 'oauth2', missingTokenType: 'accept-unless-id-token' },
+						identity: { claimMapping: { subject: 'oid' } },
+						surfaces: { trigger: { audiences: ['api://n8n'] } },
+					},
+				});
+
+				await oidcService.updateConfig(settings());
+
+				const source = await ssoSource();
+				expect(source.config.surfaces.trigger).toEqual({ audiences: ['api://n8n'] });
+				expect(sourceRulesOf(source)).toEqual({
+					missingTokenType: 'accept-unless-id-token',
+					subject: 'oid',
+				});
+			});
+
+			it('keeps a trigger surface that an admin set with the same values when the admin clears them', async () => {
+				await createAdminSource(oktaTrigger);
+				await oidcService.updateConfig(oktaSettings());
+
+				await oidcService.updateConfig(settings({ accessTokenAudience: '', userClaim: '' }));
+
+				expect((await ssoSource()).config.surfaces.trigger).toEqual(oktaTrigger);
+			});
+
+			it('keeps the admin source with that surface when the login moves to another provider', async () => {
+				const admin = await createAdminSource(oktaTrigger);
+				await oidcService.updateConfig(oktaSettings());
+				discoverIssuer(OTHER_ISSUER);
+
+				await oidcService.updateConfig(
+					settings({ discoveryEndpoint: `${OTHER_ISSUER}/.well-known/openid-configuration` }),
+				);
+
+				const kept = await store.getById(admin.id);
+				expect(kept?.config.surfaces).toEqual({ trigger: oktaTrigger });
+				expect(kept?.config['sso-login']).toBeUndefined();
+				expect(await ssoSource()).toMatchObject({ issuer: OTHER_ISSUER });
 			});
 		});
 

@@ -80,6 +80,8 @@ type OidcRuntimeConfig = Pick<
 	| 'additionalScopes'
 	| 'emailVerifiedRequired'
 	| 'rpInitiatedLogoutEnabled'
+	| 'accessTokenAudience'
+	| 'userClaim'
 > & {
 	discoveryEndpoint: URL;
 };

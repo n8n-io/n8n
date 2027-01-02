@@ -12,14 +12,16 @@ import { SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
 import fc from 'fast-check';
-import isUndefined from 'lodash/isUndefined';
-import omitBy from 'lodash/omitBy';
 import { Cipher } from 'n8n-core';
 import type * as openidClient from 'openid-client';
 
 import { TrustedSourceEntity } from '@/modules/inbound-auth-core/database/entities/trusted-source.entity';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
-import { randomStoredOidcSettings } from '@/modules/sso-oidc/__tests__/test-utils/random-oidc-settings';
+import {
+	asKeptBySource,
+	randomStoredOidcSettings,
+	withoutUndefined,
+} from '@/modules/sso-oidc/__tests__/test-utils/random-oidc-settings';
 import { OIDC_PREFERENCES_DB_KEY } from '@/modules/sso-oidc/constants';
 import { toOidcSettings } from '@/modules/sso-oidc/oidc-trusted-source';
 import { OidcTrustedSourceSyncService } from '@/modules/sso-oidc/oidc-trusted-source-sync.service';
@@ -64,8 +66,6 @@ const start = async () => {
 const discoversIssuer = (issuer: string) =>
 	discoveryMock.mockResolvedValue(new realClient.Configuration({ issuer }, 'client'));
 
-const withoutUndefined = (value: object) => omitBy(value, isUndefined);
-
 beforeAll(async () => {
 	realClient = await vi.importActual<typeof openidClient>('openid-client');
 	await testModules.loadModules(['inbound-auth-core']);
@@ -99,7 +99,7 @@ describe('any OIDC settings saved before the upgrade', () => {
 				const [source] = sources;
 				expect(source).toMatchObject({ issuer, status: 'unchecked', lastError: null });
 				expect(withoutUndefined(toOidcSettings(source.config) ?? {})).toEqual(
-					withoutUndefined(OidcConfigDto.parse(stored)),
+					asKeptBySource(OidcConfigDto.parse(stored)),
 				);
 				expect(await settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY)).toEqual(settingsRow);
 
@@ -138,7 +138,7 @@ describe('any OIDC settings saved before the upgrade', () => {
 					expect(sources).toHaveLength(1);
 					expect(sources[0].id).toBe(holder.id);
 					expect(withoutUndefined(toOidcSettings(sources[0].config) ?? {})).toEqual(
-						withoutUndefined(
+						asKeptBySource(
 							OidcConfigDto.parse({ ...current, discoveryEndpoint: older.discoveryEndpoint }),
 						),
 					);

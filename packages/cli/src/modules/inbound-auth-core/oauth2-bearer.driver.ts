@@ -29,6 +29,16 @@ const normalizeAudiences = (aud: unknown): string[] => {
 // Claims that only an ID token or a logout token carries.
 const ID_TOKEN_CLAIMS = ['nonce', 'at_hash', 'c_hash', 's_hash', 'events'];
 
+/** The client IDs that the source signs users in with. The IdP issues ID tokens for them. */
+const clientIdsOf = (config: TrustedSource['config']): string[] => {
+	const { authentication } = config;
+	const client = authentication.type === 'oauth2' ? authentication.client : undefined;
+	return [
+		...(client?.kind === 'registered' ? [client.clientId] : []),
+		...(config['sso-login']?.oidc ? [config['sso-login'].oidc.clientId] : []),
+	];
+};
+
 const notAnAccessToken = (detail: string): Reject => ({
 	ok: false,
 	reason: 'not-an-access-token',
@@ -103,8 +113,8 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 			};
 		}
 
-		const allowedAudiences =
-			source.config.surfaces[extracted.surface]?.audiences ?? extracted.resource.acceptedAudiences;
+		const surfaceSettings = source.config.surfaces[extracted.surface];
+		const allowedAudiences = surfaceSettings?.audiences ?? extracted.resource.acceptedAudiences;
 
 		let token: Jwt;
 		try {
@@ -149,13 +159,19 @@ export class Oauth2BearerDriver extends AuthenticationDriver {
 
 		const { typ } = token.header;
 		if (typ === undefined) {
+			const missingTokenType = surfaceSettings?.missingTokenType ?? authentication.missingTokenType;
 			// A source cached before this setting existed has no value, so only the explicit opt-in accepts.
-			if (authentication.missingTokenType !== 'accept-unless-id-token') {
+			if (missingTokenType !== 'accept-unless-id-token') {
 				return notAnAccessToken('token has no typ header');
 			}
 			// Without a header that proves an access token, the claims are the only signal.
 			const claim = ID_TOKEN_CLAIMS.find((name) => Object.hasOwn(payload, name));
 			if (claim) return notAnAccessToken(`token carries the ${claim} claim`);
+			// An ID token has the client ID as its audience, also when it has more audiences.
+			const clientIds = clientIdsOf(source.config);
+			if (normalizeAudiences(payload.aud).some((aud) => clientIds.includes(aud))) {
+				return notAnAccessToken('token has a client ID of the source as its audience');
+			}
 		} else if (!authentication.allowedTokenTypes.includes(typ)) {
 			return notAnAccessToken('typ is not allowed');
 		}

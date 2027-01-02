@@ -7,7 +7,6 @@ import {
 	isSsoLoginEnabled,
 	LATEST_TRUSTED_SOURCE_CONFIG_VERSION,
 	migrateToLatest,
-	oidcTriggerOf,
 	trustedSourceConfigSchemaFor,
 	TrustedSourceStore,
 	type SsoLoginProtocol,
@@ -19,7 +18,7 @@ import {
 	TrustedSourceMetadataSchema,
 	type TrustedSourceStatus,
 	withoutSsoLoginPart,
-	withOidcTrigger,
+	withOidcLoginOf,
 	withSsoLoginOf,
 	withSsoLoginPartOf,
 } from '@n8n/inbound-auth';
@@ -102,6 +101,15 @@ const holdsOidcLoginDiscovery = (config: TrustedSourceConfigLatest): boolean => 
 		authentication.discovery.mode === 'manual' &&
 		isSameUrl(authentication.discovery.metadataUrl, config['sso-login']?.oidc?.discoveryEndpoint)
 	);
+};
+
+/** `authentication` without the client that triggers sign users in with. */
+const withoutTriggerClient = (
+	authentication: TrustedSourceConfigLatest['authentication'],
+): TrustedSourceConfigLatest['authentication'] => {
+	if (authentication.type !== 'oauth2') return authentication;
+	const { client: _client, ...withoutClient } = authentication;
+	return withoutClient;
 };
 
 export class SystemTrustedSourceModificationError extends UserError {
@@ -583,15 +591,20 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 						'Cannot store the SSO settings: the trusted source for this issuer cannot be read.',
 					);
 				}
+				const leavesSaml =
+					current.authentication.type === 'saml' && config.authentication.type !== 'saml';
+				// A SAML source takes the authentication of the save without the trigger client. The OIDC
+				// login then writes the client as on any other source, and records that it wrote it.
+				const base = leavesSaml
+					? { ...current, authentication: withoutTriggerClient(config.authentication) }
+					: current;
 				// The OIDC login decides which trigger settings it gave before it is replaced.
-				let merged = withSsoLoginPartOf(
-					protocol === 'oidc' ? withOidcTrigger(current, oidcTriggerOf(config)) : current,
-					config,
-					protocol,
-				);
+				let merged =
+					protocol === 'oidc'
+						? withOidcLoginOf(base, config)
+						: withSsoLoginPartOf(base, config, protocol);
 				const rowChanges: TrustedSourceRowChanges = {};
-				if (current.authentication.type === 'saml' && config.authentication.type !== 'saml') {
-					merged = { ...merged, authentication: config.authentication };
+				if (leavesSaml) {
 					rowChanges.type = config.authentication.type;
 					// As after an API update of the config: the source is due for its first discovery.
 					rowChanges.metadata = null;

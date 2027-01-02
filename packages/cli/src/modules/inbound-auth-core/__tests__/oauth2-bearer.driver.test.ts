@@ -47,7 +47,12 @@ async function sign(claims: JWTPayload = {}, header = HEADER, key = privateKey) 
 
 type SourceOverrides = Partial<Omit<TrustedSource, 'config'>> & {
 	authentication?: Record<string, unknown>;
-	surfaces?: Partial<Record<SurfaceId, { audiences?: string[] }>>;
+	surfaces?: Partial<
+		Record<
+			SurfaceId,
+			{ audiences?: string[]; missingTokenType?: 'reject' | 'accept-unless-id-token' }
+		>
+	>;
 };
 
 let counter = 0;
@@ -292,6 +297,42 @@ describe('Oauth2BearerDriver', () => {
 					const token = await sign({ nonce: 'n-1' }, { ...HEADER, typ });
 
 					expect(await verify(token, optedIn(authentication))).toMatchObject({ ok: true });
+				});
+
+				it('rejects a token with no typ that has the client ID among its audiences', async () => {
+					const src = optedIn({ client: { kind: 'registered', clientId: 'login-client' } });
+					const token = await sign({ aud: [RESOURCE, 'login-client'] }, NO_TYP);
+
+					expect(await verify(token, src)).toEqual({
+						ok: false,
+						reason: 'not-an-access-token',
+						detail: 'token has a client ID of the source as its audience',
+					});
+				});
+			});
+
+			describe('when the surface has its own rule for a missing typ', () => {
+				const NO_TYP: JWTHeaderParameters = { alg: 'ES256', kid: 'k1' };
+
+				it('accepts a token with no typ on a surface that accepts it', async () => {
+					const src = source({
+						surfaces: { [SURFACE]: { missingTokenType: 'accept-unless-id-token' } },
+					});
+
+					expect(await verify(await sign({}, NO_TYP), src)).toMatchObject({ ok: true });
+				});
+
+				it('rejects a token with no typ on a surface that rejects it', async () => {
+					const src = source({
+						authentication: { missingTokenType: 'accept-unless-id-token' },
+						surfaces: { [SURFACE]: { missingTokenType: 'reject' } },
+					});
+
+					expect(await verify(await sign({}, NO_TYP), src)).toEqual({
+						ok: false,
+						reason: 'not-an-access-token',
+						detail: 'token has no typ header',
+					});
 				});
 			});
 		});
