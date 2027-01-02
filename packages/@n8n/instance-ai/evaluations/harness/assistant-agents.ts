@@ -13,6 +13,7 @@ import type {
 	AgentExecutionUsage,
 	AgentPersistedMessageDto,
 	AgentThreadUsageResponse,
+	InstanceAiAssistantEvalDelegatedSession,
 	InstanceAiConfirmRequest,
 	InstanceAiRunDebugResponse,
 } from '@n8n/api-types';
@@ -35,6 +36,7 @@ export interface AssistantAgentWaitClient {
 	getHistory(threadId: string): Promise<AgentChatMessagesResponse>;
 	resume(runId: string, toolCallId: string, resumeData: InstanceAiConfirmRequest): Promise<void>;
 	getUsage(threadId: string): Promise<AgentThreadUsageResponse>;
+	getDelegatedSessions(threadId: string): Promise<InstanceAiAssistantEvalDelegatedSession[]>;
 }
 
 export interface AssistantAgentWaitConfig {
@@ -81,8 +83,12 @@ export async function waitForAssistantAgentActivity(
 		if (breach) await config.onTimeout(breach);
 
 		const history = await config.client.getHistory(config.threadId);
+		// The thread history shows a delegation as one tool call. Its child threads hold the
+		// sub-agent's own tool calls, and a background child can run after the turn ends.
+		// Read on every poll: more than one tool starts a child (the browser task, for one).
+		const delegated = await config.client.getDelegatedSessions(config.threadId);
 		// Rebuild first, so a strategy that reads the transcript sees this turn.
-		syncEventsFromHistory(config.events, history);
+		syncEventsFromHistory(config.events, history, delegated);
 
 		let unanswered = 0;
 		for (const suspension of history.openSuspensions) {
@@ -118,7 +124,10 @@ export async function waitForAssistantAgentActivity(
 			}
 		}
 
-		const busy = Boolean(history.activeExecutionId) || unanswered > 0;
+		const busy =
+			Boolean(history.activeExecutionId) ||
+			unanswered > 0 ||
+			delegated.some((session) => session.activeExecutionId !== null);
 		if (busy) {
 			sawActivity = true;
 			quiet = 0;
@@ -234,10 +243,14 @@ export function syncEventsFromHistory(
 	events: CapturedEvent[],
 	history: Pick<AgentChatMessagesResponse, 'messages'> &
 		Partial<Pick<AgentChatMessagesResponse, 'openSuspensions' | 'activeExecutionId'>>,
+	delegated: InstanceAiAssistantEvalDelegatedSession[] = [],
 ): void {
 	const markers = events.filter((event) => event.type === USER_TURN_EVENT);
 	const settled = history.openSuspensions?.length === 0 && !history.activeExecutionId;
-	const rebuilt = eventsFromHistory(history.messages, { settled });
+	const rebuilt = [
+		...eventsFromHistory(history.messages, { settled }),
+		...eventsFromDelegatedSessions(delegated),
+	];
 	// Stable sort: on a tie the marker comes first.
 	const merged = [...markers, ...rebuilt].sort((a, b) => a.timestamp - b.timestamp);
 	events.length = 0;
@@ -279,8 +292,9 @@ function runFinishStatus(status: AgentExecutionStatus): string | undefined {
  */
 export function eventsFromHistory(
 	messages: AgentPersistedMessageDto[],
-	options: { settled?: boolean } = {},
+	options: { settled?: boolean; agentId?: string } = {},
 ): CapturedEvent[] {
+	const agentId = options.agentId ?? ORCHESTRATOR_AGENT_ID;
 	const events: CapturedEvent[] = [];
 	// The deferred run-finish of the last execution when it stopped at a card.
 	let pendingFinish: (() => void) | undefined;
@@ -300,7 +314,7 @@ export function eventsFromHistory(
 			events.push({
 				timestamp,
 				type,
-				data: { type, runId, agentId: ORCHESTRATOR_AGENT_ID, payload },
+				data: { type, runId, agentId, payload },
 			});
 
 		if (!continuation) push(startedAt, 'run-start', { messageId: message.id });
@@ -360,6 +374,67 @@ export function eventsFromHistory(
 	}
 	if (options.settled) pendingFinish?.();
 	return events;
+}
+
+/** Child events that the outcome and transcript code read. The reply of the child is its delegation result. */
+const DELEGATED_EVENT_TYPES = new Set(['tool-call', 'tool-result', 'tool-error']);
+
+/**
+ * Rebuild the work of delegated runs as Instance AI sub-agent events: an
+ * `agent-spawned`, the child's tool calls under its own agent id, and an
+ * `agent-completed` once the child runs nothing and waits on no card. The child thread id is the
+ * agent id, so nested and parallel children stay apart. The child's cards
+ * reach the parent thread as its open suspensions, so they are not rebuilt here.
+ */
+export function eventsFromDelegatedSessions(
+	sessions: InstanceAiAssistantEvalDelegatedSession[],
+): CapturedEvent[] {
+	const events: CapturedEvent[] = [];
+	for (const session of sessions) {
+		const running = session.activeExecutionId !== null || waitsOnCard(session.messages);
+		const rebuilt = eventsFromHistory(session.messages, {
+			settled: !running,
+			agentId: session.threadId,
+		});
+		const first = rebuilt[0];
+		if (!first) continue;
+		const parentId =
+			sessions.find((parent) => parent.threadId === session.parentThreadId)?.threadId ??
+			ORCHESTRATOR_AGENT_ID;
+		const push = (timestamp: number, type: string, payload: Record<string, unknown>) =>
+			events.push({ timestamp, type, data: { type, agentId: session.threadId, payload } });
+
+		push(first.timestamp, 'agent-spawned', { role: session.agentId, parentId, tools: [] });
+		events.push(...rebuilt.filter((event) => DELEGATED_EVENT_TYPES.has(event.type)));
+		if (running) continue;
+		const finish = rebuilt.findLast((event) => event.type === 'run-finish');
+		const finishPayload = isRecord(finish?.data.payload) ? finish.data.payload : {};
+		const result = rebuilt
+			.filter((event) => event.type === 'text-delta')
+			.map((event) => (isRecord(event.data.payload) ? event.data.payload.text : ''))
+			.join('');
+		push(rebuilt[rebuilt.length - 1].timestamp, 'agent-completed', {
+			status: typeof finishPayload.status === 'string' ? finishPayload.status : 'completed',
+			result,
+		});
+	}
+	return events;
+}
+
+/** The last turn stopped at a card with no answer yet. History merges an answer into the card's tool call. */
+function waitsOnCard(messages: AgentPersistedMessageDto[]): boolean {
+	const last = messages.findLast(
+		(message) => message.role === 'assistant' && message.executionStatus !== undefined,
+	);
+	return (
+		last?.content.some(
+			(part) =>
+				part.type === 'tool-call' &&
+				isRecord(part.suspendPayload) &&
+				part.output === undefined &&
+				!part.error,
+		) ?? false
+	);
 }
 
 function firstTimestamp(message: AgentPersistedMessageDto): number {

@@ -518,8 +518,7 @@ Comparison is logged and skipped on any LangSmith failure — it never fails the
 
 With `--assistant-runtime agents`, the harness drives the Assistant agent on the
 Agents runtime instead of the Instance AI runtime (`--assistant-runtime instance-ai`,
-the default). The same cases run on both runtimes,
-except compaction cases (see below).
+the default). The same cases run on both runtimes, compaction cases included.
 Lane setup reads `/rest/module-settings` and stops when
 `assistantAgentEnabled` is not true.
 
@@ -531,14 +530,15 @@ the flag is set:
 |------|---------------|----------|
 | Thread create / delete | `/rest/instance-ai/threads` | `/rest/assistant/eval/threads` (no source context) |
 | Mode, prompt version | On each message | Once per thread, `PUT /rest/assistant/eval/threads/:id/overrides`, before the first message |
-| Observer threshold | On each message | None. Memory uses the configured policy |
+| Observer threshold | On each message | Once per thread, in the same overrides call |
 | Send | `POST /rest/instance-ai/chat/:id` | `POST /rest/agents/system/assistant/chat` (SSE, closed after `message-queued`) |
 | Wait | SSE event log + status polls | Poll `.../chat/:id/messages` until no active execution and no open card for 3 polls |
 | Cards | `POST /rest/instance-ai/confirm/:requestId` | `POST .../chat/resume` with the same confirmation strategies |
 | Cancel | `POST .../chat/:id/cancel` | `DELETE .../chat/:id/executions/:activeExecutionId` |
 | Tokens and cost | Run debug | `.../chat/:id/usage`, one record per turn |
 | Thread eval routes (credential pin, seeds, executions) | `/rest/instance-ai/eval/...` | `/rest/assistant/eval/...` |
-| Memory read | `GET /rest/instance-ai/eval/threads/:id/memory` | None |
+| Memory read | `GET /rest/instance-ai/eval/threads/:id/memory` | `GET /rest/assistant/eval/threads/:id/memory` |
+| Delegated sub-agent runs | In the SSE event log | `GET /rest/assistant/eval/threads/:id/delegated-sessions`, read on each poll |
 
 The wait loop rebuilds Instance AI events from the history, so the outcome,
 transcript and metrics code is the same for both runtimes. Some data is not
@@ -547,13 +547,12 @@ available on the Agents runtime:
 - Usage has one synthetic step for each turn, so step counts are turn counts.
   The run-debug report has no prompts and no workflow code.
 - The build trace has no prompt configuration (the Agents runtime has no status route).
-- Delegated sub-agent tool calls are not rebuilt, only the top-level ones.
 - Memory tasks are not visible.
 
-Compaction cases (`requiresMemoryCompaction: true`) are skipped, and the run
-logs a warning that names them. The Assistant agent has no observer threshold
-override, so a case cannot make its short thread compact. The run stops when
-all selected cases are compaction cases.
+The wait loop also rebuilds the tool calls of delegated sub-agent runs, background
+runs included. Each child run becomes an `agent-spawned` event, its tool events and
+an `agent-completed` event, so the judge and the workflow discovery see sub-agent work.
+The turn is not done while a child run is active.
 
 ## Running evals against pre-built workflows
 

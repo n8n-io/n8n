@@ -1,6 +1,7 @@
 import type {
 	AgentChatMessagesResponse,
 	AgentThreadUsageResponse,
+	InstanceAiAssistantEvalDelegatedSession,
 	InstanceAiConfirmRequest,
 } from '@n8n/api-types';
 import { vi } from 'vitest';
@@ -41,10 +42,18 @@ const noUsage: AgentThreadUsageResponse = {
 };
 
 /** Serves the given history snapshots in order, then repeats the last one. */
-function scriptedClient(snapshots: AgentChatMessagesResponse[], usage = noUsage) {
+function scriptedClient(
+	snapshots: AgentChatMessagesResponse[],
+	usage = noUsage,
+	delegated: InstanceAiAssistantEvalDelegatedSession[][] = [[]],
+) {
 	let call = 0;
+	let delegatedCall = 0;
 	const client = {
 		getHistory: vi.fn(async () => snapshots[Math.min(call++, snapshots.length - 1)]),
+		getDelegatedSessions: vi.fn(
+			async () => delegated[Math.min(delegatedCall++, delegated.length - 1)],
+		),
 		resume: vi.fn(
 			async (_runId: string, _toolCallId: string, _body: InstanceAiConfirmRequest) => {},
 		),
@@ -123,6 +132,51 @@ describe('waitForAssistantAgentActivity', () => {
 		// Two busy polls, then three quiet ones.
 		expect(client.getHistory).toHaveBeenCalledTimes(5);
 		expect(events.map((event) => event.type)).toEqual(['run-start', 'text-delta', 'run-finish']);
+	});
+
+	it('stays busy while a delegated run still works after the turn ends', async () => {
+		const delegatingTurn: AgentChatMessagesResponse['messages'][number] = {
+			...finishedTurn,
+			content: [
+				{
+					type: 'tool-call',
+					toolCallId: 'call-browser',
+					toolName: 'start-cloud-browser-task',
+					input: { title: 'Find the API key page', goal: 'Find the API key page' },
+					output: { status: 'started', taskId: 'job-1' },
+					startTime: SENT_AT + 1_100,
+					endTime: SENT_AT + 1_200,
+				},
+				{ type: 'text', text: 'Started a background task.' },
+			],
+		};
+		const child = (activeExecutionId: string | null): InstanceAiAssistantEvalDelegatedSession => ({
+			threadId: 'child-1',
+			agentId: 'assistant-browser',
+			parentThreadId: 'thread-1',
+			activeExecutionId,
+			messages: [
+				{
+					id: 'child-exec:assistant',
+					role: 'assistant',
+					executionId: 'child-exec',
+					executionStatus: activeExecutionId ? 'running' : 'success',
+					content: [{ type: 'text', text: 'Found it.', startTime: SENT_AT + 2_000 }],
+				},
+			],
+		});
+		const client = scriptedClient([history({ messages: [delegatingTurn] })], noUsage, [
+			[child('child-exec')],
+			[child('child-exec')],
+			[child(null)],
+		]);
+		const events: CapturedEvent[] = [];
+
+		await waitForAssistantAgentActivity(config(client, { events }));
+
+		// Two polls with the child running, then three quiet ones.
+		expect(client.getHistory).toHaveBeenCalledTimes(5);
+		expect(events.filter((event) => event.type === 'agent-completed')).toHaveLength(1);
 	});
 
 	it('does not count quiet polls before the turn shows any sign of life', async () => {
