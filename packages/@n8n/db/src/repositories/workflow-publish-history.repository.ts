@@ -129,6 +129,24 @@ export class WorkflowPublishHistoryRepository extends BaseRepository<WorkflowPub
 			.getMany();
 	}
 
+	/**
+	 * The newest `event` of one version, to tell who caused it. A null `userId`
+	 * means a system action or a deleted user. Returns `null` when the version
+	 * has no such event.
+	 */
+	async findLatestEvent(
+		workflowId: string,
+		versionId: string,
+		event: WorkflowPublishHistory['event'],
+	): Promise<Pick<WorkflowPublishHistory, 'id' | 'userId'> | null> {
+		return await this.findOne({
+			// `id` keeps a row with a null user distinguishable from no row at all.
+			select: ['id', 'userId'],
+			where: { workflowId, versionId, event },
+			order: { id: 'DESC' },
+		});
+	}
+
 	async findActivatedByUserId(workflowId: string): Promise<string | undefined> {
 		const record = await this.findOne({
 			select: ['userId'],

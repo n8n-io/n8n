@@ -8,6 +8,7 @@ import type { ProjectSharingData } from '@/features/collaboration/projects/proje
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import { useRemoteProjectSearch } from '@/features/collaboration/projects/projects.utils';
 import { useI18n } from '@n8n/i18n';
+import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 
 import {
 	N8nButton,
@@ -40,6 +41,13 @@ const selectedProject = ref<ProjectSharingData | null>(null);
 
 const i18n = useI18n();
 const usersStore = useUsersStore();
+const isCollectionsEnabled = useIsCollectionsEnabled();
+
+const resources = computed(() =>
+	isCollectionsEnabled.value
+		? i18n.baseText('generic.ownedResources.withCollections')
+		: i18n.baseText('generic.ownedResources.withoutCollections'),
+);
 
 const userToDelete = computed(() => {
 	if (!props.data?.userId) return null;
@@ -145,7 +153,9 @@ function onDialogOpenUpdate(open: boolean) {
 						<N8nRadioGroupItem value="transfer">
 							<template #label>
 								<N8nText color="text-dark">{{
-									i18n.baseText('settings.users.transferWorkflowsAndCredentials')
+									i18n.baseText('settings.users.transferWorkflowsAndCredentials', {
+										interpolate: { resources },
+									})
 								}}</N8nText>
 							</template>
 							<template #content>
@@ -168,7 +178,9 @@ function onDialogOpenUpdate(open: boolean) {
 						<N8nRadioGroupItem value="delete">
 							<template #label>
 								<N8nText color="text-dark">{{
-									i18n.baseText('settings.users.deleteWorkflowsAndCredentials')
+									i18n.baseText('settings.users.deleteWorkflowsAndCredentials', {
+										interpolate: { resources },
+									})
 								}}</N8nText>
 							</template>
 							<template #content>

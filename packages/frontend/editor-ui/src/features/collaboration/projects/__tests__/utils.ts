@@ -1,4 +1,3 @@
-import { faker } from '@faker-js/faker';
 import type {
 	Project,
 	ProjectListItem,
@@ -6,35 +5,44 @@ import type {
 	ProjectType,
 } from '@/features/collaboration/projects/projects.types';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
-import { MAX_NAME_LENGTH } from '@/features/collaboration/projects/projects.utils';
 
-export const createProjectSharingData = (projectType?: ProjectType): ProjectSharingData => ({
-	id: faker.string.uuid(),
-	name: faker.lorem.words({ min: 1, max: 3 }).slice(0, MAX_NAME_LENGTH).trimEnd(),
-	icon: { type: 'icon', value: 'folder' },
-	type: projectType ?? ProjectTypes.Personal,
-	createdAt: faker.date.past().toISOString(),
-	updatedAt: faker.date.recent().toISOString(),
+// Keep IDs for file-level fixtures. Reuse only the numbers that a test allocates.
+let projectNumber = 0;
+beforeEach(() => {
+	const start = projectNumber;
+	return () => {
+		projectNumber = start;
+	};
 });
 
-export const createProjectListItem = (projectType?: ProjectType): ProjectListItem => {
-	const project = createProjectSharingData(projectType);
+export function createProjectSharingData(
+	data?: ProjectType | Partial<ProjectSharingData>,
+): ProjectSharingData {
+	const number = ++projectNumber;
 	return {
-		...project,
-		role: 'project:editor',
-		createdAt: faker.date.past().toISOString(),
-		updatedAt: faker.date.recent().toISOString(),
-	};
-};
-
-export function createTestProject(data: Partial<Project>): Project {
-	return {
-		id: faker.string.uuid(),
-		name: faker.lorem.words({ min: 1, max: 3 }),
+		id: `fixture-project-${number}`,
+		name: `Project ${number}`,
 		icon: { type: 'icon', value: 'folder' },
-		createdAt: faker.date.past().toISOString(),
-		updatedAt: faker.date.recent().toISOString(),
-		type: ProjectTypes.Team,
+		type: ProjectTypes.Personal,
+		createdAt: '2024-01-01T00:00:00.000Z',
+		updatedAt: '2024-01-02T00:00:00.000Z',
+		...(typeof data === 'string' ? { type: data } : data),
+	};
+}
+
+export function createProjectListItem(
+	data?: ProjectType | Partial<ProjectListItem>,
+): ProjectListItem {
+	return {
+		...createProjectSharingData(),
+		role: 'project:editor',
+		...(typeof data === 'string' ? { type: data } : data),
+	};
+}
+
+export function createTestProject(data: Partial<Project> = {}): Project {
+	return {
+		...createProjectSharingData(ProjectTypes.Team),
 		relations: [],
 		scopes: [],
 		rolesManaged: false,

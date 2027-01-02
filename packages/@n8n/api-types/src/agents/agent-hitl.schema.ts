@@ -70,7 +70,7 @@ export const AgentHitlConfigurationSchema = z
 			(configuration.recipient.kind !== 'user' || !/^\d+$/.test(configuration.recipient.id))
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['recipient', 'id'],
 				message: 'Enter a numeric Telegram user ID',
 			});
@@ -80,7 +80,7 @@ export const AgentHitlConfigurationSchema = z
 			(!configuration.guildId || !/^\d+$/.test(configuration.recipient.id))
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['recipient'],
 				message: 'Select a Discord server and destination',
 			});
@@ -113,7 +113,7 @@ export const AgentHitlOptionsQuerySchema = z.object({
 	credentialId: z.string().min(1),
 	field: z.enum(['guild', 'recipient']),
 	guildId: z.string().regex(/^\d+$/).optional(),
-	query: z.string().max(200).default(''),
+	query: z.string().max(200).prefault(''),
 	cursor: z.string().max(2048).optional(),
 });
 export type AgentHitlOptionsQuery = z.infer<typeof AgentHitlOptionsQuerySchema>;

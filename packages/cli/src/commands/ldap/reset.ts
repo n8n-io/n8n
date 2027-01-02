@@ -1,3 +1,4 @@
+import type { ModuleName } from '@n8n/backend-common';
 import { LDAP_FEATURE_NAME, LDAP_DEFAULT_CONFIGURATION } from '@n8n/constants';
 import {
 	AuthIdentityRepository,
@@ -13,7 +14,7 @@ import {
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { UM_FIX_INSTRUCTION } from '@/constants';
 import { CredentialsService } from '@/credentials/credentials.service';
@@ -21,6 +22,9 @@ import { OwnershipTransferService } from '@/services/ownership-transfer/ownershi
 import { WorkflowService } from '@/workflows/workflow.service';
 
 import { BaseCommand } from '../base-command';
+
+/** The modules that move their resources when the work of a deleted user goes to another project. */
+const MODULES_THAT_TRANSFER_RESOURCES: ModuleName[] = ['knowledge'];
 
 const wrongFlagsError =
 	'You must use exactly one of `--userId`, `--projectId` or `--deleteWorkflowsAndCredentials`.';
@@ -96,6 +100,16 @@ export class Reset extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}
 
 			const project = await this.getProject(flags.userId, flags.projectId);
+
+			// Knowledge reads the plan at start-up, to keep collections on in an Enterprise instance that uses them.
+			await this.initLicense();
+			// Knowledge registers where collection files are stored, and reuses the S3 and Azure clients from here.
+			await this.initBinaryDataService();
+			// Knowledge registers its transfer handler, which moves the collections to the other project.
+			await this.moduleRegistry.initModules(
+				this.instanceSettings.instanceType,
+				MODULES_THAT_TRANSFER_RESOURCES,
+			);
 
 			await Container.get(OwnershipTransferService).transferAllResources(
 				personalProjectIds,

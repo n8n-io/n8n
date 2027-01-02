@@ -1,4 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from 'vue';
+import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	fetchWorkflowExecutionStatus,
@@ -7,6 +8,7 @@ import {
 } from '@/features/ai/chatHub/chat.api';
 import type { WorkflowExecutionStatus } from '@n8n/api-types';
 import {
+	getOAuthCallbackErrorMessage,
 	getTrustedOAuthOrigins,
 	openOAuthPopup,
 	waitForOAuthCallback,
@@ -33,9 +35,11 @@ function parseResolverId(authorizationUrl: string | undefined): string {
 
 export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 	const rootStore = useRootStore();
+	const i18n = useI18n();
 
 	const credentials = ref<DynamicCredentialItem[]>([]);
 	const isLoading = ref(false);
+	let latestFetchId = 0;
 
 	const hasDynamicCredentials = computed(() => credentials.value.length > 0);
 	const allAuthenticated = computed(
@@ -49,9 +53,11 @@ export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 	const totalCount = computed(() => credentials.value.length);
 
 	async function fetchStatus() {
+		const fetchId = ++latestFetchId;
 		const id = workflowId.value;
 		if (!id) {
 			credentials.value = [];
+			isLoading.value = false;
 			return;
 		}
 
@@ -61,6 +67,9 @@ export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 				rootStore.restApiContext,
 				id,
 			);
+			// Ignore stale responses (for example, an in-flight popup-close verification
+			// finishing after a newer status refresh or callback error update).
+			if (fetchId !== latestFetchId) return;
 
 			// Refreshing must not reset in-flight connection state: authorize()
 			// verifies pending OAuth flows by re-fetching the status, and dropping
@@ -78,9 +87,12 @@ export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 				error: null,
 			}));
 		} catch {
+			if (fetchId !== latestFetchId) return;
 			credentials.value = [];
 		} finally {
-			isLoading.value = false;
+			if (fetchId === latestFetchId) {
+				isLoading.value = false;
+			}
 		}
 	}
 
@@ -162,12 +174,18 @@ export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 			oauthPopup.close();
 			oauthPopup = null;
 
-			if (outcome === 'success') {
+			if (outcome.status === 'success') {
 				await pollUntilConfigured(credentialId);
+				updateCredentialState(credentialId, { isConnecting: false });
 			} else {
 				await fetchStatus();
+				const error =
+					outcome.status === 'error'
+						? (getOAuthCallbackErrorMessage(outcome.errorCode) ??
+							i18n.baseText('nodeCredentials.oauth.accountConnectionFailed'))
+						: null;
+				updateCredentialState(credentialId, { isConnecting: false, error });
 			}
-			updateCredentialState(credentialId, { isConnecting: false });
 		} catch {
 			updateCredentialState(credentialId, {
 				error: 'Failed to start authorization',
@@ -201,7 +219,9 @@ export function useDynamicCredentialsStatus(workflowId: Ref<string | null>) {
 			if (newId) {
 				void fetchStatus();
 			} else {
+				latestFetchId++;
 				credentials.value = [];
+				isLoading.value = false;
 			}
 		},
 		{ immediate: true },

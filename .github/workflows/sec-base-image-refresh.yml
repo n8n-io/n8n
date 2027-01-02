@@ -4,9 +4,10 @@ name: 'Security: Base Image Refresh'
 # images, and opens the pin PRs. See .github/scripts/docker/base-image-candidates.mjs.
 
 on:
-  # Monday to Friday, so no PR or alert waits over the weekend.
+  # Monday to Friday, so no PR or alert waits over the weekend. 06:00 UTC is
+  # 07:00 in Berlin in winter (CET) and 08:00 in summer (CEST).
   schedule:
-    - cron: '0 2 * * 1-5'
+    - cron: '0 6 * * 1-5'
   # Master published our own images, so the next pin PR of a chain is due.
   workflow_run:
     workflows: ['Build: Base Image', 'Build: Node PC Image']
@@ -24,12 +25,33 @@ permissions:
   contents: read
 
 env:
-  # Labels for the pin PRs, comma-separated. For example, add `Backport to Beta`
-  # to send a fix to the release branches. The PRs merge only on master today.
-  PR_LABELS: ''
+  # The backport labels of the PRs, comma-separated. After the merge, backport.yml
+  # copies the PR to the release branch of each label. The chain and the rebuild PR
+  # get them only when the Dockerfiles of their images did not change (see
+  # rebuiltFromOther in base-image-chain-pr.mjs).
+  PR_LABELS: 'Backport to v2,Backport to Beta,Backport to Stable'
+  # The minimum age in hours of an upstream digest before a pin PR takes it.
+  # A whole number, 0 or more. 0 turns the gate off. Any other value fails the run.
+  UPSTREAM_GATE_HOURS: '24'
+  # The minimum age in hours of a rebuilt n8nio/base before the rebuild PR pins it.
+  # The same rules apply.
+  REBUILD_GATE_HOURS: '24'
+  TRIVY_VERSION: v0.77.0
 
+# GitHub keeps one pending run for each group, and cancels the older pending run.
+# A chain run (workflow_run) gets its own group for each publish workflow. Then a
+# chain run does not wait behind the daily run, and the daily run or a run of the
+# other publish workflow does not replace it. A later run of the same publish
+# workflow can still replace a pending chain run. For a Node PR merge, both
+# publish workflows update the same Node chain PR, so their runs share one group.
 concurrency:
-  group: sec-base-image-refresh
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+    startsWith(github.event.workflow_run.head_commit.message, 'build: Update Node to ') &&
+    'sec-base-image-refresh-chain-node' ||
+    github.event_name == 'workflow_run' &&
+    format('sec-base-image-refresh-chain-{0}', github.event.workflow_run.name) ||
+    'sec-base-image-refresh' }}
   cancel-in-progress: false
 
 jobs:
@@ -40,10 +62,11 @@ jobs:
     timeout-minutes: 30
     outputs:
       preview: ${{ steps.mode.outputs.preview }}
-    # The alerts read the state artifact, the refresh PRs and their checks.
+    # The alerts read the state artifact, the refresh PRs, their backports (issues API) and their checks.
     permissions:
       contents: read
       actions: read
+      issues: read
       pull-requests: read
       checks: read
       statuses: read
@@ -52,21 +75,19 @@ jobs:
         with:
           persist-credentials: false
 
-      # Trivy reads the registry logins from the Docker config. The Docker Hub
-      # login also raises the pull rate limit.
-      - name: Login to Docker registries
+      # Trivy reads the Docker config. The login raises the pull rate limit.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Install cosign
@@ -74,7 +95,7 @@ jobs:
         with:
           cosign-release: v3.1.4
 
-      # A newest digest in the 24-hour gate falls back to an earlier digest of the
+      # A newest digest that is not ready falls back to an earlier digest of the
       # same tag. The candidates files of the last runs on master list these digests.
       - name: Download the earlier candidates
         env:
@@ -82,6 +103,8 @@ jobs:
         run: |
           ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=base-image-candidates&per_page=30" \
             --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "master")][0:5][].id')
+          # unzip -d creates only the last directory of the path.
+          mkdir -p earlier-candidates
           for id in $ids; do
             if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/earlier-$id.zip" &&
               unzip -o -q "$RUNNER_TEMP/earlier-$id.zip" base-image-candidates.json -d "earlier-candidates/$id"; then
@@ -91,7 +114,7 @@ jobs:
             fi
           done
 
-      # A manual run skips the 24-hour gate. A digest that it lets through gets no auto-merge.
+      # A manual run skips the upstream gate (UPSTREAM_GATE_HOURS). These digests require a review.
       - name: Find candidate digests
         env:
           EVENT: ${{ github.event_name }}
@@ -149,7 +172,7 @@ jobs:
       - name: Reset the bake file
         run: git checkout -- docker/docker-bake.hcl
 
-      # Digests that add a package get their own PR without auto-merge.
+      # Digests that skipped the upstream gate get their own PR without auto-merge.
       - name: Prepare the review PR
         id: review
         run: |
@@ -199,6 +222,36 @@ jobs:
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
+      - name: Reset the bake file for the Python PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # A newer Python patch or minor changes both Python pins in one PR, so the
+      # Alpine and the Debian runners stay aligned. A newer minor also changes
+      # .python-version of the task runner, which CI reads, and needs a review.
+      - name: Prepare the Python PR
+        id: python
+        run: |
+          node .github/scripts/docker/base-image-pin-pr.mjs --candidates base-image-candidates.json \
+            --group python --body python-pr.md
+
+      - name: Open the Python PR
+        if: steps.python.outputs.changed == 'true' && steps.mode.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          add-paths: |
+            docker/docker-bake.hcl
+            packages/@n8n/task-runner-python/.python-version
+          commit-message: ${{ steps.python.outputs.title }}
+          title: ${{ steps.python.outputs.title }}
+          body-path: python-pr.md
+          branch: base-image-refresh/python
+          base: master
+          labels: ${{ env.PR_LABELS }}
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
       - name: Upload candidates
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -209,6 +262,7 @@ jobs:
             daily-pr.md
             review-pr.md
             node-pr.md
+            python-pr.md
           if-no-files-found: ignore
           retention-days: 14
 
@@ -268,8 +322,9 @@ jobs:
   # The repository is public, so anyone signed in to GitHub can download the report.
   report:
     name: Publish the Trivy report of the released images
-    needs: refresh
-    # A failed PR or alert step of the refresh must not stop the report.
+    # The report reads the upgrades plan of the rebuild job.
+    needs: [refresh, rebuild]
+    # A failed PR or alert step of the refresh, or a failed rebuild, must not stop the report.
     if: ${{ !cancelled() && needs.refresh.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -296,7 +351,7 @@ jobs:
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates
@@ -304,10 +359,20 @@ jobs:
         with:
           name: base-image-candidates
 
+      # The rebuild job can fail before it writes a plan. Then the report has no states of that plan.
+      - name: Download the upgrades plans
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: base-image-upgrades*
+          merge-multiple: true
+
       - name: Scan the released images
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json --out report
+        run: |
+          node .github/scripts/docker/base-image-report.mjs --candidates base-image-candidates.json \
+            --out report --upgrades base-image-upgrades.json --upgrades base-image-upgrades-runners.json
 
       # A skipped line fails the scan step, but the reports of the other lines are complete.
       - name: Upload the report
@@ -328,7 +393,7 @@ jobs:
           node .github/scripts/slack/notify.mjs --channel '#updates-security' \
             --text "<${RUN_URL}|The Trivy report of the released images failed>. Check which steps of the run completed."
 
-  # Builds n8nio/base again when a package that it installs has a fix in the DHI repository.
+  # Build n8nio/base again when an OS repository has a fix for a package that the base installs.
   rebuild:
     name: Rebuild the base images for patched packages
     needs: refresh
@@ -347,24 +412,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # The package check runs the DHI images, and Trivy scans the bases.
-      - name: Login to Docker registries
+      # The package check runs the upstream images, and Trivy scans the bases.
+      - name: Login to Docker Hub
         uses: ./.github/actions/docker-registry-login
         with:
           login-ghcr: 'false'
           login-dockerhub: 'true'
-          login-dhi: 'true'
           dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
-      # The package check runs the arm64 DHI images too.
+      # The package check also runs the arm64 images.
       - name: Set up QEMU
         uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
 
       - name: Install Trivy
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.76.2
+          version: ${{ env.TRIVY_VERSION }}
           cache: true
 
       - name: Download candidates
@@ -387,7 +451,7 @@ jobs:
             echo "Found no rebuild state."
           fi
 
-      # A preview dispatches no rebuild. A manual run skips the 24-hour gate of a rebuilt base.
+      # A preview dispatches no rebuild. A manual run skips the gate of a rebuilt base (REBUILD_GATE_HOURS).
       - name: Plan the rebuild
         id: rebuild
         env:
@@ -411,6 +475,19 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
+      # Remove them before the update: if this fails, the PR does not get the new pins.
+      - name: Remove the backport labels of the open rebuild PR
+        if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false' && steps.rebuild.outputs.labels == ''
+        shell: bash # Sets pipefail.
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: base-image-refresh/rebuild
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[] | "\(.number)/labels/" + (.labels[].name | select(startswith("Backport to ")) | @uri)' |
+            while read -r label; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$label" > /dev/null; done
+
       - name: Open the rebuild PR
         if: steps.rebuild.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -422,7 +499,7 @@ jobs:
           body-path: rebuild-pr.md
           branch: base-image-refresh/rebuild
           base: master
-          labels: ${{ env.PR_LABELS }}
+          labels: ${{ steps.rebuild.outputs.labels }}
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
@@ -442,6 +519,99 @@ jobs:
           path: base-image-rebuild-state.json
           retention-days: 30
           overwrite: true
+
+      # The upgrades run after the rebuild alerts and state, so a failure here loses no alert.
+      - name: Reset the bake file for the upgrades PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # Upgrade the inherited OS packages of the base that have a fix, before a new
+      # digest of the OS image comes. The package gate uses UPSTREAM_GATE_HOURS.
+      - name: Plan the package upgrades
+        id: upgrades
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/docker/base-image-upgrades.mjs --group base \
+            --candidates base-image-candidates.json --body upgrades-pr.md --plan base-image-upgrades.json
+
+      # The report reads the plan: which findings the upgrades PR fixes, and which wait for the gate.
+      # The report can run without it, so a failed upload must not stop the upgrades PR.
+      - name: Upload the upgrades plan
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-image-upgrades
+          path: base-image-upgrades.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Generate GitHub App token for the upgrades PRs
+        id: upgrades-token
+        if: needs.refresh.outputs.preview == 'false'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
+          private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # No backport labels: the lists of n8nio/base exist only on master. The release
+      # branches get the fix with the chain PR that pins the new base.
+      - name: Open the upgrades PR
+        if: steps.upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.upgrades-token.outputs.token }}
+          add-paths: docker/docker-bake.hcl
+          commit-message: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          title: 'build: Upgrade the OS packages of n8nio/base that have a fix'
+          body-path: upgrades-pr.md
+          branch: base-image-refresh/upgrades
+          base: master
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+
+      - name: Reset the bake file for the runners upgrades PR
+        run: git checkout -- docker/docker-bake.hcl
+
+      # The Alpine runners image builds on PYTHON_IMAGE. Its list has its own PR, because
+      # it can go to a release branch, and the lists of n8nio/base cannot.
+      - name: Plan the package upgrades of the runners
+        id: runners-upgrades
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node .github/scripts/docker/base-image-upgrades.mjs --group runners \
+            --candidates base-image-candidates.json --body runners-upgrades-pr.md \
+            --plan base-image-upgrades-runners.json
+
+      - name: Upload the upgrades plan of the runners
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-image-upgrades-runners
+          path: base-image-upgrades-runners.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Open the runners upgrades PR
+        if: steps.runners-upgrades.outputs.changed == 'true' && needs.refresh.outputs.preview == 'false'
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ steps.upgrades-token.outputs.token }}
+          add-paths: docker/docker-bake.hcl
+          commit-message: 'build: Upgrade the OS packages of n8nio/runners that have a fix'
+          title: 'build: Upgrade the OS packages of n8nio/runners that have a fix'
+          body-path: runners-upgrades-pr.md
+          branch: base-image-refresh/runners-upgrades
+          base: master
+          labels: ${{ env.PR_LABELS }}
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
 
       - name: Alert on failure
         if: failure() && github.ref == 'refs/heads/master'
@@ -506,6 +676,19 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # create-pull-request only adds labels, so an open PR keeps the labels of an earlier run.
+      # Remove them before the update: if this fails, the PR does not get the new pins.
+      - name: Remove the backport labels of the open chain PR
+        if: steps.chain.outputs.changed == 'true' && steps.chain.outputs.labels == ''
+        shell: bash # Sets pipefail.
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ steps.chain.outputs.branch }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
+            --jq '.[] | "\(.number)/labels/" + (.labels[].name | select(startswith("Backport to ")) | @uri)' |
+            while read -r label; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$label" > /dev/null; done
+
       - name: Open the chain PR
         if: steps.chain.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -517,7 +700,7 @@ jobs:
           body-path: chain-pr.md
           branch: ${{ steps.chain.outputs.branch }}
           base: master
-          labels: ${{ env.PR_LABELS }}
+          labels: ${{ steps.chain.outputs.labels }}
           delete-branch: true
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           committer: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>

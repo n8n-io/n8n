@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router';
 import type { CloudPlanAndUsageData } from '@/Interface';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { TRIAL_INTRO_MODAL_KEY } from '@/app/constants/modals';
-import { VIEWS } from '@/app/constants/navigation';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useTrialIntroModalStore } from '@/experiments/trialIntroModal/stores/trialIntroModal.store';
 import { N8nButton, N8nText, type IconName, type ButtonVariant } from '@n8n/design-system';

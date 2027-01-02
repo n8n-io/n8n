@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { collectStreamChunks, describeIf, getModel } from './helpers';
 import { Agent, Tool, type AgentExecutionCounter } from '../../index';

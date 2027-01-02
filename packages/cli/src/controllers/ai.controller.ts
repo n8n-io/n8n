@@ -1,5 +1,6 @@
 import type {
 	AiGatewayConfigDto,
+	AiGatewayModelPricesResponse,
 	AiGatewayUsageResponse,
 	AiGatewayWalletResponse,
 } from '@n8n/api-types';
@@ -14,6 +15,7 @@ import {
 	AiTruncateMessagesRequestDto,
 	AiClearSessionRequestDto,
 	AiGatewayUsageQueryDto,
+	AiGatewayModelPricesQueryDto,
 } from '@n8n/api-types';
 import { GlobalConfig } from '@n8n/config';
 import { AuthenticatedRequest } from '@n8n/db';
@@ -34,6 +36,7 @@ import {
 	TooManyRequestsError,
 } from '@n8n/errors';
 import { AiGatewayService } from '@/services/ai-gateway.service';
+import { AiModelPricesService } from '@/services/ai-model-prices.service';
 import { AiUsageService } from '@/services/ai-usage.service';
 import { WorkflowBuilderService } from '@/services/ai-workflow-builder.service';
 import { AiService } from '@/services/ai.service';
@@ -49,6 +52,7 @@ export class AiController {
 		private readonly freeAiCreditsService: FreeAiCreditsService,
 		private readonly aiUsageService: AiUsageService,
 		private readonly aiGatewayService: AiGatewayService,
+		private readonly aiModelPricesService: AiModelPricesService,
 		private readonly globalConfig: GlobalConfig,
 	) {}
 
@@ -283,6 +287,18 @@ export class AiController {
 		}
 	}
 
+	/** List prices of models, so the editor can suggest a model that costs less. */
+	@Licensed('feat:aiGateway')
+	@Get('/gateway/model-prices')
+	async getGatewayModelPrices(
+		_req: AuthenticatedRequest,
+		_: Response,
+		@Query query: AiGatewayModelPricesQueryDto,
+	): Promise<AiGatewayModelPricesResponse> {
+		this.aiGatewayService.assertEnabled();
+		return await this.aiModelPricesService.getPrices(query.models);
+	}
+
 	@Licensed('feat:aiBuilder')
 	@Get('/build/credits')
 	async getBuilderCredits(
@@ -361,6 +377,14 @@ export class AiController {
 		_res: Response,
 		@Body payload: AiModelTrainingSettingsRequestDto,
 	): Promise<void> {
+		const fromEnv = this.globalConfig.ai.allowModelTraining;
+		if (fromEnv !== undefined) {
+			// Accept the value the env var sets, so a client can send back what it read.
+			if (payload.allowModelTraining === fromEnv) return;
+			throw new BadRequestError(
+				'Model training is set by the N8N_AI_ALLOW_MODEL_TRAINING environment variable. Remove it and restart n8n to change it here.',
+			);
+		}
 		await this.aiUsageService.updateModelTrainingSetting(payload.allowModelTraining);
 	}
 }

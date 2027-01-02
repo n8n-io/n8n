@@ -7,7 +7,8 @@ import {
 import type { InstanceAiPromptConfiguration } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { SUPPORTED_PII_CATEGORIES } from '@n8n/utils/redaction/pii-patterns';
-import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
+import { categorizedPlaceholder } from '@n8n/utils/redaction/redact-text';
+import { isBirthDateKey, isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { createHash } from 'node:crypto';
 
 import {
@@ -79,20 +80,43 @@ function isStructuralTelemetryIdKey(key: string): boolean {
 }
 
 /**
- * Telemetry/tracing redaction policy: secrets plus every supported PII
- * category, since traces egress to third-party tooling.
+ * Redaction policy for trace fields: secrets plus every supported PII
+ * category, since traces egress to third-party tooling. The placeholder names
+ * the category, so a redacted trace still shows what was there.
  * `preserveUrlStructure`: whole-URL redaction destroyed traced workflow
  * definitions without adding protection (secrets in URLs are caught first).
  */
-export const DEFAULT_TELEMETRY_REDACTION_OPTIONS: RedactionOptions = {
+const TRACE_FIELD_REDACTION_OPTIONS: RedactionOptions = {
 	secrets: true,
-	detect: SUPPORTED_PII_CATEGORIES,
+	detect: [...SUPPORTED_PII_CATEGORIES],
 	preserveUrlStructure: true,
+	placeholder: categorizedPlaceholder,
 };
+
+/**
+ * Redaction policy for conversation content: also every date, because a date
+ * of birth has no shape of its own. Other fields, such as timestamps, keep
+ * their dates.
+ */
+export const DEFAULT_TELEMETRY_REDACTION_OPTIONS: RedactionOptions = {
+	...TRACE_FIELD_REDACTION_OPTIONS,
+	detect: [...SUPPORTED_PII_CATEGORIES, 'date'],
+};
+
+/** Replaces the whole value under a secret-shaped key. */
+const SENSITIVE_KEY_PLACEHOLDER = categorizedPlaceholder('secret');
+/** Replaces the whole value of a birth-date field, in case its format is not one the date pattern knows. */
+const BIRTH_DATE_KEY_PLACEHOLDER = categorizedPlaceholder('date');
 
 /** Redact secrets + all PII from a free-text telemetry value before it egresses. */
 export function scrubTelemetryText(value: string): string {
 	return redactText(value, DEFAULT_TELEMETRY_REDACTION_OPTIONS).text;
+}
+
+function scrubTraceText(value: string, redactDates: boolean): string {
+	return redactDates
+		? scrubTelemetryText(value)
+		: redactText(value, TRACE_FIELD_REDACTION_OPTIONS).text;
 }
 
 const LANGSMITH_TRACE_NAME = 'langsmith.trace.name';
@@ -106,6 +130,27 @@ const GEN_AI_USAGE_OUTPUT_TOKENS = 'gen_ai.usage.output_tokens';
 const GEN_AI_USAGE_TOTAL_TOKENS = 'gen_ai.usage.total_tokens';
 const GEN_AI_USAGE_INPUT_TOKEN_DETAILS = 'gen_ai.usage.input_token_details';
 const AI_OPERATION_ID = 'ai.operationId';
+
+/**
+ * Span attributes that carry conversation content: prompts, model responses,
+ * tool call arguments and results, and run inputs and outputs. Only these get
+ * date redaction.
+ */
+const TRACE_CONTENT_ATTRIBUTE_KEYS = new Set([
+	'ai.prompt',
+	'ai.prompt.messages',
+	GEN_AI_PROMPT,
+	GEN_AI_COMPLETION,
+	'ai.response.text',
+	'ai.response.reasoning',
+	'ai.response.object',
+	'ai.response.toolCalls',
+	'ai.response.choices',
+	'ai.toolCall.args',
+	'ai.toolCall.result',
+	'gen_ai.tool.call.arguments',
+	'gen_ai.tool.call.result',
+]);
 const LLM_AI_SDK_OPERATION_IDS = new Set([
 	'ai.generateText.doGenerate',
 	'ai.streamText.doStream',
@@ -192,22 +237,41 @@ export function toTelemetryMetadata(
 	return metadata;
 }
 
+const DATE_PART_KEY = /^(?:year|month|day|yyyy|mm|dd|y|m|d)$/i;
+
+/** An object that holds the parts of a date, such as `{ year, month, day }`. */
+function isDateShapedRecord(value: unknown): boolean {
+	return isRecord(value) && Object.keys(value).some((key) => DATE_PART_KEY.test(key));
+}
+
 function redactTelemetryJsonValue(
 	value: unknown,
 	keyHint?: string,
 	depth = 0,
 	maxDepth = MAX_TRACE_DEPTH,
+	redactDates = false,
 ): unknown {
 	if (depth > maxDepth) {
 		return '[redacted-depth-limit]';
 	}
 
 	if (keyHint && isSensitiveKey(keyHint)) {
-		return '[redacted]';
+		return SENSITIVE_KEY_PLACEHOLDER;
+	}
+
+	// Only plain values and date-shaped objects: another object under such a
+	// key, such as a node named "Check Birthdays" in `connections`, is still
+	// walked key by key.
+	if (
+		keyHint &&
+		(typeof value === 'string' || typeof value === 'number' || isDateShapedRecord(value)) &&
+		isBirthDateKey(keyHint)
+	) {
+		return BIRTH_DATE_KEY_PLACEHOLDER;
 	}
 
 	if (typeof value === 'string') {
-		return scrubTelemetryText(value);
+		return scrubTraceText(value, redactDates);
 	}
 
 	if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
@@ -215,15 +279,18 @@ function redactTelemetryJsonValue(
 	}
 
 	if (Array.isArray(value)) {
-		return value.map((entry) => redactTelemetryJsonValue(entry, keyHint, depth + 1, maxDepth));
+		return value.map((entry) =>
+			redactTelemetryJsonValue(entry, keyHint, depth + 1, maxDepth, redactDates),
+		);
 	}
 
 	if (isRecord(value)) {
-		const redacted: Record<string, unknown> = {};
-		for (const [key, entryValue] of Object.entries(value)) {
-			redacted[key] = redactTelemetryJsonValue(entryValue, key, depth + 1, maxDepth);
-		}
-		return redacted;
+		return Object.fromEntries(
+			Object.entries(value).map(([key, entryValue]) => [
+				key,
+				redactTelemetryJsonValue(entryValue, key, depth + 1, maxDepth, redactDates),
+			]),
+		);
 	}
 
 	return sanitizeTraceValue(value);
@@ -249,16 +316,17 @@ function redactTelemetryAttribute(key: string, value: unknown, completionDepth?:
 	}
 
 	if (isSensitiveKey(key)) {
-		return '[redacted]';
+		return SENSITIVE_KEY_PLACEHOLDER;
 	}
 
 	const maxDepth =
 		key === GEN_AI_COMPLETION && completionDepth !== undefined
 			? completionDepth
 			: maxRedactionDepthForAttribute(key);
+	const redactDates = TRACE_CONTENT_ATTRIBUTE_KEYS.has(key);
 
 	if (typeof value !== 'string') {
-		return redactTelemetryJsonValue(value, key, 0, maxDepth);
+		return redactTelemetryJsonValue(value, key, 0, maxDepth, redactDates);
 	}
 
 	const trimmed = value.trim();
@@ -268,13 +336,17 @@ function redactTelemetryAttribute(key: string, value: unknown, completionDepth?:
 	) {
 		try {
 			const parsed: unknown = JSON.parse(trimmed);
-			return JSON.stringify(redactTelemetryJsonValue(parsed, key, 0, maxDepth));
+			return JSON.stringify(redactTelemetryJsonValue(parsed, key, 0, maxDepth, redactDates));
 		} catch {
-			return scrubTelemetryText(value);
+			return redactTelemetryAttributeText(key, value, redactDates);
 		}
 	}
 
-	return scrubTelemetryText(value);
+	return redactTelemetryAttributeText(key, value, redactDates);
+}
+
+function redactTelemetryAttributeText(key: string, value: string, redactDates: boolean): string {
+	return isBirthDateKey(key) ? BIRTH_DATE_KEY_PLACEHOLDER : scrubTraceText(value, redactDates);
 }
 
 function parseTelemetryJson(value: unknown): unknown {
@@ -1099,7 +1171,7 @@ export function redactLangSmithTelemetrySpan(span: unknown): unknown {
 	if (isRecord(span.status) && typeof span.status.message === 'string') {
 		span.status = {
 			...span.status,
-			message: truncateString(scrubTelemetryText(span.status.message)),
+			message: truncateString(scrubTraceText(span.status.message, false)),
 		};
 	}
 	if (Array.isArray(span.events)) {
@@ -1337,10 +1409,9 @@ export function sanitizeTraceValue(value: unknown, depth = 0): unknown {
 		}
 
 		const entries = Object.entries(value).slice(0, MAX_TRACE_OBJECT_KEYS);
-		const sanitized: Record<string, unknown> = {};
-		for (const [key, entryValue] of entries) {
-			sanitized[key] = sanitizeTraceValue(entryValue, depth + 1);
-		}
+		const sanitized: Record<string, unknown> = Object.fromEntries(
+			entries.map(([key, entryValue]) => [key, sanitizeTraceValue(entryValue, depth + 1)]),
+		);
 		if (Object.keys(value).length > entries.length) {
 			sanitized.__truncatedKeys = Object.keys(value).length - entries.length;
 		}
@@ -1392,16 +1463,16 @@ export function sanitizeTracePayload(
 	options: SanitizeTracePayloadOptions = {},
 ): Record<string, unknown> {
 	if (isRecord(value)) {
-		const sanitized: Record<string, unknown> = {};
-		for (const [key, entryValue] of Object.entries(value)) {
-			sanitized[key] =
+		return Object.fromEntries(
+			Object.entries(value).map(([key, entryValue]) => [
+				key,
 				options.conversationText &&
 				TRACE_CONVERSATION_TEXT_KEYS.has(key) &&
 				typeof entryValue === 'string'
 					? capConversationText(entryValue)
-					: sanitizeTraceValue(entryValue);
-		}
-		return sanitized;
+					: sanitizeTraceValue(entryValue),
+			]),
+		);
 	}
 
 	if (value === undefined) {

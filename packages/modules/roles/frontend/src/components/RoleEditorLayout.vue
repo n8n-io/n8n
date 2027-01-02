@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nButton, N8nFormInput, N8nHeading, N8nInput, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nFormInput, N8nText, N8nInput, N8nTooltip } from '@n8n/design-system';
 
 /**
  * Presentation shared by the project and instance role editors:
@@ -60,14 +60,14 @@ const emit = defineEmits<{
 		</N8nButton>
 		<div class="mb-xl" :class="$style.headerContainer">
 			<div :class="$style.headingContainer">
-				<N8nHeading tag="h1" size="2xlarge" :class="$style.heading">
+				<N8nText tag="h1" step="2xl" :class="$style.heading">
 					<template v-if="!isNew"
 						>Role "<N8nTooltip :content="displayName" placement="bottom"
 							><span>{{ displayName }}</span></N8nTooltip
 						>"</template
 					>
 					<template v-else>{{ labels.newRoleTitle }}</template>
-				</N8nHeading>
+				</N8nText>
 			</div>
 			<div v-if="showEditButtons" :class="$style.headerActions">
 				<N8nButton variant="outline" :disabled="!hasUnsavedChanges" @click="emit('discard')">

@@ -50,17 +50,33 @@ vi.mock('@n8n/design-system', async () => {
 		N8nDialogHeader: slot,
 		N8nDialogTitle: slot,
 		N8nSpinner: defineComponent({ template: '<div />' }),
+		N8nButton: defineComponent({
+			name: 'N8nButton',
+			props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
+			emits: ['click'],
+			template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
+		}),
+		N8nIcon: defineComponent({ template: '<i />' }),
+		N8nText: defineComponent({ template: '<span><slot /></span>' }),
+	};
+});
+
+vi.mock('@n8n/design-system/legacy', async () => {
+	const { defineComponent } = await import('vue');
+
+	return {
 		N8nSelect: defineComponent({
 			name: 'N8nSelect',
 			props: {
 				modelValue: { type: String, default: '' },
 				filterMethod: { type: Function, default: undefined },
+				noDataText: { type: String, default: undefined },
 			},
 			emits: ['update:modelValue', 'visible-change'],
 			setup(_, { expose }) {
 				expose({ blur: selectBlur, focus: selectFocus });
 			},
-			template: '<div><slot /></div>',
+			template: '<div><slot /><slot name="footer" /></div>',
 		}),
 		N8nOption: defineComponent({
 			props: {
@@ -76,14 +92,6 @@ vi.mock('@n8n/design-system', async () => {
 				><slot /></div>
 			`,
 		}),
-		N8nButton: defineComponent({
-			name: 'N8nButton',
-			props: { label: { type: String, default: '' }, disabled: { type: Boolean, default: false } },
-			emits: ['click'],
-			template: '<button :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>',
-		}),
-		N8nIcon: defineComponent({ template: '<i />' }),
-		N8nText: defineComponent({ template: '<span><slot /></span>' }),
 	};
 });
 
@@ -157,6 +165,10 @@ async function search(wrapper: ReturnType<typeof mountModal>, query: string) {
 	await nextTick();
 }
 
+function hiddenTypesNotice(wrapper: ReturnType<typeof mountModal>) {
+	return wrapper.find('[data-test-id="new-credential-type-hidden-notice"]');
+}
+
 function continueButton(wrapper: ReturnType<typeof mountModal>) {
 	return wrapper.findComponent({ name: 'N8nButton' });
 }
@@ -212,12 +224,16 @@ describe('CredentialsSelectModal — restricted credential types', () => {
 		expect(policies.fetchForProject).not.toHaveBeenCalled();
 	});
 
-	it('lists usable types first, then blocked types, then types whose nodes are blocked', async () => {
+	it('lists only usable types until a search, then blocked types, then types whose nodes are blocked', async () => {
 		mockRestrictedCredentialTypes({ airtableApi: 'instance' });
 		mockRestrictedNodeTypes({ 'n8n-nodes-base.mailjet': 'instance' });
 		const wrapper = await mountLoaded();
 
-		expect(names(wrapper)).toEqual(['slackApi', 'zoomApi', 'airtableApi', 'mailjetEmailApi']);
+		expect(names(wrapper)).toEqual(['slackApi', 'zoomApi']);
+		expect(hiddenTypesNotice(wrapper).text()).toBe('credentialSelectModal.hiddenRestrictedTypes 2');
+
+		await search(wrapper, 'a');
+		expect(names(wrapper)).toEqual(['slackApi', 'airtableApi', 'mailjetEmailApi']);
 		expect(option(wrapper, 'airtableApi').attributes('data-disabled')).toBe('true');
 		expect(option(wrapper, 'mailjetEmailApi').attributes('data-disabled')).toBe('false');
 		expect(option(wrapper, 'slackApi').attributes('data-disabled')).toBe('false');
@@ -227,6 +243,7 @@ describe('CredentialsSelectModal — restricted credential types', () => {
 		mockRestrictedCredentialTypes({ airtableApi: 'instance' });
 		mockRestrictedNodeTypes({ 'n8n-nodes-base.mailjet': 'instance' });
 		const wrapper = await mountLoaded();
+		await search(wrapper, 'a');
 
 		const blocked = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
 		option(wrapper, 'airtableApi').element.dispatchEvent(blocked);
@@ -265,6 +282,7 @@ describe('CredentialsSelectModal — restricted credential types', () => {
 		mockRestrictedCredentialTypes({ airtableApi: 'project' });
 		const wrapper = await mountLoaded();
 		await openList(wrapper);
+		await search(wrapper, 'air');
 
 		expect(option(wrapper, 'airtableApi').text()).toContain(
 			'typeAvailabilityPolicies.restrictedNode.scope.project',
@@ -283,6 +301,7 @@ describe('CredentialsSelectModal — restricted credential types', () => {
 		mockRestrictedNodeTypes({ 'n8n-nodes-base.mailjet': 'instance' });
 		const wrapper = await mountLoaded();
 		await openList(wrapper);
+		await search(wrapper, 'mail');
 
 		expect(option(wrapper, 'mailjetEmailApi').text()).toContain(
 			'typeAvailabilityPolicies.restrictedCredentialType.nodesRestricted.scope',
@@ -310,6 +329,56 @@ describe('CredentialsSelectModal — restricted credential types', () => {
 			typeName: 'n8n-nodes-base.mailjet',
 			audience: 'instance',
 		});
+	});
+
+	it('keeps a selected type whose nodes are blocked in the list after the search clears, and leaves it out of the count', async () => {
+		mockRestrictedCredentialTypes({ airtableApi: 'instance' });
+		mockRestrictedNodeTypes({ 'n8n-nodes-base.mailjet': 'instance' });
+		const wrapper = await mountLoaded();
+
+		await search(wrapper, 'mail');
+		await select(wrapper, 'mailjetEmailApi');
+		await search(wrapper, '');
+
+		expect(names(wrapper)).toEqual(['slackApi', 'zoomApi', 'mailjetEmailApi']);
+		expect(hiddenTypesNotice(wrapper).text()).toBe('credentialSelectModal.hiddenRestrictedTypes 1');
+	});
+
+	it('shows no hidden-types line when no type is restricted', async () => {
+		const wrapper = await mountLoaded();
+
+		expect(names(wrapper)).toEqual(['airtableApi', 'mailjetEmailApi', 'slackApi', 'zoomApi']);
+		expect(hiddenTypesNotice(wrapper).exists()).toBe(false);
+	});
+
+	it('says that no type is available when every type is restricted, and only without a search', async () => {
+		mockRestrictedCredentialTypes({
+			airtableApi: 'instance',
+			slackApi: 'instance',
+			zoomApi: 'instance',
+		});
+		mockRestrictedNodeTypes({ 'n8n-nodes-base.mailjet': 'instance' });
+		const wrapper = await mountLoaded();
+		const typeSelect = () => wrapper.findComponent({ name: 'N8nSelect' });
+
+		expect(names(wrapper)).toEqual([]);
+		expect(typeSelect().props('noDataText')).toBe('credentialSelectModal.noAvailableTypes');
+
+		await search(wrapper, 'xyz');
+		expect(typeSelect().props('noDataText')).toBeUndefined();
+	});
+
+	it('shows the default list and the line again when the search is cleared', async () => {
+		mockRestrictedCredentialTypes({ airtableApi: 'instance' });
+		const wrapper = await mountLoaded();
+
+		await search(wrapper, 'air');
+		expect(names(wrapper)).toEqual(['airtableApi']);
+		expect(hiddenTypesNotice(wrapper).exists()).toBe(false);
+
+		await search(wrapper, '  ');
+		expect(names(wrapper)).toEqual(['mailjetEmailApi', 'slackApi', 'zoomApi']);
+		expect(hiddenTypesNotice(wrapper).exists()).toBe(true);
 	});
 });
 

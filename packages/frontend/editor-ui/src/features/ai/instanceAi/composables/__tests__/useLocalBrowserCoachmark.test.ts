@@ -1,26 +1,23 @@
 import { mount } from '@vue/test-utils';
-import { computed, defineComponent, ref } from 'vue';
+import { computed, defineComponent, nextTick, ref } from 'vue';
 
 import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
 import { CloudBrowserTasksKey, type CloudBrowserTask } from '../useCloudBrowserTasks';
-import { LOCAL_BROWSER_COACHMARK_KEY, useLocalBrowserCoachmark } from '../useLocalBrowserCoachmark';
+import {
+	LOCAL_BROWSER_COACHMARK_STORAGE_KEY,
+	useLocalBrowserCoachmark,
+} from '../useLocalBrowserCoachmark';
 
-const { settings, isCalloutDismissed, dismissCallout } = vi.hoisted(() => ({
+const { settings } = vi.hoisted(() => ({
 	settings: {
 		isBrowserUseAvailable: true,
 		browserStatusLoaded: true,
 		browserUseConnectionStatus: 'none' as ToolConnectionStatus,
 	},
-	isCalloutDismissed: vi.fn(),
-	dismissCallout: vi.fn(),
 }));
 
 vi.mock('../../instanceAiSettings.store', () => ({
 	useInstanceAiSettingsStore: () => settings,
-}));
-
-vi.mock('@/app/composables/useCalloutHelpers', () => ({
-	useCalloutHelpers: () => ({ isCalloutDismissed, dismissCallout }),
 }));
 
 function makeTask(overrides: Partial<CloudBrowserTask> = {}): CloudBrowserTask {
@@ -56,11 +53,20 @@ function setup(initial: CloudBrowserTask[] | null) {
 
 describe('useLocalBrowserCoachmark', () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
 		settings.isBrowserUseAvailable = true;
 		settings.browserStatusLoaded = true;
 		settings.browserUseConnectionStatus = 'none';
-		isCalloutDismissed.mockReturnValue(false);
+		localStorage.removeItem(LOCAL_BROWSER_COACHMARK_STORAGE_KEY);
+	});
+
+	it('does not show again after the user dismisses it', async () => {
+		const { coachmark } = setup([makeTask()]);
+
+		coachmark.onDismissCoachmark();
+		await nextTick();
+
+		expect(coachmark.shouldShowCoachmark.value).toBe(false);
+		expect(setup([makeTask()]).coachmark.shouldShowCoachmark.value).toBe(false);
 	});
 
 	it('shows while a task runs in an open browser', () => {
@@ -114,19 +120,4 @@ describe('useLocalBrowserCoachmark', () => {
 			expect(coachmark.shouldShowCoachmark.value).toBe(false);
 		},
 	);
-
-	it('does not show after the user dismissed it', () => {
-		isCalloutDismissed.mockImplementation((key: string) => key === LOCAL_BROWSER_COACHMARK_KEY);
-		const { coachmark } = setup([makeTask()]);
-
-		expect(coachmark.shouldShowCoachmark.value).toBe(false);
-	});
-
-	it('saves the dismissal', async () => {
-		const { coachmark } = setup([makeTask()]);
-
-		await coachmark.onDismissCoachmark();
-
-		expect(dismissCallout).toHaveBeenCalledWith(LOCAL_BROWSER_COACHMARK_KEY);
-	});
 });

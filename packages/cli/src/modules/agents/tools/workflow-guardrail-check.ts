@@ -16,7 +16,7 @@ import {
 	type WorkflowToolRunContext,
 } from './workflow-tool-factory';
 
-/** The check runs before every covered tool call, so it gets a tighter budget than a tool execution. */
+/** The check can run before and after a tool call, so it gets a tighter budget than a tool execution. */
 const GUARDRAIL_WORKFLOW_TIMEOUT_MS = 30_000;
 
 /** Metadata key that marks an execution as a guardrail check, for the re-entry guard in `executeAgent`. */
@@ -29,7 +29,13 @@ type WorkflowGuardrailConfig = Extract<AgentToolGuardrailConfig, { kind: 'workfl
  * schema mismatch, an error status, or a timeout all report an execution
  * failure, which stops the covered call like any other guardrail trip.
  */
-export type WorkflowGuardrailCheck = (toolName: string, input: unknown) => Promise<GuardrailResult>;
+export type WorkflowGuardrailCheck = (
+	toolName: string,
+	input: unknown,
+	stage?: 'before' | 'after',
+	/** The guarded tool call. Absent for a check of a model call. */
+	toolCallId?: string,
+) => Promise<GuardrailResult>;
 
 export function createWorkflowGuardrailCheck(
 	guardrail: WorkflowGuardrailConfig,
@@ -37,7 +43,7 @@ export function createWorkflowGuardrailCheck(
 ): WorkflowGuardrailCheck {
 	const guardrailName = guardrail.name ?? guardrail.id;
 
-	return async (toolName, input) => {
+	return async (toolName, input, stage = 'before', toolCallId) => {
 		try {
 			// Reload on every call, like the workflow tools: a fixed or removed
 			// check workflow surfaces as a failure on the next call, not a stale one.
@@ -99,6 +105,7 @@ export function createWorkflowGuardrailCheck(
 					toolName,
 					description: guardrailName,
 					toolInput: input,
+					stage,
 					requestedAt: new Date().toISOString(),
 				};
 			} else {
@@ -107,6 +114,7 @@ export function createWorkflowGuardrailCheck(
 					toolName,
 					input,
 					guardrailName,
+					stage,
 				});
 			}
 
@@ -119,7 +127,15 @@ export function createWorkflowGuardrailCheck(
 					executionMetadata: { [GUARDRAIL_CHECK_FOR_KEY]: context.agentId },
 				}),
 			};
-			const result = await executeWorkflow(workflow, entryNode, checkInput, runContext);
+			const { simulateGuardrailCheck } = context;
+			const result = simulateGuardrailCheck
+				? await simulateGuardrailCheck(
+						{ guardrailName, toolName, stage, ...(toolCallId ? { toolCallId } : {}) },
+						// The tool name makes the run use the simulation. Without it, the run is real.
+						async () =>
+							await executeWorkflow(workflow, entryNode, checkInput, runContext, false, toolName),
+					)
+				: await executeWorkflow(workflow, entryNode, checkInput, runContext);
 
 			if (result.error !== undefined || result.status !== 'success') {
 				return failed(
@@ -130,15 +146,21 @@ export function createWorkflowGuardrailCheck(
 
 			return {
 				guardrailName,
-				// Guardrails-node convention: any output item that reports a tripwire stops the call.
-				// A decision-trigger check answers with the approval contract's
-				// terminal item, so `{ approved: false }` is a refusal too.
+				// Any output item that blocks the call stops it. `allowToolCall: false` is
+				// the plain-language field (lowercase accepted too); `tripwireTriggered` is
+				// the Guardrails-node convention and stays supported. A decision-trigger
+				// check answers with the approval contract's terminal item, so
+				// `{ approved: false }` is a refusal too.
 				tripwireTriggered: Object.values(result.data ?? {}).some(
 					(items) =>
 						Array.isArray(items) &&
 						items.some(
 							(item) =>
-								isRecord(item) && (item.tripwireTriggered === true || item.approved === false),
+								isRecord(item) &&
+								(item.allowToolCall === false ||
+									item.allowtoolcall === false ||
+									item.tripwireTriggered === true ||
+									item.approved === false),
 						),
 				),
 				info: {},

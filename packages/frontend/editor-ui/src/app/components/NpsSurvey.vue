@@ -10,7 +10,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
 import { useStyles } from '@n8n/composables/useStyles';
 
-import { N8nButton, N8nHeading, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nInput, N8nText } from '@n8n/design-system';
 const props = defineProps<{
 	isActive?: boolean;
 }>();
@@ -143,7 +143,7 @@ watch(
 	>
 		<template #header>
 			<div :class="$style.title">
-				<N8nHeading tag="h2" size="medium" color="text-xlight">{{ modalTitle }}</N8nHeading>
+				<N8nText tag="h2" step="md" color="text-xlight">{{ modalTitle }}</N8nText>
 			</div>
 		</template>
 		<template #content>

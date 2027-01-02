@@ -1,11 +1,16 @@
-import { DateTime } from 'luxon';
 import type { IDataObject, IExecuteFunctions, INodeProperties } from 'n8n-workflow';
-import { requestPath } from 'n8n-workflow';
+import { NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import { calendarRLC, eventAttendeesField, eventLocationField, eventRLC } from '../../descriptions';
-import { decodeOutlookId, prepareEventFields } from '../../helpers/utils';
+import {
+	allDayEndDescription,
+	calendarRLC,
+	eventAttendeesField,
+	eventLocationField,
+	eventRLC,
+} from '../../descriptions';
+import { decodeOutlookId, prepareAllDayRange, prepareEventFields } from '../../helpers/utils';
 import { microsoftApiRequest } from '../../transport';
 
 export const properties: INodeProperties[] = [
@@ -54,6 +59,15 @@ export const properties: INodeProperties[] = [
 				name: 'end',
 				type: 'dateTime',
 				default: '',
+				displayOptions: { show: { '@version': [{ _cnd: { lt: 2.2 } }] } },
+			},
+			{
+				displayName: 'End',
+				name: 'end',
+				type: 'dateTime',
+				default: '',
+				description: allDayEndDescription,
+				displayOptions: { show: { '@version': [{ _cnd: { gte: 2.2 } }] } },
 			},
 			{
 				displayName: 'Hide Attendees',
@@ -216,7 +230,7 @@ const displayOptions = {
 export const description = updateDisplayOptions(displayOptions, properties);
 
 export async function execute(this: IExecuteFunctions, index: number) {
-	let additionalFields = this.getNodeParameter('additionalFields', index);
+	const additionalFields = this.getNodeParameter('additionalFields', index);
 
 	const eventId = decodeOutlookId(
 		this.getNodeParameter('eventId', index, undefined, {
@@ -224,12 +238,8 @@ export async function execute(this: IExecuteFunctions, index: number) {
 		}) as string,
 	);
 
-	let timeZone = 'UTC';
-
-	if (additionalFields.timeZone) {
-		timeZone = additionalFields.timeZone as string;
-		delete additionalFields.timeZone;
-	}
+	const timeZone = (additionalFields.timeZone as string) || 'UTC';
+	delete additionalFields.timeZone;
 
 	if (additionalFields.body) {
 		additionalFields.body = {
@@ -238,32 +248,28 @@ export async function execute(this: IExecuteFunctions, index: number) {
 		};
 	}
 
-	additionalFields = prepareEventFields(additionalFields);
+	const { start, end, ...fields } = prepareEventFields(additionalFields);
+	let startDateTime = start as string | undefined;
+	let endDateTime = end as string | undefined;
 
-	let startDateTime = additionalFields.start as string;
-	let endDateTime = additionalFields.end as string;
-
-	if (additionalFields.isAllDay) {
-		startDateTime =
-			DateTime.fromISO(startDateTime, { zone: timeZone }).toFormat('yyyy-MM-dd') ||
-			DateTime.utc().toFormat('yyyy-MM-dd');
-		endDateTime =
-			DateTime.fromISO(endDateTime, { zone: timeZone }).toFormat('yyyy-MM-dd') ||
-			DateTime.utc().toFormat('yyyy-MM-dd');
-
-		const minimalWholeDayDuration = 24;
-		const duration = DateTime.fromISO(startDateTime, { zone: timeZone }).diff(
-			DateTime.fromISO(endDateTime, { zone: timeZone }),
-		).hours;
-
-		if (duration < minimalWholeDayDuration) {
-			endDateTime = DateTime.fromISO(startDateTime, { zone: timeZone }).plus({ hours: 24 }).toISO();
+	if (fields.isAllDay && (startDateTime || endDateTime)) {
+		if (!startDateTime || !endDateTime) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'Set both Start and End to change the dates of an all-day event',
+				{ itemIndex: index },
+			);
 		}
+		({ start: startDateTime, end: endDateTime } = prepareAllDayRange(
+			this.getNode(),
+			index,
+			startDateTime,
+			endDateTime,
+			timeZone,
+		));
 	}
 
-	const body: IDataObject = {
-		...additionalFields,
-	};
+	const body: IDataObject = { ...fields };
 
 	if (startDateTime) {
 		body.start = {

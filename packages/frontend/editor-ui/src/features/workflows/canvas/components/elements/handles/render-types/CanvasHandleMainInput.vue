@@ -4,6 +4,7 @@ import { computed, useCssModule } from 'vue';
 import CanvasHandleDot from './parts/CanvasHandleDot.vue';
 import { useCanvas } from '../../../../composables/useCanvas';
 import { useZoomAdjustedValues } from '../../../../composables/useZoomAdjustedValues';
+import { CANVAS_HANDLE_PART_CLASS } from '@/features/workflows/canvas/canvas.types';
 
 const $style = useCssModule();
 
@@ -24,7 +25,7 @@ const handleStyles = computed(() => ({
 	'--handle--border--lightness--dark': handleLightness.value.dark,
 }));
 
-const handleClasses = 'target';
+const handleClasses = CANVAS_HANDLE_PART_CLASS.target;
 </script>
 <template>
 	<div :class="classes">

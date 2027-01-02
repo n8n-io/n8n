@@ -167,6 +167,7 @@ export function parseAndResolveQueryParameters(
 	const resolveValue = (
 		value: unknown,
 		shouldEscapeDollarStrings = escapeDollarStrings,
+		parentKey = '',
 	): unknown => {
 		if (typeof value === 'string') {
 			const match = PLACEHOLDER.exec(value);
@@ -176,7 +177,7 @@ export function parseAndResolveQueryParameters(
 		}
 
 		if (Array.isArray(value)) {
-			return value.map((entry) => resolveValue(entry, shouldEscapeDollarStrings));
+			return value.map((entry) => resolveValue(entry, shouldEscapeDollarStrings, parentKey));
 		}
 
 		if (value !== null && typeof value === 'object') {
@@ -205,9 +206,11 @@ export function parseAndResolveQueryParameters(
 						resolvedKey,
 						resolveValue(
 							entry,
-							preserveDollarStringsInFields.includes(resolvedKey)
+							preserveDollarStringsInFields.includes(resolvedKey) ||
+								preserveDollarStringsInFields.includes(`${parentKey}.${resolvedKey}`)
 								? false
 								: shouldEscapeDollarStrings || escapeDollarStringsInFields.includes(resolvedKey),
+							resolvedKey,
 						),
 					];
 				}),

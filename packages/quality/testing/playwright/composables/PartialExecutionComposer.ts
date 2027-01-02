@@ -10,16 +10,6 @@ export class PartialExecutionComposer {
 	constructor(private readonly n8n: n8nPage) {}
 
 	/**
-	 * Sets up partial execution version 2 in localStorage
-	 * This enables the v2 partial execution feature
-	 */
-	async enablePartialExecutionV2(): Promise<void> {
-		await this.n8n.page.evaluate(() => {
-			window.localStorage.setItem('PartialExecution.version', '2');
-		});
-	}
-
-	/**
 	 * Executes a full workflow and verifies all nodes show success status
 	 * @param nodeNames - Array of node names to verify
 	 */

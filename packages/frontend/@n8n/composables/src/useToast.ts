@@ -78,7 +78,7 @@ function resolveNotify(): NotifyFn {
 	return noopNotify;
 }
 
-const stickyNotificationQueue: NotificationHandle[] = [];
+const stickyNotificationQueue: Array<{ notification: NotificationHandle; keepOnRun: boolean }> = [];
 
 export function useToast() {
 	const telemetry = useTelemetry();
@@ -97,7 +97,15 @@ export function useToast() {
 		return message.includes('Credentials for') && message.includes('are not set');
 	}
 
-	function showMessage(messageData: Partial<NotificationOptions>, track = true) {
+	function showMessage(
+		messageData: Partial<NotificationOptions> & {
+			/** Turns off the capital first letter, for a title that starts with a user-supplied name. */
+			keepTitleCase?: boolean;
+			/** Keeps a sticky toast (`duration: 0`) open when a workflow runs. */
+			keepOnRun?: boolean;
+		},
+		track = true,
+	) {
 		// Resolved per call, not once per `useToast()`: a composable captured before
 		// bootstrap registers would otherwise stay bound to the no-op for its whole
 		// lifetime, silently dropping toasts.
@@ -111,8 +119,15 @@ export function useToast() {
 			appendTo: '#n8n-app',
 			customClass: 'content-toast',
 		};
-		const { message, title } = messageData;
-		const params = { ...messageDefaults, ...messageData };
+		const { keepTitleCase, keepOnRun = false, ...notificationData } = messageData;
+		const { message, title } = notificationData;
+		const params = { ...messageDefaults, ...notificationData };
+
+		if (keepTitleCase) {
+			params.customClass = [params.customClass, 'el-notification--keep-title-case']
+				.filter(Boolean)
+				.join(' ');
+		}
 
 		if (typeof message === 'string') {
 			params.message = sanitizeHtml(message);
@@ -130,7 +145,7 @@ export function useToast() {
 		if (!notification) return noopHandle;
 
 		if (params.duration === 0) {
-			stickyNotificationQueue.push(notification);
+			stickyNotificationQueue.push({ notification, keepOnRun });
 		}
 
 		if (params.type === 'error' && track) {
@@ -265,14 +280,21 @@ export function useToast() {
 		});
 	}
 
-	function clearAllStickyNotifications() {
-		stickyNotificationQueue.forEach((notification) => {
-			if (notification) {
-				notification.close();
-			}
-		});
+	function closeStickyNotifications(shouldClose: (entry: { keepOnRun: boolean }) => boolean) {
+		const entries = stickyNotificationQueue.splice(0);
+		for (const entry of entries) {
+			if (shouldClose(entry)) entry.notification.close();
+			else stickyNotificationQueue.push(entry);
+		}
+	}
 
-		stickyNotificationQueue.length = 0;
+	function clearAllStickyNotifications() {
+		closeStickyNotifications(() => true);
+	}
+
+	/** Closes the sticky toasts of the previous run, but not those with `keepOnRun`. */
+	function clearStickyNotificationsOnRun() {
+		closeStickyNotifications(({ keepOnRun }) => !keepOnRun);
 	}
 
 	return {
@@ -280,5 +302,6 @@ export function useToast() {
 		showToast,
 		showError,
 		clearAllStickyNotifications,
+		clearStickyNotificationsOnRun,
 	};
 }

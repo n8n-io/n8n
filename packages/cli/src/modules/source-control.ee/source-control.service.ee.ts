@@ -1,4 +1,8 @@
-import type { PullWorkFolderRequestDto, SourceControlledFile } from '@n8n/api-types';
+import {
+	isValidSourceWorkflowId,
+	type PullWorkFolderRequestDto,
+	type SourceControlledFile,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { type User } from '@n8n/db';
@@ -40,6 +44,7 @@ import {
 import { SourceControlRemoteAheadError } from './source-control-remote-ahead.error';
 import { SourceControlScopedService } from './source-control-scoped.service';
 import { SourceControlStatusService } from './source-control-status.service.ee';
+import type { ExportableTagEntity } from './types/exportable-tags';
 import type { ImportResult } from './types/import-result';
 import type { SourceControlGetStatus } from './types/source-control-get-status';
 import type { SourceControlPreferences } from './types/source-control-preferences';
@@ -559,9 +564,10 @@ export class SourceControlService {
 		user: User,
 		options: PullWorkFolderRequestDto,
 		publicApi: PublicApiCaller = false,
+		apiKeyScopes?: string[],
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		return await this.workfolderMutex(
-			async () => await this.pullWorkfolderWithoutLock(user, options, publicApi),
+			async () => await this.pullWorkfolderWithoutLock(user, options, publicApi, apiKeyScopes),
 		);
 	}
 
@@ -569,11 +575,13 @@ export class SourceControlService {
 		user: User,
 		options: PullWorkFolderRequestDto,
 		publicApi: PublicApiCaller,
+		apiKeyScopes?: string[],
 	): Promise<{ statusCode: number; statusResult: SourceControlledFile[] }> {
 		await this.sanityCheck();
 
 		const statusResult = await this.sourceControlStatusService.getStatus(user, {
 			direction: 'pull',
+			apiKeyScopes,
 			verbose: false,
 			preferLocalVersion: false,
 			publicApi,
@@ -591,6 +599,16 @@ export class SourceControlService {
 					statusResult,
 				};
 			}
+		}
+
+		// Checked before any import, so a bad id does not leave a partial pull behind.
+		const invalidWorkflowIds = statusResult.flatMap((file) =>
+			file.type === 'workflow' && file.status === 'created' && !isValidSourceWorkflowId(file.id)
+				? [file.id]
+				: [],
+		);
+		if (invalidWorkflowIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidWorkflowIds.join(', ')}`);
 		}
 
 		// IMPORTANT: Make sure the projects and folders get processed first as the workflows depend on them
@@ -652,22 +670,22 @@ export class SourceControlService {
 			statusResult.filter((item) => item.type === 'workflow').map((item) => [item.id, item]),
 		);
 
-		for (const {
-			id,
-			publishingError,
-			publishingErrorDetails,
-			contentImportPolicy,
-		} of workflowImportResults) {
+		for (const result of workflowImportResults) {
+			const { id, publishingError, publishingErrorDetails, contentImportPolicy } = result;
 			const statusItem = statusByWorkflowId.get(id);
 
-			if (contentImportPolicy?.violations.length) {
+			if (result.contentImportPolicy) {
 				this.logger.warn(
-					`Skipped workflow ${id}: ${contentImportPolicy.violations.length} content-import policy violation(s)`,
-					{ violations: contentImportPolicy.violations },
+					`Skipped workflow ${id}: ${result.contentImportPolicy.violations.length} content-import policy violation(s)`,
+					{ violations: result.contentImportPolicy.violations },
 				);
 			} else {
 				// A pull writes the workflow directly, so no save event fires for it.
-				this.eventService.emit('workflow-imported', { workflowId: id });
+				this.eventService.emit('workflow-imported', {
+					workflowId: id,
+					userId: user.id,
+					timeSaved: result.timeSaved,
+				});
 			}
 
 			if (contentImportPolicy && statusItem) {
@@ -817,7 +835,7 @@ export class SourceControlService {
 		type: SourceControlledFile['type'];
 		id?: string;
 		commit?: string;
-	}): Promise<IWorkflowToImport> {
+	}): Promise<IWorkflowToImport & { tags: ExportableTagEntity[] }> {
 		await this.sanityCheck();
 		const context = await this.sourceControlContextFactory.createContext(user);
 		switch (type) {
@@ -835,7 +853,11 @@ export class SourceControlService {
 					`${SOURCE_CONTROL_WORKFLOW_EXPORT_FOLDER}/${id}.json`,
 					commit,
 				);
-				return jsonParse<IWorkflowToImport>(content);
+				return {
+					...jsonParse<IWorkflowToImport>(content),
+					// Git keeps tags in their own file, not in the workflow file.
+					tags: await this.sourceControlImportService.getRemoteWorkflowTags(context, id),
+				};
 			}
 			default:
 				throw new BadRequestError(`Unsupported file type: ${type}`);

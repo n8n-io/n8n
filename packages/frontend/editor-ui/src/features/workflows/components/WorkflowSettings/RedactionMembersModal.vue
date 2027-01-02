@@ -6,10 +6,10 @@ import {
 	N8nDialogHeader,
 	N8nDialogTitle,
 	N8nIconButton,
-	N8nLoading,
 	N8nText,
 	N8nUserInfo,
 } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ref, watch } from 'vue';
 

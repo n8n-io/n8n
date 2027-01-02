@@ -1,6 +1,7 @@
 import { UnimplementedError } from '../common';
 import type { OrchestrationMessage, WorkQueueConsumer } from '../queue';
 import type { ExecutionStartHandler } from './execution-start-handler';
+import type { RoundRecordedHandler } from './round-recorded-handler';
 import type { StepSettledHandler } from './step-settled-handler';
 
 /**
@@ -11,6 +12,7 @@ export class OrchestrationWorker {
 		private readonly orchestrationQueue: WorkQueueConsumer<OrchestrationMessage>,
 		private readonly startHandler: ExecutionStartHandler,
 		private readonly settledHandler: StepSettledHandler,
+		private readonly roundHandler: RoundRecordedHandler,
 	) {}
 
 	start(): void {
@@ -21,6 +23,9 @@ export class OrchestrationWorker {
 					break;
 				case 'step:settled':
 					await this.settledHandler.handle(message);
+					break;
+				case 'round:recorded':
+					await this.roundHandler.handle(message);
 					break;
 				default: {
 					// Exhaustive today; the throw guards an off-contract message at runtime.

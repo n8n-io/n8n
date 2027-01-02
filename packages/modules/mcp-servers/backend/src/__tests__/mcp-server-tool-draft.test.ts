@@ -33,6 +33,41 @@ describe('buildToolDraftPrompt', () => {
 		expect(prompt).toContain('"description"');
 	});
 
+	it('gives the model the label of an input whose name differs from it', () => {
+		const source: ToolDraftSource = {
+			...SOURCE,
+			inputSchema: {
+				type: 'object',
+				properties: { field_7ec26292: { type: 'string' }, lead_email: { type: 'string' } },
+				additionalProperties: false,
+			},
+			inputLabels: { field_7ec26292: '名前' },
+		};
+
+		const prompt = buildToolDraftPrompt(source);
+		expect(prompt).toContain('field_7ec26292 (string, label "名前")');
+		expect(prompt).toContain('lead_email (string)');
+		expect(prompt).toContain('describe the input from its label');
+
+		const generate = buildToolDraftPrompt(source, {
+			field: 'inputDescription',
+			current: { toolName: 'add_lead', description: 'Adds a lead.' },
+			input: { name: 'field_7ec26292', description: 'The lead email address.' },
+		});
+		expect(generate).toContain('The label of the input "field_7ec26292": 名前');
+		expect(generate).toContain('describe the input from its label');
+	});
+
+	it('gives the model only the agent name and description for an agent tool', () => {
+		const prompt = buildToolDraftPrompt({ agentName: 'Copywriter', agentDescription: null });
+
+		expect(prompt).toContain('sends a message to an n8n agent');
+		expect(prompt).toContain('Agent name: Copywriter');
+		expect(prompt).toContain('Agent description: none');
+		expect(prompt).toContain('Do not name n8n or the agent.');
+		expect(prompt).not.toMatch(/Inputs:|Nodes:|inputDescriptions/);
+	});
+
 	it('says when the workflow has no description and no inputs', () => {
 		const prompt = buildToolDraftPrompt({
 			...SOURCE,

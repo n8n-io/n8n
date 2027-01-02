@@ -1098,6 +1098,80 @@ describe('EvalThreadRestoreService', () => {
 			await expect(service.restoreAgents([], 'project-1', evalUser)).resolves.toEqual([]);
 		});
 	});
+	describe('attachKnowledgeFiles', () => {
+		const config = { name: 'Front Desk', model: 'anthropic/claude-sonnet-5-5', instructions: 'x' };
+		let agentDrafts: ReturnType<typeof mockInstance<AgentDraftService>>;
+
+		beforeEach(() => {
+			// Created per test: a describe-level mock would replace the one restoreAgents uses.
+			agentDrafts = mockInstance(AgentDraftService);
+			mockInstance(ModuleRegistry).isActive.calledWith('agents').mockReturnValue(true);
+		});
+
+		it('attaches each agent its files as the eval user and counts what was stored', async () => {
+			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(2);
+
+			const count = await service.attachKnowledgeFiles(
+				[
+					{
+						id: 'agent-1',
+						config,
+						knowledgeFiles: [
+							{ name: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+							{ name: 'rates.csv', content: 'room,price' },
+						],
+					},
+					{ id: 'agent-2', config },
+				],
+				'project-1',
+				evalUser,
+			);
+
+			expect(count).toBe(2);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenCalledExactlyOnceWith(
+				evalUser,
+				'project-1',
+				'agent-1',
+				[
+					{ fileName: 'checkin.md', content: 'Check-in starts at 3 pm.' },
+					{ fileName: 'rates.csv', content: 'room,price' },
+				],
+			);
+		});
+
+		it('sums the stored counts across agents', async () => {
+			agentDrafts.attachKnowledgeFiles.mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+			const files = [{ name: 'a.md', content: 'a' }];
+
+			const count = await service.attachKnowledgeFiles(
+				[
+					{ id: 'agent-1', config, knowledgeFiles: files },
+					{ id: 'agent-2', config, knowledgeFiles: files },
+				],
+				'project-1',
+				evalUser,
+			);
+
+			expect(count).toBe(3);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenCalledTimes(2);
+			expect(agentDrafts.attachKnowledgeFiles).toHaveBeenNthCalledWith(
+				2,
+				evalUser,
+				'project-1',
+				'agent-2',
+				[{ fileName: 'a.md', content: 'a' }],
+			);
+		});
+
+		it('attaches nothing for agents without files', async () => {
+			await expect(
+				service.attachKnowledgeFiles([{ id: 'agent-1', config }], 'project-1', evalUser),
+			).resolves.toBe(0);
+
+			expect(agentDrafts.attachKnowledgeFiles).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('folders', () => {
 		const folderRow = (id: string) => mock<Folder>({ id });
 

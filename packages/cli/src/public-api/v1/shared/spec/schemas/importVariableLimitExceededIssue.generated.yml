@@ -1,0 +1,33 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - variable-limit-exceeded
+  limit:
+    type: integer
+    description: Maximum number of variables on this instance.
+  remaining:
+    type: integer
+    description: Number of variables you can still create. The import stops if `requested` exceeds this number.
+  requested:
+    type: integer
+    description: Number of new variables the import would create, counting each destination variable once.
+  names:
+    type: array
+    items:
+      type: string
+    description: Unique names of the new variables.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+    description: Items in the package that use these variables.
+required:
+  - type
+  - limit
+  - remaining
+  - requested
+  - names
+  - usedBy
+description: Creating the missing variables would exceed the instance limit.

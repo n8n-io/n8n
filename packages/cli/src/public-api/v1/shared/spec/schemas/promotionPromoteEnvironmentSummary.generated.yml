@@ -1,0 +1,117 @@
+type: object
+properties:
+  id:
+    type: string
+    minLength: 1
+    maxLength: 36
+  name:
+    type: string
+  scope:
+    type: string
+    enum:
+      - instance
+      - projects
+  remote:
+    type: object
+    properties:
+      schemaVersion:
+        type: number
+        enum:
+          - 1
+      remoteUrl:
+        type: string
+        minLength: 1
+      repositoryPath:
+        type: string
+        description: Repository path from the Git host. URL-encode it for `repositoryId` when listing branches. Read-only.
+    required:
+      - schemaVersion
+      - remoteUrl
+    additionalProperties: false
+  provider:
+    type: object
+    properties:
+      id:
+        type: string
+        minLength: 1
+        maxLength: 36
+      name:
+        type: string
+      type:
+        type: string
+        enum:
+          - git
+          - gitlab
+      authType:
+        type: string
+        enum:
+          - ssh-key
+          - token
+      createdAt:
+        type: string
+        format: date-time
+      updatedAt:
+        type: string
+        format: date-time
+    required:
+      - id
+      - name
+      - type
+      - authType
+      - createdAt
+      - updatedAt
+  projects:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 36
+        name:
+          type: string
+      required:
+        - id
+        - name
+    description: Linked team projects in ID order. Empty for instance environments.
+  createdAt:
+    type: string
+    format: date-time
+  updatedAt:
+    type: string
+    format: date-time
+  direction:
+    type: string
+    enum:
+      - promote
+  settings:
+    type: object
+    properties:
+      schemaVersion:
+        type: number
+        enum:
+          - 1
+      baseBranchName:
+        type: string
+        minLength: 1
+        maxLength: 255
+      createBranchOnPromotion:
+        type: boolean
+        description: For GitLab, push to a new branch from `baseBranchName` and open a merge request. Instance review settings take precedence. Generic Git always pushes to `baseBranchName`.
+    required:
+      - schemaVersion
+      - baseBranchName
+      - createBranchOnPromotion
+    additionalProperties: false
+required:
+  - id
+  - name
+  - scope
+  - remote
+  - provider
+  - projects
+  - createdAt
+  - updatedAt
+  - direction
+  - settings

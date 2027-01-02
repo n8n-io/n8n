@@ -1,4 +1,3 @@
-import { zodSchemaToJsonSchema } from '@n8n/ai-utilities/json-schema';
 import { AgentJsonConfigBaseSchema } from '@n8n/api-types';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
@@ -12,6 +11,7 @@ import type {
 	AgentSessionDetail,
 } from './agent-context.contracts';
 
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 import { McpRegistryService } from '@/modules/mcp-registry/registry/mcp-registry.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -36,7 +36,7 @@ import { AGENT_CAPABILITIES, AGENT_LIMITATIONS } from './agent-capabilities';
 import { toAgentSessionDetail, toSessionTitle } from './agent-session-read';
 import { AgentSkillRefsService } from './agent-skill-refs.service';
 import { composeJsonConfig } from './json-config/agent-config-composition';
-import { jsonSchemaToCompactText } from './json-config/schema-text-serializer';
+import { zodSchemaToCompactText } from './json-config/schema-text-serializer';
 import { findWorkflowToolWorkflows } from './tools/workflow-tool-workflow-resolver';
 import { getAgentConfigHash } from './utils/agent-config-hash';
 import { extractAgentWorkflowRefs } from './utils/extract-agent-workflow-refs';
@@ -63,7 +63,7 @@ const toSessionDetailSummary = (detail: ThreadDetail): AgentSessionSummary => {
 		0,
 	);
 	const latestStatus = detail.executions.at(-1)?.status;
-	const status = toSessionStatus(latestStatus);
+	const status = toSessionStatus(latestStatus, (detail.pendingWakeups?.length ?? 0) > 0);
 
 	return {
 		threadId: detail.thread.id,
@@ -98,6 +98,7 @@ export class AgentContextService {
 		private readonly agentConfigService: AgentConfigService,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly workflowFinderService: WorkflowFinderService,
+		private readonly gatewayActionsFlagGate: GatewayActionsFlagGate,
 	) {}
 
 	private async assertReadAccess(user: User, projectId: string): Promise<void> {
@@ -139,6 +140,7 @@ export class AgentContextService {
 		threadId: string,
 	): Promise<AgentSessionDetail | null> {
 		await this.assertReadAccess(user, projectId);
+		if (!(await this.agentsService.existsByIdAndProjectId(agentId, projectId))) return null;
 		const detail = await this.agentExecutionService.getThreadDetail(
 			threadId,
 			projectId,
@@ -156,6 +158,9 @@ export class AgentContextService {
 		options: AgentSessionListOptions,
 	): Promise<AgentSessionList> {
 		await this.assertReadAccess(user, projectId);
+		if (!(await this.agentsService.existsByIdAndProjectId(agentId, projectId))) {
+			return { sessions: [], nextCursor: null };
+		}
 		return await this.findSessions(user, projectId, agentId, options);
 	}
 
@@ -227,9 +232,7 @@ export class AgentContextService {
 
 		if (input.type === 'config-schema') {
 			return {
-				configurableProperties: jsonSchemaToCompactText(
-					zodSchemaToJsonSchema(AgentJsonConfigBaseSchema),
-				),
+				configurableProperties: zodSchemaToCompactText(AgentJsonConfigBaseSchema),
 			};
 		}
 
@@ -245,9 +248,10 @@ export class AgentContextService {
 			if (!input.queries) {
 				return { channels: await this.agentIntegrationService.listBuilderChatIntegrations(user) };
 			}
-			const mcpResults = (await this.mcpRegistryService.search(input.queries)).filter(
-				(result) => !result.isTemplated,
-			);
+			const includeGatewayActions = await this.gatewayActionsFlagGate.isEnabled(user);
+			const mcpResults = (
+				await this.mcpRegistryService.search(input.queries, { includeGatewayActions })
+			).filter((result) => !result.isTemplated);
 			if (mcpResults.length > 0) return { kind: 'mcp', results: mcpResults };
 			const nodeResults = await this.agentsToolsService.searchAgentToolNodes(input.queries);
 			return {
@@ -356,7 +360,8 @@ export class AgentContextService {
 	}
 
 	/**
-	 * Reads live publish state for attached workflow tools the user may read.
+	 * Reads live publish state for attached workflow tools the user may read,
+	 * plus referenced workflows in other projects whose caller policy is "any".
 	 * Keeps `config` immutable so `configHash` matches the stored draft config.
 	 */
 	private async resolveWorkflowToolStates(
@@ -369,19 +374,25 @@ export class AgentContextService {
 			this.workflowRepository,
 			refs,
 			projectId,
+			true,
 		);
 		const workflowIds = [
 			...new Set(Array.from(workflowsByReference.values(), (workflow) => workflow.id)),
 		];
 		if (workflowIds.length === 0) return [];
-		const readableIds = await this.workflowFinderService.findWorkflowIdsWithScopeForUser(
-			workflowIds,
-			user,
-			['workflow:read'],
-		);
+		const [readableIds, anyPolicyRows] = await Promise.all([
+			this.workflowFinderService.findWorkflowIdsWithScopeForUser(workflowIds, user, [
+				'workflow:read',
+			]),
+			this.workflowRepository.findIdsWithAnyCallerPolicy(workflowIds),
+		]);
+		const loadIds = new Set(readableIds);
+		for (const row of anyPolicyRows) {
+			if (row.ownerProjectId !== projectId) loadIds.add(row.id);
+		}
 		const workflows =
-			readableIds.size > 0
-				? await this.workflowRepository.findByIds([...readableIds], {
+			loadIds.size > 0
+				? await this.workflowRepository.findByIds([...loadIds], {
 						fields: ['name', 'activeVersionId', 'versionId', 'isArchived'],
 					})
 				: [];

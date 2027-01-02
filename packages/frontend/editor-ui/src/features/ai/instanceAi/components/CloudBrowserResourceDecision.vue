@@ -120,7 +120,10 @@ function onSelect(key: string) {
 	};
 	// Same event as the user's browser card. `resource` can be an internal host, so it goes
 	// through the redaction like any other free-form value.
-	telemetry.track('User finished providing input', redactTelemetryProperties(eventProps));
+	telemetry.track(
+		'User finished providing input',
+		redactTelemetryProperties(eventProps, { redactDates: true }),
+	);
 	void thread.confirmResourceDecision(props.requestId, decision);
 }
 </script>

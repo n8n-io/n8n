@@ -54,19 +54,78 @@ env_value() { sed -n "s/^$2=//p" "$1/.env"; }
 # The sandbox service pin the script writes to .env and expects in compose.yml.
 SANDBOX_PIN="$(sed -n 's/^SANDBOX_VERSION="\(.*\)"$/\1/p' "$SCRIPT")"
 
+# Recreates what stack definition v2 wrote: no sandbox volume store. Removes
+# the lines (and their comments) that migrate_compose_volume_store adds back.
+v2_compose() { # v2_compose <compose-file>  (stdout)
+	sed -e '/VOLUME_/d' -e '/sandbox-api-data/d' -e '/Shared volumes, such as/,/certificate must cover/d' \
+		-e '/Volume cache limit:/,/least recently used/d' -e '/database, and the volume store/d' \
+		-e 's|^# compose-version: .*|# compose-version: 2|' "$1"
+}
 # Recreates what stack definition v1 wrote: fixed sandbox image tags and an
 # http runner URL. Installs made from it need the --upgrade migration.
 # shellcheck disable=SC2016  # matches the literal ${N8N_SANDBOX_VERSION}
 legacy_compose() { # legacy_compose <compose-file>  (stdout)
-	sed -e 's|n8n-sandbox-service-api:\${N8N_SANDBOX_VERSION}|n8n-sandbox-service-api:1.2.0|' \
+	v2_compose "$1" | sed -e 's|n8n-sandbox-service-api:\${N8N_SANDBOX_VERSION}|n8n-sandbox-service-api:1.2.0|' \
 		-e 's|n8n-sandbox-service-runner-dind:\${N8N_SANDBOX_VERSION}|n8n-sandbox-service-runner-dind:1.2.0|' \
 		-e 's|n8n-sandbox-service-sandbox:\${N8N_SANDBOX_VERSION}|n8n-sandbox-service-sandbox:latest|' \
 		-e 's|SANDBOX_RUNNER_HTTP_BASE_URL: https://|SANDBOX_RUNNER_HTTP_BASE_URL: http://|' \
-		-e 's|^# compose-version: .*|# compose-version: 1|' "$1"
+		-e 's|^# compose-version: .*|# compose-version: 1|'
+}
+# A v2 install has no shared volume settings in .env.
+strip_shared_volume_env() { # strip_shared_volume_env <install-dir>
+	grep -v -e '^SANDBOX_API_VOLUME_' -e '^N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_' -e 'from a volume that n8n publishes' \
+		-e 'Signs the links runners download' -e 'links valid when the API restarts' "$1/.env" >"$1/.env.v2" &&
+		mv "$1/.env.v2" "$1/.env"
 }
 # A v1 install also has no N8N_SANDBOX_VERSION line in .env.
 strip_sandbox_pin() { # strip_sandbox_pin <install-dir>
+	strip_shared_volume_env "$1"
 	grep -v '^N8N_SANDBOX_VERSION=' "$1/.env" >"$1/.env.v1" && mv "$1/.env.v1" "$1/.env"
+}
+
+# Publishes a small shared volume with the admin key, attaches it to a sandbox,
+# reads it there, and deletes both. Runs in the n8n container, which reaches
+# sandbox-api like n8n does and has the key in its environment. Prints the file.
+shared_volume_roundtrip() { # shared_volume_roundtrip <install-dir>
+	mkdir -p "$WORK/volume" && printf 'hello from a shared volume\n' >"$WORK/volume/hello.txt"
+	COPYFILE_DISABLE=1 tar -C "$WORK/volume" -cf "$WORK/volume.tar" hello.txt
+	docker compose -f "$1/compose.yml" exec -T n8n node -e '
+		const crypto = require("crypto");
+		const tar = require("fs").readFileSync(0);
+		const digest = "sha256:" + crypto.createHash("sha256").update(tar).digest("hex");
+		const call = async (method, path, expected, body) => {
+			const headers = { "X-Api-Key": process.env.N8N_SANDBOX_SERVICE_API_KEY };
+			if (body && !Buffer.isBuffer(body)) headers["Content-Type"] = "application/json";
+			// The runner answers 503 until it has pulled the sandbox image.
+			for (let attempt = 1; ; attempt++) {
+				const res = await fetch("http://sandbox-api:8080" + path, {
+					method, headers, body: body && !Buffer.isBuffer(body) ? JSON.stringify(body) : body,
+				});
+				const text = await res.text();
+				if (res.status === expected) return text;
+				if (res.status !== 503 || attempt === 60) throw new Error(`${method} ${path}: ${res.status} ${text}`);
+				await new Promise((resolve) => setTimeout(resolve, 3000));
+			}
+		};
+		(async () => {
+			await call("GET", "/shared-volumes", 200);
+			await call("PUT", `/shared-volumes/${digest}?name=get-n8n-test`, 201, tar);
+			try {
+				const volumes = [{ name: "get-n8n-test", mount_path: "/mnt/test" }];
+				const sandbox = JSON.parse(await call("POST", "/sandboxes", 201, { volumes }));
+				try {
+					process.stdout.write(await call("GET", `/sandboxes/${sandbox.id}/files/content?path=/mnt/test/hello.txt`, 200));
+				} finally {
+					await call("DELETE", `/sandboxes/${sandbox.id}`, 204);
+				}
+			} finally {
+				await call("DELETE", `/shared-volumes/${digest}`, 204);
+			}
+		})().catch((error) => {
+			console.error(error.message);
+			process.exit(1);
+		});
+	' <"$WORK/volume.tar"
 }
 
 teardown() {
@@ -144,6 +203,18 @@ runner_key="$(env_value "$WORK/a" SANDBOX_RUNNER_API_KEYS)"
 	pass "n8n sandbox key mirrors SANDBOX_API_KEYS" || fail "n8n sandbox key mirrors SANDBOX_API_KEYS"
 [ "$(env_value "$WORK/a" SANDBOX_API_RUNNER_API_KEY)" = "$runner_key" ] &&
 	pass "API-side runner key mirrors runner key" || fail "API-side runner key mirrors runner key"
+
+# shared volumes: the API keeps a volume store, n8n attaches and publishes
+signing_key_bytes() { # signing_key_bytes <install-dir>
+	env_value "$1" SANDBOX_API_VOLUME_LOCAL_SIGNING_KEY | base64 -d 2>/dev/null | wc -c | tr -d ' '
+}
+[ "$(signing_key_bytes "$WORK/a")" -ge 32 ] && pass "volume signing key is 32 bytes in base64" ||
+	fail "volume signing key is 32 bytes in base64"
+[ "$(env_value "$WORK/a" N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED)" = true ] &&
+	[ "$(env_value "$WORK/a" N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING)" = true ] &&
+	pass "install turns on n8n's shared volume settings" || fail "install turns on n8n's shared volume settings"
+echo "$resolved" | grep -q 'SANDBOX_API_VOLUME_STORE: local' &&
+	pass "compose resolves the sandbox volume store" || fail "compose resolves the sandbox volume store"
 
 # second install must not share secrets with the first
 env N8N_DIR="$WORK/b" sh "$SCRIPT" --no-start >/dev/null 2>&1
@@ -228,6 +299,83 @@ cmp -s "$WORK/legacy-compose-migrated" "$WORK/legacy/compose.yml" &&
 	pass "second --upgrade leaves a migrated compose.yml untouched" || fail "second --upgrade leaves a migrated compose.yml untouched"
 echo "$second_out" | grep -q 'Updated compose.yml' && fail "second --upgrade prints no compose.yml notice" ||
 	pass "second --upgrade prints no compose.yml notice"
+
+# --upgrade adds the volume store to a v2 install, and the shared volume
+# settings that .env lacks. A value the user set stays, also when the user's
+# last line has no line break, and a second --upgrade changes nothing.
+v2_compose "$COMPOSE_SRC" >"$WORK/v2-compose.yml"
+env N8N_DIR="$WORK/v2" N8N_COMPOSE_URL="$WORK/v2-compose.yml" sh "$SCRIPT" --version 2.31.4 --no-start >/dev/null 2>&1
+strip_shared_volume_env "$WORK/v2"
+check_not "v2 install fixture has no volume store" grep -q 'VOLUME_' "$WORK/v2/compose.yml" "$WORK/v2/.env"
+printf 'N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED=false' >>"$WORK/v2/.env"
+v2_out="$(env N8N_DIR="$WORK/v2" sh "$SCRIPT" --upgrade --version 2.32.0 --no-start 2>&1)" &&
+	pass "--upgrade --no-start on a v2 install succeeds" || fail "--upgrade --no-start on a v2 install succeeds"
+echo "$v2_out" | grep -q 'added the sandbox volume store' &&
+	pass "--upgrade tells the user it added the volume store" || fail "--upgrade tells the user it added the volume store"
+grep -v '^#' "$WORK/v2/compose.yml" >"$WORK/v2-migrated.stripped"
+cmp -s "$WORK/v2-migrated.stripped" "$WORK/current.stripped" &&
+	pass "migrated v2 compose.yml matches the current stack definition" ||
+	fail "migrated v2 compose.yml matches the current stack definition"
+[ "$(env_value "$WORK/v2" N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED)" = false ] &&
+	pass "--upgrade keeps a shared volume setting the user set" || fail "--upgrade keeps a shared volume setting the user set"
+[ "$(env_value "$WORK/v2" N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING)" = true ] &&
+	pass "--upgrade adds a missing shared volume setting" || fail "--upgrade adds a missing shared volume setting"
+[ "$(signing_key_bytes "$WORK/v2")" -ge 32 ] && pass "--upgrade adds a volume signing key" ||
+	fail "--upgrade adds a volume signing key"
+cat "$WORK/v2/compose.yml" "$WORK/v2/.env" >"$WORK/v2-upgraded"
+v2_second_out="$(env N8N_DIR="$WORK/v2" sh "$SCRIPT" --upgrade --version 2.32.0 --no-start 2>&1)"
+cat "$WORK/v2/compose.yml" "$WORK/v2/.env" | cmp -s "$WORK/v2-upgraded" - &&
+	pass "second --upgrade of a v2 install changes no file" || fail "second --upgrade of a v2 install changes no file"
+echo "$v2_second_out" | grep -qE 'Added|Updated compose.yml' && fail "second --upgrade of a v2 install reports no change" ||
+	pass "second --upgrade of a v2 install reports no change"
+
+# a compose.yml that has the volume store still gets the settings .env lacks
+env N8N_DIR="$WORK/v3" sh "$SCRIPT" --version 2.31.4 --no-start >/dev/null 2>&1
+strip_shared_volume_env "$WORK/v3"
+env N8N_DIR="$WORK/v3" sh "$SCRIPT" --upgrade --version 2.32.0 --no-start >/dev/null 2>&1
+[ "$(env_value "$WORK/v3" N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED)" = true ] && [ "$(signing_key_bytes "$WORK/v3")" -ge 32 ] &&
+	pass "--upgrade adds missing shared volume settings when compose.yml has the store" ||
+	fail "--upgrade adds missing shared volume settings when compose.yml has the store"
+
+# a compose.yml that differs where the volume store goes stays as it is, and
+# n8n's settings wait for the store
+sed 's|^      - sandbox-tls:/tls:ro$|      - ./tls:/tls:ro|' "$WORK/v2-compose.yml" >"$WORK/edited-compose.yml"
+env N8N_DIR="$WORK/edited" N8N_COMPOSE_URL="$WORK/edited-compose.yml" sh "$SCRIPT" --version 2.31.4 --no-start >/dev/null 2>&1
+strip_shared_volume_env "$WORK/edited"
+edited_out="$(env N8N_DIR="$WORK/edited" sh "$SCRIPT" --upgrade --version 2.32.0 --no-start 2>&1)" &&
+	pass "--upgrade of an edited compose.yml succeeds" || fail "--upgrade of an edited compose.yml succeeds"
+cmp -s "$WORK/edited-compose.yml" "$WORK/edited/compose.yml" &&
+	pass "--upgrade leaves an edited compose.yml unchanged" || fail "--upgrade leaves an edited compose.yml unchanged"
+echo "$edited_out" | grep -q 'SANDBOX_API_VOLUME_STORE: local' &&
+	pass "--upgrade prints the volume store lines to add" || fail "--upgrade prints the volume store lines to add"
+check_not "--upgrade adds no shared volume settings without the store" \
+	grep -q 'SHARED_VOLUME' "$WORK/edited/.env"
+
+# a compose.yml that has some of the volume store lines but sets no
+# SANDBOX_API_VOLUME_STORE was edited on purpose: the upgrade adds nothing, in
+# compose.yml or .env, and does not ask for the lines
+for nostore in store-off api-env-removed; do
+	env N8N_DIR="$WORK/$nostore" sh "$SCRIPT" --version 2.31.4 --no-start >/dev/null 2>&1
+	strip_shared_volume_env "$WORK/$nostore"
+	case "$nostore" in
+	store-off) sed -i.bak '/SANDBOX_API_VOLUME_STORE: local/d' "$WORK/$nostore/compose.yml" ;;
+	api-env-removed) sed -i.bak '/Shared volumes, such as/,/SANDBOX_API_VOLUME_LOCAL_URL/d' "$WORK/$nostore/compose.yml" ;;
+	esac
+	rm "$WORK/$nostore/compose.yml.bak"
+	cp "$WORK/$nostore/compose.yml" "$WORK/$nostore-compose-before"
+	nostore_out="$(env N8N_DIR="$WORK/$nostore" sh "$SCRIPT" --upgrade --version 2.32.0 --no-start 2>&1)" &&
+		pass "--upgrade of a compose.yml with no volume store setting (${nostore}) succeeds" ||
+		fail "--upgrade of a compose.yml with no volume store setting (${nostore}) succeeds"
+	cmp -s "$WORK/$nostore-compose-before" "$WORK/$nostore/compose.yml" &&
+		pass "--upgrade leaves a compose.yml with no volume store setting (${nostore}) unchanged" ||
+		fail "--upgrade leaves a compose.yml with no volume store setting (${nostore}) unchanged"
+	check "compose.yml with no volume store setting (${nostore}) still validates" \
+		docker compose -f "$WORK/$nostore/compose.yml" config -q
+	check_not "--upgrade adds no shared volume settings when the store is not set (${nostore})" \
+		grep -q 'SHARED_VOLUME' "$WORK/$nostore/.env"
+	echo "$nostore_out" | grep -q 'SANDBOX_API_VOLUME_STORE is not set' &&
+		pass "--upgrade says the store is not set (${nostore})" || fail "--upgrade says the store is not set (${nostore})"
+done
 
 # images the user pointed elsewhere are not the script's to move
 # shellcheck disable=SC2016
@@ -339,6 +487,9 @@ if [ "$E2E" -eq 1 ]; then
 		docker compose -f "$FRESH_DIR/compose.yml" logs --tail 30 || true
 	fi
 	check "fresh install pins ${target}" grep -Fxq "N8N_VERSION=$target" "$FRESH_DIR/.env"
+	[ "$(shared_volume_roundtrip "$FRESH_DIR")" = "hello from a shared volume" ] &&
+		pass "fresh install publishes, attaches and deletes a shared volume" ||
+		fail "fresh install publishes, attaches and deletes a shared volume"
 	teardown "$FRESH_DIR"
 
 	# install the previous release from stack definition v1, so --upgrade below
@@ -372,19 +523,23 @@ if [ "$E2E" -eq 1 ]; then
 
 	check_not "fresh install fails while port is taken" env N8N_DIR="$WORK/conflict" sh "$SCRIPT"
 
-	# upgrade: only the version lines may change, and the new images must run.
-	# Pin the target explicitly so the assertion is deterministic (a bare
-	# --upgrade resolves the latest stable release at run time).
+	# upgrade: the version lines change, the shared volume settings are added,
+	# and the new images must run. Pin the target explicitly so the assertion
+	# is deterministic (a bare --upgrade resolves the latest stable release at
+	# run time).
 	cp "$E2E_DIR/.env" "$WORK/env-before"
 	check "--upgrade succeeds" env N8N_DIR="$E2E_DIR" sh "$SCRIPT" --upgrade --version "$target"
 	diff "$WORK/env-before" "$E2E_DIR/.env" >"$WORK/env.diff" 2>&1 || true
-	if [ "$(grep -c '^[<>]' "$WORK/env.diff")" = "3" ] &&
+	if [ "$(grep -c '^[<>]' "$WORK/env.diff")" = "6" ] &&
 		grep -q '^< N8N_VERSION=2.31.4$' "$WORK/env.diff" &&
 		grep -q "^> N8N_VERSION=${target}\$" "$WORK/env.diff" &&
-		grep -q "^> N8N_SANDBOX_VERSION=${SANDBOX_PIN}\$" "$WORK/env.diff"; then
-		pass "--upgrade changes only the version lines in .env"
+		grep -q "^> N8N_SANDBOX_VERSION=${SANDBOX_PIN}\$" "$WORK/env.diff" &&
+		grep -q '^> SANDBOX_API_VOLUME_LOCAL_SIGNING_KEY=' "$WORK/env.diff" &&
+		grep -q '^> N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_ENABLED=true$' "$WORK/env.diff" &&
+		grep -q '^> N8N_INSTANCE_AI_SANDBOX_SHARED_VOLUME_AUTO_PROVISIONING=true$' "$WORK/env.diff"; then
+		pass "--upgrade changes the version lines in .env and adds the shared volume settings"
 	else
-		fail "--upgrade changes only the version lines in .env"
+		fail "--upgrade changes the version lines in .env and adds the shared volume settings"
 		cat "$WORK/env.diff" >&2
 	fi
 	docker compose -f "$E2E_DIR/compose.yml" ps n8n --format '{{.Image}}' | grep -q ":${target}\$" &&
@@ -400,6 +555,9 @@ if [ "$E2E" -eq 1 ]; then
 		pass "runner re-registered after upgrade" || fail "runner re-registered after upgrade"
 	check "n8n reaches sandbox-api after upgrade" \
 		docker compose -f "$E2E_DIR/compose.yml" exec -T n8n wget -qO- http://sandbox-api:8080/healthz
+	[ "$(shared_volume_roundtrip "$E2E_DIR")" = "hello from a shared volume" ] &&
+		pass "upgraded install publishes, attaches and deletes a shared volume" ||
+		fail "upgraded install publishes, attaches and deletes a shared volume"
 else
 	trap 'rm -rf "$WORK"' EXIT INT TERM
 	echo "(e2e skipped — pass --e2e to boot the full stack)"

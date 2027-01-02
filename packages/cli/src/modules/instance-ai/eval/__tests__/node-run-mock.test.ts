@@ -285,4 +285,56 @@ describe('createNodeRunMockHandler', () => {
 			expect.objectContaining({ _evalMockError: true }),
 		);
 	});
+
+	it('throws cancellation error and skips onRun when aborted during the final attempt', async () => {
+		const controller = new AbortController();
+		const onRun = vi.fn();
+		let calls = 0;
+		mockAgent.generate.mockImplementationOnce(async () => {
+			calls++;
+			throw new Error('transient model failure');
+		});
+		mockAgent.generate.mockImplementationOnce(async () => {
+			calls++;
+			controller.abort();
+			throw new DOMException('The operation was aborted', 'AbortError');
+		});
+
+		const handler = createNodeRunMockHandler({
+			nodeNames: new Set(['Send Email']),
+			signal: controller.signal,
+			onRun,
+		});
+
+		const run = handler(contextFor(sendEmail, twoRecipients));
+		await expect(run).rejects.toThrow(OperationalError);
+		await expect(run).rejects.toThrow(
+			'The eval run has ended, so this mocked node run was cancelled',
+		);
+		expect(calls).toBe(2);
+		expect(onRun).not.toHaveBeenCalled();
+	});
+
+	it('throws cancellation error and skips onRun when aborted during the first attempt', async () => {
+		const controller = new AbortController();
+		const onRun = vi.fn();
+		mockAgent.generate.mockImplementationOnce(async () => {
+			controller.abort();
+			throw new DOMException('The operation was aborted', 'AbortError');
+		});
+
+		const handler = createNodeRunMockHandler({
+			nodeNames: new Set(['Send Email']),
+			signal: controller.signal,
+			onRun,
+		});
+
+		const run = handler(contextFor(sendEmail, twoRecipients));
+		await expect(run).rejects.toThrow(OperationalError);
+		await expect(run).rejects.toThrow(
+			'The eval run has ended, so this mocked node run was cancelled',
+		);
+		expect(mockAgent.generate).toHaveBeenCalledTimes(1);
+		expect(onRun).not.toHaveBeenCalled();
+	});
 });

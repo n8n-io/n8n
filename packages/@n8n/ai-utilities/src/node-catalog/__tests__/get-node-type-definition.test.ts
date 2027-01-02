@@ -18,6 +18,39 @@ describe('getNodeTypeDefinition — split-node discriminator handling', () => {
 		mkdirSync(msgDir, { recursive: true });
 		writeFileSync(join(msgDir, 'operation_post.ts'), '// slack post def');
 		writeFileSync(join(msgDir, 'operation_update.ts'), '// slack update def');
+
+		const jwtDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'jwt', 'v1');
+		mkdirSync(jwtDir, { recursive: true });
+		writeFileSync(join(jwtDir, 'operation_sign.ts'), '// jwt sign def');
+		writeFileSync(join(jwtDir, 'operation_decode.ts'), '// jwt decode def');
+
+		const jwtDefaultDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'jwtWithDefault', 'v1');
+		mkdirSync(jwtDefaultDir, { recursive: true });
+		writeFileSync(
+			join(jwtDefaultDir, 'index.ts'),
+			'/**\n * JWT Node - Version 1\n * Re-exports all discriminator combinations.\n * Default operation: sign\n */\n',
+		);
+		writeFileSync(
+			join(jwtDefaultDir, 'operation_sign.ts'),
+			'export type JwtV1SignOutput = { token?: string };',
+		);
+		writeFileSync(join(jwtDefaultDir, 'operation_decode.ts'), '// jwt decode def');
+		writeFileSync(join(jwtDefaultDir, 'operation_verify.ts'), '// jwt verify def');
+
+		const totpDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'totp', 'v1');
+		mkdirSync(totpDir, { recursive: true });
+		writeFileSync(join(totpDir, 'operation_generate_secret.ts'), '// totp def');
+
+		const chatDir = join(defsDir, 'nodes', 'n8n-nodes-base', 'chat', 'v13');
+		mkdirSync(chatDir, { recursive: true });
+		writeFileSync(
+			join(chatDir, 'operation_send.ts'),
+			'/**\n * Chat Node - Version 1.3\n * Discriminator: operation=send\n */\n',
+		);
+		writeFileSync(
+			join(chatDir, 'operation_send_and_wait.ts'),
+			'/**\n * Chat Node - Version 1.3\n * Discriminator: operation=sendAndWait\n */\n',
+		);
 	});
 
 	afterAll(() => {
@@ -48,6 +81,62 @@ describe('getNodeTypeDefinition — split-node discriminator handling', () => {
 		});
 
 		expect(result.error).toContain("Invalid mode 'nope'");
+	});
+
+	it('returns the operation definition of a node without resources', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwt', undefined, [defsDir], {
+			operation: 'sign',
+		});
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// jwt sign def');
+	});
+
+	it('returns the default operation of a node without resources when the operation is omitted', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwtWithDefault', undefined, [defsDir]);
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toContain('export type JwtV1SignOutput');
+		expect(result.content).toContain(
+			'This is the `sign` operation. Other operations: decode, verify. Pass `operation` to get one of them.',
+		);
+	});
+
+	it('returns the given operation of a node with a default operation without a note', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwtWithDefault', undefined, [defsDir], {
+			operation: 'decode',
+		});
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// jwt decode def');
+	});
+
+	it('lists the operations of a node without resources and without a default when the operation is omitted', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwt', undefined, [defsDir]);
+
+		expect(result.error).toContain('requires operation discriminator');
+		expect(result.error).toContain('decode, sign');
+	});
+
+	it('names the parameter values of the operations when the operation is omitted', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.chat', undefined, [defsDir]);
+
+		expect(result.error).toContain('Available operations: send, sendAndWait.');
+	});
+
+	it('errors for an invalid operation of a node without resources', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.jwt', undefined, [defsDir], {
+			operation: 'nope',
+		});
+
+		expect(result.error).toContain("Invalid operation 'nope'");
+	});
+
+	it('returns the only operation of a node without resources when the operation is omitted', () => {
+		const result = getNodeTypeDefinition('n8n-nodes-base.totp', undefined, [defsDir]);
+
+		expect(result.error).toBeUndefined();
+		expect(result.content).toBe('// totp def');
 	});
 
 	it('includes the resource→operations index when resource/operation are omitted', () => {

@@ -46,7 +46,7 @@ import {
 	WorkflowDataProxy,
 	BINARY_MODE_COMBINED,
 } from 'n8n-workflow';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import assert from 'node:assert';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -608,6 +608,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -615,6 +616,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteResume instead of workflowExecuteBefore
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteResume',
 				'workflowExecuteAfter',
 			]);
@@ -641,6 +643,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -648,6 +651,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteBefore, not workflowExecuteResume
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteBefore',
 				'workflowExecuteAfter',
 			]);
@@ -1709,6 +1713,7 @@ describe('WorkflowExecute', () => {
 					expect(mergeOutput?.map(({ json }) => json)).toEqual([item.json]);
 				} finally {
 					await Expression.disposeExpressionEngine();
+					Expression.setExpressionEngine('legacy');
 				}
 			});
 		});
@@ -1804,6 +1809,46 @@ describe('WorkflowExecute', () => {
 			expect(issues).toEqual({ [startNode.name]: { execution: false } });
 			expect(nodeTypes.getByNameAndVersion).toHaveBeenCalledTimes(2);
 			expect(nodeParamIssuesSpy).toHaveBeenCalled();
+		});
+
+		it('should name the node when checking its parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			const regexTimeout = new Error('Regular expression execution timed out');
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw regexTimeout;
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(
+				expect.objectContaining({
+					message:
+						'Could not check the parameters of node "Start Node": Regular expression execution timed out',
+					cause: regexTimeout,
+					level: 'error',
+				}),
+			);
+		});
+
+		it('should keep the level of a warning-level error when checking parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw new OperationalError('Regular expression execution timed out');
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(expect.objectContaining({ level: 'warning' }));
 		});
 
 		it('should check destination node when mode is inclusive', () => {
@@ -2063,6 +2108,61 @@ describe('WorkflowExecute', () => {
 			expect(closeFunctionSpy).toHaveBeenCalled();
 		});
 	});
+
+	// The editor reads from this metadata why the Gateway credits backup did not help.
+	test.each([
+		{ tries: 'the only try', retryOnFail: false },
+		{ tries: 'the first of two tries', retryOnFail: true },
+	])(
+		'should keep the reason of the Gateway credits backup only when $tries fails',
+		async ({ retryOnFail }) => {
+			const metadata: ITaskMetadata = {
+				gatewayCreditsFallback: {
+					nodes: ['model'],
+					failures: [{ node: 'node', reason: 'noCredits' }],
+					ownFailure: 'noCredits',
+				},
+			};
+			let runs = 0;
+			const failing: INodeType = {
+				description: passThroughNode.description,
+				async execute() {
+					if (runs++ > 0) return [[{ json: {} }]];
+					this.setMetadata(metadata);
+					throw new UserError('Authorization failed');
+				},
+			};
+			const nodeTypes = Helpers.NodeTypes({
+				...nodeTypeArguments,
+				failing: { type: failing, sourcePath: '' },
+			});
+			const trigger = createNodeData({ name: 'trigger', type: types.passThrough });
+			const node = {
+				...createNodeData({ name: 'node', type: 'failing' }),
+				retryOnFail,
+				waitBetweenTries: 1,
+			};
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, node)
+				.addConnections({ from: trigger, to: node, type: NodeConnectionTypes.Main })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+			);
+
+			const result = await workflowExecute.run({ workflow, startNode: trigger });
+
+			const [task] = result.data.resultData.runData[node.name];
+			if (retryOnFail) {
+				expect(task.error).toBeUndefined();
+				expect(task.metadata?.gatewayCreditsFallback).toEqual({ nodes: ['model'] });
+			} else {
+				expect(task.error?.message).toBe('Authorization failed');
+				expect(task.metadata).toMatchObject(metadata);
+			}
+		},
+	);
 
 	describe('continueErrorOutput pairedItem', () => {
 		// Runs a node with the error output enabled on two input items. The node

@@ -29,6 +29,12 @@ export interface OpenAIModelOptions {
 	providerTools?: ProviderTool[];
 	defaultHeaders?: Record<string, string>;
 	/**
+	 * Returns headers for each request, for a token that expires during a long
+	 * conversation. They replace the default headers and the API key header with
+	 * the same name. An agent calls it after the node's close functions ran.
+	 */
+	resolveHeaders?: () => Promise<Record<string, string>>;
+	/**
 	 * Whether to use the responses API for all requests. If `false` the responses API will be used
 	 * only when required in order to fulfill the request.
 	 */

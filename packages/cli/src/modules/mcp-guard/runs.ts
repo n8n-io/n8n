@@ -1,13 +1,16 @@
 import { OperationalError } from '@n8n/errors';
-import { createHash } from 'node:crypto';
 
 import type { GymAdmin } from './gym-admin';
 import { createPlanLlm, type HydrationModel } from './hydration-llm';
 import { PLAN_INSTRUCTIONS } from './hydration-prompts';
 import { PlanHydrator } from './plan-hydrator';
+import { seedRecording } from './replay-seed';
+import type { ReplayStore } from './replay-store';
+import { SeededEntities } from './seeded-entities';
 import { createMcpCaller, type McpCaller } from './mcp-upstream';
 import { GuardRouter, type Hydrator } from './router';
 import type { GuardServiceProfile } from './services';
+import { tenantName } from './tenant-name';
 
 export interface Run {
 	tenant: string;
@@ -23,6 +26,8 @@ export interface RunConfig {
 	// MCP url of the real server and of the gym.
 	upstreamMcpUrl: string;
 	gymMcpUrl: string;
+	// Keeps what the gym took for a run that records, see ReplayStore.
+	replay?: ReplayStore;
 }
 
 const IDLE_MS = 6 * 60 * 60 * 1000;
@@ -83,13 +88,22 @@ export class RunRegistry {
 		if (!model)
 			throw new OperationalError('mcp-guard needs the model of the agent to fill the gym');
 		await this.deleteIdle();
-		// The hash keeps two run ids that clean to the same name apart.
-		const hash = createHash('sha256').update(runId).digest('hex').slice(0, 8);
-		const tenant = `guard-${runId}`.toLowerCase().replace(/[^a-z0-9-]/g, '-') + `-${hash}`;
+		const tenant = tenantName(runId);
 		await this.cfg.admin.createTenant(tenant);
 		// The gym issues a credential only for a tenant with an account. Seed one placeholder account.
 		const { profile } = this.cfg;
 		await this.cfg.admin.seed(tenant, profile.placeholderSeed);
+		const seeded = new SeededEntities({ keepParents: profile.keepParents });
+		const replay = this.cfg.replay?.replayFor(runId);
+		if (replay) {
+			// A comparison run starts with the data of the baseline run. Without it the tenant is left over.
+			await seedRecording(this.cfg.admin, tenant, replay.recording, seeded).catch(
+				async (error: unknown) => {
+					await this.cfg.admin.deleteTenant(tenant).catch(() => undefined);
+					throw error;
+				},
+			);
+		}
 		const gymToken = await this.cfg.admin.issueMcpCredential(
 			tenant,
 			profile.name,
@@ -101,7 +115,7 @@ export class RunRegistry {
 		const upstream = lazyCaller(() => createMcpCaller(this.cfg.upstreamMcpUrl, tokenRef.value));
 		// Gym MCP is reached by Host header. Never use the credential url.
 		const gym = createMcpCaller(this.cfg.gymMcpUrl, gymToken, { Host: profile.host });
-		const hydrator = this.createHydrator(profile, tenant, upstream, gym, model);
+		const hydrator = this.createHydrator(runId, profile, tenant, upstream, gym, model, seeded);
 		const router = new GuardRouter({
 			upstream,
 			gym,
@@ -109,6 +123,7 @@ export class RunRegistry {
 			readTools: profile.readTools,
 			writeTools: profile.writeTools,
 			upstreamArgs: profile.upstreamReadArgs,
+			replay,
 		});
 		const now = Date.now();
 		const run: Run = { tenant, lastUsed: now, verifiedAt: now, tokenRef, router };
@@ -119,13 +134,15 @@ export class RunRegistry {
 
 	// The plan hydrator uses the model of the agent under test.
 	private createHydrator(
+		runId: string,
 		profile: GuardServiceProfile,
 		tenant: string,
 		upstream: McpCaller,
 		gym: McpCaller,
 		model: HydrationModel,
+		seeded: SeededEntities,
 	): Hydrator {
-		const { admin } = this.cfg;
+		const { admin, replay } = this.cfg;
 		return new PlanHydrator({
 			admin,
 			tenant,
@@ -138,6 +155,9 @@ export class RunRegistry {
 			finalize: profile.finalize,
 			gymFirst: profile.gymFirst,
 			keepParents: profile.keepParents,
+			seeded,
+			// Looked up at each seed, so a recording can start after the run was made.
+			record: (key, overlay, shallow) => replay?.recordingFor(runId)?.record(key, overlay, shallow),
 		});
 	}
 

@@ -13,10 +13,11 @@
  */
 import { Agent, Tool, type AgentDbMessage, type ExecutionOptions } from '@n8n/agents';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
+import { applyAgentOutputLimit } from './apply-agent-output-limit';
 import { UNTRUSTED_CONTENT_DOCTRINE } from './shared-prompts';
-import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH } from '../constants/cloud-browser';
+import { CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH } from '../constants/cloud-browser';
 import { MAX_STEPS } from '../constants/max-steps';
 import type { InstanceAiEventBus } from '../event-bus';
 import type { Logger } from '../logger';
@@ -55,7 +56,7 @@ const cloudBrowserAgentReportSchema = z.object({
 		.string()
 		.min(1)
 		.describe(
-			`What you did, the data the goal asks for, what else is there, and what is not done. No secrets. Under ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} characters.`,
+			`What you did, the data the goal asks for, what else is there, and what is not done. No secrets. Under ${CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH} characters.`,
 		),
 });
 type CloudBrowserAgentReport = z.infer<typeof cloudBrowserAgentReportSchema>;
@@ -185,7 +186,7 @@ Call ${REPORT_RESULT_TOOL_ID} once, as your last action, with one of these outco
 - blocked: a site blocks automated browsers, or the user did not finish a step you asked them to do.
 - denied: the user denied an approval or a step the goal needs.
 - failed: anything else that stopped you, for example a page that does not work.
-The summary says what you did, the data the goal asks for, and what is not done. When the user denied a step or an admin blocked it, say which. Never put secrets in it. Keep it under ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} characters: the user does not see text after that.`;
+The summary says what you did, the data the goal asks for, and what is not done. When the user denied a step or an admin blocked it, say which. Never put secrets in it. Keep it under ${CLOUD_BROWSER_SUMMARY_RECOMMENDED_MAX_LENGTH} characters: the user does not see text after that.`;
 
 /** The agent's first message. */
 export function buildTaskMessage(brief: CloudBrowserAgentBrief): string {
@@ -234,6 +235,8 @@ export interface RunCloudBrowserAgentOptions {
 	/** Hands the task's browser to the user, for `browser_request_user_action`. */
 	userActionHost: CloudBrowserUserActionHost;
 	modelId: ModelConfig;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	threadId: string;
 	/** The orchestrator run that started the task. Events carry it, so the UI shows them under that turn. */
 	runId: string;
@@ -297,6 +300,7 @@ export async function runCloudBrowserAgent(
 		.tool(toolRegistryValues(tracedTools))
 		// The task waits for the user in this process, so its checkpoints stay in memory too.
 		.checkpoint('memory');
+	applyAgentOutputLimit(agent, options.modelId, options.maxOutputTokens);
 
 	const telemetry = tracing?.getTelemetry?.({
 		agentRole: CLOUD_BROWSER_AGENT_ROLE,

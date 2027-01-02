@@ -1,5 +1,6 @@
 {
 	"extends": "@n8n/typescript-config/tsconfig.common.go.json",
+	"contentMappers": [{ "package": "vize", "extensions": [".vue"] }],
 	"compilerOptions": {
 		"noEmit": true,
 		"module": "ESNext",
@@ -7,13 +8,7 @@
 		"target": "ES2022",
 		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"rootDirs": [".", "../../frontend/@n8n/design-system/src"],
-		"types": [
-			"node",
-			"vitest/globals",
-			"vite/client",
-			"unplugin-icons/types/vue",
-			"../../frontend/@n8n/design-system/src/shims-modules.d.ts"
-		],
+		"types": ["node", "vitest/globals", "vite/client", "unplugin-icons/types/vue"],
 		"skipLibCheck": true,
 		"paths": {
 			"@mcp-apps/*": ["./src/*"],
@@ -21,5 +16,10 @@
 			"@n8n/design-system/*": ["../../frontend/@n8n/design-system/src/*"]
 		}
 	},
-	"include": ["src/**/*.ts", "src/**/*.vue"]
+	// design-system's ambient shims are in `include`: no import adds them to the program.
+	"include": [
+		"src/**/*.ts",
+		"src/**/*.vue",
+		"../../frontend/@n8n/design-system/src/shims-modules.d.ts"
+	]
 }

@@ -1,7 +1,9 @@
 // `vi.hoisted` runs before the imports below, so `InstanceSettings` reads the
 // worker command name when the container first constructs it.
-vi.hoisted(() => {
+const { originalArgv } = vi.hoisted(() => {
+	const originalArgv = [...process.argv];
 	process.argv[2] = 'worker';
+	return { originalArgv };
 });
 
 /**
@@ -105,6 +107,10 @@ mockInstance(Telemetry);
 mockInstance(Push);
 
 const command = setupTestCommand(Worker);
+
+afterAll(() => {
+	process.argv = originalArgv;
+});
 
 describe('credentialDecrypt policy enforcement — queue-mode worker process', () => {
 	let owner: Awaited<ReturnType<typeof createOwner>>;

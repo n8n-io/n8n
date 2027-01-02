@@ -3,11 +3,14 @@ import type { AgentMessage } from '@n8n/agents';
 // ---------------------------------------------------------------------------
 // Eval threads for multi-turn Agent runs.
 //
-// Memory is stripped from eval runs, so the Agent runtime keeps no history of
+// With memory stripped (the default), the Agent runtime keeps no history of
 // its own: the eval service keeps each thread's messages here and replays them
-// on the next turn. A "world" is what one simulated user (resource id) shares
-// across its threads: the generated seed and the tool mocks it steers, so a
-// later session sees the same orders, tickets, and tool catalog.
+// on the next turn. With memory kept (`agentRun.keepMemory`), the runtime's
+// own thread memory holds the history instead (see `planThreadTurn`).
+//
+// A "world" is what one simulated user (resource id) shares across its
+// threads: the generated seed and the tool mocks it steers, so a later session
+// sees the same orders, tickets, and tool catalog.
 //
 // In process, main mode only (the service refuses queue mode). Entries idle
 // for IDLE_TTL_MS are dropped, each map is capped by entry count, and thread
@@ -46,6 +49,7 @@ class IdleMap<T> {
 	constructor(
 		private readonly sizeOf: (value: T) => number = () => 0,
 		private readonly maxSize = Number.POSITIVE_INFINITY,
+		private readonly onEvict?: (value: T, key: string) => void,
 	) {}
 
 	get(key: string, now: number): T | undefined {
@@ -72,34 +76,44 @@ class IdleMap<T> {
 		this.evict(now);
 	}
 
-	private remove(key: string): void {
+	private remove(key: string): Entry<T> | undefined {
 		const entry = this.entries.get(key);
-		if (!entry) return;
+		if (!entry) return undefined;
 		this.entries.delete(key);
 		this.totalSize -= entry.size;
+		return entry;
 	}
 
 	private evict(now: number): void {
 		for (const [key, entry] of this.entries) {
-			if (now - entry.lastUsedAt > IDLE_TTL_MS) this.remove(key);
+			if (now - entry.lastUsedAt > IDLE_TTL_MS) {
+				const removed = this.remove(key);
+				if (removed) this.onEvict?.(removed.value, key);
+			}
 		}
 		while (this.entries.size > MAX_ENTRIES || this.totalSize > this.maxSize) {
 			const oldest = this.entries.keys().next().value;
 			if (oldest === undefined) break;
-			this.remove(oldest);
+			const removed = this.remove(oldest);
+			if (removed) this.onEvict?.(removed.value, oldest);
 		}
 	}
 }
 
 export class EvalAgentThreadStore<World> {
-	private readonly worlds = new IdleMap<World>();
+	private readonly worlds: IdleMap<World>;
 
 	private readonly threads: IdleMap<EvalAgentThread>;
 
 	constructor(
 		private readonly now: () => number = Date.now,
-		options: { maxHistoryChars?: number } = {},
+		options: { maxHistoryChars?: number; onEvictWorld?: (world: World) => void } = {},
 	) {
+		this.worlds = new IdleMap<World>(
+			() => 0,
+			Number.POSITIVE_INFINITY,
+			options.onEvictWorld ? (world) => options.onEvictWorld?.(world) : undefined,
+		);
 		this.threads = new IdleMap<EvalAgentThread>(
 			(thread) => JSON.stringify(thread.messages).length,
 			options.maxHistoryChars ?? MAX_HISTORY_CHARS,
@@ -127,4 +141,35 @@ export class EvalAgentThreadStore<World> {
 		this.worlds.deleteWhere((_world, key) => key === resourceId);
 		this.threads.deleteWhere((thread) => thread.resourceId === resourceId);
 	}
+}
+
+/** What a thread turn sends the Agent, and whether the eval keeps the history. */
+export interface ThreadTurnPlan {
+	input: AgentMessage[];
+	/** Set when memory is on: the runtime loads and stores the thread itself. */
+	persistence?: { threadId: string; resourceId: string };
+	/** False when memory is on: replaying would duplicate history and hide compaction. */
+	keepsHistory: boolean;
+}
+
+/**
+ * Memory off: replay the thread's stored messages before the new one. Memory
+ * on: send only the new message, with the thread and resource ids, so the
+ * runtime's own memory (history, observations, episodic recall) is what the
+ * Agent sees, as in a real chat.
+ */
+export function planThreadTurn(args: {
+	memoryOn: boolean;
+	threadId: string;
+	resourceId: string;
+	history: AgentMessage[];
+	userMessage: string;
+}): ThreadTurnPlan {
+	const message: AgentMessage = {
+		role: 'user',
+		content: [{ type: 'text', text: args.userMessage }],
+	};
+	if (!args.memoryOn) return { input: [...args.history, message], keepsHistory: true };
+	const { threadId, resourceId } = args;
+	return { input: [message], persistence: { threadId, resourceId }, keepsHistory: false };
 }

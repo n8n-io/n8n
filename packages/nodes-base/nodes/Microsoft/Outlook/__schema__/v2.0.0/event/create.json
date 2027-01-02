@@ -185,6 +185,9 @@
                 }
             }
         },
+        "subject": {
+            "type": "string"
+        },
         "transactionId": {
             "type": "null"
         },

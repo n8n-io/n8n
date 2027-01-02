@@ -1,0 +1,21 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - variable-conflict
+  name:
+    type: string
+    description: Name of the variable whose value differs.
+  projectId:
+    type: string
+    description: Project that owns the variable. Omitted for global variables.
+  usedBy:
+    type: array
+    items:
+      $ref: packageRequirementConsumer.generated.yml
+required:
+  - type
+  - name
+  - usedBy
+description: Under `fail`, the package value differs from the existing value. Under `overwrite`, different projects would set the same variable to different values. The response omits the values.

@@ -1,16 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
-import {
-	chmodSync,
-	closeSync,
-	mkdirSync,
-	mkdtempSync,
-	openSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from 'node:fs';
+import { createHash, X509Certificate } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,8 +30,7 @@ export interface PrivateCaOptions {
 	validityDays?: number;
 	/**
 	 * Initial leaf certificates to issue, keyed by leaf name.
-	 * Each SAN may be a bare hostname/IP (for example `'postgres'`, `'127.0.0.1'`)
-	 * or already prefixed with `'DNS:'` or `'IP:'`.
+	 * Each SAN may be a bare hostname/IP or prefixed with `'DNS:'` or `'IP:'`.
 	 */
 	leaves?: Record<string, readonly string[]>;
 }
@@ -77,11 +66,7 @@ const DEFAULT_CUSTOM_CA_DIR_PREFIX = 'n8n-custom-ca-';
 export const CUSTOM_CERTIFICATES_CONTAINER_DIR = '/opt/custom-certificates';
 
 export interface CustomCaDirOptions {
-	/**
-	 * Directory for `.pem` files. When omitted, creates an ephemeral `0777` temp directory.
-	 * When you pass an existing directory, its permissions stay unchanged; make it writable by
-	 * the container user (`node`) before mounting at `/opt/custom-certificates`.
-	 */
+	/** Directory for `.pem` files. When omitted, creates an ephemeral `0777` temp directory. */
 	dir?: string;
 	/** Prefix for the ephemeral temp directory when `dir` is omitted. */
 	tempDirPrefix?: string;
@@ -97,170 +82,40 @@ export interface CustomCaDirFixture {
 	cleanup(): void;
 }
 
-const DNS_LABEL_PATTERN = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/;
-const LEAF_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const CA_EXTENSIONS = [
+	'basicConstraints=critical,CA:TRUE',
+	'keyUsage=critical,keyCertSign,cRLSign',
+	'subjectKeyIdentifier=hash',
+	'authorityKeyIdentifier=keyid:always,issuer',
+];
 
-function hasControlCharacter(value: string): boolean {
-	for (let i = 0; i < value.length; i++) {
-		const code = value.charCodeAt(i);
-		if (code <= 0x1f || code === 0x7f) return true;
-	}
-	return false;
+function leafExtensions(subjectAltNames: readonly string[]): string[] {
+	return [
+		'basicConstraints=CA:FALSE',
+		'keyUsage=critical,digitalSignature,keyEncipherment',
+		'extendedKeyUsage=serverAuth,clientAuth',
+		'subjectKeyIdentifier=hash',
+		'authorityKeyIdentifier=keyid,issuer',
+		`subjectAltName=${subjectAltNames.join(',')}`,
+	];
 }
 
-function tryRemoveFile(filePath: string): Error | undefined {
-	try {
-		rmSync(filePath, { force: true });
-		return undefined;
-	} catch (error: unknown) {
-		return error instanceof Error ? error : new Error(String(error));
-	}
-}
-
-function getErrnoCodeAndPath(error: unknown): { code: string; path?: string } | undefined {
-	if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
-	if (typeof error.code !== 'string') return undefined;
-	const path = 'path' in error && typeof error.path === 'string' ? error.path : undefined;
-	return { code: error.code, path };
-}
-
-function createInitialSerial(): string {
-	const bytes = randomBytes(16);
-	// Keep the high bits clear so the serial is always a positive ASN.1 integer.
-	bytes[0] = (bytes[0] & 0x3f) | 0x01;
-	return `${bytes.toString('hex').toUpperCase()}\n`;
-}
-
-/**
- * Atomically claim each output path with `O_CREAT | O_EXCL` so concurrent
- * writers cannot overwrite pre-existing files or lose files to cleanup.
- */
-function claimExclusiveFiles(
-	paths: readonly string[],
-	initialContent?: ReadonlyMap<string, string>,
-): string[] {
-	const claimed: string[] = [];
-	try {
-		for (const filePath of paths) {
-			const fd = openSync(filePath, 'wx', 0o644);
-			claimed.push(filePath);
-			try {
-				const content = initialContent?.get(filePath);
-				if (content !== undefined) {
-					writeFileSync(fd, content, 'utf8');
-				}
-			} finally {
-				closeSync(fd);
-			}
-		}
-		return claimed;
-	} catch (error: unknown) {
-		for (const filePath of claimed) {
-			tryRemoveFile(filePath);
-		}
-		const errno = getErrnoCodeAndPath(error);
-		if (errno?.code === 'EEXIST') {
-			throw new Error(
-				`Refusing to overwrite existing TLS certificate files: ${errno.path ?? paths.join(', ')}`,
-			);
-		}
-		throw error;
-	}
-}
-
-function isValidDnsName(hostname: string): boolean {
-	if (hostname.length === 0 || hostname.length > 253) return false;
-	const target = hostname.startsWith('*.') ? hostname.slice(2) : hostname;
-	if (target.length === 0) return false;
-	const labels = target.split('.');
-	return labels.every((label) => DNS_LABEL_PATTERN.test(label));
-}
-
-/** Validate a certificate Common Name for safe inclusion in an OpenSSL `-subj` flag. */
-export function validateCommonName(commonName: string): string {
-	const trimmed = commonName.trim();
-	if (
-		trimmed.length === 0 ||
-		Buffer.byteLength(trimmed, 'utf8') > 64 ||
-		/[/+\\]/.test(trimmed) ||
-		hasControlCharacter(trimmed)
-	) {
-		throw new Error(
-			`Invalid TLS certificate common name "${commonName}": must be 1..64 UTF-8 bytes and cannot contain "/", "+", "\\", or control characters`,
-		);
-	}
-	return trimmed;
-}
-
-/** Validate a leaf certificate file base name (cannot traverse directories or collide with `ca`). */
-export function validateLeafName(name: string): string {
-	if (!LEAF_NAME_PATTERN.test(name) || name.includes('..') || name.toLowerCase() === 'ca') {
-		throw new Error(
-			`Invalid TLS leaf name "${name}": use alphanumeric characters, ".", "_", or "-" and do not use "ca"`,
-		);
-	}
-	return name;
-}
-
-function validateValidityDays(days: number): number {
-	if (!Number.isSafeInteger(days) || days <= 0) {
-		throw new Error(`Invalid TLS validityDays "${String(days)}": expected a positive integer`);
-	}
-	return days;
-}
-
-/**
- * Format and validate one OpenSSL `subjectAltName` entry.
- * Bare hostnames become `DNS:<host>`, bare IPv4/IPv6 addresses become `IP:<ip>`,
- * and explicit `DNS:` / `IP:` entries are validated as-is.
- */
+/** Format one OpenSSL `subjectAltName` entry (`DNS:<host>` or `IP:<ip>`). */
 export function formatSubjectAltName(entry: string): string {
 	const trimmed = entry.trim();
-	if (trimmed.length === 0 || /[\s,\r\n\0]/.test(trimmed)) {
-		throw new Error(
-			`Invalid Subject Alternative Name "${entry}": must be non-empty without whitespace or commas`,
-		);
+	if (!trimmed) {
+		throw new Error('Subject Alternative Name must not be empty');
 	}
-
-	if (trimmed.startsWith('DNS:')) {
-		const host = trimmed.slice(4);
-		if (!isValidDnsName(host)) {
-			throw new Error(`Invalid DNS Subject Alternative Name "${entry}"`);
-		}
-		return `DNS:${host}`;
-	}
-
-	if (trimmed.startsWith('IP:')) {
-		const ip = trimmed.slice(3);
-		if (ip.includes('%') || isIP(ip) === 0) {
-			throw new Error(`Invalid IP Subject Alternative Name "${entry}"`);
-		}
-		return `IP:${ip}`;
-	}
-
-	if (!trimmed.includes('%') && isIP(trimmed) !== 0) {
-		return `IP:${trimmed}`;
-	}
-
-	if (trimmed.includes(':')) {
-		throw new Error(
-			`Unsupported or invalid Subject Alternative Name "${entry}": use a hostname, IP address, or DNS:/IP: prefix`,
-		);
-	}
-
-	if (!isValidDnsName(trimmed)) {
-		throw new Error(`Invalid DNS Subject Alternative Name "${entry}"`);
-	}
-
-	return `DNS:${trimmed}`;
+	if (trimmed.startsWith('DNS:') || trimmed.startsWith('IP:')) return trimmed;
+	return isIP(trimmed) !== 0 ? `IP:${trimmed}` : `DNS:${trimmed}`;
 }
 
-/** Normalize, validate, and deduplicate a non-empty list of Subject Alternative Names. */
+/** Normalize and deduplicate a non-empty list of Subject Alternative Names. */
 export function normalizeSubjectAltNames(entries: readonly string[]): string[] {
 	if (entries.length === 0) {
 		throw new Error('At least one Subject Alternative Name is required for a leaf certificate');
 	}
-	return Array.from(new Set(entries.map((entry) => formatSubjectAltName(entry))));
+	return Array.from(new Set(entries.map(formatSubjectAltName)));
 }
 
 /** Deterministic short fingerprint of a PEM certificate (12 lowercase hex chars). */
@@ -269,223 +124,79 @@ export function certFingerprint(certPem: string): string {
 }
 
 /**
- * Format one `subjectAltName` entry for `generateTlsCerts` without imposing
- * RFC DNS label length limits, so existing callers such as `createEngineTlsFiles`
- * keep accepting long project names.
- */
-function formatLegacySubjectAltName(entry: string): string {
-	const trimmed = entry.trim();
-	if (trimmed.length === 0 || /[\s,]/.test(trimmed) || hasControlCharacter(trimmed)) {
-		throw new Error(
-			`Invalid Subject Alternative Name "${entry}": must be non-empty without whitespace, commas, or control characters`,
-		);
-	}
-	if (trimmed.startsWith('DNS:')) {
-		const host = trimmed.slice(4);
-		if (host.length === 0 || host.includes('%') || host.includes(':')) {
-			throw new Error(`Invalid DNS Subject Alternative Name "${entry}"`);
-		}
-		return `DNS:${host}`;
-	}
-	if (trimmed.startsWith('IP:')) {
-		const ip = trimmed.slice(3);
-		if (ip.includes('%') || isIP(ip) === 0) {
-			throw new Error(`Invalid IP Subject Alternative Name "${entry}"`);
-		}
-		return `IP:${ip}`;
-	}
-	if (!trimmed.includes('%') && isIP(trimmed) !== 0) {
-		return `IP:${trimmed}`;
-	}
-	if (trimmed.includes(':')) {
-		throw new Error(
-			`Unsupported or invalid Subject Alternative Name "${entry}": use a hostname, IP address, or DNS:/IP: prefix`,
-		);
-	}
-	if (trimmed.includes('%')) {
-		throw new Error(`Invalid DNS Subject Alternative Name "${entry}"`);
-	}
-	return `DNS:${trimmed}`;
-}
-
-/**
  * Writes a test certificate authority to `dir`, plus one leaf certificate per
- * entry of `leaves`, signed by that authority. Each leaf can act as a TLS
- * server and as a TLS client, and lists the given subject alternative names,
- * for example `['DNS:localhost', 'IP:127.0.0.1']` or `['localhost', '127.0.0.1']`.
- *
- * Shells out to `openssl` (present on macOS and GitHub runners). Every file is
- * world-readable, so a container user can read the keys from a bind mount.
+ * entry of `leaves`, signed by that authority. Every file is world-readable so
+ * container users can read the keys from a bind mount.
  */
 export function generateTlsCerts(
 	dir: string,
 	leaves: Record<string, readonly string[]>,
 ): TlsCertFiles {
-	const normalizedLeaves = Object.entries(leaves).map(([name, subjectAltNames]) => {
-		if (subjectAltNames.length === 0) {
-			throw new Error('At least one Subject Alternative Name is required for a leaf certificate');
-		}
-		return {
-			name: validateLeafName(name),
-			subjectAltNames: Array.from(new Set(subjectAltNames.map(formatLegacySubjectAltName))),
-		};
-	});
-
-	const caKey = join(dir, 'ca.key');
-	const caFile = join(dir, 'ca.crt');
-	const serialFile = join(dir, 'ca.srl');
-	signCertificate(
-		'ca',
-		'ca',
-		caKey,
-		caFile,
-		[
-			'basicConstraints=critical,CA:TRUE',
-			'keyUsage=critical,keyCertSign,cRLSign',
-			'subjectKeyIdentifier=hash',
-			'authorityKeyIdentifier=keyid:always,issuer',
-		],
-		DEFAULT_VALIDITY_DAYS,
-	);
-
-	const files: TlsCertFiles = { caFile, leaves: {} };
-	for (const { name, subjectAltNames } of normalizedLeaves) {
-		const keyFile = join(dir, `${name}.key`);
-		const certFile = join(dir, `${name}.crt`);
-		signCertificate(
-			name,
-			name,
-			keyFile,
-			certFile,
-			[
-				'basicConstraints=CA:FALSE',
-				'keyUsage=critical,digitalSignature,keyEncipherment',
-				'extendedKeyUsage=serverAuth,clientAuth',
-				'subjectKeyIdentifier=hash',
-				'authorityKeyIdentifier=keyid,issuer',
-				`subjectAltName=${subjectAltNames.join(',')}`,
-			],
-			DEFAULT_VALIDITY_DAYS,
-			{ caFile, caKey, serialFile },
-		);
-		files.leaves[name] = { certFile, keyFile };
-	}
-
-	for (const file of readdirSync(dir)) chmodSync(join(dir, file), 0o644);
-
-	return files;
+	const ca = createPrivateCa({ dir, commonName: 'ca', leaves });
+	return {
+		caFile: ca.caCertFile,
+		leaves: Object.fromEntries(
+			Object.entries(ca.leaves).map(([name, leaf]) => [
+				name,
+				{ certFile: leaf.certFile, keyFile: leaf.keyFile },
+			]),
+		),
+	};
 }
 
 /**
- * Creates a reusable private-CA certificate fixture with an optional set of
- * initial leaf certificates. When `dir` is omitted, creates an ephemeral temp
- * directory that `cleanup()` removes recursively.
+ * Creates a reusable private-CA certificate fixture with optional initial leaf
+ * certificates. When `dir` is omitted, creates an ephemeral temp directory that
+ * `cleanup()` removes recursively.
  */
 export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixture {
-	const commonName = validateCommonName(options.commonName ?? DEFAULT_CA_COMMON_NAME);
-	const validityDays = validateValidityDays(options.validityDays ?? DEFAULT_VALIDITY_DAYS);
-	const tempDirPrefix = options.tempDirPrefix ?? DEFAULT_TEMP_DIR_PREFIX;
-
-	if (options.dir !== undefined && options.dir.trim().length === 0) {
-		throw new Error('TLS fixture directory path must not be empty');
-	}
-
-	const initialLeaves = Object.entries(options.leaves ?? {}).map(([name, subjectAltNames]) => ({
-		name: validateLeafName(name),
-		subjectAltNames: normalizeSubjectAltNames(subjectAltNames),
-	}));
-
+	const commonName = options.commonName ?? DEFAULT_CA_COMMON_NAME;
+	const validityDays = options.validityDays ?? DEFAULT_VALIDITY_DAYS;
 	const ownsDir = options.dir === undefined;
-	const dir = ownsDir ? mkdtempSync(join(tmpdir(), tempDirPrefix)) : options.dir!;
+	const dir = ownsDir
+		? mkdtempSync(join(tmpdir(), options.tempDirPrefix ?? DEFAULT_TEMP_DIR_PREFIX))
+		: options.dir!;
 
 	const createdFiles = new Set<string>();
 	const leaves: Record<string, TlsLeafCert> = {};
 	const caKeyFile = join(dir, 'ca.key');
 	const caCertFile = join(dir, 'ca.crt');
 	const serialFile = join(dir, 'ca.srl');
-	let cleanupStarted = false;
-	let cleanedUp = false;
 
 	try {
-		if (!ownsDir) {
-			mkdirSync(dir, { recursive: true });
-		}
+		if (!ownsDir) mkdirSync(dir, { recursive: true });
 
-		const initialPaths = [
-			caKeyFile,
-			caCertFile,
-			serialFile,
-			...initialLeaves.flatMap(({ name }) => [join(dir, `${name}.key`), join(dir, `${name}.crt`)]),
-		];
-		for (const filePath of claimExclusiveFiles(
-			initialPaths,
-			new Map([[serialFile, createInitialSerial()]]),
-		)) {
-			createdFiles.add(filePath);
-		}
-
-		signCertificate(
-			'ca',
-			commonName,
-			caKeyFile,
-			caCertFile,
-			[
-				'basicConstraints=critical,CA:TRUE',
-				'keyUsage=critical,keyCertSign,cRLSign',
-				'subjectKeyIdentifier=hash',
-				'authorityKeyIdentifier=keyid:always,issuer',
-			],
-			validityDays,
-		);
+		createdFiles.add(caKeyFile);
+		createdFiles.add(caCertFile);
+		signCertificate('ca', commonName, caKeyFile, caCertFile, CA_EXTENSIONS, validityDays);
 		chmodSync(caKeyFile, 0o644);
 		chmodSync(caCertFile, 0o644);
 
 		const caCertPem = readFileSync(caCertFile, 'utf8');
 		const caKeyPem = readFileSync(caKeyFile, 'utf8');
 
-		const issueLeafInternal = (
-			rawName: string,
-			rawSubjectAltNames: readonly string[],
-			alreadyClaimed: boolean,
-		): TlsLeafCert => {
-			if (cleanupStarted) {
-				throw new Error('Cannot issue a leaf certificate after the CA fixture was cleaned up');
-			}
-			const name = validateLeafName(rawName);
-			if (Object.hasOwn(leaves, name)) {
-				throw new Error(`TLS leaf certificate "${name}" already exists on this CA fixture`);
-			}
+		const issueLeaf = (name: string, rawSubjectAltNames: readonly string[]): TlsLeafCert => {
 			const subjectAltNames = normalizeSubjectAltNames(rawSubjectAltNames);
 			const keyFile = join(dir, `${name}.key`);
 			const certFile = join(dir, `${name}.crt`);
-			if (!alreadyClaimed) {
-				for (const filePath of claimExclusiveFiles([keyFile, certFile])) {
-					createdFiles.add(filePath);
-				}
-			}
-
-			let leaf: TlsLeafCert;
+			const serialExisted = createdFiles.has(serialFile);
+			createdFiles.add(keyFile);
+			createdFiles.add(certFile);
+			createdFiles.add(serialFile);
 			try {
 				signCertificate(
 					name,
 					name,
 					keyFile,
 					certFile,
-					[
-						'basicConstraints=CA:FALSE',
-						'keyUsage=critical,digitalSignature,keyEncipherment',
-						'extendedKeyUsage=serverAuth,clientAuth',
-						'subjectKeyIdentifier=hash',
-						'authorityKeyIdentifier=keyid,issuer',
-						`subjectAltName=${subjectAltNames.join(',')}`,
-					],
+					leafExtensions(subjectAltNames),
 					validityDays,
 					{ caFile: caCertFile, caKey: caKeyFile, serialFile },
 				);
 				chmodSync(keyFile, 0o644);
 				chmodSync(certFile, 0o644);
 
-				leaf = {
+				const leaf: TlsLeafCert = {
 					name,
 					certFile,
 					keyFile,
@@ -493,47 +204,31 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 					keyPem: readFileSync(keyFile, 'utf8'),
 					subjectAltNames,
 				};
+				leaves[name] = leaf;
+				return leaf;
 			} catch (error: unknown) {
-				for (const filePath of [keyFile, certFile]) {
-					if (tryRemoveFile(filePath) === undefined) {
-						createdFiles.delete(filePath);
-					}
+				rmSync(keyFile, { force: true });
+				rmSync(certFile, { force: true });
+				createdFiles.delete(keyFile);
+				createdFiles.delete(certFile);
+				if (!serialExisted) {
+					rmSync(serialFile, { force: true });
+					createdFiles.delete(serialFile);
 				}
 				throw error;
 			}
-			leaves[name] = leaf;
-			return leaf;
 		};
 
-		const issueLeaf = (rawName: string, rawSubjectAltNames: readonly string[]): TlsLeafCert =>
-			issueLeafInternal(rawName, rawSubjectAltNames, false);
-
-		for (const { name, subjectAltNames } of initialLeaves) {
-			issueLeafInternal(name, subjectAltNames, true);
+		for (const [name, subjectAltNames] of Object.entries(options.leaves ?? {})) {
+			issueLeaf(name, subjectAltNames);
 		}
 
 		const cleanup = (): void => {
-			if (cleanedUp) return;
-			cleanupStarted = true;
 			if (ownsDir) {
 				rmSync(dir, { recursive: true, force: true });
-				cleanedUp = true;
-				return;
+			} else {
+				for (const file of createdFiles) rmSync(file, { force: true });
 			}
-			const failures: Array<{ file: string; error: Error }> = [];
-			for (const file of [...createdFiles]) {
-				const removeError = tryRemoveFile(file);
-				if (removeError) {
-					failures.push({ file, error: removeError });
-				} else {
-					createdFiles.delete(file);
-				}
-			}
-			if (failures.length > 0) {
-				const details = failures.map(({ file, error }) => `${file}: ${error.message}`).join('; ');
-				throw new Error(`Failed to clean up TLS certificate files: ${details}`);
-			}
-			cleanedUp = true;
 		};
 
 		return {
@@ -551,17 +246,9 @@ export function createPrivateCa(options: PrivateCaOptions = {}): PrivateCaFixtur
 		};
 	} catch (error: unknown) {
 		if (ownsDir) {
-			try {
-				rmSync(dir, { recursive: true, force: true });
-			} catch {
-				// Preserve the original failure.
-			}
+			rmSync(dir, { recursive: true, force: true });
 		} else {
-			for (const file of [...createdFiles]) {
-				if (tryRemoveFile(file) === undefined) {
-					createdFiles.delete(file);
-				}
-			}
+			for (const file of createdFiles) rmSync(file, { force: true });
 		}
 		throw error;
 	}
@@ -581,58 +268,24 @@ export function createUntrustedCa(
 
 const PEM_CERT_BLOCK_PATTERN = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 
-/**
- * Validate and split a PEM string into individual normalized X.509 certificate blocks.
- * Rejects non-certificate content and malformed ASN.1 payloads eagerly.
- */
+/** Split and canonicalize a PEM string into individual X.509 certificate blocks. */
 export function extractPemCertificates(pem: string): string[] {
-	const trimmed = pem.trim();
-	if (trimmed.length === 0) {
-		throw new Error('Custom CA certificate PEM must not be empty');
+	const blocks = pem.match(PEM_CERT_BLOCK_PATTERN);
+	if (!blocks?.length) {
+		throw new Error('Invalid custom CA certificate: expected PEM-encoded X.509 certificate');
 	}
-
-	const blocks = trimmed.match(PEM_CERT_BLOCK_PATTERN);
-	if (!blocks || blocks.length === 0) {
-		throw new Error(
-			'Invalid custom CA certificate: expected PEM-encoded X.509 certificate ("-----BEGIN CERTIFICATE-----")',
-		);
-	}
-
-	const remainder = trimmed.replace(PEM_CERT_BLOCK_PATTERN, '').trim();
-	if (remainder.length > 0) {
-		throw new Error(
-			'Invalid custom CA certificate: unexpected content outside PEM CERTIFICATE blocks',
-		);
-	}
-
-	return blocks.map((block) => {
-		let parsed: X509Certificate;
-		try {
-			parsed = new X509Certificate(block);
-		} catch (error: unknown) {
-			const message = error instanceof Error ? error.message : String(error);
-			throw new Error(`Invalid custom CA X.509 certificate: ${message}`);
-		}
-		return `${parsed.toString().trim()}\n`;
-	});
+	return blocks.map((block) => `${new X509Certificate(block).toString().trim()}\n`);
 }
 
-/** Validate, split bundles, and deduplicate a list of PEM-encoded CA certificates. */
+/** Split bundles and deduplicate a list of PEM-encoded CA certificates. */
 export function normalizeCustomCaCerts(certs: readonly string[] | undefined): string[] {
-	if (!certs || certs.length === 0) return [];
-	const unique = new Set<string>();
-	for (const cert of certs) {
-		for (const block of extractPemCertificates(cert)) {
-			unique.add(block);
-		}
-	}
-	return [...unique];
+	if (!certs?.length) return [];
+	return Array.from(new Set(certs.flatMap(extractPemCertificates)));
 }
 
 /**
  * Write individual `.pem` files into a directory for mounting at `/opt/custom-certificates`,
  * where n8n's entrypoint runs `c_rehash` as the non-root `node` user.
- * Sets mode `0777` only on directories this function creates, leaving existing `dir` permissions unchanged.
  */
 export function prepareCustomCaDir(
 	certPems: readonly string[],
@@ -642,84 +295,42 @@ export function prepareCustomCaDir(
 	if (normalizedCerts.length === 0) {
 		throw new Error('At least one custom CA certificate is required');
 	}
-	if (options.dir !== undefined && options.dir.trim().length === 0) {
-		throw new Error('Custom CA directory path must not be empty');
-	}
 
 	const ownsDir = options.dir === undefined;
 	const dir = ownsDir
 		? mkdtempSync(join(tmpdir(), options.tempDirPrefix ?? DEFAULT_CUSTOM_CA_DIR_PREFIX))
 		: options.dir!;
 
-	const createdFiles = new Set<string>();
-	let cleanedUp = false;
-
+	const certFiles: string[] = [];
 	try {
 		const createdDir = ownsDir || mkdirSync(dir, { recursive: true }) !== undefined;
 		// docker-entrypoint.sh runs `c_rehash /opt/custom-certificates` as `node` (uid 1000).
-		// Only relax permissions on directories this function created.
-		if (createdDir) {
-			chmodSync(dir, 0o777);
-		}
+		if (createdDir) chmodSync(dir, 0o777);
 
-		const fileContents = new Map<string, string>();
-		const certFiles: string[] = [];
 		for (const certPem of normalizedCerts) {
 			const filePath = join(dir, `custom-ca-${certFingerprint(certPem)}.pem`);
-			fileContents.set(filePath, certPem);
+			writeFileSync(filePath, certPem, 'utf8');
 			certFiles.push(filePath);
-		}
-
-		for (const filePath of claimExclusiveFiles(certFiles, fileContents)) {
-			createdFiles.add(filePath);
 			chmodSync(filePath, 0o644);
 		}
-
-		const cleanup = (): void => {
-			if (cleanedUp) return;
-			if (ownsDir) {
-				rmSync(dir, { recursive: true, force: true });
-				cleanedUp = true;
-				return;
-			}
-			const failures: Array<{ file: string; error: Error }> = [];
-			for (const file of [...createdFiles]) {
-				const removeError = tryRemoveFile(file);
-				if (removeError) {
-					failures.push({ file, error: removeError });
-				} else {
-					createdFiles.delete(file);
-				}
-			}
-			if (failures.length > 0) {
-				const details = failures.map(({ file, error }) => `${file}: ${error.message}`).join('; ');
-				throw new Error(`Failed to clean up custom CA certificate files: ${details}`);
-			}
-			cleanedUp = true;
-		};
-
-		return {
-			dir,
-			ownsDir,
-			certFiles,
-			cleanup,
-		};
 	} catch (error: unknown) {
 		if (ownsDir) {
-			try {
-				rmSync(dir, { recursive: true, force: true });
-			} catch {
-				// Preserve the original failure.
-			}
+			rmSync(dir, { recursive: true, force: true });
 		} else {
-			for (const file of [...createdFiles]) {
-				if (tryRemoveFile(file) === undefined) {
-					createdFiles.delete(file);
-				}
-			}
+			for (const file of certFiles) rmSync(file, { force: true });
 		}
 		throw error;
 	}
+
+	const cleanup = (): void => {
+		if (ownsDir) {
+			rmSync(dir, { recursive: true, force: true });
+		} else {
+			for (const file of certFiles) rmSync(file, { force: true });
+		}
+	};
+
+	return { dir, ownsDir, certFiles, cleanup };
 }
 
 /** Self-signed without `issuer`. `x509 -extfile` sets exactly these extensions on any openssl version. */
@@ -776,11 +387,7 @@ function signCertificate(
 				: ['-signkey', keyFile]),
 		]);
 	} finally {
-		try {
-			rmSync(workDir, { recursive: true, force: true });
-		} catch {
-			// Preserve any signing error from the try block.
-		}
+		rmSync(workDir, { recursive: true, force: true });
 	}
 }
 

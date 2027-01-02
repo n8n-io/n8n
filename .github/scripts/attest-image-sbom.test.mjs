@@ -12,6 +12,22 @@ import {
 } from './attest-image-sbom.mjs';
 
 describe('parseTargets', () => {
+	it('processes only the matrix subject, even when variants share a repository', () => {
+		const target = {
+			label: 'n8n-pc',
+			image: 'ghcr.io/n8n-io/n8n',
+			digest: `sha256:${'a'.repeat(64)}`,
+		};
+		assert.deepEqual(parseTargets({ IMAGE_TARGET: JSON.stringify(target) }), [target]);
+	});
+
+	it('fails instead of skipping a matrix subject without a digest', () => {
+		assert.throws(
+			() => parseTargets({ IMAGE_TARGET: '{"label":"n8n","image":"ghcr.io/n8n-io/n8n"}' }),
+			/Invalid image target/,
+		);
+	});
+
 	it('builds a target per image when both ref and digest are present', () => {
 		const targets = parseTargets({
 			N8N_IMAGE: 'ghcr.io/n8n-io/n8n',

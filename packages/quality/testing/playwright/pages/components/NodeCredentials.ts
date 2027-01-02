@@ -82,11 +82,6 @@ export class NodeCredentials {
 		return this.root.getByText(text);
 	}
 
-	/** Teleported "Create new credential" entry shown in the open dropdown */
-	getCreateNewOption(): Locator {
-		return this.floatingUi.getVisiblePopper().getByText('Create new credential');
-	}
-
 	/** Teleported dropdown options (`role=option`) once the picker is open */
 	getDropdownOptions(): Locator {
 		return this.floatingUi.getVisiblePopoverOption();

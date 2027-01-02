@@ -3,7 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
 import SettingsLayout from './SettingsLayout.vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { describe, it, expect } from 'vitest';
 
 const component = { template: '<div />' };

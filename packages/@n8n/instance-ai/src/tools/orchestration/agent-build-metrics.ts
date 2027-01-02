@@ -1,5 +1,5 @@
 import { AGENT_BUILDER_TEST_TOOL_NAME } from '@n8n/api-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	canEmitBuilderMetric,
@@ -124,10 +124,12 @@ export function recordAgentBuilderToolResult(
 	const state = agentStateFor(context, agentId);
 	const firstChange = toolCall.configMutated && !state.configUpdated;
 	if (toolCall.configMutated) state.configUpdated = true;
-	const isTest = toolCall.toolName === AGENT_BUILDER_TEST_TOOL_NAME;
-	if (isTest) state.tested = true;
+	const test =
+		toolCall.toolName === AGENT_BUILDER_TEST_TOOL_NAME ? readAgentTestResult(toolCall) : undefined;
+	if (test?.status === 'denied') return;
+	if (test) state.tested = true;
 
-	if (!toolCall.configMutated && !isTest) return;
+	if (!toolCall.configMutated && !test) return;
 	if (!canEmitBuilderMetric(context.tracing)) return;
 	const activity = activityFor(state);
 	const operation = operationFor(state);
@@ -158,8 +160,7 @@ export function recordAgentBuilderToolResult(
 			});
 			await emitAgentVerification(context, agentId, { operation, activity });
 		}
-		if (isTest) {
-			const test = readAgentTestResult(toolCall);
+		if (test) {
 			await emitBuilderMetric(context.tracing, 'agent_test', {
 				success: test.status === 'completed',
 				status: test.status,

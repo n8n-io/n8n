@@ -24,9 +24,11 @@ import {
 	type ISupplyDataFunctions,
 	type ITaskData,
 	type IDataObject,
+	type INode,
 	type INodeExecutionData,
 	type IWorkflowExecuteAdditionalData,
 	Workflow,
+	NodeApiError,
 	NodeConnectionTypes,
 	NodeOperationError,
 	createRunExecutionData,
@@ -37,11 +39,12 @@ import {
 	type ExecutionError,
 	type ExecutionBlockedReason,
 	WorkflowExpression,
+	WorkflowOperationError,
 } from 'n8n-workflow';
 import type PCancelable from 'p-cancelable';
 import type { Mock, MockedClass, MockInstance } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { CredentialsHelper } from '@/credentials-helper';
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
@@ -59,7 +62,8 @@ import { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
 import { JobProcessor } from '../job-processor';
-import type { Job } from '../scaling.types';
+import type { Job, JobMessage } from '../scaling.types';
+import type { SubExecutionTracker } from '../sub-execution-tracker';
 import { WebhookResponseRelay } from '../webhook-response-relay';
 import { CHAT_TRIGGER_NODE_TYPE } from 'n8n-workflow';
 
@@ -153,6 +157,7 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		const result = await jobProcessor.processJob(mock<Job>());
@@ -175,6 +180,7 @@ describe('JobProcessor', () => {
 			mock(),
 			mock(),
 			executionsConfig,
+			mock(),
 			mock(),
 			mock(),
 		);
@@ -209,12 +215,36 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
 
 		await expect(jobProcessor.processJob(job)).rejects.toThrow(/without run data/);
 		expect(manualExecutionService.runManually).not.toHaveBeenCalled();
+	});
+
+	it('should track sub-executions from before the run until the job ends, also on failure', async () => {
+		const subExecutionTracker = mock<SubExecutionTracker>();
+		const jobProcessor = new JobProcessor(
+			logger,
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			executionsConfig,
+			mock(),
+			mock(),
+			subExecutionTracker,
+		);
+		const job = mock<Job>();
+
+		await expect(jobProcessor.processJob(job)).rejects.toThrow();
+
+		expect(subExecutionTracker.startJob).toHaveBeenCalledWith(job);
+		expect(subExecutionTracker.endJob).toHaveBeenCalledWith(job);
 	});
 
 	it.each(['manual', 'evaluation'] satisfies WorkflowExecuteMode[])(
@@ -242,6 +272,7 @@ describe('JobProcessor', () => {
 				mock(),
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -291,6 +322,7 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		const job = mock<Job>({ id: 'job-1' });
@@ -311,6 +343,7 @@ describe('JobProcessor', () => {
 				mock(),
 				createManualExecutionServiceMock(),
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -375,6 +408,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({
@@ -422,6 +456,7 @@ describe('JobProcessor', () => {
 				mock(),
 				createManualExecutionServiceMock(),
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -752,6 +787,7 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		const job = mock<Job>();
@@ -764,6 +800,120 @@ describe('JobProcessor', () => {
 				success: false,
 			}),
 		);
+	});
+
+	describe('error in job-finished', () => {
+		const processFailedRun = async (error: ExecutionError) => {
+			const executionPersistence = mock<ExecutionPersistence>();
+			executionPersistence.findSingleExecution.mockResolvedValueOnce(
+				mock<IExecutionResponse>({
+					mode: 'manual',
+					workflowData: { nodes: [], staticData: {} },
+					data: mock<IRunExecutionData>({ executionData: undefined }),
+				}),
+			);
+			const run: IRun = {
+				mode: 'trigger',
+				status: 'error',
+				startedAt: new Date(),
+				stoppedAt: new Date(),
+				storedAt: 'db',
+				data: createRunExecutionData({ resultData: { error }, executionData: null }),
+			};
+			const jobProcessor = new JobProcessor(
+				logger,
+				mock<ExecutionRepository>(),
+				executionPersistence,
+				mock(),
+				mock(),
+				mock(),
+				createManualExecutionServiceMock(run),
+				executionsConfig,
+				mock(),
+				mock(),
+				mock(),
+			);
+			const job = mock<Job>();
+
+			await jobProcessor.processJob(job);
+
+			return job.progress.mock.calls
+				.map(([msg]) => msg as JobMessage)
+				.find((msg) => msg.kind === 'job-finished') as { error?: unknown };
+		};
+
+		it('should send only the fields that the waiting process reads', async () => {
+			const node: INode = {
+				id: 'node-id',
+				name: 'HTTP Request',
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4.2,
+				position: [0, 0],
+				parameters: { jsonBody: 'large parameter' },
+			};
+			const error = new NodeApiError(
+				node,
+				{ response: 'large response' },
+				{ message: 'Request failed', httpCode: '400' },
+			);
+			error.context.request = { body: 'large request' };
+			error.stack = 'NodeApiError: Request failed\n    at execute';
+
+			const { error: sent } = await processFailedRun(error);
+
+			expect(sent).toEqual({
+				name: 'NodeApiError',
+				message: 'Request failed',
+				stack: 'NodeApiError: Request failed\n    at execute',
+				httpCode: '400',
+				node: { name: 'HTTP Request', type: 'n8n-nodes-base.httpRequest' },
+			});
+			expect(error.context.request).toEqual({ body: 'large request' });
+		});
+
+		it('should limit the length of the text', async () => {
+			const error = new WorkflowOperationError('m'.repeat(10_001));
+			error.stack = 's'.repeat(10_001);
+
+			const { error: sent } = await processFailedRun(error);
+
+			expect(sent).toEqual({
+				name: 'WorkflowOperationError',
+				message: `${'m'.repeat(10_000)}...`,
+				stack: `${'s'.repeat(10_000)}...`,
+			});
+		});
+
+		it('should send a numeric HTTP code as a string', async () => {
+			const error = new NodeApiError(
+				mock<INode>(),
+				{},
+				{ message: 'Request failed', httpCode: 400 as unknown as string },
+			);
+
+			const { error: sent } = await processFailedRun(error);
+
+			expect(sent).toMatchObject({ httpCode: '400' });
+		});
+
+		it('should finish the job when the HTTP code is an object', async () => {
+			const thrown = {
+				message: 'Request failed',
+				httpCode: { toString: 'unknown' },
+			} as unknown as ExecutionError;
+
+			const { error: sent } = await processFailedRun(thrown);
+
+			expect(sent).toEqual({ message: 'Request failed' });
+		});
+
+		it('should finish the job when a node threw a value without a message', async () => {
+			const thrown = { statusCode: 500 } as unknown as ExecutionError;
+
+			const { error: sent } = await processFailedRun(thrown);
+
+			expect(sent).toEqual({ message: '' });
+		});
 	});
 
 	// A plain run, since a deep mock answers every flag with a truthy function.
@@ -799,6 +949,7 @@ describe('JobProcessor', () => {
 				mock(),
 				createManualExecutionServiceMock(run),
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -851,6 +1002,7 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		const executionId = 'execution-id';
@@ -899,6 +1051,7 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		await jobProcessor.processJob(
@@ -936,6 +1089,7 @@ describe('JobProcessor', () => {
 			mock(),
 			manualExecutionService,
 			executionsConfig,
+			mock(),
 			mock(),
 			mock(),
 		);
@@ -978,6 +1132,7 @@ describe('JobProcessor', () => {
 			executionsConfig,
 			mock(),
 			mock(),
+			mock(),
 		);
 
 		await jobProcessor.processJob(
@@ -1013,6 +1168,7 @@ describe('JobProcessor', () => {
 			mock(),
 			manualExecutionService,
 			executionsConfig,
+			mock(),
 			mock(),
 			mock(),
 		);
@@ -1070,6 +1226,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			await jobProcessor.processJob(mock<Job>());
@@ -1117,6 +1274,7 @@ describe('JobProcessor', () => {
 				manualExecutionService,
 				executionsConfig,
 				mock(), // eventService
+				mock(),
 				mock(),
 			);
 
@@ -1178,6 +1336,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -1228,6 +1387,7 @@ describe('JobProcessor', () => {
 				manualExecutionService,
 				executionsConfig,
 				mock(), // eventService
+				mock(),
 				mock(),
 			);
 
@@ -1290,6 +1450,7 @@ describe('JobProcessor', () => {
 				manualExecutionService,
 				executionsConfig,
 				mock(), // eventService
+				mock(),
 				mock(),
 			);
 
@@ -1379,6 +1540,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(), // eventService
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -1453,6 +1615,7 @@ describe('JobProcessor', () => {
 				mcpInstanceSettings,
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -1558,6 +1721,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -1653,6 +1817,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				relay,
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -1730,6 +1895,7 @@ describe('JobProcessor', () => {
 					createManualExecutionServiceMock(),
 					executionsConfig,
 					mock(), // eventService
+					mock(),
 					mock(),
 				);
 
@@ -1867,6 +2033,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -1956,6 +2123,7 @@ describe('JobProcessor', () => {
 					mock<InstanceSettings>({ hostId: 'worker-host-123' }),
 					createManualExecutionServiceMock(),
 					executionsConfig,
+					mock(),
 					mock(),
 					mock(),
 				);
@@ -2129,6 +2297,7 @@ describe('JobProcessor', () => {
 					executionsConfig,
 					mock(), // eventService
 					mock(), // webhookResponseRelay
+					mock(), // subExecutionTracker
 				);
 
 				const job = mock<Job>();
@@ -2285,6 +2454,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -2380,6 +2550,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -2468,6 +2639,7 @@ describe('JobProcessor', () => {
 				mcpInstanceSettings,
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -2570,6 +2742,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -2654,6 +2827,7 @@ describe('JobProcessor', () => {
 				mcpInstanceSettings,
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -2748,6 +2922,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -2825,6 +3000,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>();
@@ -2864,6 +3040,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 			const run = mock<IRun>({
 				status: 'waiting',
@@ -2894,6 +3071,7 @@ describe('JobProcessor', () => {
 				mock(),
 				mock(),
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -2943,6 +3121,7 @@ describe('JobProcessor', () => {
 				manualExecutionService,
 				executionsConfig,
 				eventService,
+				mock(),
 				mock(),
 			);
 
@@ -3001,6 +3180,7 @@ describe('JobProcessor', () => {
 				mock(),
 				mock(),
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -3074,6 +3254,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				eventService,
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
@@ -3141,6 +3322,7 @@ describe('JobProcessor', () => {
 				longExecutionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
@@ -3197,6 +3379,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
@@ -3245,6 +3428,7 @@ describe('JobProcessor', () => {
 				mock(),
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -3314,6 +3498,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				eventService,
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
@@ -3367,6 +3552,7 @@ describe('JobProcessor', () => {
 				mock(),
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -3425,6 +3611,7 @@ describe('JobProcessor', () => {
 				manualExecutionService,
 				executionsConfig,
 				eventService,
+				mock(),
 				mock(),
 			);
 
@@ -3488,6 +3675,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				eventService,
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
@@ -3538,6 +3726,7 @@ describe('JobProcessor', () => {
 				mock(),
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -3592,6 +3781,7 @@ describe('JobProcessor', () => {
 				manualExecutionService,
 				executionsConfig,
 				eventService,
+				mock(),
 				mock(),
 			);
 
@@ -3654,6 +3844,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				eventService,
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
@@ -3709,6 +3900,7 @@ describe('JobProcessor', () => {
 				manualExecutionService,
 				executionsConfig,
 				eventService,
+				mock(),
 				mock(),
 			);
 
@@ -3775,6 +3967,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const job = mock<Job>({ data: { executionId: 'execution-id', loadStaticData: false } });
@@ -3824,6 +4017,7 @@ describe('JobProcessor', () => {
 				mock(),
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -3891,6 +4085,7 @@ describe('JobProcessor', () => {
 				mock(),
 				manualExecutionService,
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);
@@ -3966,6 +4161,7 @@ describe('JobProcessor', () => {
 				executionsConfig,
 				mock(),
 				relay,
+				mock(),
 			);
 
 			const job = mock<Job>({
@@ -4125,6 +4321,7 @@ describe('JobProcessor', () => {
 				mock(),
 				createManualExecutionServiceMock(),
 				executionsConfig,
+				mock(),
 				mock(),
 				mock(),
 			);

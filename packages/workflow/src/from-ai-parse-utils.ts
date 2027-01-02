@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { FROM_AI_AUTO_GENERATED_MARKER } from './constants';
 import { isExpression } from './expressions/expression-helpers';
@@ -18,6 +18,15 @@ export type FromAIArgument = {
 };
 
 class ParseError extends Error {}
+
+export function isBlankFromAINumberDefault(type: unknown, value: unknown): boolean {
+	return (
+		typeof value === 'string' &&
+		value.trim() === '' &&
+		typeof type === 'string' &&
+		type.toLowerCase() === 'number'
+	);
+}
 
 /**
  * Generates a Zod schema based on the provided FromAIArgument placeholder.
@@ -100,6 +109,10 @@ export function generateZodSchema(placeholder: FromAIArgument): z.ZodTypeAny {
 		schema = schema.describe(`${schema.description ?? ''} ${placeholder.description}`.trim());
 	}
 
+	if (isBlankFromAINumberDefault(placeholder.type, placeholder.defaultValue)) {
+		return schema.optional();
+	}
+
 	if (placeholder.defaultValue !== undefined) {
 		schema = schema.default(placeholder.defaultValue);
 	}
@@ -121,7 +134,7 @@ function parseDefaultValue(
 	value: string | undefined,
 	type: FromAIArgumentType = 'string',
 ): string | number | boolean | Record<string, unknown> | undefined {
-	if (value === undefined) return value;
+	if (value === undefined || isBlankFromAINumberDefault(type, value)) return value;
 
 	const lowerValue = value.toLowerCase();
 	if (type === 'string') {
@@ -146,12 +159,13 @@ function parseDefaultValue(
  * @returns A FromAIArgument object.
  */
 function parseArguments(argsString: string): FromAIArgument {
-	// Split arguments by commas not inside quotes
+	// Only top-level commas separate arguments. JSON defaults can contain nested objects and arrays.
 	const args: string[] = [];
 	let currentArg = '';
 	let inQuotes = false;
 	let quoteChar = '';
 	let escapeNext = false;
+	let jsonDepth = 0;
 
 	for (let i = 0; i < argsString.length; i++) {
 		const char = argsString[i];
@@ -163,6 +177,7 @@ function parseArguments(argsString: string): FromAIArgument {
 		}
 
 		if (char === '\\') {
+			if (jsonDepth > 0) currentArg += char;
 			escapeNext = true;
 			continue;
 		}
@@ -182,7 +197,12 @@ function parseArguments(argsString: string): FromAIArgument {
 			continue;
 		}
 
-		if (char === ',' && !inQuotes) {
+		if (!inQuotes) {
+			if (char === '{' || char === '[') jsonDepth++;
+			if (char === '}' || char === ']') jsonDepth--;
+		}
+
+		if (char === ',' && !inQuotes && jsonDepth === 0) {
 			args.push(currentArg.trim());
 			currentArg = '';
 			continue;
@@ -462,6 +482,18 @@ export function isFromAIOnlyExpression(expr: string): boolean {
 	// Everything after the closing `)` must be whitespace only
 	const remainder = str.slice(current).trim();
 	return remainder.length === 0;
+}
+
+export function isFromAIOnlyExpressionWithBlankNumberDefault(value: unknown): boolean {
+	if (!isExpression(value) || !isFromAIOnlyExpression(value)) return false;
+
+	try {
+		const [argument] = extractFromAICalls(value);
+		return !!argument && isBlankFromAINumberDefault(argument.type, argument.defaultValue);
+	} catch (error) {
+		if (!(error instanceof ParseError)) throw error;
+		return false;
+	}
 }
 
 /**

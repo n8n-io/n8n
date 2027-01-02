@@ -128,7 +128,7 @@ describe('useActions', () => {
 				});
 			});
 
-			it('adds nothing when a node it adds on its own is not supported on engine v2', () => {
+			it('adds the requested node alone when a node it adds on its own is not supported on engine v2', () => {
 				vi.mocked(useSettingsStore().isModuleActive).mockReturnValue(true);
 				mockDocumentStoreState.settings = { engineType: 'v2' };
 				mockDocumentStoreState.workflowTriggerNodes = [];
@@ -143,7 +143,39 @@ describe('useActions', () => {
 				const { getAddedNodesAndConnections } = useActions();
 
 				expect(getAddedNodesAndConnections([{ type: HTTP_REQUEST_NODE_TYPE }])).toEqual({
-					nodes: [],
+					nodes: [{ type: HTTP_REQUEST_NODE_TYPE, openDetail: true }],
+					connections: [],
+				});
+			});
+
+			it('adds a chat model alone when engine v2 does not run the Chat Trigger and the LLM Chain', () => {
+				vi.mocked(useSettingsStore().isModuleActive).mockReturnValue(true);
+				mockDocumentStoreState.settings = { engineType: 'v2' };
+				mockDocumentStoreState.workflowTriggerNodes = [];
+				mockDocumentStoreState.aiNodes = [];
+				mockEngineV2Compatibility({
+					unsupportedNodeTypes: [CHAT_TRIGGER_NODE_TYPE, CHAIN_LLM_LANGCHAIN_NODE_TYPE],
+				});
+				useNodeTypesStore().nodeTypes = {
+					[OPEN_AI_CHAT_MODEL_NODE_TYPE]: mockLanguageModelNodeType(OPEN_AI_CHAT_MODEL_NODE_TYPE),
+				};
+				const { getAddedNodesAndConnections } = useActions();
+
+				expect(getAddedNodesAndConnections([{ type: OPEN_AI_CHAT_MODEL_NODE_TYPE }])).toEqual({
+					nodes: [{ type: OPEN_AI_CHAT_MODEL_NODE_TYPE, openDetail: true }],
+					connections: [],
+				});
+			});
+
+			it('adds the AI Agent alone when engine v2 does not run the Chat Trigger', () => {
+				vi.mocked(useSettingsStore().isModuleActive).mockReturnValue(true);
+				mockDocumentStoreState.settings = { engineType: 'v2' };
+				mockDocumentStoreState.workflowTriggerNodes = [];
+				mockEngineV2Compatibility({ unsupportedNodeTypes: [CHAT_TRIGGER_NODE_TYPE] });
+				const { getAddedNodesAndConnections } = useActions();
+
+				expect(getAddedNodesAndConnections([{ type: AGENT_NODE_TYPE }])).toEqual({
+					nodes: [{ type: AGENT_NODE_TYPE, openDetail: true }],
 					connections: [],
 				});
 			});
@@ -418,6 +450,27 @@ describe('useActions', () => {
 			});
 		});
 
+		test('should add a chat model alone when an AI Agent and a Chat Trigger are present', () => {
+			useNodeTypesStore().nodeTypes = {
+				[OPEN_AI_CHAT_MODEL_NODE_TYPE]: mockLanguageModelNodeType(OPEN_AI_CHAT_MODEL_NODE_TYPE),
+				[CHAT_TRIGGER_NODE_TYPE]: mockTriggerNodeType(CHAT_TRIGGER_NODE_TYPE),
+			};
+			const chatTrigger = { type: CHAT_TRIGGER_NODE_TYPE } as INodeUi;
+			const agent = { type: AGENT_NODE_TYPE } as INodeUi;
+			mockDocumentStoreState.workflowTriggerNodes = [chatTrigger];
+			mockDocumentStoreState.allNodes = [chatTrigger, agent];
+			mockDocumentStoreState.aiNodes = [agent];
+
+			const { getAddedNodesAndConnections } = useActions();
+			const added = getAddedNodesAndConnections([{ type: OPEN_AI_CHAT_MODEL_NODE_TYPE }]);
+			mockDocumentStoreState.aiNodes = [];
+
+			expect(added).toEqual({
+				connections: [],
+				nodes: [{ type: OPEN_AI_CHAT_MODEL_NODE_TYPE, openDetail: true }],
+			});
+		});
+
 		test('should insert a ChatTrigger node when a Message an Agent node is added on an empty canvas', () => {
 			mockDocumentStoreState.workflowTriggerNodes = [];
 			mockDocumentStoreState.allNodes = [];
@@ -484,6 +537,26 @@ describe('useActions', () => {
 						placeholder: true,
 						positionOffset: [0, 208],
 					},
+				],
+			});
+		});
+
+		test('should insert a No Op node when a Loop Over Items Node is added from a plus endpoint', () => {
+			mockDocumentStoreState.workflowTriggerNodes = [{ type: MANUAL_TRIGGER_NODE_TYPE } as never];
+			vi.spyOn(useNodeCreatorStore(), 'openSource', 'get').mockReturnValue(
+				NODE_CREATOR_OPEN_SOURCES.PLUS_ENDPOINT,
+			);
+
+			const { getAddedNodesAndConnections } = useActions();
+
+			expect(getAddedNodesAndConnections([{ type: SPLIT_IN_BATCHES_NODE_TYPE }])).toEqual({
+				connections: [
+					{ from: { nodeIndex: 0, outputIndex: 1 }, to: { nodeIndex: 1 } },
+					{ from: { nodeIndex: 1 }, to: { nodeIndex: 0 } },
+				],
+				nodes: [
+					{ openDetail: true, type: SPLIT_IN_BATCHES_NODE_TYPE },
+					expect.objectContaining({ name: 'Replace Me', type: NO_OP_NODE_TYPE }),
 				],
 			});
 		});

@@ -1,0 +1,24 @@
+type: object
+properties:
+  type:
+    type: string
+    description: Channel type, for example `slack`.
+  status:
+    type: string
+    enum:
+      - setup-required
+    description: Set up the imported channel before publishing the Agent.
+  reason:
+    type: string
+    enum:
+      - new-channel
+      - destination-draft
+    description: '`new-channel` means the Agent had no connection. `destination-draft` means the existing channel still needs setup.'
+  setupUrl:
+    type: string
+    description: Link to the Agent where you can set up the channel.
+required:
+  - type
+  - status
+  - reason
+  - setupUrl

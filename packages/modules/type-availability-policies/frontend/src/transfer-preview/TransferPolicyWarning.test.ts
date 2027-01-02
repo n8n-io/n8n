@@ -58,34 +58,25 @@ describe('TransferPolicyWarning', () => {
 		expect(queryByTestId(WARNING)).not.toBeInTheDocument();
 	});
 
-	const TITLE = 'transfer-policy-warning-title';
-	const workflows = (count: number) =>
-		Array.from({ length: count }, (_, index) => ({ id: `wf-${index}`, name: `Workflow ${index}` }));
+	const bullets = (warning: HTMLElement) =>
+		Array.from(warning.querySelectorAll('li'), (li) => li.textContent?.replace(/\s+/g, ' ').trim());
 
 	describe.each([
 		[
 			'workflow',
-			"Marketing doesn't allow 1 node and 1 credential it uses, so it can't run or be published there.",
+			"Marketing doesn't allow 1 node and 1 credential it uses, so it can't run or be published there. View restricted items",
 		],
 		[
 			'folder',
-			"Marketing doesn't allow 1 node and 1 credential its workflows use, so they can't run or be published there.",
+			"Marketing doesn't allow 1 node and 1 credential its workflows use, so they can't run or be published there. View restricted items",
 		],
-	] as const)('when a %s has restricted types', (resourceType, sentence) => {
-		it('counts the blocked types, offers the list, and shows no title', () => {
+	] as const)('when a %s has restricted types', (resourceType, bullet) => {
+		it('lists the restricted types with a link that opens the dialog', async () => {
 			const { getByTestId, queryByTestId } = renderComponent({
 				props: { resourceType, preview: previewOf({ restricted: [slack, github] }) },
 			});
 
-			expect(getByTestId(WARNING)).toHaveTextContent(sentence);
-			expect(getByTestId(VIEW_RESTRICTED)).toHaveTextContent('View restricted items');
-			expect(queryByTestId(TITLE)).not.toBeInTheDocument();
-		});
-
-		it('keeps the dialog closed until the link is clicked, then lists every restricted type', async () => {
-			const { getByTestId, queryByTestId } = renderComponent({
-				props: { resourceType, preview: previewOf({ restricted: [slack, github] }) },
-			});
+			expect(bullets(getByTestId(WARNING))).toEqual([bullet]);
 			expect(queryByTestId('restricted-types-dialog')).not.toBeInTheDocument();
 
 			await userEvent.click(getByTestId(VIEW_RESTRICTED));
@@ -141,61 +132,68 @@ describe('TransferPolicyWarning', () => {
 		});
 	});
 
-	describe('when the move would unpublish a workflow', () => {
-		it('titles the unpublish and counts the restricted types', () => {
-			const { getByTestId } = renderComponent({
-				props: { preview: previewOf({ restricted: [slack, github], unpublishReasons: [slack] }) },
-			});
-
-			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish this workflow');
-			expect(getByTestId(WARNING)).toHaveTextContent(
-				"Marketing doesn't allow 1 node and 1 credential it uses, so it can't run or be published there.",
-			);
-			expect(getByTestId(VIEW_RESTRICTED)).toBeInTheDocument();
+	it('lists the removed sharing, the unpublish, and the review for a workflow', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				preview: previewOf({ reviewRequired: true }),
+				leadingBullets: ['Existing sharing is removed'],
+			},
 		});
 
-		it('counts the published version types when only that version is blocked', () => {
-			const { getByTestId, queryByTestId } = renderComponent({
-				props: { preview: previewOf({ unpublishReasons: [slack] }) },
-			});
-
-			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish this workflow');
-			expect(getByTestId(WARNING)).toHaveTextContent(
-				"Marketing doesn't allow 1 node its published version uses.",
-			);
-			expect(queryByTestId(VIEW_RESTRICTED)).not.toBeInTheDocument();
-		});
+		expect(getByTestId(WARNING)).toHaveTextContent('After moving');
+		expect(bullets(getByTestId(WARNING))).toEqual([
+			'Existing sharing is removed',
+			'The workflow is unpublished',
+			'To publish it again, it needs to be reviewed first',
+		]);
 	});
 
-	describe('when the move would unpublish workflows in a folder', () => {
-		it.each([
-			[1, 'Moving will unpublish 1 workflow'],
-			[3, 'Moving will unpublish 3 workflows'],
-		])('titles %i workflows', (count, title) => {
-			const { getByTestId } = renderComponent({
-				props: {
-					resourceType: 'folder',
-					preview: previewOf({ workflowsToUnpublish: workflows(count) }),
-				},
-			});
-
-			expect(getByTestId(TITLE)).toHaveTextContent(title);
-			expect(getByTestId(WARNING)).toHaveTextContent(
-				"Marketing doesn't allow some nodes or credentials their published versions use.",
-			);
+	it('lists the unpublish and the policy reason when a policy blocks the published version', () => {
+		const { getByTestId } = renderComponent({
+			props: { preview: previewOf({ unpublishReasons: [slack] }) },
 		});
 
-		it('keeps the restricted sentence as the body when types are restricted too', () => {
-			const { getByTestId } = renderComponent({
-				props: {
-					resourceType: 'folder',
-					preview: previewOf({ restricted: [slack], workflowsToUnpublish: workflows(2) }),
-				},
-			});
+		expect(bullets(getByTestId(WARNING))).toEqual([
+			'The workflow is unpublished',
+			"Marketing doesn't allow 1 node its published version uses.",
+		]);
+	});
 
-			expect(getByTestId(TITLE)).toHaveTextContent('Moving will unpublish 2 workflows');
-			expect(getByTestId(WARNING)).toHaveTextContent('1 node its workflows use');
+	it('counts every unpublished workflow of a folder once and the reviews apart', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				resourceType: 'folder',
+				preview: previewOf({
+					workflowsToUnpublish: [
+						{ id: 'wf-1', name: 'Daily', reviewRequired: true },
+						{ id: 'wf-2', name: 'Weekly' },
+						{ id: 'wf-3', name: 'Monthly', reviewRequired: true },
+					],
+				}),
+			},
 		});
+
+		expect(bullets(getByTestId(WARNING))).toEqual([
+			'3 workflows are unpublished',
+			"Marketing doesn't allow some nodes or credentials their published versions use.",
+			'To publish them again, they need to be reviewed first',
+		]);
+	});
+
+	it('names one unpublished folder workflow in the singular', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				resourceType: 'folder',
+				preview: previewOf({
+					workflowsToUnpublish: [{ id: 'wf-1', name: 'Daily', reviewRequired: true }],
+				}),
+			},
+		});
+
+		expect(bullets(getByTestId(WARNING))).toEqual([
+			'1 workflow is unpublished',
+			'To publish it again, it needs to be reviewed first',
+		]);
 	});
 
 	it.each([
@@ -226,17 +224,18 @@ describe('TransferPolicyWarning', () => {
 			},
 		);
 
-		it('appends a note after the body instead of the lone sentence', () => {
+		it('ends the list with a short note when another bullet names a policy', () => {
 			const { getByTestId } = renderComponent({
 				props: {
 					preview: previewOf({ restricted: [slack], unpublishReasons: [slack], checkFailed: true }),
 				},
 			});
 
-			expect(getByTestId(WARNING)).toHaveTextContent(
-				/be published there\. Some policy checks failed, so other items may also be restricted\./,
-			);
-			expect(getByTestId(WARNING)).not.toHaveTextContent("couldn't check every policy");
+			expect(bullets(getByTestId(WARNING))).toEqual([
+				'The workflow is unpublished',
+				"Marketing doesn't allow 1 node it uses, so it can't run or be published there. View restricted items",
+				'Some policy checks failed, so other items may also be restricted.',
+			]);
 		});
 	});
 

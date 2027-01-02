@@ -37,7 +37,7 @@ describe('CredentialOptionsService', () => {
 		externalSecretsConfig,
 		secretProviderAccess,
 	);
-	const user = mock<User>({ id: 'user-id', role: GLOBAL_OWNER_ROLE });
+	const user = Object.assign(mock<User>(), { id: 'user-id', role: GLOBAL_OWNER_ROLE });
 	const stored = mock<CredentialsEntity>({
 		id: 'saved-id',
 		name: 'Vertex',
@@ -117,6 +117,49 @@ describe('CredentialOptionsService', () => {
 		expect(loader).toHaveBeenCalledWith(request.data, undefined, 'page-two');
 	});
 
+	function captureSecretProvidersSeenOnResolve() {
+		vi.mocked(getBase).mockResolvedValue({} as IWorkflowExecuteAdditionalData);
+		helper.limitExternalSecretProvidersToCredentialProject.mockImplementation(
+			async (additionalData, credentialId) => {
+				additionalData.externalSecretProviderKeysAccessibleByCredential = new Set([
+					`credential:${credentialId}`,
+				]);
+			},
+		);
+		helper.limitExternalSecretProvidersToProject.mockImplementation(
+			async (additionalData, projectId) => {
+				additionalData.externalSecretProviderKeysAccessibleByCredential = new Set([
+					`project:${projectId}`,
+				]);
+			},
+		);
+		const seen: Array<Set<string> | undefined> = [];
+		helper.applyDefaultsAndOverwrites.mockImplementation(async (base, data) => {
+			seen.push(base.externalSecretProviderKeysAccessibleByCredential);
+			return data;
+		});
+		return seen;
+	}
+
+	it.each(['n8n-project', null])(
+		'resolves a draft in project %s with only the secret providers of that project',
+		async (projectId) => {
+			const seen = captureSecretProvidersSeenOnResolve();
+
+			await service.lookupDraft(user, request, projectId);
+
+			expect(seen).toEqual([new Set([`project:${projectId}`])]);
+		},
+	);
+
+	it('resolves a stored credential with only the secret providers of its project', async () => {
+		const seen = captureSecretProvidersSeenOnResolve();
+
+		await service.lookupStored(user, stored.id, request);
+
+		expect(seen).toEqual([new Set(['credential:saved-id'])]);
+	});
+
 	it('uses stored values for managed credentials', async () => {
 		finder.findCredentialForUser.mockResolvedValue({ ...stored, isManaged: true });
 		await service.lookupStored(user, stored.id, request);
@@ -136,7 +179,7 @@ describe('CredentialOptionsService', () => {
 	it.each([false, true])(
 		'enforces instance credential access for an owner: %s',
 		async (isOwner) => {
-			const actor = mock<User>({
+			const actor = Object.assign(mock<User>(), {
 				id: 'actor',
 				role: isOwner ? GLOBAL_OWNER_ROLE : GLOBAL_MEMBER_ROLE,
 			});

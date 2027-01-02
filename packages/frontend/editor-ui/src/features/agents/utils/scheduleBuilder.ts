@@ -175,6 +175,30 @@ export function summarizeSchedule(cronExpression: string): ScheduleSummary | nul
 	}
 }
 
+type ScheduleSummaryI18n = {
+	baseText: (
+		key: ScheduleSummary['key'],
+		options?: { interpolate?: Record<string, string> },
+	) => string;
+};
+
+/**
+ * Formats a cron expression using the localized schedule template for
+ * builder-supported crons, falling back to `describeSchedule` for custom crons.
+ */
+export function formatScheduleInterval(
+	cronExpression: string,
+	i18n: ScheduleSummaryI18n,
+): string | null {
+	const summary = summarizeSchedule(cronExpression);
+	if (summary) {
+		return i18n.baseText(summary.key, {
+			interpolate: 'values' in summary ? summary.values : undefined,
+		});
+	}
+	return describeSchedule(cronExpression);
+}
+
 /** Localized time-of-day, e.g. "9:00 AM". */
 export function formatTimeOfDay(hour: number, minute: number): string {
 	return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(

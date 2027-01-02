@@ -66,6 +66,19 @@ describe('deriveAssistantUsageTier', () => {
 		expect(deriveAssistantUsageTier(calls)).toBe('broad');
 	});
 
+	it('skips a call that the tool refused', () => {
+		const calls = [
+			returnedCall(DOMAIN_TOOL_IDS.GET_WORKFLOW),
+			returnedCall(DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS, {
+				action: 'add-agent-tool',
+				refused: true,
+			}),
+		];
+
+		expect(deriveAssistantUsageTier(calls)).toBe('broad');
+		expect(listAssistantToolsUsed(calls)).toEqual([DOMAIN_TOOL_IDS.GET_WORKFLOW]);
+	});
+
 	it.each([
 		[DOMAIN_TOOL_IDS.SKILLS, 'list'],
 		[DOMAIN_TOOL_IDS.SKILLS, 'get'],

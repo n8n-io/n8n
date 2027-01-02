@@ -29,6 +29,26 @@ export function satisfiesToolCapability(syntheticToolName: string, nodeType: INo
 	return isHitlToolType(syntheticToolName) || !!nodeType.description.usableAsTool;
 }
 
+/**
+ * Parse a node type identifier string (name@version) into name and version
+ * @param identifier - for example "n8n-nodes-base.httpRequest@4.2". The version is <major> or <major>.<minor>.
+ * @returns { name, version } or null if invalid
+ */
+export function parseNodeTypeIdentifier(
+	identifier: string,
+): { name: string; version: number } | null {
+	const atIndex = identifier.lastIndexOf('@');
+	if (atIndex === -1) return null;
+
+	const name = identifier.substring(0, atIndex);
+	if (!name) return null;
+
+	const versionStr = identifier.substring(atIndex + 1);
+	if (!/^\d+(\.\d+)?$/.test(versionStr)) return null;
+
+	return { name, version: Number(versionStr) };
+}
+
 function findWorkflowStart(executionMode: 'integrated' | 'cli') {
 	return function (nodes: INode[]) {
 		const eligibleNodes =
@@ -44,14 +64,18 @@ function findWorkflowStart(executionMode: 'integrated' | 'cli') {
 		if (startNode) return startNode;
 
 		const title = 'Missing node to start execution';
-		const description =
-			"Please make sure the workflow you're calling contains an Execute Workflow Trigger node";
 
 		if (executionMode === 'integrated') {
-			throw new SubworkflowOperationError(title, description);
+			throw new SubworkflowOperationError(
+				title,
+				"Please make sure the workflow you're calling contains an Execute Workflow Trigger node",
+			);
 		}
 
-		throw new CliWorkflowOperationError(title, description);
+		throw new CliWorkflowOperationError(
+			title,
+			'Please make sure the workflow contains an enabled Manual Trigger or Execute Workflow Trigger node',
+		);
 	};
 }
 

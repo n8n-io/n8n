@@ -1,17 +1,13 @@
-import { NO_OP, prepareTypePolicyInstance, SLACK_CREDENTIAL } from './policy-helpers';
+import {
+	NO_OP,
+	prepareTypePolicyInstance,
+	typePolicyTestConfig,
+	SLACK_CREDENTIAL,
+} from './policy-helpers';
 import { expect, test } from '../../../fixtures/base';
 import { policyRule as rule } from '../../../services/type-policy-api-helper';
 
-// An instance policy applies to every workflow on the instance, so the spec needs its own.
-test.use({
-	capability: {
-		env: {
-			TEST_ISOLATION: 'instance-policy-focus',
-			N8N_ENABLED_MODULES: 'type-availability-policies',
-			N8N_ENV_FEAT_NODE_AND_CREDENTIAL_POLICIES_SETTINGS: 'true',
-		},
-	},
-});
+test.use(typePolicyTestConfig);
 
 test.describe(
 	'Instance policy table: focus when a row leaves @licensed',
@@ -64,7 +60,7 @@ test.describe(
 			await expect(page.getRowButton(SLACK_CREDENTIAL.type)).toBeFocused();
 		});
 
-		test('should focus the access filter when the row leaves after Done closed the dialog', async ({
+		test('should focus the access filter when a pick that still saves took the row out of the table', async ({
 			n8n,
 		}) => {
 			const page = n8n.instancePolicy;
@@ -74,13 +70,13 @@ test.describe(
 			const releaseSave = await page.holdPolicySaves('node');
 
 			await page.setDialogAccess('node', 'Allowed');
+			await expect(page.getRowButton(NO_OP.type)).toBeHidden();
 			await page.getDoneButton('node').click();
 			await expect(page.getDialog('node')).toBeHidden();
-			await expect(page.getRowButton(NO_OP.type)).toBeFocused();
-			releaseSave();
+			await expect(page.getAccessFilter()).toBeFocused();
+			await releaseSave();
 
 			await expect(page.getRowButton(NO_OP.type)).toBeHidden();
-			await expect(page.getAccessFilter()).toBeFocused();
 		});
 
 		test('should focus the access filter when Done closes the dialog after the row left', async ({

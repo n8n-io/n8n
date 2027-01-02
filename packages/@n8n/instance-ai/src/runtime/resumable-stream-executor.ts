@@ -152,6 +152,7 @@ async function collectNativeStreamText(stream: ReadableStream<unknown>): Promise
 	const reader = stream.getReader();
 	let deltaText = '';
 	let messageText = '';
+	let stepEnded = false;
 
 	try {
 		while (true) {
@@ -163,7 +164,17 @@ async function collectNativeStreamText(stream: ReadableStream<unknown>): Promise
 			}
 
 			if (value.type === 'text-delta' && typeof value.delta === 'string') {
+				// The chat shows the text of each step as its own block. Keep the blocks apart.
+				if (value.delta && stepEnded) {
+					if (deltaText.trim()) deltaText += '\n\n';
+					stepEnded = false;
+				}
 				deltaText += value.delta;
+				continue;
+			}
+
+			if (value.type === 'finish-step') {
+				stepEnded = true;
 				continue;
 			}
 

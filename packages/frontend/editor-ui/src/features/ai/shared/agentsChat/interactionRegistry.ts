@@ -35,8 +35,9 @@ export interface AgentsChatInteractionRenderer {
  * section when the step opens.
  *
  * An extension can also render a footer for a finished tool call
- * (`matchToolFooter` and `toolFooterComponent`). The chat keeps the default
- * tool step, and shows the host component after the tool steps of the message.
+ * (`matchToolFooter` and `toolFooterComponent`). The chat does not change how
+ * it shows the call, and shows the host component after the tool steps of the
+ * message.
  *
  * An extension can also render host events (`matchHostEvent`,
  * `hostEventComponent` and `hostEventPlacement`). The placement sets where the
@@ -79,7 +80,7 @@ export interface AgentsChatInteractionExtension<TInput = unknown> {
 	toolOutputComponent?: Component;
 	/**
 	 * True when the host renders a footer for this tool call. The chat asks only
-	 * for finished calls that it shows as default tool steps.
+	 * for finished calls.
 	 */
 	matchToolFooter?(toolCall: ToolCall): boolean;
 	/** Renders a matched tool footer. It gets the finished call as the `toolCall` prop. */
@@ -274,8 +275,8 @@ export function appendHostEventSources(
 /**
  * Sorts host events into the slots of an assistant message, in arrival order.
  * `transient` events are kept only when `options.showTransient` is true.
- * `thinking` events go to `start` when the message has no thinking block, so
- * they still show. `tool-call` events go to `start` when their call is not in
+ * `thinking` events show as the first steps of the activity trace.
+ * `tool-call` events go to `start` when their call is not in
  * `options.stepToolCallIds`, the calls that the message shows as steps.
  * Unhandled events are dropped.
  */
@@ -284,7 +285,6 @@ export function getHostEventItems(
 	extensions: readonly AgentsChatInteractionExtension[],
 	options: {
 		showTransient: boolean;
-		hasThinkingBlock: boolean;
 		stepToolCallIds?: ReadonlySet<string>;
 	},
 ): AgentsChatHostEventItems {
@@ -305,10 +305,7 @@ export function getHostEventItems(
 			]);
 			continue;
 		}
-		if (
-			placement === HOST_EVENT_PLACEMENT.TOOL_CALL ||
-			(placement === HOST_EVENT_PLACEMENT.THINKING && !options.hasThinkingBlock)
-		) {
+		if (placement === HOST_EVENT_PLACEMENT.TOOL_CALL) {
 			placement = HOST_EVENT_PLACEMENT.START;
 		}
 		items[placement].push({ ...source, component, placement });

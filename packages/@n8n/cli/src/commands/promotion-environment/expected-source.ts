@@ -27,26 +27,27 @@ export function parseNonEmpty(label: string) {
  * optional as a group: pass all three or none.
  */
 export function expectedSourceFlags({ required }: { required: boolean }) {
+	const source = required ? 'blocked Apply result' : 'Apply preview';
 	const group = ['expectedEnvironmentId', 'expectedBranch', 'expectedCommitSha'];
 	const others = (name: string) => (required ? undefined : group.filter((flag) => flag !== name));
 
 	return {
 		expectedEnvironmentId: Flags.string({
-			description: 'Apply environment ID of the reviewed source',
+			description: `Environment ID from the ${source}`,
 			aliases: ['expected-environment-id'],
 			required,
 			dependsOn: others('expectedEnvironmentId'),
 			parse: parseNonEmpty('environment ID'),
 		}),
 		expectedBranch: Flags.string({
-			description: 'Branch name of the reviewed source',
+			description: `Branch name from the ${source}`,
 			aliases: ['expected-branch'],
 			required,
 			dependsOn: others('expectedBranch'),
 			parse: parseNonEmpty('branch name'),
 		}),
 		expectedCommitSha: Flags.string({
-			description: 'Full commit SHA of the reviewed source',
+			description: `Full commit SHA from the ${source}`,
 			aliases: ['expected-commit-sha'],
 			required,
 			dependsOn: others('expectedCommitSha'),
@@ -57,20 +58,32 @@ export function expectedSourceFlags({ required }: { required: boolean }) {
 
 const PREVIEW_REVISION = /^[0-9a-f]{64}$/;
 
-/** Pins Promote or Apply to the reviewed preview. They stop when the preview changed since then. */
-export const expectedPreviewRevisionFlag = {
-	expectedPreviewRevision: Flags.string({
-		description:
-			'Revision of the reviewed preview, from `list-changes <projectId> <promote|apply> --json` or `list-apply-changes <id> --json`',
-		aliases: ['expected-preview-revision'],
-		parse: async (input: string) => {
-			if (!PREVIEW_REVISION.test(input)) {
-				throw new Error(`Expected a preview revision of 64 hex characters, got "${input}"`);
-			}
-			return input;
-		},
-	}),
+/**
+ * The server compares the revision with one preview for each operation, so a revision from a
+ * different command never matches.
+ */
+const PREVIEW_REVISION_DESCRIPTIONS = {
+	promote: 'Revision from `promote-check <id> --json`',
+	promoteSelection: 'Revision from `list-changes <projectId> promote --json`',
+	apply: 'Revision from `list-apply-changes <id> --json`',
+	applySelection: 'Revision from `list-changes <projectId> apply --json`',
 };
+
+/** Pins Promote or Apply to the reviewed preview. They stop when the preview changed since then. */
+export function expectedPreviewRevisionFlag(operation: keyof typeof PREVIEW_REVISION_DESCRIPTIONS) {
+	return {
+		expectedPreviewRevision: Flags.string({
+			description: PREVIEW_REVISION_DESCRIPTIONS[operation],
+			aliases: ['expected-preview-revision'],
+			parse: async (input: string) => {
+				if (!PREVIEW_REVISION.test(input)) {
+					throw new Error(`Expected a preview revision of 64 hex characters, got "${input}"`);
+				}
+				return input;
+			},
+		}),
+	};
+}
 
 export function toExpectedSource(flags: {
 	expectedEnvironmentId?: string;

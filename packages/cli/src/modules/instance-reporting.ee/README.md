@@ -112,10 +112,10 @@ settled. Yesterday's slot stays due for one hour, so a slot late in the UTC day
 is sent after midnight. That report is still dated by its slot and ends on the
 day before it.
 
-With `N8N_SCHEDULER_ENABLED` and `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED` enabled,
-any main can claim the durable task. With either flag disabled, the shared
-system task runner uses the leader's in-memory timer. It also runs a catch-up
-pass at startup and on leader takeover. The runner starts after the server.
+With `N8N_SCHEDULER_ENABLED` enabled, any main can claim the durable task.
+With it disabled, the shared system task runner uses the leader's in-memory
+timer. It also runs a catch-up pass at startup and on leader takeover. The
+runner starts after the server.
 
 The report row owns retries in both modes. Each scheduler occurrence has one
 attempt. A delivery failure is recorded as a failed occurrence. Later passes

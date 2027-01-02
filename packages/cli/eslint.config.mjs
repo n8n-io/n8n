@@ -143,6 +143,10 @@ export default defineConfig(
 							rule: 'no-unsealed-credentials-entity-write',
 							message: 'Route the write through a token-gated `CredentialsRepository` method.',
 						},
+						{
+							rule: 'no-unsealed-execution-entity-write',
+							message: 'Create the row through a sealed `ExecutionPersistence` method.',
+						},
 					],
 				},
 			],
@@ -371,13 +375,14 @@ export default defineConfig(
 		files: [
 			'./src/scheduling/system-tasks/system-task-runner.ts',
 			'./src/active-workflow-manager.ts',
-			'./src/metrics/prometheus/instance-role-metrics.service.ts',
+			'./src/metrics/prometheus/instance-role-metrics.collector.ts',
 			'./src/scaling/scaling.service.ts',
 			'./src/wait-tracker.ts',
 			'./src/workflows/publication/workflow-publication-outbox-consumer.ts',
 			'./src/workflows/publication/workflow-publication-reconciler.service.ts',
 			'./src/modules/agents/agent-task.service.ts',
 			'./src/modules/agents/integrations/agent-channel-reconciler.service.ts',
+			'./src/modules/agents/scheduling/agent-wakeup-timer.service.ts',
 			'./src/modules/agents/integrations/leader-channel-relay.service.ts',
 			'./src/modules/agents/integrations/platforms/discord/discord-integration.ts',
 			'./src/modules/token-exchange/services/trusted-key.service.ts',
@@ -433,7 +438,7 @@ export default defineConfig(
 			// These files own queries or read connection state. Review their database access directly.
 			'./src/metrics/prometheus/database-metric-query.service.ts',
 			'./src/metrics/prometheus/cached-metric-query.ts',
-			'./src/metrics/prometheus/db-pool-metrics.service.ts',
+			'./src/metrics/prometheus/db-pool-metrics.collector.ts',
 		],
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
@@ -501,8 +506,6 @@ export default defineConfig(
 								'!@/modules/',
 								'!@/modules/agents/',
 								'!@/modules/agents/agent-execution-probe',
-								'!@/modules/instance-ai/',
-								'!@/modules/instance-ai/instance-ai-run-probe',
 								'!@/services/',
 								'!@/services/database-independent-routes.service',
 							],

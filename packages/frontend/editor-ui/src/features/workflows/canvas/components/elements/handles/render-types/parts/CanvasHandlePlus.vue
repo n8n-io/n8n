@@ -136,9 +136,9 @@ function onClick(event: MouseEvent) {
 					rx="4"
 					fill="light-dark(var(--color--neutral-200), var(--color--neutral-850))"
 				/>
-				<svg x="6" y="6" width="12" height="12" viewBox="0 0 12 12" class="source clickable">
+				<svg x="6" y="6" width="12" height="12" viewBox="0 0 12 12" class="clickable">
 					<path
-						class="source clickable"
+						:class="[handleClasses, 'clickable']"
 						fill="currentColor"
 						d="M6.6 5.4h4.75v1.2H6.6v4.75H5.4V6.6H.65V5.4H5.4V.65h1.2z"
 					/>

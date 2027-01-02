@@ -32,6 +32,7 @@ describe('Skills without the agents module', () => {
 			.expect(404);
 		await owner.post('/skills').send({ scope: 'nope' }).expect(404);
 		await owner.get('/skills?take=-1').expect(404);
+		await owner.post('/skill-sources/skills/any-id/stop-syncing').send().expect(404);
 	});
 });
 
@@ -66,6 +67,7 @@ describe('Skills with the agents module, by consumer', () => {
 		await owner.get('/skills').expect(404);
 		await owner.get(`/skills/${id}`).expect(404);
 		await owner.delete(`/skills/${id}`).expect(404);
+		await owner.post(`/skill-sources/skills/${id}/stop-syncing`).send().expect(404);
 
 		expect(await findSkill(id)).not.toBeNull();
 	});

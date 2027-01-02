@@ -2033,11 +2033,11 @@ describe('Public API endpoints with API key scopes', () => {
 				// Should see audit endpoint (matching scope)
 				expect(response.body.data.resources.audit).toBeDefined();
 
-				// Should still see null-scoped endpoints (like getCredentialType)
+				// Should still see null-scoped endpoints (like getCredentialSchema)
 				const allEndpoints = Object.values(response.body.data.resources).flatMap(
 					(r: any) => r.endpoints,
 				);
-				expect(allEndpoints.some((e: any) => e.operationId === 'getCredentialType')).toBe(true);
+				expect(allEndpoints.some((e: any) => e.operationId === 'getCredentialSchema')).toBe(true);
 
 				// Should NOT see tag endpoints (no tag scopes)
 				expect(allEndpoints.some((e: any) => e.operationId === 'createTag')).toBe(false);

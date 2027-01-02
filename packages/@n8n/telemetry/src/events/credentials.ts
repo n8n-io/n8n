@@ -1,7 +1,7 @@
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { publicApiClientSchema } from '../schemas';
+import { publicApiFields } from '../schemas';
 import { setupTelemetryProperties } from '../setup-properties';
 
 const descriptionProperties = {
@@ -22,7 +22,77 @@ const managedAppVersion = z
 		'Version of the managed app that the credential uses, or that a new connection would use. Absent for a user-owned app or a type with no managed app. Use it to follow a managed app rollout. Reported when the credential is saved, so it does not show that the OAuth flow finished.',
 	);
 
+const topUpNudgesVariant = z.enum(['control', 'variant']);
+const adoptionNudgesVariant = z.enum(['control', 'variant']);
+
 export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
+	GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED: {
+		name: 'Gateway credits adoption nudge exposed',
+		description:
+			'A user in either group of the Gateway credits adoption experiment reached a point where the experiment applies, such as the Assistant starter prompts, the @ menu, the backup option of a node credential, or the lower-cost model suggestion of a chat model. Fires for the control group too, which sees no change.',
+		properties: z.object({
+			placement: z
+				.enum([
+					'assistant_starter_prompts',
+					'assistant_offer',
+					'assistant_mention_picker',
+					'agent_tools_modal',
+					'blank_agent',
+					'node_credential_backup',
+					'chat_model_suggestion',
+				])
+				.describe('Where the experiment applies'),
+			variant: adoptionNudgesVariant,
+			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
+		}),
+	},
+	GATEWAY_CREDITS_TOP_UP_NUDGE_EXPOSED: {
+		name: 'Gateway credits top-up nudge exposed',
+		description:
+			'A user in the top-up nudges experiment reached a point where a nudge applies, such as a low Gateway credits balance after a run. Fires for the control variant too, which sees no nudge.',
+		properties: z.object({
+			placement: z
+				.enum([
+					'canvas_run_toast',
+					'settings_badge',
+					'editor_header',
+					'evaluation_run',
+					'production_checklist',
+					'canvas_chat',
+					'n8n_chat',
+					'agent_chat',
+				])
+				.describe('Where the nudge applies'),
+			variant: topUpNudgesVariant,
+			'$feature/168_gateway_credits_top_up_nudges': topUpNudgesVariant,
+		}),
+	},
+	USER_CLICKED_BYOK_MODEL_SUGGESTION: {
+		name: 'User clicked BYOK model suggestion',
+		description:
+			'A user in the Gateway credits adoption experiment clicked an action in the suggestion to try a lower-cost model on Gateway credits: replace the chat model with a suggested one, switch back to the original model, or dismiss.',
+		properties: z.object({
+			node_type: z.string(),
+			action: z.enum(['try_model', 'dismiss', 'switch_back']),
+			suggested_node_type: z.string().optional(),
+			/** The model of the suggested node, for example `qwen4-max`. */
+			suggested_model: z.string().optional(),
+			/** How much less the suggested model costs than the current one at list prices, in percent. */
+			savings_percent: z.number().optional(),
+		}),
+	},
+	USER_TOGGLED_GATEWAY_CREDITS_BACKUP: {
+		name: 'User toggled Gateway credits backup',
+		description:
+			'A user in the Gateway credits adoption experiment turned the "Use Gateway credits as backup" option of a node credential on or off. When it is on, a node whose own credential fails runs again with Gateway credits.',
+		properties: z.object({
+			node_type: z.string(),
+			credential_type: z.string(),
+			enabled: z.boolean(),
+			variant: adoptionNudgesVariant,
+			'$feature/171_gateway_credits_adoption_nudges': adoptionNudgesVariant,
+		}),
+	},
 	USER_VIEWED_GATEWAY_CREDITS_CREDENTIAL_ERROR_NUDGE: {
 		name: 'User viewed Gateway credits credential error nudge',
 		description:
@@ -44,8 +114,7 @@ export const CREDENTIALS_TELEMETRY = defineTelemetryEvents({
 				.literal('backend')
 				.optional()
 				.describe('Set by the server. Existing editor events omit it.'),
-			public_api: z.boolean().optional().describe('Whether the server used the public API.'),
-			public_api_client: publicApiClientSchema.optional(),
+			...publicApiFields.partial().shape,
 			has_description: descriptionProperties.has_description.optional(),
 			description_length: descriptionProperties.description_length.optional(),
 			user_id: z.string().optional(),

@@ -53,4 +53,16 @@ describe('SessionTimelinePill', () => {
 		expect(badge.element.firstElementChild).toBe(badge.getComponent(N8nIcon).element);
 		expect(wrapper.findAllComponents(N8nIcon)).toHaveLength(1);
 	});
+
+	it('uses the clock icon for wakeup_timers tool calls and wakeup events', () => {
+		const toolWrapper = mount(SessionTimelinePill, {
+			props: { kind: 'tool', toolName: 'wakeup_timers', label: 'Scheduling' },
+		});
+		expect(toolWrapper.getComponent(N8nIcon).props('icon')).toBe('clock');
+
+		const wakeupWrapper = mount(SessionTimelinePill, {
+			props: { kind: 'wakeup', label: 'Wake up' },
+		});
+		expect(wakeupWrapper.getComponent(N8nIcon).props('icon')).toBe('clock');
+	});
 });

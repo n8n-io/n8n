@@ -5,6 +5,7 @@ import N8nLink from './Link.vue';
 
 export default {
 	title: 'Core/Link',
+	tags: ['visual'],
 	component: N8nLink,
 	argTypes: {
 		size: {
@@ -39,6 +40,14 @@ const Template: StoryFn = (args, { argTypes }) => ({
 export const Default = Template.bind({});
 Default.args = {
 	href: 'https://n8n.io/',
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'a' },
+			{ name: 'focus', action: 'focus', selector: 'a' },
+		],
+	},
 };
 
 export const Sizes: StoryFn = () => ({

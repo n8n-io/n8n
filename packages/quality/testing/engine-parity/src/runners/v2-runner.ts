@@ -80,8 +80,13 @@ export class V2Runner implements EngineRunner {
 	}
 
 	async stop(): Promise<void> {
-		await this.engine.stop();
-		await this.container?.stop();
+		if (!this.container) return;
+		try {
+			await this.engine.stop();
+		} finally {
+			await this.container.stop();
+			this.container = undefined;
+		}
 	}
 
 	async run(parityCase: ParityCase): Promise<RawOutcome> {
@@ -120,7 +125,9 @@ export class V2Runner implements EngineRunner {
 		}
 
 		const snapshot = await this.engine.getExecution(start.executionId);
-		const { resultData } = toV1RunExecutionData(graph, snapshot.steps ?? []);
+		const { resultData } = toV1RunExecutionData(graph, snapshot.steps ?? [], {
+			journal: snapshot.journal ?? [],
+		});
 		return {
 			kind: 'ran',
 			status: snapshot.status,

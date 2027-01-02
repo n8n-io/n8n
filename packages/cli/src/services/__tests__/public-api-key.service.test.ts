@@ -39,7 +39,7 @@ describe('PublicApiKeyService', () => {
 				role: GLOBAL_MEMBER_ROLE,
 				details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
 			});
-			const apiKey = mock<ApiKey>({
+			const apiKey = Object.assign(mock<ApiKey>(), {
 				id: 'key-1',
 				label: 'Deploy key',
 				apiKey: 'n8n_api_xxxxxxxaaa5',
@@ -64,7 +64,7 @@ describe('PublicApiKeyService', () => {
 	});
 
 	describe('deleteApiKey', () => {
-		const apiKey = mock<ApiKey>({
+		const apiKey = Object.assign(mock<ApiKey>(), {
 			id: 'key-1',
 			userId: 'owner-1',
 			user: mock<User>({ id: 'owner-1' }),
@@ -130,7 +130,7 @@ describe('PublicApiKeyService', () => {
 
 		it('re-issues the token in place, preserving expiry and resetting lastUsedAt', async () => {
 			const futureExp = Math.floor(Date.now() / 1000) + 3600;
-			const existingKey = mock<ApiKey>({
+			const existingKey = Object.assign(mock<ApiKey>(), {
 				id: 'key-1',
 				userId: 'owner-1',
 				apiKey: 'old-token',
@@ -170,12 +170,55 @@ describe('PublicApiKeyService', () => {
 		it('throws BadRequestError and leaves the token untouched when the key is expired', async () => {
 			const pastExp = Math.floor(Date.now() / 1000) - 3600;
 			apiKeyRepository.findOne.mockResolvedValue(
-				mock<ApiKey>({ id: 'key-1', userId: 'owner-1', apiKey: 'old-token' }),
+				Object.assign(mock<ApiKey>(), { id: 'key-1', userId: 'owner-1', apiKey: 'old-token' }),
 			);
 			jwtService.decodeUnverified.mockReturnValue({ exp: pastExp });
 
 			await expect(service.rotateApiKey(owner, 'key-1')).rejects.toThrow(BadRequestError);
 			expect(apiKeyRepository.update).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('createPublicApiKeyForUser', () => {
+		const user = mock<User>({ id: 'user-1' });
+		const now = new Date('2026-01-01T00:00:00.000Z');
+		const nowInSeconds = now.getTime() / 1000;
+
+		beforeEach(() => {
+			vi.setSystemTime(now);
+			jwtService.sign.mockReturnValue('new-token');
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('signs a token without expiry when expiresAt is null', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: null,
+				scopes: ['workflow:create'],
+			});
+
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
+				{},
+			);
+		});
+
+		it('signs an expired token when expiresAt is 0', async () => {
+			await service.createPublicApiKeyForUser(user, {
+				label: 'My API Key',
+				expiresAt: 0,
+				scopes: ['workflow:create'],
+			});
+
+			expect(jwtService.sign).toHaveBeenCalledWith(
+				'publicApiKey',
+				expect.objectContaining({ sub: 'user-1' }),
+				{ expiresIn: -nowInSeconds },
+			);
 		});
 	});
 });

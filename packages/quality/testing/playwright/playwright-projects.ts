@@ -1,6 +1,7 @@
 import type { Project } from '@playwright/test';
 import type { N8NConfig } from 'n8n-containers/stack';
 
+import { DISABLE_CATALOG_AND_VERSION_CHECKS_ENV } from './config/catalog-and-version-checks';
 import { ALLOW_CONTAINER_ONLY, CONTAINER_ONLY_MODES, LICENSED_TAG } from './fixtures/capabilities';
 import { ENGINE_TAG_PREFIX } from './fixtures/engine-parity';
 import { getBackendUrl, getFrontendUrl } from './utils/url-helper';
@@ -23,6 +24,19 @@ const CONTAINER_CONFIGS: Array<{ name: string; config: N8NConfig }> = [
 		config: { mains: 2, workers: 1 },
 	},
 ];
+
+/** What every project that runs `tests/e2e` uses. Performance projects keep the full downloads. */
+const E2E_USE = {
+	// Each test starts with an empty browser cache, so n8n would compress the full editor again.
+	extraHTTPHeaders: { 'accept-encoding': 'identity' },
+	// For a server without `DISABLE_CATALOG_AND_VERSION_CHECKS_ENV`. The routes of a test still answer first.
+	launchOptions: { args: ['--host-resolver-rules=MAP api.n8n.io ~NOTFOUND'] },
+} as const;
+
+const e2eContainerUse = (config: N8NConfig) => ({
+	...E2E_USE,
+	containerConfig: { ...config, env: { ...DISABLE_CATALOG_AND_VERSION_CHECKS_ENV, ...config.env } },
+});
 
 // --- Benchmark profiles ---
 // Each profile represents a real-world n8n deployment configuration.
@@ -208,7 +222,7 @@ export function getProjects(): Project[] {
 			testDir: './tests/e2e',
 			grepInvert: ALLOW_CONTAINER_ONLY ? undefined : CONTAINER_ONLY,
 			fullyParallel: true,
-			use: { baseURL: getFrontendUrl() },
+			use: { baseURL: getFrontendUrl(), ...E2E_USE },
 		});
 		projects.push({
 			name: 'dev-server-smoke',
@@ -227,7 +241,7 @@ export function getProjects(): Project[] {
 					testDir: './tests/e2e',
 					timeout: name === 'sqlite' ? 60000 : 180000, // 60 seconds for sqlite container test, 180 for other modes to allow startup
 					fullyParallel: true,
-					use: { containerConfig: config },
+					use: e2eContainerUse(config),
 				},
 				{
 					name: `${name}:infrastructure`,
@@ -259,15 +273,13 @@ export function getProjects(): Project[] {
 			// Two mains, so the execution channel runs over Redis in multi-main as
 			// it does in production. The worker runs what stays on the legacy
 			// engine: in multi-main the mains send manual runs to workers.
-			use: {
-				containerConfig: {
-					postgres: true,
-					engine: 'container',
-					splitEngineRoles: true,
-					mains: 2,
-					workers: 1,
-				},
-			},
+			use: e2eContainerUse({
+				postgres: true,
+				engine: 'container',
+				splitEngineRoles: true,
+				mains: 2,
+				workers: 1,
+			}),
 		});
 
 		projects.push({
@@ -278,7 +290,7 @@ export function getProjects(): Project[] {
 			timeout: 90_000,
 			fullyParallel: true,
 			use: {
-				containerConfig: {},
+				...e2eContainerUse({}),
 				// workers:1 + V8 collection makes cold boot slow enough to blow the 10s
 				// global; a retry gets a fresh container, so one slow boot burns all 3.
 				navigationTimeout: 30_000,
@@ -331,6 +343,15 @@ export function getProjects(): Project[] {
 			use: { trace: 'off', video: 'off', screenshot: 'off' },
 		});
 
+		projects.push({
+			name: 'fault-harness',
+			testDir: './tests/infrastructure/fault-harness',
+			workers: 1,
+			timeout: 300_000,
+			retries: 0,
+			use: { trace: 'off', video: 'off', screenshot: 'off' },
+		});
+
 		for (const { name, config } of LOCAL_ONLY_BENCHMARK_PROFILES) {
 			projects.push({
 				name: `benchmark-${name}:infrastructure`,
@@ -358,7 +379,7 @@ export function getProjects(): Project[] {
 		projects.push({
 			name: 'helm',
 			testDir: './tests/helm',
-			grep: /@cell:HLM-/,
+			grep: /@cell:HL[MV]-/,
 			workers: 1,
 			// Exceeds the 420s extended K3s startup budget (multi-main / s3) plus test and cleanup time.
 			timeout: 540_000,

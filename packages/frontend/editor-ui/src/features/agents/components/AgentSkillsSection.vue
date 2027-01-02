@@ -9,19 +9,22 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { useAgentCapabilityIssueMessages } from '../composables/useAgentCapabilityIssueMessages';
 import type { AgentJsonToolRef, AgentSkill } from '../types';
 import { findDirectlyAttachedMentions } from '@/features/agents/utils/skillWorkflows';
-import AgentChipButton from './AgentChipButton.vue';
+import AgentCapabilitiesSubSection from './AgentCapabilitiesSubSection.vue';
 import AgentChipRow from './AgentChipRow.vue';
-import AgentItemContextMenu from './AgentItemContextMenu.vue';
+import type { AgentCapabilityRowVariant } from './AgentCapabilitiesSection.vue';
+import AgentRemovableChip from './AgentRemovableChip.vue';
 
 const props = withDefaults(
 	defineProps<{
 		/** In ref order. A skill has no on/off toggle: a ref is attached or it is not. */
 		skills: Array<{ id: string; skill: AgentSkill }>;
 		disabled?: boolean;
+		/** Shows the row label. Applies to the `chipRow` variant only. */
 		showLabel?: boolean;
 		validationIssues?: AgentConfigValidationIssue[];
 		outdatedSkillIds?: string[];
 		tools?: AgentJsonToolRef[];
+		rowVariant?: AgentCapabilityRowVariant;
 	}>(),
 	{
 		disabled: false,
@@ -29,6 +32,7 @@ const props = withDefaults(
 		validationIssues: () => [],
 		outdatedSkillIds: () => [],
 		tools: () => [],
+		rowVariant: 'subSection',
 	},
 );
 
@@ -73,36 +77,45 @@ const alreadyAttachedNotes = computed(() => {
 </script>
 
 <template>
-	<AgentChipRow
-		:label="i18n.baseText('agents.builder.skills.title')"
+	<component
+		:is="props.rowVariant === 'chipRow' ? AgentChipRow : AgentCapabilitiesSubSection"
+		v-bind="
+			props.rowVariant === 'chipRow'
+				? { label: i18n.baseText('agents.builder.skills.title'), showLabel: props.showLabel }
+				: {
+						title: i18n.baseText('agents.builder.skills.title'),
+						description: i18n.baseText('agents.builder.skills.description'),
+					}
+		"
 		:item-count="skills.length"
 		:add-label="i18n.baseText('agents.builder.skills.add')"
 		add-button-test-id="agent-capabilities-add-skill"
 		:disabled="props.disabled"
-		:show-label="props.showLabel"
 		@add="emit('add-skill')"
 	>
 		<div v-for="{ id, skill } in skills" :key="id" :class="$style.chipGroup">
 			<N8nTooltip :disabled="!alreadyAttachedNotes.has(id)" placement="bottom" as-child>
-				<AgentItemContextMenu :disabled="props.disabled" @remove="emit('remove-skill', id)">
-					<AgentChipButton
-						icon="book-open"
-						:invalid="(skillIssueMessages.get(id) ?? []).length > 0"
-						:invalid-reasons="skillIssueMessages.get(id) ?? []"
-						:warning="outdatedSkillIds.has(id)"
-						:warning-reasons="outdatedSkillIds.has(id) ? outdatedWarning : []"
-						:disabled="props.disabled"
-						:class="$style.skillChip"
-						data-testid="agent-capabilities-skill-row"
-						@click="emit('open-skill', id)"
-					>
-						{{ skill.name || id }}
-					</AgentChipButton>
-				</AgentItemContextMenu>
+				<AgentRemovableChip
+					icon="book-open"
+					:name="skill.name || id"
+					:action-label="i18n.baseText('agents.builder.skills.detach')"
+					:action-aria-label="
+						i18n.baseText('agents.pillField.remove', { interpolate: { name: skill.name || id } })
+					"
+					:invalid="(skillIssueMessages.get(id) ?? []).length > 0"
+					:invalid-reasons="skillIssueMessages.get(id) ?? []"
+					:warning="outdatedSkillIds.has(id)"
+					:warning-reasons="outdatedSkillIds.has(id) ? outdatedWarning : []"
+					:disabled="props.disabled"
+					:class="$style.skillChip"
+					test-id="agent-capabilities-skill-row"
+					@open="emit('open-skill', id)"
+					@remove="emit('remove-skill', id)"
+				/>
 				<template #content>{{ alreadyAttachedNotes.get(id) }}</template>
 			</N8nTooltip>
 		</div>
-	</AgentChipRow>
+	</component>
 </template>
 
 <style module lang="scss">

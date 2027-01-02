@@ -7,7 +7,7 @@ export const resourceIcons: Record<string, InstanceType<typeof ResourceIcon>['$p
 	agent: 'bot',
 	assistant: 'message-circle',
 	skill: 'graduation-cap',
-	app: 'layout-grid',
+	app: 'app-window',
 	'mcp-server': 'mcp',
 };
 export const INTERNAL_ROUTE_PATTERNS = [

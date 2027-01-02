@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
 	AGENT_SKILL_DESCRIPTION_MAX_LENGTH,
@@ -24,7 +24,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import type { Rule, RuleGroup } from '@/Interface';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
 import type { AgentSkill, AgentSkillReference } from '../types';
@@ -79,6 +79,16 @@ function onReadOnlyLinkClick(link: HTMLAnchorElement, event: MouseEvent) {
 	const { handled, path } = readSkillFileLink(link.getAttribute('href'));
 	if (!handled) return;
 	event.preventDefault();
+	if (path !== undefined) emit('select:path', path);
+}
+
+function onEditorLinkClick(event: MouseEvent) {
+	if (props.readOnly || !(event.target instanceof Element)) return;
+	if (window.getSelection()?.isCollapsed === false) return;
+	const href = event.target.closest('a')?.getAttribute('href');
+	if (!href) return;
+	const paths = (props.skill.references ?? []).map((reference) => reference.path);
+	const path = resolveSkillFileLink(href, props.selectedPath, paths);
 	if (path !== undefined) emit('select:path', path);
 }
 const telemetry = useTelemetry();
@@ -169,6 +179,14 @@ const instructionsCharacterCount = computed(() =>
 		},
 	}),
 );
+const panel = useTemplateRef<HTMLElement>('panel');
+watch(
+	() => props.selectedPath,
+	() => {
+		if (panel.value) panel.value.scrollTop = 0;
+	},
+);
+
 const isSkillFileSelected = computed(() => props.selectedPath === SKILL_FILE);
 const selectedReference = computed(() =>
 	(props.skill.references ?? []).find((reference) => reference.path === props.selectedPath),
@@ -374,10 +392,27 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 		// Telemetry must not break the skill view.
 	}
 }
+
+const instructionsEditor =
+	useTemplateRef<InstanceType<typeof AgentSkillMarkdownEditor>>('instructionsEditor');
+const referenceEditor =
+	useTemplateRef<InstanceType<typeof AgentSkillMarkdownEditor>>('referenceEditor');
+
+function scrollToWorkflowMention(workflowId: string) {
+	const activeEditor = isSkillFileSelected.value ? instructionsEditor.value : referenceEditor.value;
+	activeEditor?.scrollToWorkflowMention(workflowId);
+}
+
+defineExpose({ scrollToWorkflowMention });
 </script>
 
 <template>
-	<div :class="$style.panel" data-testid="agent-skill-viewer">
+	<div
+		ref="panel"
+		:class="$style.panel"
+		data-testid="agent-skill-viewer"
+		@click="onEditorLinkClick"
+	>
 		<template v-if="props.readOnly && isSkillFileSelected">
 			<N8nInputLabel
 				:class="$style.readOnlyField"
@@ -505,6 +540,7 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 					size="small"
 				>
 					<AgentSkillMarkdownEditor
+						ref="instructionsEditor"
 						:class="$style.editor"
 						:container-class="$style.resizable"
 						:model-value="props.skill.instructions ?? ''"
@@ -558,6 +594,7 @@ function onDiagramRenderEnd(outcome: SkillMermaidResult['outcome']) {
 				size="small"
 			>
 				<AgentSkillMarkdownEditor
+					ref="referenceEditor"
 					:class="[$style.editor, $style.referenceEditor]"
 					:model-value="selectedReference.content"
 					:placeholder="i18n.baseText('agents.builder.skills.references.content.placeholder')"

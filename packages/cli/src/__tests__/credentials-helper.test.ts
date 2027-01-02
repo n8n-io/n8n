@@ -1,3 +1,4 @@
+import type { AiGatewayConfigDto } from '@n8n/api-types';
 import type { LicenseState } from '@n8n/backend-common';
 import {
 	CredentialsEntity,
@@ -96,6 +97,121 @@ describe('CredentialsHelper', () => {
 		mock<AiGatewayService>(),
 		policyEnforcementService,
 	);
+
+	describe('limitExternalSecretProvidersToCredentialProject', () => {
+		beforeEach(() => {
+			vi.clearAllMocks();
+		});
+
+		test('sets the accessible provider keys of the credential when the feature is licensed and enabled', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+			externalSecretsConfig.externalSecretsForProjects = true;
+			secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId.mockResolvedValue([
+				'myvault',
+			]);
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				additionalData,
+				'cred-1',
+			);
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId,
+			).toHaveBeenCalledWith('cred-1');
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toEqual(
+				new Set(['myvault']),
+			);
+		});
+
+		test('leaves the accessible provider keys unset when the feature is not licensed', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(false);
+			externalSecretsConfig.externalSecretsForProjects = true;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				additionalData,
+				'cred-1',
+			);
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+
+		test('leaves the accessible provider keys unset when per-project scoping is disabled', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+			externalSecretsConfig.externalSecretsForProjects = false;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToCredentialProject(
+				additionalData,
+				'cred-1',
+			);
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByCredentialId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+	});
+
+	describe('limitExternalSecretProvidersToProject', () => {
+		beforeEach(() => {
+			vi.clearAllMocks();
+		});
+
+		test.each([
+			{ projectId: 'project-1', providerKeys: ['global', 'projectVault'] },
+			{ projectId: null, providerKeys: ['global'] },
+		])(
+			'sets the provider keys that project $projectId can use when the feature is licensed and enabled',
+			async ({ projectId, providerKeys }) => {
+				licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+				externalSecretsConfig.externalSecretsForProjects = true;
+				secretsProviderRepository.findAllAccessibleProviderKeysByProjectId.mockResolvedValue(
+					providerKeys,
+				);
+				const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+				await credentialsHelper.limitExternalSecretProvidersToProject(additionalData, projectId);
+
+				expect(
+					secretsProviderRepository.findAllAccessibleProviderKeysByProjectId,
+				).toHaveBeenCalledWith(projectId);
+				expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toEqual(
+					new Set(providerKeys),
+				);
+			},
+		);
+
+		test('leaves the accessible provider keys unset when the feature is not licensed', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(false);
+			externalSecretsConfig.externalSecretsForProjects = true;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToProject(additionalData, 'project-1');
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByProjectId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+
+		test('leaves the accessible provider keys unset when per-project scoping is disabled', async () => {
+			licenseState.isExternalSecretsLicensed.mockReturnValue(true);
+			externalSecretsConfig.externalSecretsForProjects = false;
+			const additionalData = {} as IWorkflowExecuteAdditionalData;
+
+			await credentialsHelper.limitExternalSecretProvidersToProject(additionalData, 'project-1');
+
+			expect(
+				secretsProviderRepository.findAllAccessibleProviderKeysByProjectId,
+			).not.toHaveBeenCalled();
+			expect(additionalData.externalSecretProviderKeysAccessibleByCredential).toBeUndefined();
+		});
+	});
 
 	describe('getCredentials', () => {
 		test('turns `EntityNotFoundError` into `CredentialNotFoundError`s', async () => {
@@ -912,6 +1028,36 @@ describe('CredentialsHelper', () => {
 				consumerKey: 'shared-consumer-key',
 				consumerSecret: 'shared-consumer-secret',
 			});
+		});
+
+		test.each([
+			['hidden', 'https://new.example.com/mcp'],
+			['string', 'https://stored.example.com/mcp'],
+		] as const)('with a %s serverUrl property, resolves to %s', async (propertyType, expected) => {
+			const mcpType: ICredentialType = {
+				name: 'mcpRegistryOAuth2Api',
+				displayName: 'MCP Registry OAuth2 API',
+				properties: [
+					{
+						displayName: 'Server URL',
+						name: 'serverUrl',
+						type: propertyType,
+						default: 'https://new.example.com/mcp',
+					},
+				],
+			};
+			registerType(mcpType);
+			const credentialsOverwrites = mock<CredentialsOverwrites>();
+			credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
+
+			const result = await buildHelper(credentialsOverwrites).applyDefaultsAndOverwrites(
+				mock<IWorkflowExecuteAdditionalData>({ variables: {} }),
+				{ serverUrl: 'https://stored.example.com/mcp' },
+				mcpType.name,
+				'internal',
+			);
+
+			expect(result.serverUrl).toBe(expected);
 		});
 
 		test('resolves a hidden dynamic client registration flag before evaluating displayOptions', async () => {
@@ -2011,6 +2157,180 @@ describe('CredentialsHelper', () => {
 				executionId: undefined,
 			});
 			expect(result).toEqual(syntheticCred);
+		});
+
+		describe('Gateway credits backup run of an own credential', () => {
+			const ownCredential = { id: 'cred-1', name: 'My OpenAI key' };
+			const backupSlot: INodeCredentialsDetails = {
+				...ownCredential,
+				__aiGatewayFallback: true,
+				__aiGatewayManaged: true,
+			};
+			const syntheticCred = { apiKey: 'mock-jwt', url: 'http://gateway/v1/gateway/openai' };
+
+			function setup(
+				own: () => Promise<ICredentialDataDecryptedObject>,
+				defaultUrl = 'https://api.openai.com/v1',
+			) {
+				const aiGatewayService = mock<AiGatewayService>();
+				const helper = new CredentialsHelper(
+					new CredentialTypes(mockNodesAndCredentials),
+					mock(),
+					credentialsRepository,
+					dynamicCredentialProxy,
+					secretsProviderRepository,
+					licenseState,
+					externalSecretsConfig,
+					aiGatewayService,
+					policyEnforcementService,
+				);
+				aiGatewayService.getSyntheticCredential.mockResolvedValue(syntheticCred);
+				aiGatewayService.isOwnCredentialBackupEnabled.mockResolvedValue(true);
+				// A plain object: a deep mock would return a mock for `routing`.
+				const config: AiGatewayConfigDto = {
+					nodes: [],
+					credentialTypes: ['openAiApi'],
+					providerConfig: {
+						openAiApi: { gatewayPath: '/openai', urlField: 'url', apiKeyField: 'apiKey' },
+					},
+				};
+				aiGatewayService.getGatewayConfig.mockResolvedValue(config);
+				vi.spyOn(helper, 'getCredentialsProperties').mockReturnValue([
+					{
+						displayName: 'Base URL',
+						name: 'url',
+						type: 'string',
+						default: defaultUrl,
+					},
+				]);
+				// The backup run decrypts the own credential through the normal path first.
+				const getDecrypted = helper.getDecrypted.bind(helper);
+				const decryptSpy = vi
+					.spyOn(helper, 'getDecrypted')
+					.mockImplementation(async (data, credentials, ...rest) =>
+						credentials.__aiGatewayManaged
+							? await getDecrypted(data, credentials, ...rest)
+							: await own(),
+					);
+				const run = async () =>
+					await helper.getDecrypted(
+						mock<IWorkflowExecuteAdditionalData>(),
+						backupSlot,
+						'openAiApi',
+						'manual',
+					);
+				return { aiGatewayService, decryptSpy, run };
+			}
+
+			it('checks the own credential, then returns the Gateway credential', async () => {
+				const { aiGatewayService, decryptSpy, run } = setup(async () => ({
+					apiKey: 'sk-own',
+					url: 'https://api.openai.com/v1/',
+				}));
+
+				await expect(run()).resolves.toEqual(syntheticCred);
+				expect(decryptSpy).toHaveBeenCalledWith(
+					expect.anything(),
+					ownCredential,
+					'openAiApi',
+					'manual',
+					undefined,
+					false,
+					undefined,
+					undefined,
+				);
+				expect(aiGatewayService.getSyntheticCredential).toHaveBeenCalled();
+			});
+
+			it('refuses outside the variant of the experiment', async () => {
+				const own = vi.fn(async () => ({ apiKey: 'sk-own' }));
+				const { aiGatewayService, run } = setup(own);
+				aiGatewayService.isOwnCredentialBackupEnabled.mockResolvedValue(false);
+
+				const error = await run().catch((e: unknown) => e);
+				expect(error).toMatchObject({
+					message: expect.stringContaining('not available on this instance'),
+					reason: undefined,
+				});
+				expect(own).not.toHaveBeenCalled();
+				expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+			});
+
+			it('refuses an own credential with a custom URL', async () => {
+				const { aiGatewayService, run } = setup(async () => ({
+					apiKey: 'sk-own',
+					url: 'http://localhost:11434/v1',
+				}));
+
+				await expect(run()).rejects.toMatchObject({
+					message: expect.stringContaining('custom URL'),
+					reason: 'customUrl',
+				});
+				expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+			});
+
+			describe('when the default URL is an expression', () => {
+				const regionUrl =
+					'={{ $self.region === "china" ? "https://api.example.cn/v1" : "https://api.example.com/v1" }}';
+
+				it('accepts the default URL of the region', async () => {
+					const { run } = setup(
+						async () => ({
+							apiKey: 'sk-own',
+							region: 'international',
+							url: 'https://api.example.com/v1',
+						}),
+						regionUrl,
+					);
+
+					await expect(run()).resolves.toEqual(syntheticCred);
+				});
+
+				it('refuses a region in China, also with its default URL', async () => {
+					const { aiGatewayService, run } = setup(
+						async () => ({ apiKey: 'sk-own', region: 'china', url: 'https://api.example.cn/v1' }),
+						regionUrl,
+					);
+
+					await expect(run()).rejects.toThrow('region in China');
+					expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+				});
+
+				it.each([
+					['a custom URL', 'http://proxy.internal/v1'],
+					['the URL of another region', 'https://api.example.cn/v1'],
+				])('refuses %s', async (_, url) => {
+					const { aiGatewayService, run } = setup(
+						async () => ({ apiKey: 'sk-own', region: 'international', url }),
+						regionUrl,
+					);
+
+					await expect(run()).rejects.toThrow('custom URL');
+					expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+				});
+			});
+
+			it('refuses an own credential with a custom header', async () => {
+				const { aiGatewayService, run } = setup(async () => ({
+					apiKey: 'sk-own',
+					url: 'https://api.openai.com/v1',
+					header: true,
+					headerName: 'X-Own',
+					headerValue: 'own-value',
+				}));
+
+				await expect(run()).rejects.toThrow('custom header');
+				expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+			});
+
+			it('refuses when the own credential fails its checks, for example the policy', async () => {
+				const { aiGatewayService, run } = setup(async () => {
+					throw new Error('Blocked by policy');
+				});
+
+				await expect(run()).rejects.toThrow('Blocked by policy');
+				expect(aiGatewayService.getSyntheticCredential).not.toHaveBeenCalled();
+			});
 		});
 
 		it('should call getSyntheticCredential and return its result when __aiGatewayManaged is true', async () => {

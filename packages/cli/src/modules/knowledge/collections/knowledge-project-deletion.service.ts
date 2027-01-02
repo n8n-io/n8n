@@ -7,11 +7,12 @@ import {
 	type KnowledgeFileStorageReference,
 } from '../files/knowledge-file-store';
 import { KnowledgeCollectionFileRepository } from '../repositories/knowledge-collection-file.repository';
+import { KnowledgeMcpServerFileRepository } from '../repositories/knowledge-mcp-server-file.repository';
 import { KnowledgeProjectDeletionRepository } from '../repositories/knowledge-project-deletion.repository';
 
 /**
- * Deletes the stored content of the collection files of a project that is being
- * deleted. The project delete in core calls it, and so does the user deletion
+ * Deletes the stored content of the collection files and the custom MCP server files
+ * of a project that is being deleted. The project delete in core calls it, and so does the user deletion
  * handler of the module for the personal project of a user.
  */
 @Service()
@@ -19,12 +20,29 @@ export class KnowledgeProjectDeletionService {
 	constructor(
 		private readonly projectDeletionRepository: KnowledgeProjectDeletionRepository,
 		private readonly fileRepository: KnowledgeCollectionFileRepository,
+		private readonly mcpServerFileRepository: KnowledgeMcpServerFileRepository,
 		private readonly fileCleanupService: KnowledgeFileCleanupService,
 	) {}
 
-	/** From now on, uploads to the collections of the project are refused. */
+	/** The collection files and the server files of the project. */
+	private async findStorageReferences(
+		projectId: string,
+		ctx: OperationContext,
+	): Promise<KnowledgeFileStorageReference[]> {
+		return [
+			...(await this.fileRepository.findStorageReferencesByProjectId(projectId, ctx)),
+			...(await this.mcpServerFileRepository.findStorageReferencesByProjectId(projectId, ctx)),
+		];
+	}
+
+	/** From now on, uploads to the collections of the project and new collections are refused. */
 	async beginProjectDeletion(projectId: string): Promise<void> {
 		await this.projectDeletionRepository.beginDeletion(projectId);
+	}
+
+	/** Accepts uploads and new collections again, when the delete stops before anything moved. */
+	async cancelProjectDeletion(projectId: string): Promise<void> {
+		await this.projectDeletionRepository.completeDeletion(projectId, {});
 	}
 
 	/**
@@ -35,7 +53,7 @@ export class KnowledgeProjectDeletionService {
 		projectId: string,
 		ctx: OperationContext,
 	): Promise<KnowledgeFileStorageReference[]> {
-		const files = await this.fileRepository.findStorageReferencesByProjectId(projectId, ctx);
+		const files = await this.findStorageReferences(projectId, ctx);
 
 		const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
 
@@ -66,10 +84,7 @@ export class KnowledgeProjectDeletionService {
 		// An upload that starts now waits, and then finds no project.
 		await this.projectDeletionRepository.lockProject(personalProjectId, ctx);
 
-		const files = await this.fileRepository.findStorageReferencesByProjectId(
-			personalProjectId,
-			ctx,
-		);
+		const files = await this.findStorageReferences(personalProjectId, ctx);
 		const { databaseKeys, filesStoredOutsideDatabase } = separateDatabaseContent(files);
 		await this.fileRepository.deleteDatabaseContent(databaseKeys, ctx);
 

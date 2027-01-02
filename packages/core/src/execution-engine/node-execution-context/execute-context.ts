@@ -1,4 +1,5 @@
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { randomUUID } from 'crypto';
 import type {
 	AINodeConnectionType,
 	CallbackManager,
@@ -79,6 +80,8 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 			abortSignal,
 		);
 
+		this.clearGatewayCreditsBackupFailures();
+
 		this.helpers = {
 			createDeferredPromise,
 			returnJsonArray,
@@ -91,6 +94,8 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 				additionalData,
 				runExecutionData,
 				connectionInputData,
+				mode,
+				this.getGatewayCreditsBackupContext(this.hints),
 			),
 			...getBinaryHelperFunctions(additionalData, workflow.id, runExecutionData),
 			...getDataTableHelperFunctions(additionalData, workflow, node),
@@ -216,8 +221,14 @@ export class ExecuteContext extends BaseExecuteContext implements IExecuteFuncti
 			throw new UnexpectedError('Execution id is missing');
 		}
 
+		// Stored on the stack entry, which is saved with the waiting execution. The approve and
+		// decline buttons of one wait share the id, and the next wait gets a new one.
+		const approvalWaitId = this.executeData.metadata?.approvalWaitId ?? randomUUID();
+		this.setMetadata({ approvalWaitId });
+
 		return buildHitlCallbackReference(
 			executionId,
+			approvalWaitId,
 			decision === 'approve' ? 'a' : 'd',
 			this.instanceSettings.hmacSignatureSecret,
 		);

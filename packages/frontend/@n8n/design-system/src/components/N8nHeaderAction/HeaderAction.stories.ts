@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, waitFor, within } from 'storybook/test';
 
 import N8nHeaderAction from './HeaderAction.vue';
 
 const meta = {
 	title: 'Core/HeaderAction',
+	tags: ['visual'],
 	component: N8nHeaderAction,
 	argTypes: {
 		icon: { control: 'text' },
@@ -27,6 +29,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nHeaderAction },
 		setup() {
@@ -88,5 +98,23 @@ export const Group: Story = {
 	args: {
 		icon: 'plus',
 		label: 'Add',
+	},
+};
+
+/*
+ * Open state for the visual tests. The story focuses the button and waits until
+ * the tooltip shows. A synthetic hover does not open the tooltip in a real
+ * browser, but focus does. The tooltip teleports to `body`, so the screenshot
+ * is of the full viewport.
+ */
+export const DefaultOpen: Story = {
+	...Default,
+	parameters: { visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole('button').focus();
+		await waitFor(
+			async () =>
+				await expect(document.querySelector('[data-test-id="tooltip-content"]')).toBeVisible(),
+		);
 	},
 };

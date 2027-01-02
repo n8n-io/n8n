@@ -10,6 +10,7 @@ import { toLedgerOutcome } from './counting-rules';
 import type {
 	ExecutionLedgerBacklogStats,
 	ExecutionLedgerEndedFacts,
+	ExecutionLedgerParkedRowCounts,
 	ExecutionLedgerStartedFacts,
 	ExecutionLedgerWriter,
 	ExecutionLedgerWriteResult,
@@ -60,6 +61,11 @@ export class ExecutionLedger {
 	async getBacklogStats(): Promise<ExecutionLedgerBacklogStats> {
 		if (!this.writer) throw new UnexpectedError('No execution ledger writer is registered');
 		return await this.writer.getBacklogStats();
+	}
+
+	async getParkedRowCounts(): Promise<ExecutionLedgerParkedRowCounts> {
+		if (!this.writer) throw new UnexpectedError('No execution ledger writer is registered');
+		return await this.writer.getParkedRowCounts();
 	}
 
 	/**

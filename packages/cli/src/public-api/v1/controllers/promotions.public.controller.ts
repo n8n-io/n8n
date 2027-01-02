@@ -15,14 +15,15 @@ import {
 	MAX_PROMOTION_DISCOVERY_ITEMS_PER_PAGE,
 	PromotePackageDto,
 	PromotePackageResultDto,
-	PromoteSelectionResultDto,
 	PromoteSelectionRequestDto,
 	PromotionCheckoutPublicDto,
 	PromotionEnvironmentListPublicDto,
 	PromotionEnvironmentProjectListPublicDto,
 	PromotionEnvironmentProjectPublicDto,
+	PromotionEnvironmentWarningsPublicDto,
 	PromotionEnvironmentPublicDto,
 	PromotionMissingProjectListPublicDto,
+	PromotionApplyPackageProjectListPublicDto,
 	PromotionInstanceApplyPreviewDto,
 	PromotionPreviewDto,
 	PromotionPromoteCheckDto,
@@ -81,16 +82,41 @@ import {
 	NotFoundError,
 	ServiceUnavailableError,
 } from '@n8n/errors';
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 const tags = ['Promotions'];
 
 /** Promotions is a preview feature, so every endpoint carries the Beta note of the n8n packages API. */
-const BETA_NOTE = '**Beta** — breaking changes may still occur without major version bump.\n\n';
+const BETA_NOTE = '**Beta** — Breaking changes can occur without a new major version.';
+
+const REVIEW_NOTE =
+	'When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.';
+
+const PAGING_NOTE =
+	'GitLab returns up to 100 results per page. Follow `nextCursor` even on short pages. If the response is too large, retry with a smaller `limit` and no cursor.';
+
+const BUSY_NOTE =
+	'HTTP 423 means another operation is running on the environment. Retry when it finishes.';
+
+const REMOVAL_NOTE =
+	'For Promote, close any open reviews that include the linked project first. n8n pushes a commit that removes the project from the base branch. The provider needs push access. If the host rejects the push, the operation still succeeds. Check `warnings` and remove any remaining files manually. Other Git errors stop the operation. If the push succeeds but the operation fails, retry the request.';
+
+const PROMOTE_NOTE =
+	'Check `status`. For `preview-changed`, review the changes again. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Only `promoted` means n8n pushed changes. See `counts` and `git.branchName` for the result.';
+
+const APPLY_NOTE =
+	"To apply only what you reviewed, send `expectedSource` with the environment ID, branch name, and full commit SHA. Send the preview's `revision` as `expectedPreviewRevision`.\n\n" +
+	'Check `status`. For `source-changed` or `preview-changed`, get a new preview. For `blocked`, inspect `check` for missing dependencies, permissions, and conflicts. Keep `environmentId` and `git` for the continue request. Only `applied` includes counts.';
+
+const CONTINUE_NOTE =
+	'Send `expectedSource` with `environmentId`, `branchName`, and the full `commitSha` from the blocked result. Include `expectedPreviewRevision` to limit confirmations to the reviewed changes.\n\n' +
+	"Resolve all dependencies marked `blocking: true`. To proceed without the others, set `confirmMissingDependencies`. You can't publish affected workflows until the dependencies are available.\n\n" +
+	'If `status` is `source-changed` or `preview-changed`, get a new preview. For `blocked`, see `check` for remaining issues. Only `applied` includes counts.';
+
+const DETAILS_NOTE =
+	'Send `commitSha` and up to 50 resource keys from the preview to compare the branch at that commit with the current instance. If `revision` differs, the resource changed since the preview.\n\n' +
+	"`missingKeys` lists unavailable resources, including credentials you can't read. Only users who can update a credential see its expressions and settings. If you can't read a data table, its local content is `null` and `columnsHidden` is `true`.";
 
 /**
  * Providers hold credentials. An environment points at a remote for one direction
@@ -104,12 +130,12 @@ export class PromotionsPublicController {
 
 	@Get('/settings')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
-	@ApiKeyScope('securitySettings:manage')
-	@GlobalScope('securitySettings:manage')
-	@ApiSummary('Beta: Get the promotion settings')
+	@ApiKeyScope('promotions:manageEnvironments')
+	@GlobalScope('promotions:manageEnvironments')
+	@ApiSummary('Beta: Get promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns who can promote, approve, and apply in their own projects, and whether every promote needs a review. Instance owners and admins can always promote, approve, and apply.',
+			"\n\nSee whether reviews and project environments are on and when promotions need approval. Instance owners and admins can always approve. Project admins and editors can approve reviews for their projects if they didn't contribute to the promotion.",
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)
@@ -120,15 +146,18 @@ export class PromotionsPublicController {
 
 	@Patch('/settings')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
-	@ApiKeyScope('securitySettings:manage')
-	@GlobalScope('securitySettings:manage')
-	@ApiSummary('Beta: Update the promotion settings')
+	@ApiKeyScope('promotions:manageEnvironments')
+	@GlobalScope('promotions:manageEnvironments')
+	@ApiSummary('Beta: Update promotion settings')
 	@ApiDescription(
 		BETA_NOTE +
-			'Changes who can promote, approve, and apply in their own projects, and whether every promote needs a review. Send only the settings to change. A setting that you leave out keeps its value. Each who-can setting gives its scopes to the project admin and project editor roles. Custom project roles keep their own scopes. When requireApproval is alwaysRequired, every promote pushes a new branch. With a gitlab provider, it also opens a merge request. With a git provider, n8n cannot see the review and cannot stop direct pushes.',
+			'\n\nSend only the settings you want to change. Turning reviews off sends all promotions directly to the base branch. ' +
+			REVIEW_NOTE +
+			'\n\nDelete all project environments before turning them off. Otherwise, n8n returns HTTP 409 and saves nothing.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionSettingsPublicDto)
+	@ApiErrorResponse(409)
 	@ApiErrorResponse(503)
 	async updatePromotionSettings(
 		req: AuthenticatedRequest,
@@ -147,7 +176,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Create a promotion provider')
 	@ApiDescription(
 		BETA_NOTE +
-			'Creates a provider and its authentication material. A Git host provider validates authenticated API access before it saves. For GitLab, the service uses n8n as the Git transport username. Its auth.username is optional. The service ignores any supplied username. Plain Git token authentication requires auth.username. An SSH provider returns the generated public key; add it to the remote as a deploy key.',
+			'\n\nFor GitLab, n8n checks API access before saving the provider and uses `n8n` as the Git username. For Git with a token, supply `auth.username`. For SSH, add the returned public key to the repository as a deploy key.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(201, PromotionProviderCreatedPublicDto)
@@ -165,9 +194,7 @@ export class PromotionsPublicController {
 	@ApiKeyScope('promotions:readProviders')
 	@GlobalScope('promotions:readProviders')
 	@ApiSummary('Beta: List promotion providers')
-	@ApiDescription(
-		BETA_NOTE + 'Returns a cursor-paginated list of providers, without their public configuration.',
-	)
+	@ApiDescription(BETA_NOTE + '\n\nGet a provider by ID to see its configuration.')
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionProviderListPublicDto)
 	@ApiErrorResponse(503)
@@ -189,10 +216,8 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:readProviders')
 	@GlobalScope('promotions:readProviders')
-	@ApiSummary('Beta: Retrieve a promotion provider')
-	@ApiDescription(
-		BETA_NOTE + 'Returns the provider with its public configuration. Secrets are never returned.',
-	)
+	@ApiSummary('Beta: Get a promotion provider')
+	@ApiDescription(BETA_NOTE + '\n\nReturns the public configuration without secrets.')
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionProviderPublicDto)
 	@ApiErrorResponse(404)
@@ -213,7 +238,8 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Update a promotion provider')
 	@ApiDescription(
 		BETA_NOTE +
-			'Renames the provider, and replaces its credentials when `auth` is sent. A Git host provider can also update its base URL. A different API destination requires `auth` in the same request. Changed credentials and host settings are validated before they save. If another request changes the credentials or configuration before this update saves, the update returns 409. Reload the provider and try again. For GitLab, the service uses n8n as the Git transport username. Its auth.username is optional. The service ignores any supplied username. Plain Git token authentication requires auth.username. New credentials apply to every environment that uses this provider. The authentication method cannot change. A change of the base URL returns 423 while another operation runs on an environment that uses this provider.',
+			"\n\nInclude `auth` to replace credentials for every environment that uses this provider. You can't change the authentication method. Changing the GitLab API destination also requires `auth`. n8n verifies the new credentials and host settings before saving.\n\n" +
+			'If the provider changed during the update (HTTP 409), reload it and retry. Wait for active operations to finish before changing the base URL (HTTP 423).',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionProviderPublicDto)
@@ -241,7 +267,7 @@ export class PromotionsPublicController {
 	@ApiKeyScope('promotions:manageProviders')
 	@GlobalScope('promotions:manageProviders')
 	@ApiSummary('Beta: Delete a promotion provider')
-	@ApiDescription(BETA_NOTE + 'A provider used by an environment cannot be deleted.')
+	@ApiDescription(BETA_NOTE + '\n\nRemove this provider from all environments first.')
 	@ApiTags(tags)
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
@@ -260,10 +286,12 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:manageProviders')
 	@GlobalScope('promotions:manageProviders')
-	@ApiSummary('Beta: List repositories of a promotion provider')
+	@ApiSummary('Beta: List GitLab repositories')
 	@ApiDescription(
 		BETA_NOTE +
-			'Lists repositories where the GitLab token identity has at least the Developer role. The token also needs Git write scope for promotions. Protected branches can restrict pushes. Use remoteUrl as an environment remote. Search matches names and namespaces in similarity order. Unfiltered results use ascending repository ID order. The limit is an upper bound. GitLab returns at most 100 items per page. Follow nextCursor even when a page has fewer items than the requested limit. A saved environment is not required. Invalid credentials return an error, not an empty list. If a response is too large, restart the list with a smaller limit and no cursor.',
+			'\n\nLists repositories where the token owner has at least the Developer role. Promotions also require write access to the branch. Use `remoteUrl` to configure an environment.\n\n' +
+			'Search matches names and namespaces by relevance. Without a search, results follow repository ID order. ' +
+			PAGING_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionRepositoryListPublicDto)
@@ -292,10 +320,11 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:manageProviders')
 	@GlobalScope('promotions:manageProviders')
-	@ApiSummary('Beta: List branches of a promotion repository')
+	@ApiSummary('Beta: List GitLab branches')
 	@ApiDescription(
 		BETA_NOTE +
-			'Lists branches of the selected GitLab repository and identifies its default branch. Pass the URL-encoded fullPath from repository discovery, or the repositoryPath of a saved GitLab environment, as repositoryId. GitLab project IDs are also accepted, but environments do not store them. Supports branch search and cursor pagination. The limit is an upper bound. GitLab returns at most 100 items per page. Follow nextCursor even when a page has fewer items than the requested limit. A saved environment is not required. Invalid credentials and inaccessible repositories return errors, not empty lists. If a response is too large, restart the list with a smaller limit and no cursor.',
+			'\n\nUse the URL-encoded `fullPath` or `remote.repositoryPath` as `repositoryId`. You can also use the GitLab project ID. The response identifies the default branch.\n\n' +
+			PAGING_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionBranchListPublicDto)
@@ -331,7 +360,8 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Create a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Creates an environment for one direction on an existing provider. The settings must match the direction. A GitLab remote URL must belong to the saved provider. The environment stores only the repository path and derives remoteUrl from the current provider base URL. Plain Git environments keep the full remote URL. The instance can have one environment for each direction.',
+			"\n\nChoose an existing provider and supply settings for one direction. GitLab environments use the provider's base URL and the repository path. Generic Git stores the full remote URL.\n\n" +
+			'The instance can have one environment per direction. For `scope=projects`, enable project environments first and use a dedicated provider. A shared provider returns HTTP 409.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(201, PromotionEnvironmentPublicDto)
@@ -353,7 +383,7 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: List promotion environments')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns a cursor-paginated list of environments. Filter by `scope` and `direction` for the instance environments, or by `providerId` to see which environments a provider edit affects.',
+			'\n\nFilter by `scope` and `direction`, or use `providerId` to see which environments a provider change would affect. Each result includes linked team projects.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentListPublicDto)
@@ -380,11 +410,8 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:readEnvironments')
 	@GlobalScope('promotions:readEnvironments')
-	@ApiSummary('Beta: Retrieve a promotion environment')
-	@ApiDescription(
-		BETA_NOTE +
-			'Returns the environment with its provider summary and the state of its local checkout.',
-	)
+	@ApiSummary('Beta: Get a promotion environment')
+	@ApiDescription(BETA_NOTE + '\n\nIncludes the provider summary and local checkout status.')
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentPublicDto)
 	@ApiErrorResponse(404)
@@ -405,7 +432,9 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Update a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Updates the name, provider, remote, or settings. A remote replaces the whole saved remote, and settings replace the whole saved settings. The settings must match the direction of the environment, so `createBranchOnPromotion` is always required for Promote. GitLab environments store a repository path and derive remoteUrl from the provider. Plain Git environments keep the full remote URL. A new provider type or repository closes the open promotion reviews of the environment in n8n. Their merge requests stay open on the Git host. If the provider changes during the update, the update returns 409. Reload the environment and try again. Direction and scope cannot change. A change of the remote, provider, or branch returns 423 while another operation runs on the environment.',
+			'\n\nChange the name, provider, remote, or settings. Direction and scope are fixed. Send the full `remote` or `settings` object to replace it. Promote settings require `createBranchOnPromotion`.\n\n' +
+			'Changing the repository or provider type closes reviews in n8n. The merge requests stay open on the Git host.\n\n' +
+			"If the provider changed during the update, reload and retry (HTTP 409). Project environments can't share a provider (HTTP 409). Wait for active operations to finish before changing the remote, provider, or branch (HTTP 423).",
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentPublicDto)
@@ -435,20 +464,30 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Delete a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Deletes the environment with its project links and local checkout. Its provider is kept. Nothing in the Git repository changes. The open promotion reviews of the environment close in n8n. Their merge requests stay open on the Git host. Another operation on the same environment returns 423.',
+			'\n\nRemoves project links and the local checkout. If no other environment uses the provider, n8n also deletes the provider and its credentials. Reviews close in n8n. Merge requests stay open on the Git host.\n\n' +
+			REMOVAL_NOTE +
+			'\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
-	@ApiResponse(204)
+	@ApiResponse(200, PromotionEnvironmentWarningsPublicDto)
+	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
+	@ApiErrorResponse(409)
 	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async deletePromotionEnvironment(
 		req: AuthenticatedRequest,
 		_res: Response,
 		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
 		promotionEnvironmentId: string,
-	): Promise<void> {
-		await (await this.environmentsService()).delete(promotionEnvironmentId, req.user, req.ctx);
+	): Promise<PromotionEnvironmentWarningsPublicDto> {
+		return await (await this.environmentsService()).delete(
+			promotionEnvironmentId,
+			req.user,
+			req.ctx,
+		);
 	}
 
 	// -- Local checkouts -----------------------------------------------------
@@ -457,10 +496,11 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:manageEnvironments')
 	@GlobalScope('promotions:manageEnvironments')
-	@ApiSummary('Beta: Connect an environment')
+	@ApiSummary('Beta: Connect a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Prepares the environment on the instance that handles the request. For a Git provider, this clones the configured branch into local storage. Safe to call repeatedly. This call is optional: other operations prepare the environment when they need it. Another operation on the same environment returns 423.',
+			'\n\nClones the configured branch on this instance. This step is optional and safe to repeat. Other operations connect automatically.\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionCheckoutPublicDto)
@@ -481,10 +521,11 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:manageEnvironments')
 	@GlobalScope('promotions:manageEnvironments')
-	@ApiSummary("Beta: Remove an environment's local checkout")
+	@ApiSummary('Beta: Disconnect a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Removes the local checkout on this instance, asks the other main instances to remove theirs, and keeps the environment, its credentials, and the trusted SSH host keys. Another operation on the same environment returns 423.',
+			'\n\nRemoves the local checkout and asks other main instances to remove theirs. The environment, credentials, and trusted SSH host keys stay in place.\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionCheckoutPublicDto)
@@ -507,7 +548,7 @@ export class PromotionsPublicController {
 	@ApiKeyScope('promotions:readEnvironments')
 	@GlobalScope('promotions:readEnvironments')
 	@ApiSummary('Beta: List projects linked to a promotion environment')
-	@ApiDescription(BETA_NOTE.trim())
+	@ApiDescription(BETA_NOTE)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentProjectListPublicDto)
 	@ApiErrorResponse(404)
@@ -526,10 +567,11 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:readEnvironments')
 	@GlobalScope('promotions:readEnvironments')
-	@ApiSummary('Beta: List package projects that are missing on this instance')
+	@ApiSummary('Beta: List missing projects on the Apply branch')
 	@ApiDescription(
 		BETA_NOTE +
-			'Reads the package at the Apply branch tip and returns its team projects whose IDs do not exist on this instance. Projects are matched by ID, not by name. An ID that a personal project uses counts as existing. Create each project with `POST /projects`, using the returned id, name, icon, description, and customTelemetryTags. The new project is empty, and the caller becomes its project admin. Then use the project Apply flow to apply its resources. An empty `data` means that no setup is needed. `git` is null when the branch has no package yet. Requires an Apply environment with instance scope.',
+			'\n\nReturns team projects whose IDs are missing on this instance. A personal project with the same ID counts as a match. If the branch has no package, `git` is `null`.\n\n' +
+			'Use `POST /projects` with the returned ID and project details to create each empty project. You become its admin. For a project environment, link the project before applying changes.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionMissingProjectListPublicDto)
@@ -546,14 +588,41 @@ export class PromotionsPublicController {
 		return await (await this.promotionsService()).listMissingProjects(promotionEnvironmentId);
 	}
 
+	@Get('/environments/:promotionEnvironmentId/apply/package-projects')
+	@Licensed(LICENSE_FEATURES.PROMOTIONS)
+	@ApiKeyScope('promotions:readEnvironments')
+	@GlobalScope('promotions:readEnvironments')
+	@ApiSummary('Beta: List team projects on the Apply branch')
+	@ApiDescription(
+		BETA_NOTE +
+			'\n\n`missing` means no project on this instance has that ID. Create it with `POST /projects` before linking it. A project environment can link only to a package with exactly one project. If the branch has no package, `git` is `null`.',
+	)
+	@ApiTags(tags)
+	@ApiResponse(200, PromotionApplyPackageProjectListPublicDto)
+	@ApiErrorResponse(400)
+	@ApiErrorResponse(404)
+	@ApiErrorResponse(423)
+	@ApiErrorResponse(503)
+	async getPromotionEnvironmentApplyPackageProjects(
+		_req: AuthenticatedRequest,
+		_res: Response,
+		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
+		promotionEnvironmentId: string,
+	): Promise<PromotionApplyPackageProjectListPublicDto> {
+		return await (await this.promotionsService()).listPackageProjects(promotionEnvironmentId);
+	}
+
 	@Post('/environments/:promotionEnvironmentId/projects/:projectId')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:manageEnvironments')
 	@GlobalScope('promotions:manageEnvironments')
-	@ApiSummary('Beta: Link a project to a promotion environment')
+	@ApiSummary('Beta: Link a team project to a promotion environment')
 	@ApiDescription(
 		BETA_NOTE +
-			'Links a team project to a project-scoped environment. A project can have one environment for each direction. A direction without a project environment uses the instance environment.',
+			'\n\nChoose an unlinked project environment. Each project can have one environment per direction. Other directions use the instance default.\n\n' +
+			'**Apply** requires a branch that contains only this project. Linking leaves Git unchanged.\n\n' +
+			'**Promote** removes the project from the default repository, if present. Close any open reviews for that project first. n8n pushes the removal directly to the default base branch without approval. The provider needs push access. If the host rejects the push, n8n saves the link and returns `warnings`. The next default promotion includes the removal. Other Git errors stop the link. If the push succeeds but the link fails, retry the request.\n\n' +
+			'Wait for operations on either environment to finish (HTTP 423).',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionEnvironmentProjectPublicDto)
@@ -561,6 +630,8 @@ export class PromotionsPublicController {
 	@ApiErrorResponse(403)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
+	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async addProjectToPromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -569,24 +640,32 @@ export class PromotionsPublicController {
 		promotionEnvironmentId: string,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 	): Promise<PromotionEnvironmentProjectPublicDto> {
-		return await (await this.environmentsService()).addProject({
-			user: req.user,
-			environmentId: promotionEnvironmentId,
-			projectId,
-		});
+		return await (await this.environmentsService()).addProject(
+			{ user: req.user, environmentId: promotionEnvironmentId, projectId },
+			req.ctx,
+		);
 	}
 
 	@Delete('/environments/:promotionEnvironmentId/projects/:projectId')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:manageEnvironments')
 	@GlobalScope('promotions:manageEnvironments')
-	@ApiSummary('Beta: Unlink a project from a promotion environment')
-	@ApiDescription(BETA_NOTE.trim())
+	@ApiSummary('Beta: Unlink a team project from a promotion environment')
+	@ApiDescription(
+		BETA_NOTE +
+			'\n\nThe project returns to the default environment for this direction. Unlinking an Apply environment leaves Git unchanged.\n\n' +
+			REMOVAL_NOTE +
+			'\n\nProject environments must be on and you need `project:update`. If the project has no link, the request succeeds. A link to a different environment in this direction returns HTTP 409. ' +
+			BUSY_NOTE,
+	)
 	@ApiTags(tags)
-	@ApiResponse(204)
+	@ApiResponse(200, PromotionEnvironmentWarningsPublicDto)
 	@ApiErrorResponse(403)
+	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
+	@ApiErrorResponse(423)
+	@ApiErrorResponse(500)
 	@ApiErrorResponse(503)
 	async removeProjectFromPromotionEnvironment(
 		req: AuthenticatedRequest,
@@ -594,12 +673,11 @@ export class PromotionsPublicController {
 		@Param('promotionEnvironmentId', promotionEnvironmentIdParamSchema)
 		promotionEnvironmentId: string,
 		@Param('projectId', projectIdParamSchema) projectId: string,
-	): Promise<void> {
-		await (await this.environmentsService()).removeProject({
-			user: req.user,
-			environmentId: promotionEnvironmentId,
-			projectId,
-		});
+	): Promise<PromotionEnvironmentWarningsPublicDto> {
+		return await (await this.environmentsService()).removeProject(
+			{ user: req.user, environmentId: promotionEnvironmentId, projectId },
+			req.ctx,
+		);
 	}
 
 	// -- Package operations --------------------------------------------------
@@ -608,10 +686,15 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:promote')
 	@GlobalScope('promotions:promote')
-	@ApiSummary('Beta: Promote all team projects')
+	@ApiSummary('Beta: Promote team projects to Git')
 	@ApiDescription(
 		BETA_NOTE +
-			"Exports every team project, commits it, and pushes to the configured base branch or a new timestamped branch. When the requireApproval setting is alwaysRequired, it always pushes a new branch, whatever the environment setting is. The response reports the target branch in `git.branchName`. Personal projects are ignored. A workflow on the branch that moved to a personal project is refused with 400, because the destination would delete it. A workflow or folder on the branch that moved to another team project is refused with 400 while its old project still exists, because Apply can't move it between projects. Requires a Promote environment with instance scope. Only instance owners and admins can promote all team projects. Another operation on the same environment returns 423.",
+			'\n\nInstance owners and admins can push team projects to the instance Promote environment. Projects with their own Promote environment and personal projects are excluded. n8n rejects workflows moved to personal projects and workflows or folders moved between team projects while the original project still exists.\n\n' +
+			REVIEW_NOTE +
+			'\n\nTo stop if missing dependencies or warnings change, send the `revision` from `getPromoteCheck` as `expectedPreviewRevision`.\n\n' +
+			PROMOTE_NOTE +
+			'\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotePackageResultDto)
@@ -633,10 +716,12 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:promote')
 	@GlobalScope('promotions:promote')
-	@ApiSummary('Beta: Check the dependencies of a Promote of all team projects')
+	@ApiSummary('Beta: Check dependencies before promoting team projects')
 	@ApiDescription(
 		BETA_NOTE +
-			'Lists what the workflows of the team projects use and the branch does not hold after a Promote of all team projects. It changes nothing. `missingDependencies` lists the credentials, sub-workflows and error workflows of personal projects, which a promotion does not carry. `warnings` lists the references to a credential, workflow or variable that does not exist on this instance. Each entry gives its name, its type and the workflows that use it in `consumers`. It never gives the project or the owner of the dependency. `accessible` tells whether you can read it. The Promote stops on an entry or a warning where `blocking` is true. References in expressions are not checked. `revision` changes when one of the two lists changes. Requires a Promote environment with instance scope.',
+			'\n\nPreview dependencies that would be missing from the branch. This check skips projects with their own Promote environment. Use IDs for workflow and data table references so n8n can check them.\n\n' +
+			'`missingDependencies` lists credentials, sub-workflows, and error workflows from excluded projects. Review these before setting `confirmMissingDependencies`. `warnings` lists missing references and inaccessible data tables. Warnings need no confirmation.\n\n' +
+			'Use `consumers` to find affected workflows. Send `revision` as `expectedPreviewRevision` to stop the promotion if either list changes.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionPromoteCheckDto)
@@ -659,7 +744,11 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: Apply a package to the instance')
 	@ApiDescription(
 		BETA_NOTE +
-			'Checks the full package at the configured branch tip. Optionally send expectedSource with the environmentId, branchName, and full commitSha from the reviewed change preview; status `source-changed` means the branch moved since that review and nothing was imported. Optionally send expectedPreviewRevision with the `revision` of the reviewed preview; status `preview-changed` means this instance changed since that review and nothing was imported. Returns status `blocked` before import writes if bindings need setup, if the import conflicts with this instance, if an entry of `check.missingDependencies` has `blocking: true`, or if the apply would delete team projects that the package does not hold. `check.missingDependencies` lists every credential, variable, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). Retain environmentId and git for Continue. Status `applied` includes counts and warnings. Inspect status before reading counts. Existing target variable values, including empty strings, are preserved. Workflows and folders move within their project to match the branch, and folders take the name on the branch. Apply cannot move a workflow or folder between projects. It returns a `moved` conflict in `blocked` with both projects. For a personal project, the conflict gives only the ID. Requires an Apply environment with instance scope. The importer checks user write permissions; granular API-key write scopes are not passed to it. Another operation on the same environment returns 423.',
+			'\n\nInstance owners and admins can update team projects from the latest commit on the instance Apply branch. Projects with their own Apply environment are excluded.\n\n' +
+			'This can remove workflows and folders missing from the branch. Deleting entire projects requires confirmation. Existing variable values, including empty strings, stay unchanged. n8n checks project permissions and blocks moves between projects.\n\n' +
+			APPLY_NOTE +
+			'\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ApplyPackageResultDto)
@@ -689,10 +778,13 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:apply')
 	@GlobalScope('promotions:apply')
-	@ApiSummary('Beta: Continue Apply after binding setup')
+	@ApiSummary('Beta: Continue a blocked instance Apply')
 	@ApiDescription(
 		BETA_NOTE +
-			'Rechecks the configured source and current target bindings. Send expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Send `confirmDestructiveChanges: true` to also apply destructive data table changes and delete the reported team projects. Send expectedPreviewRevision to confirm only what the reviewed preview showed. Status `source-changed` or `preview-changed` requires a new Apply review. Status `blocked` returns every blocker again, without import writes. Status `applied` includes counts and warnings. Inspect status before reading counts. Existing target variable values are preserved. Requires the same instance environment and permissions as Apply. The importer checks user write permissions; granular API-key write scopes are not passed to it. No server session or exactly-once guarantee is provided. Another operation on the same environment returns 423.',
+			'\n\nWith `confirmDestructiveChanges`, n8n deletes team projects missing from the branch and all their contents. Projects with their own Apply environment are excluded. Without `expectedPreviewRevision`, n8n can also delete projects created since your review. Removing columns or changing their type deletes all values in them.\n\n' +
+			CONTINUE_NOTE +
+			'\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ApplyPackageResultDto)
@@ -723,10 +815,11 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:apply')
 	@GlobalScope('promotions:apply')
-	@ApiSummary('Beta: Preview the Apply of the whole instance')
+	@ApiSummary('Beta: Preview changes to the instance before applying')
 	@ApiDescription(
 		BETA_NOTE +
-			'Shows what applying the branch tip of an instance Apply environment changes on this instance, for every project of the package. `resources` and `dependencies` have the same shape as the project change preview. Resources are not selectable: Apply applies the whole package. A team project that the package does not hold is listed as `deleted`, with the folders, workflows, credentials, data tables and variables that it owns. Workflows and folders that a kept project no longer holds are listed as `deleted` too. `check` lists what blocks the Apply. `check.missingDependencies` lists every credential, variable, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). A `project-deletion` conflict needs `confirmDestructiveChanges` on Continue. Send `revision` as expectedPreviewRevision and `commitSha` in expectedSource to apply only what this preview shows. Requires an Apply environment with instance scope.',
+			'\n\nInstance owners and admins can review changes from the latest commit. Projects with their own Apply environment are excluded. The preview marks missing team projects and all their contents as `deleted`. It also shows workflows and folders that would disappear from retained projects.\n\n' +
+			'Review `check` for conflicts and missing dependencies. Project deletions require `confirmDestructiveChanges` on the continue request. Use `revision` and `commitSha` to apply only what you reviewed.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionInstanceApplyPreviewDto)
@@ -751,10 +844,12 @@ export class PromotionsPublicController {
 	@ApiKeyScope('promotions:apply')
 	@GlobalScope('promotions:apply')
 	@RateLimitAccess('read')
-	@ApiSummary('Beta: Read the content of resources in the whole-instance Apply preview')
+	@ApiSummary('Beta: Compare resources in the instance Apply preview')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns the content before and after the change for up to 50 resources of the whole-instance Apply preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. A data table that a deleted project owns but no workflow uses has its current content as `before`. `missingKeys` lists requested resources that neither side holds anymore, and such credentials and variables, which have no content to show. Credential content holds expressions only. Variable values are left out, and `valueHidden` is true, unless the user has the variable:list scope.',
+			'\n\n' +
+			DETAILS_NOTE +
+			'\n\nVariable values require `variable:list`. Otherwise, `valueHidden` is `true`.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionResourceDetailsDto)
@@ -779,10 +874,14 @@ export class PromotionsPublicController {
 	@Get('/projects/:projectId/changes/:direction')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope({ anyOf: ['promotions:promote', 'promotions:apply'] })
-	@ApiSummary('Beta: Preview the changes of a project in one direction')
+	@ApiSummary('Beta: Preview project changes for Promote or Apply')
 	@ApiDescription(
 		BETA_NOTE +
-			'Compares a team project on this instance with the branch of its promotion environment for that direction. For `promote` the preview is what a promotion sends to the branch, and the key needs the promotions:promote scope. Instance owners and admins can always promote. Project admins and editors can promote their project when the whoCanPromote setting allows their role. For `apply` the preview is what applying the branch changes on this instance, the key needs the promotions:apply scope, and the user must be an instance owner or admin. `resources` lists the changed projects, folders, workflows, credentials, data tables, variables and tags, each with its `key`, `type`, `id`, `change` and the `parentKey` of the project or folder that holds it. It also lists unchanged resources that give context, such as parent folders. Select the workflows and folders where `selectable` is true by `workflowIds` and `folderIds`; the project itself is always included. `dependencies` links each workflow to the resources it uses; selecting the workflow sends a dependency when `included` is true. A deleted promote workflow with `movedToProject`, or an added one with `movedFromProject`, moved between projects; promoting it is refused until it moves back. `blocker` is set when an open review holds the changes of a Promote. For `promote`, `missingDependencies` lists the credentials, sub-workflows and error workflows of other projects that the workflows of this project use, and that the branch does not hold after the Promote. `warnings` lists the references to a credential, workflow or variable that does not exist on this instance. The two lists cover the whole project, so use `consumers` to find the entries of a selection. An entry never gives the owner of the dependency. It gives the project in `project` only when you can access that project. An entry does not stop the Promote. For `apply`, `check` lists what blocks the Apply. `check.missingDependencies` lists every credential, variable, sub-workflow and error workflow that a workflow of the project on the branch uses and that is not usable on this instance after the Apply. The list covers every workflow of the project on the branch, so use `consumers` to find the entries of a selection. An entry with `condition` depends on the selection: it holds only when the selection includes (`target-selected`) or does not include (`target-not-selected`) the workflow with the `id` of the entry. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). `revision` identifies this preview: send it as expectedPreviewRevision with Promote or Apply. `commitSha` is the commit the preview was read from.',
+			"\n\nCompare a team project with its environment's branch. Use `promote` to preview changes to Git or `apply` to preview changes to this instance. Your API key and role need `promotions:promote` or `promotions:apply` for the chosen direction.\n\n" +
+			'Choose workflows, folders, and credentials marked `selectable`. The project details are always included. Check `dependencies` to see which resources come with each workflow. Use `consumers` to filter project-wide issues to your selection.\n\n' +
+			'**Promote** — Check `blocker` for an open review. Move workflows marked `movedToProject` or `movedFromProject` back before promoting. Confirm missing dependencies before pushing. Warnings require no confirmation.\n\n' +
+			"**Apply** — Review `check` for conflicts and missing dependencies. A dependency's `condition` tells you whether selecting a workflow causes or resolves the issue.\n\n" +
+			'Send `revision` as `expectedPreviewRevision` to proceed only if the preview stays the same.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionPreviewDto)
@@ -805,10 +904,12 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope({ anyOf: ['promotions:promote', 'promotions:apply'] })
 	@RateLimitAccess('read')
-	@ApiSummary('Beta: Read the content of changed resources')
+	@ApiSummary('Beta: Compare resources in a project preview')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns the content before and after the change for up to 50 resources of a change preview. Send the `commitSha` and the resource `key` values from the preview. The branch side is read at that commit. The instance side is read now, so a `revision` that differs from the preview means the resource changed after the preview. `missingKeys` lists requested resources that neither side holds anymore, and credentials that the user cannot read. Credential content holds expressions only. Variable values are left out, and `valueHidden` is true, unless the role of the user has the variable:list scope. The key and the role of the user need the same access as the preview for that direction.',
+			'\n\n' +
+			DETAILS_NOTE +
+			'\n\nApply shows variable values and lists only local variables you can read. Promote hides values unless you have `variable:list`. Use the same permissions as for the preview.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionResourceDetailsDto)
@@ -839,13 +940,19 @@ export class PromotionsPublicController {
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:promote')
 	@ProjectScope('promotions:promote')
-	@ApiSummary("Beta: Promote a selection of a project's workflows and folders")
+	@ApiSummary('Beta: Promote selected workflows, folders, and credentials')
 	@ApiDescription(
 		BETA_NOTE +
-			"Promotes a chosen set of a team project's workflows and folders to the branch of the project's Promote environment. The project's own details (name, icon, description and telemetry tags) are always written, so a request without workflowIds and folderIds promotes only the project. A selected folder is written with the folders above it; a renamed or moved folder moves the workflows inside it on the branch, without changing their content. Status 400 with 'Nothing to promote' means the branch already matches the selection. Send ids only; the server reads each one now, so the push carries the current state. Live and archived workflows the project owns are exported, so an archived id stays on the branch as archived; an id whose workflow is gone from the instance leaves the branch, matching the project's change list. A workflow that moved into or out of the project since the branch was written is refused with 400; move it back first. A deletion the branch does not hold under this project rejects the whole request before any write. Requires a Promote environment to resolve for the project (its own Promote environment, otherwise the instance Promote environment). Optionally send expectedPreviewRevision with the revision of the reviewed Promote preview. Status `preview-changed` means the project on this instance or its branch changed since that review, and nothing was pushed. Status `promoted` includes counts and git. Inspect status before reading counts. When the requireApproval setting is alwaysRequired, the push always goes to a new branch, whatever the environment setting is. Instance owners and admins can always promote. Project admins and editors can promote their project when the whoCanPromote setting allows their role. Another operation on the same environment returns 423.",
+			"\n\nPush the selected changes to the project's Promote branch or the instance default. n8n always pushes project details, even if you omit all three ID lists. Selected folders include their parents. Credentials must belong to this project. Secret values stay on the instance.\n\n" +
+			'Archived workflows stay archived. Selecting a deleted workflow removes it from the branch. Move workflows back to their original project before promoting them. If the branch already matches the selection, n8n returns HTTP 400 with `Nothing to promote`.\n\n' +
+			REVIEW_NOTE +
+			'\n\nTo promote only what you reviewed, call `getPromotionChanges` with `direction=promote`. Send its `revision` as `expectedPreviewRevision`.\n\n' +
+			PROMOTE_NOTE +
+			'\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
-	@ApiResponse(200, PromoteSelectionResultDto)
+	@ApiResponse(200, PromotePackageResultDto)
 	@ApiErrorResponse(400)
 	@ApiErrorResponse(404)
 	@ApiErrorResponse(409)
@@ -856,7 +963,7 @@ export class PromotionsPublicController {
 		_res: Response,
 		@Param('projectId', projectIdParamSchema) projectId: string,
 		@Body input: PromoteSelectionRequestDto,
-	): Promise<PromoteSelectionResultDto> {
+	): Promise<PromotePackageResultDto> {
 		return await (await this.promotionsService()).promoteProjectSelection(
 			projectId,
 			req.user,
@@ -869,11 +976,15 @@ export class PromotionsPublicController {
 	@Post('/projects/:projectId/apply')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:apply')
-	@GlobalScope('promotions:apply')
-	@ApiSummary("Beta: Apply a selection of a project's workflows and folders")
+	@ProjectScope('promotions:apply')
+	@ApiSummary('Beta: Apply selected workflows, folders, and credentials')
 	@ApiDescription(
 		BETA_NOTE +
-			"Applies selected changes from the project's Apply branch. The project's name, icon, description and telemetry tags always come from the branch, so a request without workflowIds and folderIds applies only the project. The server imports the selected workflow IDs present on the branch for this project. It removes a selected workflow owned by this project when the branch does not hold it. Duplicate or invalid IDs reject the whole request. Unselected content stays unchanged. A selected workflow or folder is created, or moved within the project to match the branch, together with the folders above it, and those folders take the name on the branch; other folders stay as they are. Optionally send expectedSource with the environmentId, branchName, and full commitSha from the reviewed change preview. Status `source-changed` means the source changed since that review and nothing was imported. Optionally send expectedPreviewRevision with the revision of the reviewed Apply preview. Status `preview-changed` means this instance changed since that review and nothing was imported. Status `blocked` returns the blockers before import writes: bindings that need setup, conflicts with this instance, and entries of `check.missingDependencies` that have `blocking: true`. `check.missingDependencies` lists every credential, variable, sub-workflow and error workflow that the applied workflows use and that is not usable on this instance after the Apply. The group `needs-action` holds what you can resolve, and the group `outside-access` holds what is in a project that you cannot access, or what the branch does not hold in a project (reason `not-on-branch`). Apply cannot move a selected workflow or a folder of this project between projects. It returns a `moved` conflict in `blocked` with both projects. For a personal project, the conflict gives only the ID. Retain environmentId and git for Continue. Status `applied` includes counts and warnings. Inspect status before reading counts. Requires an Apply environment for the project: its own Apply environment, otherwise the instance Apply environment. The importer checks user write permissions. Another operation on the same environment returns 423.",
+			"\n\nImport from the project's Apply branch or the instance default. n8n always updates project details, even if you omit all three ID lists.\n\n" +
+			'Selecting a workflow missing from the branch removes it from the project. Selected workflows and folders include their parent folders. n8n blocks moves between projects. Selected credentials must already exist in the project. Their secrets and settings stay unchanged.\n\n' +
+			APPLY_NOTE +
+			'\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ApplyPackageResultDto)
@@ -901,11 +1012,14 @@ export class PromotionsPublicController {
 	@Post('/projects/:projectId/apply/continue')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:apply')
-	@GlobalScope('promotions:apply')
-	@ApiSummary('Beta: Continue applying a selection after binding setup')
+	@ProjectScope('promotions:apply')
+	@ApiSummary('Beta: Continue applying selected project changes')
 	@ApiDescription(
 		BETA_NOTE +
-			"Rechecks the project's Apply source and the current bindings for the selection. Resend the full selection: workflowIds and folderIds. Send the required expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Optionally send expectedPreviewRevision with the revision of the reviewed Apply preview. Send `confirmDestructiveChanges: true` to also apply destructive data table changes. The server does not keep a session. Status `source-changed` or `preview-changed` requires a new Apply review. Status `blocked` returns every blocker again, before import writes. Status `applied` includes counts and warnings. Inspect status before reading counts. Unselected content stays unchanged. Requires the same Apply environment and permissions as the initial selection apply. The importer checks user write permissions. Another operation on the same environment returns 423.",
+			'\n\nResend the same `workflowIds`, `folderIds`, and `credentialIds`. Set `confirmDestructiveChanges` only if you accept the loss of values in removed or retyped columns.\n\n' +
+			CONTINUE_NOTE +
+			'\n\n' +
+			BUSY_NOTE,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ApplyPackageResultDto)
@@ -948,7 +1062,8 @@ export class PromotionsPublicController {
 	@ApiSummary('Beta: List promotion reviews')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns the promotion reviews that the Inbox of the key owner shows. Instance owners and admins see all reviews. `state` selects the open or the closed reviews, as the Inbox tabs do. The list starts with the newest activity. The first page reads all open reviews from the Git host and records their new states. The next pages read only their own reviews and record no state, so paging does not move a review. An approval or a close between two pages can still move a review. `title`, `webUrl`, `headCommitSha` and `hasConflicts` come from the Git host. `remoteError` tells why they are missing. Returns 403 when the instance does not use promotion reviews.',
+			'\n\nLists reviews in your Inbox by most recent activity. Filter by `state` for open or closed reviews. Instance owners and admins see all reviews. Other users see reviews for projects where they have `promotions:readReviews`.\n\n' +
+			'The first page refreshes open reviews from the Git host. Later pages can shift if reviews change. Check `remoteError` if merge request details are missing. If reviews are off, n8n returns HTTP 403.',
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionReviewListPublicDto)
@@ -964,10 +1079,10 @@ export class PromotionsPublicController {
 	@Get('/reviews/:promotionReviewId')
 	@Licensed(LICENSE_FEATURES.PROMOTIONS)
 	@ApiKeyScope('promotions:readReviews')
-	@ApiSummary('Beta: Retrieve a promotion review')
+	@ApiSummary('Beta: Get a promotion review')
 	@ApiDescription(
 		BETA_NOTE +
-			'Returns one promotion review with the same fields as the list. Reads the merge request from the Git host now. Returns 404 when the Inbox of the key owner does not show the review.',
+			"\n\nFetches the latest merge request details from the Git host. Returns HTTP 404 if the review isn't in your Inbox.",
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, PromotionReviewPublicDto)

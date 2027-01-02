@@ -33,7 +33,14 @@ export class ProjectWorkflowReviewSettingsRepository {
 		projectId: string,
 		ctx: OperationContext,
 	): Promise<ProjectWorkflowReviewRequirements> {
-		const row = await this.table.managerFor(ctx).findOne(ProjectWorkflowReviewSettings, {
+		return await this.readRequirements(this.table.managerFor(ctx), projectId);
+	}
+
+	private async readRequirements(
+		manager: EntityManager,
+		projectId: string,
+	): Promise<ProjectWorkflowReviewRequirements> {
+		const row = await manager.findOne(ProjectWorkflowReviewSettings, {
 			where: { projectId },
 			select: ['requiredByProject', 'requiredByInstance'],
 		});
@@ -44,14 +51,15 @@ export class ProjectWorkflowReviewSettingsRepository {
 	}
 
 	/**
-	 * Returns `true` only when the stored value changed, so concurrent writers report one change.
+	 * `changed` is `true` only when the stored value changed, so concurrent writers report one change.
+	 * `requirements` are both values as this transaction wrote them.
 	 * Returns `null` when no team project has this id.
 	 */
 	async setRequiredByTeamProject(
 		projectId: string,
 		required: boolean,
 		ctx: OperationContext,
-	): Promise<boolean | null> {
+	): Promise<{ changed: boolean; requirements: ProjectWorkflowReviewRequirements } | null> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			if (!(await this.ensureTeamProjectRow(manager, projectId))) return null;
 			// Only one of several concurrent saves matches the old value, so only one reports a change.
@@ -60,7 +68,10 @@ export class ProjectWorkflowReviewSettingsRepository {
 				{ projectId, requiredByProject: !required },
 				{ requiredByProject: required },
 			);
-			return (result.affected ?? 0) > 0;
+			return {
+				changed: (result.affected ?? 0) > 0,
+				requirements: await this.readRequirements(manager, projectId),
+			};
 		});
 	}
 
@@ -69,7 +80,7 @@ export class ProjectWorkflowReviewSettingsRepository {
 		projectId: string,
 		required: boolean,
 		ctx: OperationContext,
-	): Promise<boolean | null> {
+	): Promise<{ changed: boolean; requirements: ProjectWorkflowReviewRequirements } | null> {
 		return await this.table.runInTransaction(ctx, async (manager) => {
 			if (!(await this.ensureTeamProjectRow(manager, projectId))) return null;
 			const result = await manager.update(
@@ -77,7 +88,10 @@ export class ProjectWorkflowReviewSettingsRepository {
 				{ projectId, requiredByInstance: !required },
 				{ requiredByInstance: required },
 			);
-			return (result.affected ?? 0) > 0;
+			return {
+				changed: (result.affected ?? 0) > 0,
+				requirements: await this.readRequirements(manager, projectId),
+			};
 		});
 	}
 

@@ -1,3 +1,4 @@
+import { NodesConfig } from '@n8n/config';
 import type { Logger } from '@n8n/backend-common';
 import { PackageDirectoryLoader } from 'n8n-core';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 /**
  * Regression test for https://github.com/n8n-io/n8n/issues/38263
@@ -78,10 +80,15 @@ describe('NodeTypes translations', () => {
 			mock(),
 			mock(),
 			mock(),
+			new NodeSoftExcludeService(mock(), new NodesConfig()),
 		);
 		loadNodesAndCredentials.loaders[PACKAGE_NAME] = loader;
 
-		nodeTypes = new NodeTypes(mock<Logger>(), loadNodesAndCredentials);
+		nodeTypes = new NodeTypes(
+			mock<Logger>(),
+			loadNodesAndCredentials,
+			new NodeSoftExcludeService(mock(), new NodesConfig()),
+		);
 	});
 
 	afterEach(() => {

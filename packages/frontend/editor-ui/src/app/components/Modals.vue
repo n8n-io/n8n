@@ -439,6 +439,7 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 		</ModalRoot>
 
 		<ModalRoot :name="VARIABLE_MODAL_KEY">
+			<!-- @vue-expect-error ModalRoot declares its default slot as an object, so Vize rejects the typed slot props. -->
 			<template #default="{ data }: { data: VariableModalOptions }">
 				<VariableModal v-bind="data" />
 			</template>
@@ -484,6 +485,7 @@ const TrialIntroModal = defineAsyncComponent(lazyModalLoaders[TRIAL_INTRO_MODAL_
 		</ModalRoot>
 
 		<ModalRoot :name="AI_GATEWAY_TOP_UP_MODAL_KEY">
+			<!-- @vue-expect-error ModalRoot declares its default slot as an object, so Vize rejects the typed slot props. -->
 			<template #default="{ data }: { data: { variant: AiGatewayTopUpVariant } }">
 				<AiGatewayTopUpModal :variant="data.variant" />
 			</template>

@@ -1,4 +1,6 @@
 import {
+	type WorkflowPublicationDetails,
+	WorkflowPublicationDetailsSchema,
 	type WorkflowPublishBlockedDetails,
 	type WorkflowPublishBlockedReason,
 	workflowPublishBlockedDetailsShape,
@@ -13,13 +15,11 @@ import z from 'zod';
 
 import type { CollaborationService } from '@/collaboration/collaboration.service';
 import { WorkflowPublishBlockedError } from '@/errors/response-errors/workflow-publish-blocked.error';
-import type {
-	WorkflowPublicationStatusService,
-	WorkflowPublicationStatusWithDetails,
-} from '@/workflows/publication/workflow-publication-status.service';
+import type { WorkflowPublicationStatusService } from '@/workflows/publication/workflow-publication-status.service';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowService } from '@/workflows/workflow.service';
 
+import { rememberToolError } from '../mcp-tool-error-reason';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type {
@@ -28,7 +28,6 @@ import type {
 	WorkflowNotFoundReason,
 } from '../mcp.types';
 import { getMcpWorkflow } from './workflow-validation.utils';
-import { workflowPublicationStatusOutputSchema } from './schemas';
 
 const inputSchema = z.object({
 	workflowId: z.string().describe('The ID of the workflow to publish'),
@@ -50,7 +49,7 @@ type PublishWorkflowOutput = {
 	success: boolean;
 	workflowId: string;
 	activeVersionId: string | null;
-	publicationStatus?: WorkflowPublicationStatusWithDetails;
+	publicationStatus?: WorkflowPublicationDetails;
 	error?: string;
 } & Partial<WorkflowPublishBlockedDetails>;
 
@@ -58,7 +57,7 @@ const outputSchema = {
 	success: z.boolean(),
 	workflowId: z.string(),
 	activeVersionId: z.string().nullable(),
-	publicationStatus: workflowPublicationStatusOutputSchema.optional(),
+	publicationStatus: WorkflowPublicationDetailsSchema.optional(),
 	error: z.string().optional(),
 	reason: workflowPublishBlockedDetailsShape.reason.optional(),
 	workflowReviewRequestId: workflowPublishBlockedDetailsShape.workflowReviewRequestId.optional(),
@@ -94,7 +93,7 @@ export const createPublishWorkflowTool = (
 			readOnlyHint: false,
 			destructiveHint: false,
 			idempotentHint: true,
-			openWorldHint: false,
+			openWorldHint: true,
 		},
 	},
 	handler: async ({ workflowId, versionId, name, description }: z.infer<typeof inputSchema>) => {
@@ -187,10 +186,13 @@ export const createPublishWorkflowTool = (
 			};
 			telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 
-			return {
-				content: [{ type: 'text', text: jsonStringify(output) }],
-				structuredContent: output,
-			};
+			return rememberToolError(
+				{
+					content: [{ type: 'text', text: jsonStringify(output) }],
+					structuredContent: output,
+				},
+				error,
+			);
 		}
 	},
 });

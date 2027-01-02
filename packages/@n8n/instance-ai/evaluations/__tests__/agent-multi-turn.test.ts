@@ -332,13 +332,59 @@ describe('executeAgentScenario: multi-turn runs', () => {
 		]);
 	});
 
-	it('marks the session even when the scenario has only one', async () => {
+	it('marks a lone session that grades its own expectations', async () => {
+		vi.mocked(createAgentUserProxy).mockReturnValue(scriptedUser(['I need dinner ideas']));
+
+		await run(
+			{
+				...base,
+				expectations: undefined,
+				sessions: [{ goal: 'Order dinner', maxTurns: 1, expectations: ['Suggests a dish'] }],
+			},
+			[],
+		);
+
+		const transcript = vi.mocked(verifyBuildExpectations).mock.calls[0]?.[1].transcript ?? [];
+		expect(transcript[0]?.heading).toEqual(expect.stringContaining('Session 1'));
+	});
+
+	it('adds no session heading to a lone session graded by the scenario', async () => {
 		vi.mocked(createAgentUserProxy).mockReturnValue(scriptedUser(['I need dinner ideas']));
 
 		await run({ ...base, sessions: [{ goal: 'Order dinner', maxTurns: 1 }] }, []);
 
 		const transcript = vi.mocked(verifyBuildExpectations).mock.calls[0]?.[1].transcript ?? [];
-		expect(transcript[0]?.heading).toEqual(expect.stringContaining('Session 1'));
+		expect(transcript[0]?.heading).toBeUndefined();
+	});
+
+	it('opens a session with its firstMessage, word for word', async () => {
+		const user = scriptedUser(['Make it express']);
+		vi.mocked(createAgentUserProxy).mockReturnValue(user);
+		const calls: ExecuteCall[] = [];
+
+		await run(
+			{
+				...base,
+				sessions: [{ goal: 'Track it', maxTurns: 2, firstMessage: 'Where is order #123?' }],
+			},
+			calls,
+		);
+
+		expect(turnCalls(calls).map((call) => call.thread?.message)).toEqual([
+			'Where is order #123?',
+			'Make it express',
+		]);
+		// Asked only for the follow-up: the opening was fixed.
+		expect(user.nextMessage).toHaveBeenCalledTimes(1);
+	});
+
+	it('runs a legacy userTurns scenario as one session that opens with the seeded message', async () => {
+		vi.mocked(createAgentUserProxy).mockReturnValue(scriptedUser(['Thanks']));
+		const calls: ExecuteCall[] = [];
+
+		await run({ ...base, userTurns: { goal: 'Track it', maxTurns: 2 } }, calls);
+
+		expect(turnCalls(calls).map((call) => call.thread?.message)).toEqual([undefined, 'Thanks']);
 	});
 
 	it('adds no session heading to a userTurns scenario', async () => {

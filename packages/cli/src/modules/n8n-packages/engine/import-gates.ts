@@ -9,7 +9,6 @@ import type { DataTableImportPlan } from '../entities/data-table/data-table.type
 import type { FolderImportPlan } from '../entities/folder/folder-import.types';
 import type { FolderRemovalPlan } from '../entities/folder/folder-removal.types';
 import type { ProjectPlanItem } from '../entities/project/project-import.types';
-import type { SkillImportPlan } from '../entities/skill/skill-import.types';
 import type { TagImportPlan } from '../entities/tag/tag.types';
 import type {
 	WorkflowImportPlan,
@@ -18,6 +17,7 @@ import type {
 import type { WorkflowRemovalPlan } from '../entities/workflow/workflow-removal.types';
 import type { CredentialConflictPolicy } from '../n8n-packages.types';
 import type { PackageManifest } from '../spec/manifest.schema';
+import { isSkillsOnlyPackage } from './package-layout';
 
 /** Preference-only transfers need no workflow import grant or workflow destination. */
 export function isPreferenceOnlyPackage(manifest: PackageManifest): boolean {
@@ -42,7 +42,10 @@ export function packageImportScopes(manifest: PackageManifest): Scope[] {
 	const scopes: Scope[] = [];
 	if (
 		manifest.workflows?.length ||
-		(!manifest.agents?.length && !manifest.projects?.length && !isPreferenceOnlyPackage(manifest))
+		(!manifest.agents?.length &&
+			!manifest.projects?.length &&
+			!isPreferenceOnlyPackage(manifest) &&
+			!isSkillsOnlyPackage(manifest))
 	) {
 		scopes.push('workflow:import');
 	}
@@ -152,34 +155,15 @@ export function assertDataTableWritesAllowed(
 }
 
 /**
- * Plan-derived: a project or instance skill can change other Agents, so its write needs the
- * matching API-key scope.
- */
-export function assertSharedSkillWritesAllowed(
-	apiKeyScopes: string[] | undefined,
-	skillPlans: Array<Pick<SkillImportPlan, 'shared'>>,
-): void {
-	assertPackageImportApiKeyScopes(apiKeyScopes, requiredSharedSkillScopes(skillPlans));
-}
-
-export function requiredSharedSkillScopes(
-	skillPlans: Array<Pick<SkillImportPlan, 'shared'>>,
-): Scope[] {
-	const writes = skillPlans.flatMap((plan) => plan.shared);
-	const scopes: Scope[] = [];
-	if (writes.some(({ base }) => !base)) scopes.push('skill:create');
-	if (writes.some(({ base }) => base)) scopes.push('skill:update');
-	return scopes;
-}
-
-/**
- * Plan-derived: requires the scope only when the import writes a matched credential. `fail`
- * never writes, so it needs no scope.
+ * Plan-derived: requires the scope only when the import writes a credential. A selected
+ * credential update writes under every policy.
  */
 export function assertCredentialUpdatesAllowed(
 	apiKeyScopes: string[] | undefined,
 	policy: CredentialConflictPolicy,
-	credentialPlans: Array<Pick<CredentialImportPlan, 'updates'>>,
+	credentialPlans: Array<
+		Pick<CredentialImportPlan, 'updates'> & Partial<Pick<CredentialImportPlan, 'selected'>>
+	>,
 ): void {
 	if (plannedCredentialUpdates(policy, credentialPlans).size > 0) {
 		assertPackageImportApiKeyScopes(apiKeyScopes, ['credential:update']);

@@ -474,6 +474,7 @@ describe('resolveOneOfSchemas', () => {
 			variants,
 		});
 		expect(schema.safeParse(undefined).success).toBe(true);
+		expect(z.object({ field: schema }).safeParse({}).success).toBe(true);
 		const result = schema.safeParse('hello');
 		expect(result.success).toBe(false);
 	});

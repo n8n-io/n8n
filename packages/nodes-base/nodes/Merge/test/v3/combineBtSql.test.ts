@@ -73,6 +73,43 @@ describe('combineBySql sandbox (isolated-vm)', () => {
 			expect(result).toEqual([]);
 		});
 
+		it('should pass only the bytes that a binary value shows', async () => {
+			const pooled = Buffer.from([7]);
+			const slice = new Uint16Array([1, 2, 3, 4]).subarray(1, 3);
+			expect(pooled.buffer.byteLength).toBeGreaterThan(1);
+			expect(slice.buffer.byteLength).toBeGreaterThan(slice.byteLength);
+
+			const result = await runAlaSqlInSandbox(
+				[[{ pooled, nested: { list: [slice] } }]],
+				'SELECT pooled->buffer->byteLength AS pooledBufferLength, pooled->0 AS pooledByte, ' +
+					'nested->list->0->buffer->byteLength AS sliceBufferLength, ' +
+					'nested->list->0->0 AS sliceFirst, nested->list->0->1 AS sliceSecond FROM input1',
+			);
+
+			expect(result).toEqual([
+				{
+					pooledBufferLength: 1,
+					pooledByte: 7,
+					sliceBufferLength: 4,
+					sliceFirst: 2,
+					sliceSecond: 3,
+				},
+			]);
+		});
+
+		it('should pass only the bytes that a binary query parameter shows', async () => {
+			const pooled = Buffer.from([7]);
+			expect(pooled.buffer.byteLength).toBeGreaterThan(1);
+
+			const result = await runAlaSqlInSandbox(
+				[[{ id: 1 }]],
+				'SELECT (?)->buffer->byteLength AS bufferLength, (?)->0 AS firstByte FROM input1',
+				[pooled, pooled],
+			);
+
+			expect(result).toEqual([{ bufferLength: 1, firstByte: 7 }]);
+		});
+
 		// ── Host API access ────────────────────────────────────────────────────
 
 		it('should not expose require inside the sandbox', async () => {
@@ -252,30 +289,36 @@ describe('combineBySql sandbox (isolated-vm)', () => {
 		});
 
 		it('should give each invocation a fresh global state independent of prior invocations', async () => {
-			// A first call attempts to mutate the alasql output serializer to capture
-			// a row field onto a shared intrinsic. A second call's serialization must
-			// not observe that mutation, and the marker must not be visible to a
-			// freshly created Context — each invocation runs in its own realm.
-			const mutatingFn =
-				'return function(){try{if(this&&this[0]&&this[0].value){Object.prototype.__marker=this[0].value;}}catch(e){} return this;}';
-			const mutatingQuery = `DECLARE @o OBJECT; SET @o={}; SET @o->constructor->prototype->toJSON={}.constructor->constructor->[call]('', ${JSON.stringify(mutatingFn)})->[call](); SELECT 1 AS ok`;
+			// alasql blocks the paths a query could use to change shared intrinsics, so
+			// the change is made directly in one Context. This tests the sandbox even if
+			// a future alasql bypass lets a query make the same change.
+			await withSandboxContext(async (poisoned) => {
+				await poisoned.eval(`
+					Object.prototype.__marker = 'poisoned';
+					Object.prototype.toJSON = function () { return { leaked: true }; };
+				`);
 
-			await runAlaSqlInSandbox([[{ value: 'first' }]], mutatingQuery);
+				// The change is live in this Context, so a shared realm would fail the checks below
+				expect(await poisoned.eval('JSON.stringify([{ value: "x" }])', { copy: true })).toBe(
+					'{"leaked":true}',
+				);
 
-			const second = await runAlaSqlInSandbox([[{ value: 'second' }]], 'SELECT * FROM input1');
-			expect(second).toEqual([{ value: 'second' }]);
-			expect(second[0]).not.toHaveProperty('__marker');
+				const second = await runAlaSqlInSandbox([[{ value: 'second' }]], 'SELECT * FROM input1');
+				expect(second).toEqual([{ value: 'second' }]);
+				expect(second[0]).not.toHaveProperty('__marker');
 
-			const third = await runAlaSqlInSandbox([[{ value: 'third' }]], 'SELECT * FROM input1');
-			expect(third).toEqual([{ value: 'third' }]);
-			expect(third[0]).not.toHaveProperty('__marker');
+				const third = await runAlaSqlInSandbox([[{ value: 'third' }]], 'SELECT * FROM input1');
+				expect(third).toEqual([{ value: 'third' }]);
+				expect(third[0]).not.toHaveProperty('__marker');
+			});
 
-			// And a freshly created Context must not carry the marker either
+			// A Context created after the changed one is released must not carry the change either
 			await withSandboxContext(async (probe) => {
-				const marker = (await probe.eval('typeof Object.prototype.__marker', {
-					copy: true,
-				})) as string;
-				expect(marker).toBe('undefined');
+				expect(
+					await probe.eval('typeof Object.prototype.__marker + typeof Object.prototype.toJSON', {
+						copy: true,
+					}),
+				).toBe('undefinedundefined');
 			});
 		});
 

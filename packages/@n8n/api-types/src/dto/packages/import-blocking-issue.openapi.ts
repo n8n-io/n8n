@@ -2,387 +2,329 @@ import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
 export const workflowConflictIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A workflow whose source id already matches one in the target project, under the `fail` ' +
-		'conflict policy.',
+		'A workflow with this source ID already exists in the destination project and `conflictPolicy` is `fail`.',
 };
 
 export const workflowLineageConflictIssueOpenApi: ZodOpenAPIMetadata = {
-	description:
-		'A package workflow whose source id matches multiple workflows in the target project. ' +
-		'The import cannot choose a workflow safely.',
+	description: 'Multiple workflows in the destination project have the same source ID.',
 };
 
 export const workflowIdConflictFieldDocs = {
 	existingProjectId: {
-		description:
-			'Project that owns the existing workflow, or null when no owning project could be ' +
-			'determined.',
+		description: 'Project that owns the existing workflow, or `null` if unknown.',
 	},
 	isArchived: { description: 'Whether the existing workflow is archived.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const workflowIdConflictIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A `source`-policy workflow whose id is already taken on the instance. Workflow ids are ' +
-		'globally unique, so the id cannot be created in the target project. The existing ' +
-		'workflow can be in another project, can lack an owner share, or can use a different ' +
-		'source id. It can also be archived.',
+		'Another workflow on this instance uses the package ID. This includes archived workflows and workflows in other projects.',
 };
 
 export const workflowFolderConflictFieldDocs = {
 	existingParentFolderId: {
-		description:
-			'Folder that currently contains the matched workflow, or null when it lives at the ' +
-			'project root.',
+		description: 'Current folder, or `null` for the project root.',
 	},
 	targetFolderId: {
-		description:
-			'Folder the import was requested to land in, or null when a project package puts the ' +
-			'workflow at the project root.',
+		description: 'Destination folder, or `null` for the project root.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const workflowFolderConflictIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A workflow whose source id already matches one in the target project but lives in a ' +
-		'different folder than the import target. An import cannot move a workflow while it ' +
-		'updates it in place. For a project package, the project root is a target too.',
+		"The matching workflow is in a different folder. The import can't move it during an update.",
 };
 
 export const workflowArchiveForbiddenFieldDocs = {
 	projectId: { description: 'Project that owns the matched workflow.' },
 	transition: {
-		description: "The step the import needs to bring the workflow to the package's state.",
+		description: "Action needed to match the workflow's archive status to the package.",
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const workflowArchiveForbiddenIssueOpenApi: ZodOpenAPIMetadata = {
-	description:
-		'A matched workflow whose archived state differs from the package, so the import must ' +
-		'archive or unarchive it, but the caller lacks `workflow:delete` on it. Reported at plan ' +
-		'time so nothing is written.',
+	description: 'You need `workflow:delete` to archive or restore the matching workflow.',
+};
+
+export const workflowWriteForbiddenFieldDocs = {
+	existingWorkflowId: { description: 'Existing workflow for an `update`.' },
+	projectId: { description: 'Destination project for the workflow.' },
+	action: {
+		description:
+			'Creating a workflow requires `workflow:create`. Updating it requires `workflow:update`.',
+	},
+} as const satisfies Record<string, ZodOpenAPIMetadata>;
+
+export const workflowWriteForbiddenIssueOpenApi: ZodOpenAPIMetadata = {
+	description: "Your role in the destination project doesn't allow this workflow change.",
 };
 
 export const credentialUnresolvedFieldDocs = {
 	reason: {
 		description:
-			'For `not_found` of a credential named by id, when the caller can read all ' +
-			'credentials: `not-on-instance` (no credential has the id), `access-required` (the ' +
-			'credential exists, but it is not shared with the target project), or ' +
-			'`incompatible-usage-scope` (the credential is not a project credential).',
+			'For `not_found`, `used-in-several-projects` means multiple projects need to create the same credential ID. If you can read all credentials, you can also see `not-on-instance` (ID missing), `access-required` (credential not shared with the project), or `incompatible-usage-scope` (not a project credential).',
 	},
 	targetId: {
 		description:
-			'Target credential id: for `not_found`, the explicit binding that could not be ' +
-			'resolved; for `type_mismatch`, the credential id that was resolved — via an explicit ' +
-			'binding or automatic matching — but has the wrong type.',
+			'Destination credential ID from a missing explicit mapping (`not_found`) or a match with the wrong type (`type_mismatch`).',
 	},
 	expectedType: {
-		description: "For `type_mismatch`: the credential type the package's workflow node requires.",
+		description: 'Credential type the workflow node requires.',
 	},
 	actualType: {
-		description: 'For `type_mismatch`: the actual type of the resolved target credential.',
+		description: 'Credential type on the destination.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const credentialUnresolvedIssueOpenApi: ZodOpenAPIMetadata = {
-	description: 'A credential reference that could not be resolved in the target project.',
+	description: 'No compatible credential was found in the destination project.',
 };
 
 export const credentialConflictFieldDocs = {
 	kind: {
 		description:
-			'`differs`: under `credentialConflictPolicy=fail`, the package would change the ' +
-			'name or values of the destination credential. `divergent`: under `overwrite`, two or ' +
-			'more package credentials with different names or values resolve to one destination ' +
-			'credential. The import does not select one of them.',
+			'`differs` means the package would change the credential under `fail`. `divergent` means multiple package credentials would give the same destination credential different names or values under `overwrite`.',
 	},
-	targetId: { description: 'Id of the destination credential.' },
+	targetId: { description: 'Destination credential ID.' },
 	sourceIds: {
 		description:
-			'Ids of the package credentials that resolve to the destination credential. For ' +
-			'`differs`, the package credentials that would change it.',
+			'Package credential IDs that match the destination credential. For `differs`, only IDs that would change it appear here.',
 	},
 	name: { description: 'Name of the destination credential.' },
-	usedBy: { description: 'Package consumers that use the listed package credentials.' },
+	usedBy: { description: 'Workflows and Agents that use these credentials.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const credentialConflictIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A matched credential that the credential conflict policy does not let the import ' +
-		'change. Only a credential that the import can update is checked: a credential owned by ' +
-		'a project of the import. Values are never reported.',
+		'The credential conflict policy blocks this change. The response omits credential values.',
 };
 
 export const credentialUpdateForbiddenFieldDocs = {
-	targetId: { description: 'Id of the destination credential.' },
-	sourceIds: { description: 'Ids of the package credentials that resolve to it.' },
+	targetId: { description: 'Destination credential ID.' },
+	sourceIds: { description: 'Package credential IDs that match this credential.' },
 	name: { description: 'Name of the destination credential.' },
-	usedBy: { description: 'Package consumers that use the listed package credentials.' },
+	usedBy: { description: 'Workflows and Agents that use these credentials.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const credentialUpdateForbiddenIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A matched credential that the import can update, but the caller has no ' +
-		'`credential:update` permission on it. Only under `credentialConflictPolicy` `overwrite` ' +
-		'or `fail`. The import does not read its values, so this blocks also when the package ' +
-		'would not change it. Use `keep-existing` to bind it without a change.',
+		'`overwrite` and `fail` require `credential:update` to compare stored values, even if they match. Use `keep-existing` to reuse the credential without comparing values.',
 };
 
 export const projectConflictFieldDocs = {
-	name: { description: "The project's name as it appears in the package." },
+	name: { description: 'Project name in the package.' },
 	kind: {
 		description:
-			'`fail-policy`: the project exists and `projectConflictPolicy` is `fail`. The import ' +
-			'endpoints return only this kind. They report the other kinds as a 403 error: ' +
-			'`not-team` (the id belongs to a personal project), `update-forbidden`, ' +
-			'`create-forbidden`, and `license` (the license does not allow team projects).',
+			'`fail-policy` means the project already exists. The import returns HTTP 403 for personal projects, missing permissions, or a license that excludes team projects.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const projectConflictIssueOpenApi: ZodOpenAPIMetadata = {
-	description:
-		'A project defined by the package that already exists on this instance, under ' +
-		'`projectConflictPolicy=fail`.',
+	description: 'A project with this ID already exists and `projectConflictPolicy` is `fail`.',
 };
 
 export const folderConflictFieldDocs = {
 	existingParentFolderId: {
-		description: "For `parent-mismatch`: the matched folder's current parent in the target.",
+		description: 'Current parent of the matching folder.',
 	},
 	expectedParentFolderId: {
-		description: 'For `parent-mismatch`: the parent the package would place the folder under.',
+		description: 'Parent of the folder in the package.',
 	},
 	existingProjectId: {
-		description: 'For `id-in-other-project`: the project that already owns the id.',
+		description: 'Project that already uses this folder ID.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const folderConflictIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A package folder that cannot be imported as-is. `kind` distinguishes the cause: ' +
-		'`parent-mismatch` (a folder matched by id sits under a different parent than the package ' +
-		'places it), `id-in-other-project` (the folder id already exists in a different project — ' +
-		'ids are globally unique), or `fail-policy` (the folder already exists and ' +
-		'`folderConflictPolicy` is `fail`).',
+		'The folder has a different parent (`parent-mismatch`), belongs to another project (`id-in-other-project`), or already exists under `folderConflictPolicy=fail` (`fail-policy`).',
 };
 
 export const workflowRemovalForbiddenFieldDocs = {
-	projectId: { description: 'Project the workflow was being reconciled against.' },
+	projectId: { description: 'Project that contains the workflow.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const workflowRemovalForbiddenIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A workflow the import would remove but the caller lacks `workflow:delete` on: either ' +
-		'`folderConflictPolicy=overwrite` would remove it because the package does not contain it, ' +
-		"or it is named in the selection's `deletedWorkflowIds`. Reported instead of removing a " +
-		'subset, which would leave the project matching neither the package nor its previous state.',
+		'You need `workflow:delete` to remove this workflow with `folderConflictPolicy=overwrite` or `deletedWorkflowIds`.',
 };
 
 export const workflowRemovalConflictFieldDocs = {
-	workflowId: { description: 'The destination id of the selected workflow.' },
+	workflowId: { description: 'Destination ID of the selected workflow.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const workflowRemovalConflictIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A selected workflow resolves to a destination id in `deletedWorkflowIds`. The import ' +
-		'stops before any writes, including when the conflict policy is `skip`.',
+		"`deletedWorkflowIds` includes a selected workflow's destination ID. This blocks the import even with `conflictPolicy=skip`.",
 };
 
 export const folderRemovalForbiddenFieldDocs = {
-	projectId: { description: 'Project the folder was being reconciled against.' },
+	projectId: { description: 'Project that contains the folder.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const folderRemovalForbiddenIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A folder that `folderConflictPolicy=overwrite` would delete — the package does not ' +
-		'define it and reconciliation leaves it empty — but the caller lacks `folder:delete` on ' +
-		'the target project. Reported instead of removing a subset, which would leave the project ' +
-		'matching neither the package nor its previous state.',
+		'`folderConflictPolicy=overwrite` would remove this empty folder. You need `folder:delete` in the destination project.',
+};
+
+export const folderWriteForbiddenFieldDocs = {
+	projectId: { description: 'Destination project for the folder.' },
+	action: {
+		description:
+			'Creating a folder requires `folder:create`. Moving or renaming it requires `folder:update`.',
+	},
+	usedBy: {
+		description: 'Workflows to import into this folder or its subfolders.',
+	},
+} as const satisfies Record<string, ZodOpenAPIMetadata>;
+
+export const folderWriteForbiddenIssueOpenApi: ZodOpenAPIMetadata = {
+	description: "Your role in the destination project doesn't allow this folder change.",
 };
 
 export const dataTableUnresolvedFieldDocs = {
 	sourceId: {
-		description: 'Absent for import-wide failures (`module-disabled`, `permission-denied`).',
+		description:
+			'Omitted when `module-disabled` or `permission-denied` applies to the entire import.',
 	},
 	existingProjectId: {
-		description: 'For `id-conflict`: the project owning the conflicting target table.',
+		description: 'Project that owns the table with the same ID.',
 	},
 	missingColumns: {
-		description: 'For `schema-incompatible`: package columns absent from the target table.',
+		description: 'Package columns missing from the destination table.',
 	},
 	typeMismatches: {
-		description: 'For `schema-incompatible`: package columns whose target type differs.',
+		description: 'Columns with different types in the package and destination.',
 	},
 	extraColumns: {
-		description:
-			'For `schema-incompatible` under the `fail` policy: target columns not in the package ' +
-			'schema.',
+		description: 'Extra destination columns that block the import under `fail`.',
 	},
 	overwriteChanges: {
-		description:
-			'For `schema-incompatible`: the changes `overwrite` would make to the target table.',
+		description: 'Changes that `overwrite` would make to the destination table.',
 	},
 	missingScope: {
-		description: 'For `permission-denied`: the project scope the user lacks.',
+		description: 'Missing project permission.',
 	},
 	conflictingTableId: {
-		description: 'For `name-conflict`: the other table that holds or claims the name.',
+		description: 'Other table that uses or requests this name.',
 	},
 	currentName: {
-		description: "For a rename `name-conflict`: the matched table's current name.",
+		description: 'Current table name before the requested rename.',
 	},
 	column: {
-		description:
-			'For `column-id-conflict`: the package column whose id a column of another table ' +
-			'already uses. The import endpoints do not return this. They fail with an error.',
+		description: 'Another table uses this column ID. The import returns an error.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const dataTableSchemaOperationOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A single change `dataTableSchemaConflictPolicy=overwrite` would make (or made) to a ' +
-		"matched target table's schema. `destructive` operations remove the values in a column.",
+		'A change to a table under `overwrite`. A destructive change deletes all values in the affected column.',
 };
 
 export const dataTableUnresolvedIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		"A data table referenced by the package's workflows that could not be resolved against " +
-		'the target project — under `dataTableMissingMode=must-preexist` or ' +
-		'`dataTableSchemaConflictPolicy`, or because the data table module is disabled on this ' +
-		'instance, or the caller lacks the scope the resolution needs.',
+		"The import can't use this data table. Check the table, its columns, your permissions, and whether data tables are enabled.",
 };
 
 export const tagUnresolvedFieldDocs = {
-	sourceId: { description: 'Tag id as it appears in the package. Absent for `permission-denied`.' },
-	name: { description: 'The (trimmed) package tag name. Absent for `permission-denied`.' },
+	sourceId: { description: 'Tag ID in the package. Omitted for `permission-denied`.' },
+	name: {
+		description: 'Tag name without leading or trailing spaces. Omitted for `permission-denied`.',
+	},
 	missingScope: {
-		description: 'For `permission-denied`: the global scope the importing user lacks.',
+		description: 'Missing global permission.',
 	},
 	existingTagId: {
 		description:
-			'Id of the contested target tag — the different tag currently holding the wanted ' +
-			'name, or the target tag a blocked reconcile would re-key. Absent when two package ' +
-			'tags collide with each other rather than over a target tag.',
+			'ID of the existing tag that uses the requested name. Omitted if the conflict is between package tags.',
 	},
 	existingName: {
-		description: 'For `rename-drift`: the current name of the same-id target tag.',
+		description: 'Current name of the tag with the same ID.',
 	},
 	usedBy: {
-		description:
-			'Package consumers that reference the source tag. This excludes skipped consumers ' +
-			'and workflows attached to the contested target tag.',
+		description: 'Items in the package that use this tag, excluding skipped items.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const tagUnresolvedIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		"A tag referenced by the package's workflows that could not be resolved on the target " +
-		'instance. `kind` distinguishes the cause: `rename-drift` (the same-id target tag carries ' +
-		'a different name — under `tagConflictPolicy=fail`, or `rename` when the package name is ' +
-		'held by another tag), `name-collision` (the id is free but the name belongs to a ' +
-		'different tag under `tagMissingMode=create` with `tagConflictPolicy=fail`; also raised ' +
-		'when two package tags collide with each other, or when the target tag a reconcile would ' +
-		're-key is claimed by another package tag), `invalid-name` / `invalid-id` (the package ' +
-		"tag's name or id cannot be written on this instance), or `permission-denied` (the " +
-		'importing user lacks the global `tag:create` / `tag:update` scope the plan needs).',
+		'`rename-drift` means the same ID has a different name. `name-collision` means two tags use the same name. `invalid-name` and `invalid-id` identify invalid tag data. `permission-denied` means you need `tag:create` or `tag:update`.',
 };
 
 export const variableUnresolvedFieldDocs = {
-	name: { description: 'Requirement name with no match in the target project or global scope.' },
+	name: { description: 'Variable name missing from both the project and the instance.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const variableUnresolvedIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A variable reference that could not be resolved in the target project or the global ' +
-		'scope, under `variableMissingMode=must-preexist`.',
+		'`variableMissingMode=must-preexist` requires this variable in the destination project or at the global level.',
 };
 
 export const variableConflictFieldDocs = {
 	name: { description: 'Name of the variable whose value differs.' },
 	projectId: {
-		description:
-			'Project owning the resolved variable. Absent when it resolved at the global scope.',
+		description: 'Project that owns the variable. Omitted for global variables.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const variableConflictIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A variable that resolved in the target project or the global scope, but whose value ' +
-		'differs from the one the package bundles for it, under `variableConflictPolicy=fail`. ' +
-		'Also reported under `overwrite`, once per scope, when the projects of a package resolve ' +
-		'one row and disagree about the value it should hold. Values are never reported — only the ' +
-		'name and the scope the variable was found in.',
+		'Under `fail`, the package value differs from the existing value. Under `overwrite`, different projects would set the same variable to different values. The response omits the values.',
 };
 
 export const variableLimitExceededFieldDocs = {
-	limit: { description: 'The instance variable quota.' },
+	limit: { description: 'Maximum number of variables on this instance.' },
 	remaining: {
 		description:
-			'Variable rows still available under the quota. The import is blocked because ' +
-			'`requested` exceeds this, not because it exceeds `limit`.',
+			'Number of variables you can still create. The import stops if `requested` exceeds this number.',
 	},
 	requested: {
-		description: 'Number of new variable rows the import would create (destination-deduplicated).',
+		description:
+			'Number of new variables the import would create, counting each destination variable once.',
 	},
-	names: { description: 'The unique variable names the import would create.' },
+	names: { description: 'Unique names of the new variables.' },
 	usedBy: {
-		description: 'Package consumers that reference any of the listed variables.',
+		description: 'Items in the package that use these variables.',
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const variableLimitExceededIssueOpenApi: ZodOpenAPIMetadata = {
-	description:
-		"Creating the package's variables under `create-stub` or `create-with-value` would " +
-		'exceed the instance variable quota (`quota:maxVariables`). Reported once for the whole ' +
-		'import; nothing is created.',
+	description: 'Creating the missing variables would exceed the instance limit.',
 };
 
 export const missingNodeTypeFieldDocs = {
-	nodeType: { description: "Full node type name as used by the package's workflows." },
-	typeVersion: { description: "Node type version the package's workflows use." },
-	usedBy: { description: 'Package consumers that use this node type and version.' },
+	nodeType: { description: 'Full node type name in the package.' },
+	typeVersion: { description: 'Node type version in the package.' },
+	usedBy: { description: 'Items in the package that use this node type and version.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const missingNodeTypeIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A node type — or a version of a node type — used by a package workflow that this ' +
-		'instance does not have, under `missingNodeTypeMode=fail`. One issue is reported per ' +
-		'missing `(nodeType, typeVersion)` pair.',
+		'This instance lacks a required node type or version. With `missingNodeTypeMode=fail`, each missing combination blocks the import.',
 };
 
 export const policyViolationFieldDocs = {
-	sourceWorkflowId: { description: 'Workflow id as it appears in the package.' },
+	sourceWorkflowId: { description: 'Workflow ID in the package.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const policyCheckFailedIssueOpenApi: ZodOpenAPIMetadata = {
-	description:
-		'A policy check that could not run. The import endpoints do not return this. They fail ' +
-		'with an error.',
+	description: "The import returns an error if n8n can't check a policy.",
 };
 
 export const policyViolationIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A workflow the content-import policy refused. Takes down the whole package rather than ' +
-		'skipping the workflow: the import rewrites cross-workflow references to the ids each ' +
-		'workflow would get, so dropping one leaves the workflows that call it pointing at a row ' +
-		'nothing ever wrote.',
+		'A policy blocks this workflow. The entire import stops because other workflows can refer to it.',
 };
 
 export const credentialPolicyViolationFieldDocs = {
-	sourceId: { description: 'Credential id as it appears in the package.' },
+	sourceId: { description: 'Credential ID in the package.' },
 	targetId: {
-		description:
-			'Id of the matched credential on the target instance. Set when the policy refused an ' +
-			'update of this credential under `credentialConflictPolicy=overwrite`. Absent when the ' +
-			'policy refused a credential that the import would create.',
+		description: 'Destination credential ID for a blocked update. Omitted for a new credential.',
 	},
-	usedBy: { description: 'Package consumers that use this credential.' },
+	usedBy: { description: 'Items in the package that use this credential.' },
 } as const satisfies Record<string, ZodOpenAPIMetadata>;
 
 export const credentialPolicyViolationIssueOpenApi: ZodOpenAPIMetadata = {
 	description:
-		'A credential the import would write that a credential-save or content-import policy ' +
-		'refused, for example a stub of a credential type this instance does not allow, or an ' +
-		'update of a matched credential. The import stops before any writes.',
+		'A policy blocks creation or update of this credential. The import stops before saving changes.',
 };

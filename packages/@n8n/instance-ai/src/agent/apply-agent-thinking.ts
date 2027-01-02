@@ -1,6 +1,12 @@
 import type { Agent, AnthropicThinkingEffort, ModelConfig } from '@n8n/agents';
 import { isOpenAiCustomEndpoint } from '@n8n/ai-utilities/model-discovery';
-import { PROVIDER_CAPABILITIES } from '@n8n/api-types';
+import {
+	getGoogleVertexUnderlyingProvider,
+	isAzureFoundryAnthropicModel,
+	isGoogleVertexAnthropicModel,
+	resolveModelCapabilities,
+	splitModelId,
+} from '@n8n/api-types';
 
 import { resolveModelIdString, resolveModelProvider } from './model-config-identity';
 import {
@@ -51,6 +57,7 @@ export function applyAgentThinking(
 	effort?: AnthropicThinkingEffort,
 ): void {
 	const provider = resolveModelProvider(modelId);
+	const resolvedModelId = resolveModelIdString(modelId) ?? '';
 
 	if (provider === 'openrouter') {
 		const reasoningEffort = effort ?? getConfiguredEffort();
@@ -58,11 +65,34 @@ export function applyAgentThinking(
 		return;
 	}
 
-	if (!provider || !PROVIDER_CAPABILITIES[provider]?.thinking) return;
+	// A Foundry deployment name does not say what the model can do, so only a Claude deployment
+	// gets a default effort. The runtime drops it when it does not know the served Claude model.
+	// Any other deployment gets only the effort that the operator set: an effort from a helper
+	// agent would fail on a model that cannot reason.
+	if (provider === 'azure-openai') {
+		const reasoningEffort = isAzureFoundryAnthropicModel(resolvedModelId)
+			? (effort ?? getConfiguredEffort() ?? 'medium')
+			: parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
+		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
+		return;
+	}
+
+	const capabilities = resolveModelCapabilities(resolvedModelId || provider);
+	if (!provider || !capabilities.thinking) return;
+
+	if (
+		provider === 'google' ||
+		(provider === 'google-vertex' &&
+			getGoogleVertexUnderlyingProvider(splitModelId(resolvedModelId).model) === 'google')
+	) {
+		const reasoningEffort =
+			effort ?? parseReasoningEffort(process.env.N8N_INSTANCE_AI_REASONING_EFFORT);
+		if (reasoningEffort !== undefined) agent.reasoning(reasoningEffort);
+		return;
+	}
 
 	if (provider === 'custom') {
 		// No blanket default: env override → known-model map → omit.
-		const resolvedModelId = resolveModelIdString(modelId) ?? '';
 		const { reasoningEffort } = resolveCustomModelExperimentDefaultsFromEnv(resolvedModelId);
 		const replayReasoning = parseReplayReasoning(process.env.N8N_INSTANCE_AI_REPLAY_REASONING);
 		if (reasoningEffort !== undefined || replayReasoning !== undefined) {
@@ -75,7 +105,6 @@ export function applyAgentThinking(
 	}
 
 	if (provider === 'moonshotai') {
-		const resolvedModelId = resolveModelIdString(modelId) ?? '';
 		const { reasoningEffort } = resolveCustomModelExperimentDefaultsFromEnv(resolvedModelId);
 
 		if (reasoningEffort !== undefined) {
@@ -93,8 +122,16 @@ export function applyAgentThinking(
 		return;
 	}
 
-	if (provider === 'anthropic' || provider === 'google-vertex-anthropic') {
-		agent.thinking(provider, {
+	// The capability check above lets only Claude through on Bedrock.
+	if (
+		provider === 'anthropic' ||
+		provider === 'aws-bedrock' ||
+		provider === 'google-vertex-anthropic' ||
+		isGoogleVertexAnthropicModel(resolvedModelId)
+	) {
+		const claudeProvider =
+			provider === 'anthropic' || provider === 'aws-bedrock' ? provider : 'google-vertex-anthropic';
+		agent.thinking(claudeProvider, {
 			mode: 'adaptive',
 			effort: effort ?? getConfiguredEffort() ?? 'medium',
 		});

@@ -8,6 +8,7 @@ import type { AgentDefinition } from '@/modules/agents/utils/agent-definition';
 
 import type { PreparedAgentExport } from './agent-export.types';
 import { AgentSerializer } from './agent.serializer';
+import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
 import { formatEntityFile } from '../../io/entity-file-format';
 import {
 	agentMetadataFilePath,
@@ -49,14 +50,16 @@ export class AgentExporter {
 		let definition: AgentDefinition;
 		let versionId = agent.versionId;
 		let integrations = agent.integrations ?? [];
-		if (policy !== ExportVersionPolicy.Latest && agent.activeVersionId !== null) {
+		const usePublishedVersion =
+			policy !== ExportVersionPolicy.Latest && agent.activeVersionId !== null;
+		if (usePublishedVersion) {
 			const version = agent.activeVersion;
 			if (!version) {
 				throw new UnexpectedError('Published version was not loaded for Agent', {
 					extra: { agentId: agent.id, activeVersionId: agent.activeVersionId },
 				});
 			}
-			definition = await this.definitionService.readVersion(version);
+			definition = await this.definitionService.readVersion(version, {}, { skills: 'references' });
 			versionId = version.versionId;
 			integrations = [
 				...integrations.filter(isCredentialAgentIntegration),
@@ -69,6 +72,15 @@ export class AgentExporter {
 		}
 
 		const content = this.serializer.serialize(agent, definition, integrations);
+		// Only drafts can drop pins. A published version must keep the Skills it ran with.
+		if (
+			!usePublishedVersion &&
+			content.config?.skills?.some((ref) => ref.versionId) &&
+			!isAgentSkillPromotionsEnabled()
+		) {
+			content.config.skills = content.config.skills.map(({ type, id }) => ({ type, id }));
+		}
+
 		return {
 			parentFolderId: agent.parentFolderId,
 			projectId: agent.projectId,

@@ -15,4 +15,5 @@ export type {
 	StepExecutionRequest,
 	StepInputSources,
 	StepExecutionResult,
+	StepJournalAppender,
 } from './external-dependencies';

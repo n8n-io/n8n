@@ -1,4 +1,4 @@
-import { useMessage } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '../roles.constants';

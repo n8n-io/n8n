@@ -17,7 +17,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings';
 import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const props = defineProps<{
 	initialEnabled: boolean;
@@ -79,12 +79,12 @@ const requireApprovalOptions = computed<Array<SelectOptionBase<RequireApprovalOp
 	{
 		value: 'whenConfigured',
 		label: i18n.baseText('settings.security.workflowReviews.requireApproval.option.whenConfigured'),
-		icon: 'lock-unlocked',
+		icon: { type: 'icon', value: 'lock-unlocked' },
 	},
 	{
 		value: 'always',
 		label: i18n.baseText('settings.security.workflowReviews.requireApproval.option.always'),
-		icon: 'lock',
+		icon: { type: 'icon', value: 'lock' },
 	},
 ]);
 

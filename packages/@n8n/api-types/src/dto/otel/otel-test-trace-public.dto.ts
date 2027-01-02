@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import {
@@ -15,36 +13,36 @@ const connectionFields = TestOtelTraceDto.schema.shape;
 
 export class OtelTestTraceRequestPublicDto extends Z.class(
 	{
-		exporterProtocol: connectionFields.exporterProtocol.openapi(
+		exporterProtocol: connectionFields.exporterProtocol.meta(
 			otelTestTraceRequestFieldDocs.exporterProtocol,
 		),
-		exporterEndpoint: connectionFields.exporterEndpoint.openapi(
+		exporterEndpoint: connectionFields.exporterEndpoint.meta(
 			otelTestTraceRequestFieldDocs.exporterEndpoint,
 		),
-		exporterTracingPath: connectionFields.exporterTracingPath.openapi(
+		exporterTracingPath: connectionFields.exporterTracingPath.meta(
 			otelTestTraceRequestFieldDocs.exporterTracingPath,
 		),
-		exporterServiceName: connectionFields.exporterServiceName.openapi(
+		exporterServiceName: connectionFields.exporterServiceName.meta(
 			otelTestTraceRequestFieldDocs.exporterServiceName,
 		),
-		exporterHeaders: connectionFields.exporterHeaders.openapi(
+		exporterHeaders: connectionFields.exporterHeaders.meta(
 			otelTestTraceRequestFieldDocs.exporterHeaders,
 		),
-		startupConnectivityTimeoutMs: connectionFields.startupConnectivityTimeoutMs.openapi(
+		startupConnectivityTimeoutMs: connectionFields.startupConnectivityTimeoutMs.meta(
 			otelTestTraceRequestFieldDocs.startupConnectivityTimeoutMs,
 		),
 	},
 	{ strict: true },
 ) {
-	static schema = super.schema.openapi(otelTestTraceRequestDocs);
+	static schema = super.schema.meta(otelTestTraceRequestDocs);
 }
 
 export class OtelTestTraceResultPublicDto extends Z.class(
 	{
-		success: z.boolean().openapi(otelTestTraceResultFieldDocs.success),
-		error: z.string().optional().openapi(otelTestTraceResultFieldDocs.error),
+		success: z.boolean().meta(otelTestTraceResultFieldDocs.success),
+		error: z.string().optional().meta(otelTestTraceResultFieldDocs.error),
 	},
 	{ strict: true },
 ) {
-	static schema = super.schema.openapi(otelTestTraceResultDocs);
+	static schema = super.schema.meta(otelTestTraceResultDocs);
 }

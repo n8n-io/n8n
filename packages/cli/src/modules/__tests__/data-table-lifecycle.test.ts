@@ -3,6 +3,7 @@ import {
 	DataTableAggregateService,
 	DataTableProxyService,
 	DataTableRepository,
+	DataTableRowsRepository,
 	DataTableService,
 } from '@n8n/backend-module-data-table';
 import {
@@ -24,6 +25,7 @@ describe('data table lifecycle', () => {
 			const aggregate = mockInstance(DataTableAggregateService);
 			const proxy = mockInstance(DataTableProxyService);
 			const tables = mockInstance(DataTableRepository);
+			mockInstance(DataTableRowsRepository);
 			const handlers = new OwnershipTransferHandlerRegistry<EntityManager>();
 			Container.set(OwnershipTransferHandlerRegistry, handlers);
 			const registry = Container.get(ModuleRegistry);
@@ -39,7 +41,7 @@ describe('data table lifecycle', () => {
 			const handler = handlers.getAll().find(({ resource }) => resource === 'data-table');
 			expect(handler).toBeDefined();
 			const trx = mock<EntityManager>();
-			await handler?.transferAll('source', 'target', trx);
+			await handler?.transferAll('source', 'target', trx, {});
 			expect(tables.transferDataTableByProjectId).toHaveBeenCalledWith('source', 'target', trx);
 			await handler?.deleteAll('source');
 			expect(service.deleteDataTableByProjectId).toHaveBeenCalledWith('source');

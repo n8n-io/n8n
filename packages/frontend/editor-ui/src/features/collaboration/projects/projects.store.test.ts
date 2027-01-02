@@ -1,18 +1,28 @@
 import { setActivePinia, createPinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
 import { vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 import { useProjectsStore } from './projects.store';
 import * as projectsApi from './projects.api';
 import * as workflowsEEApi from '@/app/api/workflows.ee';
 import * as credentialsEEApi from '@/features/credentials/credentials.ee.api';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { Project, ProjectListItem, ProjectType } from './projects.types';
+import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import { ProjectTypes } from './projects.types';
 import type { ProjectRole, Scope } from '@n8n/permissions';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { FrontendSettings, ProjectPoolSettingsResponse } from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { ResponseError } from '@n8n/rest-api-client/utils';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import * as workflowReviewsApi from '@/features/workflow-reviews/workflowReviews.api';
+import * as restApiClient from '@n8n/rest-api-client';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import * as credentialsApi from '@/features/credentials/credentials.api';
+import * as workflowsApi from '@/app/api/workflows';
+import * as dataTableApi from '@/features/core/dataTable/dataTable.api';
+import * as collectionsApi from '@/features/shared/knowledge/collections.api';
 
 type MockRoute = {
 	params: Record<string, string>;
@@ -45,6 +55,26 @@ vi.mock('@/features/workflow-reviews/workflowReviews.api', () => ({
 }));
 vi.mock('@/features/credentials/credentials.ee.api', () => ({
 	moveCredentialToProject: vi.fn(),
+}));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal()),
+	getProjectPoolSettings: vi.fn(),
+}));
+vi.mock('@/features/credentials/credentials.api', async (importOriginal) => ({
+	...(await importOriginal()),
+	getAllCredentials: vi.fn(),
+}));
+vi.mock('@/app/api/workflows', async (importOriginal) => ({
+	...(await importOriginal()),
+	getWorkflows: vi.fn(),
+}));
+vi.mock('@/features/core/dataTable/dataTable.api', async (importOriginal) => ({
+	...(await importOriginal()),
+	fetchDataTablesApi: vi.fn(),
+}));
+vi.mock('@/features/shared/knowledge/collections.api', async (importOriginal) => ({
+	...(await importOriginal()),
+	fetchProjectCollectionCount: vi.fn(),
 }));
 
 // Typed mocked facade for the API module
@@ -319,6 +349,46 @@ describe('useProjectsStore.setProjectNavActiveIdByWorkflowHomeProject', () => {
 		expect(store.currentProject?.id).toBe('team-1');
 	});
 
+	it('marks a team workflow as shared when the user cannot read its home project', async () => {
+		const store = makeStore();
+		mockedProjectsApi.getProject.mockRejectedValueOnce(
+			new ResponseError('Forbidden', { httpStatusCode: 403 }),
+		);
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1'));
+
+		expect(store.currentProject).toBeNull();
+		expect(store.projectNavActiveId).toBe('shared');
+	});
+
+	it('ignores a late 403 when a later call already set the nav for another workflow', async () => {
+		const store = makeStore();
+		let rejectFirst: (error: Error) => void = () => {};
+		mockedProjectsApi.getProject.mockImplementationOnce(
+			async () => await new Promise<Project>((_, reject) => (rejectFirst = reject)),
+		);
+		mockedProjectsApi.getProject.mockResolvedValueOnce(makeProject('team-2'));
+
+		const first = store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1'));
+		await store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-2'));
+		rejectFirst(new ResponseError('Forbidden', { httpStatusCode: 403 }));
+		await first;
+
+		expect(store.currentProject?.id).toBe('team-2');
+		expect(store.projectNavActiveId).toBe('team-2');
+	});
+
+	it('rethrows other errors when it loads the workflow home project', async () => {
+		const store = makeStore();
+		mockedProjectsApi.getProject.mockRejectedValueOnce(
+			new ResponseError('Error', { httpStatusCode: 500 }),
+		);
+
+		await expect(
+			store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1')),
+		).rejects.toThrow('Error');
+	});
+
 	it('does not refetch when the workflow home project is already loaded', async () => {
 		const store = makeStore();
 		store.currentProject = makeProject('team-1');
@@ -507,5 +577,110 @@ describe('useProjectsStore workflow review settings', () => {
 		await save;
 
 		expect(store.currentProjectWorkflowReviewSettings).toBeNull();
+	});
+});
+
+describe('useProjectsStore pool settings', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+		mockRoute.params = { projectId: 'p1' };
+	});
+
+	afterEach(() => {
+		mockRoute.params = {};
+	});
+
+	it('drops a response for a project that is no longer current', async () => {
+		vi.mocked(restApiClient.getProjectPoolSettings).mockResolvedValue({
+			defaultPool: 'pool-a',
+			availablePools: ['pool-a'],
+		});
+		const store = useProjectsStore();
+		const fetch = store.fetchProjectPoolSettings('p1');
+
+		mockRoute.params = { projectId: 'p2' };
+		await fetch;
+
+		expect(store.currentProjectPoolSettings).toBeNull();
+	});
+
+	it('drops a response from an older fetch for the same project', async () => {
+		const olderFetch = createDeferredPromise<ProjectPoolSettingsResponse>();
+		vi.mocked(restApiClient.getProjectPoolSettings)
+			.mockReturnValueOnce(olderFetch.promise)
+			.mockResolvedValueOnce({ defaultPool: 'pool-b', availablePools: ['pool-a', 'pool-b'] });
+		const store = useProjectsStore();
+		const olderFetchDone = store.fetchProjectPoolSettings('p1');
+		await store.fetchProjectPoolSettings('p1');
+
+		olderFetch.resolve({ defaultPool: 'pool-a', availablePools: ['pool-a'] });
+		await olderFetchDone;
+
+		expect(store.currentProjectPoolSettings).toEqual({
+			defaultPool: 'pool-b',
+			availablePools: ['pool-a', 'pool-b'],
+		});
+	});
+});
+
+describe('useProjectsStore.getResourceCounts', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+		vi.mocked(credentialsApi.getAllCredentials).mockResolvedValue([mock<ICredentialsResponse>()]);
+		vi.mocked(workflowsApi.getWorkflows).mockResolvedValue(
+			mock<Awaited<ReturnType<typeof workflowsApi.getWorkflows>>>({ count: 2 }),
+		);
+		vi.mocked(dataTableApi.fetchDataTablesApi).mockResolvedValue(
+			mock<Awaited<ReturnType<typeof dataTableApi.fetchDataTablesApi>>>({ count: 0 }),
+		);
+	});
+
+	it('counts the collections of the project', async () => {
+		vi.mocked(collectionsApi.fetchProjectCollectionCount).mockResolvedValue(1);
+
+		const counts = await useProjectsStore().getResourceCounts('project-1');
+
+		expect(counts).toEqual({ credentials: 1, workflows: 2, dataTables: 0, collections: 1 });
+	});
+
+	it('still counts the other resources when the collections cannot be read', async () => {
+		vi.mocked(collectionsApi.fetchProjectCollectionCount).mockRejectedValue(
+			new ResponseError('Forbidden', { httpStatusCode: 403 }),
+		);
+
+		const counts = await useProjectsStore().getResourceCounts('project-1');
+
+		expect(counts).toEqual({ credentials: 1, workflows: 2, dataTables: 0 });
+	});
+
+	it('still counts the other resources when the knowledge module is off', async () => {
+		vi.mocked(collectionsApi.fetchProjectCollectionCount).mockRejectedValue(
+			new AxiosError(
+				'Request failed with status code 404',
+				'ERR_BAD_REQUEST',
+				undefined,
+				undefined,
+				{
+					status: 404,
+					data: '<!DOCTYPE html>',
+				} as AxiosResponse,
+			),
+		);
+
+		const counts = await useProjectsStore().getResourceCounts('project-1');
+
+		expect(counts).toEqual({ credentials: 1, workflows: 2, dataTables: 0 });
+	});
+
+	it('fails when the collection count fails for an unexpected reason', async () => {
+		vi.mocked(collectionsApi.fetchProjectCollectionCount).mockRejectedValue(
+			new ResponseError('Internal Server Error', { httpStatusCode: 500 }),
+		);
+
+		await expect(useProjectsStore().getResourceCounts('project-1')).rejects.toThrow(
+			'Internal Server Error',
+		);
 	});
 });

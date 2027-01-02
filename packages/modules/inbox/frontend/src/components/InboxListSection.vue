@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { InboxItem } from '@n8n/api-types';
-import { N8nButton, N8nIcon, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 

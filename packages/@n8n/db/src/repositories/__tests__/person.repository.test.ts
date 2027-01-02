@@ -24,12 +24,21 @@ describe('PersonRepository', () => {
 		});
 
 		it('finds a person by id with the role', async () => {
-			await repository.findByIdWithRole('id-1');
+			const person = Object.assign(new Person(), { id: 'id-1' });
+			entityManager.find.mockResolvedValueOnce([person]);
 
-			expect(entityManager.findOne).toHaveBeenCalledWith(Person, {
+			await expect(repository.findByIdWithRole('id-1')).resolves.toBe(person);
+
+			expect(entityManager.find).toHaveBeenCalledWith(Person, {
 				where: { id: 'id-1' },
 				relations: ['role'],
 			});
+		});
+
+		it('returns null when no person has the id', async () => {
+			entityManager.find.mockResolvedValueOnce([]);
+
+			await expect(repository.findByIdWithRole('id-1')).resolves.toBeNull();
 		});
 
 		it('finds a person by id with the auth identities and the role', async () => {
@@ -136,13 +145,58 @@ describe('PersonRepository', () => {
 			);
 		});
 
-		it('disables MFA', async () => {
+		it('enables MFA and increments sessionGeneration', async () => {
+			const updated = Object.assign(new Person(), { id: 'id-1', mfaEnabled: true });
+			entityManager.update.mockResolvedValueOnce({ affected: 1, raw: [], generatedMaps: [] });
+			entityManager.find.mockResolvedValueOnce([updated]);
+
+			const result = await repository.enableMfa('id-1');
+
+			expect(result).toBe(updated);
+			expect(entityManager.update).toHaveBeenCalledWith(
+				Person,
+				{ id: 'id-1' },
+				{ mfaEnabled: true, sessionGeneration: expect.any(Function) },
+			);
+			const updatePayload = entityManager.update.mock.calls[0][2] as {
+				sessionGeneration: () => string;
+			};
+			expect(updatePayload.sessionGeneration()).toBe(
+				'CASE WHEN "mfaEnabled" THEN "sessionGeneration" ELSE "sessionGeneration" + 1 END',
+			);
+			expect(entityManager.find).toHaveBeenCalledWith(Person, {
+				where: { id: 'id-1' },
+				relations: ['role'],
+			});
+		});
+
+		it('returns null from enableMfa when no person row is affected', async () => {
+			entityManager.update.mockResolvedValueOnce({ affected: 0, raw: [], generatedMaps: [] });
+
+			const result = await repository.enableMfa('missing-id');
+
+			expect(result).toBeNull();
+			expect(entityManager.findOne).not.toHaveBeenCalled();
+		});
+
+		it('disables MFA and increments sessionGeneration when MFA was enabled', async () => {
 			await repository.disableMfa('id-1');
 
 			expect(entityManager.update).toHaveBeenCalledWith(
 				Person,
 				{ id: 'id-1' },
-				{ mfaEnabled: false, mfaSecret: null, mfaRecoveryCodes: [] },
+				{
+					mfaEnabled: false,
+					mfaSecret: null,
+					mfaRecoveryCodes: [],
+					sessionGeneration: expect.any(Function),
+				},
+			);
+			const updatePayload = entityManager.update.mock.calls[0][2] as {
+				sessionGeneration: () => string;
+			};
+			expect(updatePayload.sessionGeneration()).toBe(
+				'CASE WHEN "mfaEnabled" THEN "sessionGeneration" + 1 ELSE "sessionGeneration" END',
 			);
 		});
 	});

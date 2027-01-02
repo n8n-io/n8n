@@ -1,4 +1,4 @@
-import { isExpectationGraded } from '../harness/agent-run-schema';
+import { isScoredScenarioRun } from '../harness/agent-run-schema';
 import { collectExpectations } from '../build-expectations/collect';
 import type {
 	WorkflowTestCaseResult,
@@ -62,18 +62,12 @@ function computePassMetrics(
 /**
  * Aggregates one measured unit (a build expectation) across runs.
  * `incomplete` verdicts are excluded from the count (denominator = evaluated runs).
+ * Not-tested verdicts are a kind of `incomplete`, and are also counted on their own.
  */
-function aggregateUnit<T extends { pass: boolean; incomplete?: boolean }>(
-	perRun: Array<T | undefined>,
-): {
-	runs: T[];
-	evaluatedCount: number;
-	passCount: number;
-	passRate: number;
-	passAtK: number[];
-	passHatK: number[];
-} {
-	const runs = perRun.filter((v): v is T => v !== undefined);
+function aggregateUnit(
+	perRun: Array<BuildExpectationResult | undefined>,
+): Omit<BuildExpectationAggregation, 'expectation'> {
+	const runs = perRun.filter((v): v is BuildExpectationResult => v !== undefined);
 	const evaluated = runs.filter((v) => !v.incomplete);
 	const passCount = evaluated.filter((v) => v.pass).length;
 	const n = evaluated.length;
@@ -81,6 +75,7 @@ function aggregateUnit<T extends { pass: boolean; incomplete?: boolean }>(
 	return {
 		runs,
 		evaluatedCount: n,
+		notTestedCount: runs.filter((v) => v.notTested).length,
 		passCount,
 		passRate: n > 0 ? passCount / n : 0,
 		passAtK: passAtKValues,
@@ -122,27 +117,23 @@ export function aggregateResults(
 
 		for (let sIdx = 0; sIdx < scenarioCount; sIdx++) {
 			const scenario = (testCase.executionScenarios ?? [])[sIdx];
-			const notExecuted = new Set<ExecutionScenarioResult>();
 			const scenarioRuns = runs.map((r): ExecutionScenarioResult => {
 				const result = r.executionScenarioResults[sIdx];
-				if (result) return result;
-				const substitute: ExecutionScenarioResult = {
-					scenario,
-					success: false,
-					score: 0,
-					reasoning: 'Build failed — scenario not executed',
-				};
-				notExecuted.add(substitute);
-				return substitute;
+				return (
+					result ?? {
+						scenario,
+						success: false,
+						score: 0,
+						reasoning: 'Build failed — scenario not executed',
+					}
+				);
 			});
 			// Verifier-incomplete runs carry no verdict — excluded from the count,
 			// mirroring build expectations (denominator = evaluated runs). A scenario
 			// graded by expectations counts through them, not through its row —
-			// except a build failure, which produced no expectation verdicts and
-			// counts here as a failed trial.
-			const evaluated = isExpectationGraded(scenario)
-				? scenarioRuns.filter((sr) => notExecuted.has(sr))
-				: scenarioRuns.filter((sr) => !sr.incomplete);
+			// except a run with no verdicts (a build failure, or a run that ended
+			// before the judge), which counts here as a failed trial.
+			const evaluated = scenarioRuns.filter(isScoredScenarioRun);
 			const passCount = evaluated.filter((sr) => sr.success).length;
 			const n = evaluated.length;
 			const { passAtKValues, passHatKValues } = computePassMetrics(n, passCount);
@@ -175,7 +166,7 @@ export function aggregateResults(
 		const buildExpectations: BuildExpectationAggregation[] = [...declared, ...injected].map(
 			(expectation) => ({
 				expectation,
-				...aggregateUnit<BuildExpectationResult>(
+				...aggregateUnit(
 					runs.map((r) =>
 						(r.buildExpectationResults ?? []).find((e) => e.expectation === expectation),
 					),

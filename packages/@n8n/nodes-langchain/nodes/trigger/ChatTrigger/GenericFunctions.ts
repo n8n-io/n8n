@@ -1,11 +1,19 @@
 import basicAuth from 'basic-auth';
 import { UnexpectedError } from '@n8n/errors';
-import type { ICredentialDataDecryptedObject, IUser, IWebhookFunctions } from 'n8n-workflow';
+import {
+	WorkflowConfigurationError,
+	type ICredentialDataDecryptedObject,
+	type IUser,
+	type IWebhookFunctions,
+} from 'n8n-workflow';
 
 import { ChatTriggerAuthorizationError } from './error';
 import {
+	clearChatOAuthRetry,
 	clearChatOAuthToken,
 	clearChatRefreshToken,
+	hasChatOAuthRetry,
+	markChatOAuthRetry,
 	readChatOAuthToken,
 	readChatRefreshToken,
 	setChatOAuthToken,
@@ -199,6 +207,9 @@ export async function establishChatSessionIdentity(
 		return null;
 	}
 
+	// Why this attempt failed, when it failed. The flow restarts once after a failure.
+	let failure: { reason: string } | { error: unknown } | undefined;
+
 	if (typeof code === 'string' && typeof state === 'string') {
 		// Handle the AS callback. Stash the token in a one-hop cookie and redirect to
 		// the clean shell URL — the follow-up GET (below) picks up the cookie and
@@ -220,10 +231,10 @@ export async function establishChatSessionIdentity(
 				return null;
 			}
 			// Fall through to restart the OAuth2 flow if the callback is invalid.
-			context.logger.warn('Chat OAuth2 flow failed, restarting', { reason: result.reason });
+			failure = { reason: result.reason };
 		} catch (error) {
-			// Ignore errors and fall through to the redirect below.
-			context.logger.warn('Chat OAuth2 flow failed, restarting', { error });
+			// Fall through to the redirect below.
+			failure = { error };
 		}
 	} else {
 		// Not an AS callback. If we just completed the flow, the token rides in the
@@ -237,6 +248,7 @@ export async function establishChatSessionIdentity(
 			if (validation.valid) {
 				if (currentUserId === null || validation.user.id === currentUserId) {
 					await context.establishTriggerIdentity(session.token, resourceUrl, validation.user.id);
+					if (hasChatOAuthRetry(req)) clearChatOAuthRetry(res, req, resourceUrl);
 					return {
 						visitor: validation.user,
 						authToken: session.token,
@@ -245,6 +257,9 @@ export async function establishChatSessionIdentity(
 				}
 				clearChatOAuthToken(res, req, resourceUrl);
 				clearChatRefreshToken(res, req, resourceUrl);
+				failure = { reason: 'the token user is not the user of the n8n session' };
+			} else {
+				failure = { reason: validation.reason };
 			}
 			// Invalid cookie — fall through to restart the OAuth2 flow.
 		} else {
@@ -264,6 +279,7 @@ export async function establishChatSessionIdentity(
 							resourceUrl,
 							validation.user.id,
 						);
+						if (hasChatOAuthRetry(req)) clearChatOAuthRetry(res, req, resourceUrl);
 						return {
 							visitor: validation.user,
 							authToken: refreshed.token,
@@ -277,11 +293,27 @@ export async function establishChatSessionIdentity(
 		}
 	}
 
+	if (failure) {
+		if (hasChatOAuthRetry(req)) {
+			// The restart failed too. Stop, so the visitor does not go between n8n and the
+			// provider without end. A reload starts a new sign-in.
+			clearChatOAuthRetry(res, req, resourceUrl);
+			context.logger.warn('Chat OAuth2 flow failed again, stopping', failure);
+			res.status(403).send('Sign-in failed');
+			res.end();
+			return null;
+		}
+		context.logger.warn('Chat OAuth2 flow failed, restarting', failure);
+		markChatOAuthRetry(res, req, resourceUrl);
+	}
+
 	try {
 		const authorizationUrl = await context.beginN8nOAuth2Flow(resourceUrl);
 		res.writeHead(302, { Location: authorizationUrl });
 		res.end();
 	} catch (error) {
+		// A configuration error names what the visitor must know, for example that SSO is not available.
+		if (error instanceof WorkflowConfigurationError) throw error;
 		// Can't build the authorization URL — nothing to redirect to, so abort.
 		context.logger.warn('Chat OAuth2 flow failed', { error });
 		throw new UnexpectedError('Chat OAuth2 flow failed');
@@ -349,11 +381,11 @@ export async function handleChatTokenRefresh(
 
 	const refreshed = await refreshChatSession(context, resourceUrl);
 	if (!refreshed) {
-		// The cookie stays. A concurrent refresh on the same path — a second tab — wins
-		// the AS's atomic rotation and has already written its rotated token here, so
-		// clearing would erase a live grant and take the winner down with the loser. A
-		// cookie the AS really has finished with self-heals instead: the next shell GET
-		// fails its refresh, redirects through the AS, and the callback overwrites it.
+		// The cookie stays. A second tab can refresh on the same path at the same time,
+		// and its response can still set a rotated token on this cookie. Clearing the
+		// cookie here could erase that token. A cookie that the AS no longer accepts
+		// repairs itself: the next shell GET fails its refresh, redirects through the AS,
+		// and the callback overwrites it.
 		res.status(401).json({ error: 'invalid_grant' });
 		res.end();
 		return;

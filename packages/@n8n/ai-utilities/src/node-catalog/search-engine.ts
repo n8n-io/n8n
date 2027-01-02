@@ -15,6 +15,7 @@
 import { sublimeSearch } from '@n8n/utils/search/sublime-search';
 import type { INodeTypeDescription, NodeConnectionType } from 'n8n-workflow';
 
+import { getDefaultNodeVersion, selectDefaultNodeDescription } from './default-version';
 import type { LeanNodeTypeDescription } from './lean-node-type';
 import {
 	AI_CONNECTION_TYPES,
@@ -100,10 +101,6 @@ export const SCORE_WEIGHTS = {
 	CONNECTION_IN_EXPRESSION: 50,
 } as const;
 
-function getLatestVersion(version: number | number[]): number {
-	return Array.isArray(version) ? Math.max(...version) : version;
-}
-
 function extractSubnodeRequirements(inputs?: SearchableBuilderHintInputs): SubnodeRequirement[] {
 	if (!inputs) return [];
 
@@ -127,7 +124,7 @@ function toNodeSearchResult(node: SearchableNodeType, score: number): NodeSearch
 		name: node.name,
 		displayName: node.displayName,
 		description: node.description ?? 'No description available',
-		version: getLatestVersion(node.version),
+		version: getDefaultNodeVersion(node),
 		inputs: node.inputs,
 		outputs: node.outputs,
 		score,
@@ -138,23 +135,13 @@ function toNodeSearchResult(node: SearchableNodeType, score: number): NodeSearch
 }
 
 function dedupeNodes(nodes: SearchEngineInput[]): SearchableNodeType[] {
-	const dedupeCache: Record<string, SearchableNodeType> = {};
-	nodes.forEach((node) => {
-		const cachedNodeType = dedupeCache[node.name];
-		if (!cachedNodeType) {
-			dedupeCache[node.name] = node;
-			return;
-		}
-
-		const cachedVersion = getLatestVersion(cachedNodeType.version);
-		const nextVersion = getLatestVersion(node.version);
-
-		if (nextVersion > cachedVersion) {
-			dedupeCache[node.name] = node;
-		}
-	});
-
-	return Object.values(dedupeCache);
+	const byName = new Map<string, SearchableNodeType[]>();
+	for (const node of nodes) {
+		const group = byName.get(node.name);
+		if (group) group.push(node);
+		else byName.set(node.name, [node]);
+	}
+	return [...byName.values()].flatMap((group) => selectDefaultNodeDescription(group) ?? []);
 }
 
 /**
@@ -323,7 +310,7 @@ export class NodeSearchEngine {
 
 	/**
 	 * Search nodes by name, display name, alias, or description.
-	 * Always return the latest version of a node.
+	 * Always return the default version of a node (see `getDefaultNodeVersion`).
 	 * @param query - The search query string
 	 * @param limit - Maximum number of results to return
 	 * @param nodeFilter - Optional predicate restricting which node IDs are searched
@@ -359,7 +346,7 @@ export class NodeSearchEngine {
 
 	/**
 	 * Search for sub-nodes that output a specific connection type
-	 * Always return the latest version of a node
+	 * Always return the default version of a node (see `getDefaultNodeVersion`)
 	 * @param connectionType - The connection type to search for
 	 * @param limit - Maximum number of results
 	 * @param nameFilter - Optional name filter

@@ -10,6 +10,7 @@ export type SimulatedToolResultChunk = Extract<StreamChunk, { type: 'tool-result
 export type AgentExecutionStreamChunk =
 	| Exclude<StreamChunk, { type: 'tool-result' }>
 	| SimulatedToolResultChunk
+	| Extract<AgentSseEvent, { type: 'host-event' }>
 	| SteeredMessageEvent;
 
 export interface SteeringConsumption {

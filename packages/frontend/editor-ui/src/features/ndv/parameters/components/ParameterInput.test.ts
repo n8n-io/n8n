@@ -1,6 +1,7 @@
 import { computed, defineComponent, h, nextTick, reactive, ref, shallowRef } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import {
+	NodeVersionNewParameterKey,
 	ToolConfigCredentialSelectedKey,
 	ParameterInputModalContextKey,
 	WorkflowDocumentStoreKey,
@@ -23,8 +24,10 @@ import {
 	createMockEnterpriseSettings,
 	createTestNodeProperties,
 } from '@/__tests__/mocks';
+import * as workflowHelpers from '@/app/composables/useWorkflowHelpers';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import {
+	type IDataObject,
 	type INode,
 	type INodeParameterResourceLocator,
 	type INodeProperties,
@@ -39,8 +42,13 @@ import type {
 import { mock } from 'vitest-mock-extended';
 import { ExpressionLocalResolveContextSymbol } from '@/app/constants';
 import { parameterInputRegistry } from '@n8n/frontend-module-sdk';
+import { captureMessage } from '@sentry/vue';
 import type { PropType } from 'vue';
 import type { EventBus } from '@n8n/utils/event-bus';
+
+vi.mock('@sentry/vue', () => ({
+	captureMessage: vi.fn(),
+}));
 
 function getNdvStateMock(): Partial<ReturnType<typeof useNDVStore>> {
 	return {
@@ -361,6 +369,72 @@ describe('ParameterInput.vue', () => {
 		expect(optionsInDropdown).toHaveLength(2);
 		expect(optionsInDropdown[0]).toHaveAttribute('aria-disabled', 'true');
 		expect(optionsInDropdown[1]).not.toHaveAttribute('aria-disabled', 'true');
+	});
+
+	it('shows the new tag only on a dropdown value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.resource',
+				parameter: createTestNodeProperties({
+					displayName: 'Resource',
+					name: 'resource',
+					type: 'options',
+					options: [
+						{ name: 'Message', value: 'message' },
+						{ name: 'Thread', value: 'thread' },
+					],
+					default: 'message',
+				}),
+				modelValue: 'message',
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.resource=thread',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const [message, thread] = Array.from(
+			baseElement.querySelectorAll<HTMLElement>('[data-test-id="parameter-input-item"]'),
+		);
+		expect(within(thread).getByTestId('parameter-new-tag')).toBeInTheDocument();
+		expect(within(message).queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
+	});
+
+	it('shows the new tag only on a multi-select value that the node version added', async () => {
+		const { container, baseElement } = renderComponent({
+			props: {
+				path: 'parameters.events',
+				parameter: createTestNodeProperties({
+					displayName: 'Events',
+					name: 'events',
+					type: 'multiOptions',
+					options: [
+						{ name: 'Created', value: 'created' },
+						{ name: 'Deleted', value: 'deleted' },
+					],
+					default: [],
+				}),
+				modelValue: [],
+			},
+			global: {
+				provide: {
+					[WorkflowIdKey as unknown as string]: computed(() => 'test-workflow-id'),
+					[NodeVersionNewParameterKey as symbol]: (path: string) =>
+						path === 'parameters.events=deleted',
+				},
+			},
+		});
+
+		await userEvent.click(container.querySelector('.select-trigger') as HTMLElement);
+
+		const tags = baseElement.querySelectorAll('[data-test-id="parameter-new-tag"]');
+		expect(tags).toHaveLength(1);
+		expect(tags[0].closest('.list-option')).toHaveTextContent('Deleted');
 	});
 
 	describe('AI gateway action filtering', () => {
@@ -835,6 +909,7 @@ describe('ParameterInput.vue', () => {
 
 		expect(input.value.toLowerCase()).not.toContain('error');
 		expect(input).toHaveValue('Set up credential to see options');
+		await waitFor(() => expect(getByTestId('parameter-input-field').title).toContain('has issues'));
 
 		expect(emitted('update')).toBeUndefined();
 	});
@@ -858,9 +933,94 @@ describe('ParameterInput.vue', () => {
 		});
 
 		await waitFor(() => expect(getByTestId('parameter-issues')).toBeInTheDocument());
+		expect(getByTestId('parameter-input-field').title).toContain('has issues');
 		await userEvent.hover(getByTestId('parameter-issues').firstElementChild as HTMLElement);
 
 		expect(await findByText(/"Authentication required"/)).toBeInTheDocument();
+	});
+
+	test('should not load remote options again when another parameter changes', async () => {
+		const { useWorkflowHelpers } = workflowHelpers;
+		vi.spyOn(workflowHelpers, 'useWorkflowHelpers').mockImplementationOnce(() => ({
+			...useWorkflowHelpers(),
+			resolveParameter: vi.fn().mockImplementation(async (parameter: unknown) => parameter),
+			resolveRequiredParameters: async (_, parameters) => parameters as IDataObject,
+		}));
+		const activeNode = reactive({
+			...mockNdvState.activeNode!,
+			parameters: { other: '', source: 'a' },
+		});
+		mockNdvState.activeNode = activeNode;
+		mockNodeTypesState.getNodeParameterOptions = vi.fn(async () => [{ name: 'ID', value: 'id' }]);
+
+		renderComponent({
+			props: {
+				path: 'columns',
+				parameter: createTestNodeProperties({
+					displayName: 'Columns',
+					name: 'columns',
+					type: 'options',
+					typeOptions: { loadOptionsMethod: 'getColumns', loadOptionsDependsOn: ['source'] },
+				}),
+				modelValue: 'id',
+			},
+		});
+		await flushPromises();
+		expect(mockNodeTypesState.getNodeParameterOptions).toHaveBeenCalled();
+		vi.mocked(mockNodeTypesState.getNodeParameterOptions).mockClear();
+
+		for (const other of ['test1', 'test2', 'test3']) {
+			activeNode.parameters = { ...activeNode.parameters, other };
+			await flushPromises();
+		}
+		expect(mockNodeTypesState.getNodeParameterOptions).not.toHaveBeenCalled();
+
+		activeNode.parameters = { ...activeNode.parameters, source: 'b' };
+		await waitFor(() =>
+			expect(mockNodeTypesState.getNodeParameterOptions).toHaveBeenCalledTimes(1),
+		);
+	});
+
+	test('should clear a resource locator when a parameter that it depends on changes', async () => {
+		const { useWorkflowHelpers } = workflowHelpers;
+		vi.spyOn(workflowHelpers, 'useWorkflowHelpers').mockImplementationOnce(() => ({
+			...useWorkflowHelpers(),
+			resolveParameter: vi.fn().mockImplementation(async (parameter: unknown) => parameter),
+		}));
+		const activeNode = reactive({
+			...mockNdvState.activeNode!,
+			parameters: { other: '', document: 'a' },
+		});
+		mockNdvState.activeNode = activeNode;
+		Object.assign(mockNdvState, { $subscribe: vi.fn() });
+		const modelValue: INodeParameterResourceLocator = { __rl: true, mode: 'id', value: 'sheet-1' };
+
+		const { emitted } = renderComponent({
+			props: {
+				path: 'sheet',
+				parameter: createTestNodeProperties({
+					displayName: 'Sheet',
+					name: 'sheet',
+					type: 'resourceLocator',
+					default: { mode: 'id', value: '' },
+					modes: [{ displayName: 'By ID', name: 'id', type: 'string' }],
+					typeOptions: { loadOptionsDependsOn: ['document'] },
+				}),
+				modelValue,
+			},
+		});
+		await flushPromises();
+
+		activeNode.parameters = { ...activeNode.parameters, other: 'changed' };
+		await flushPromises();
+		expect(emitted('update')).toBeUndefined();
+
+		activeNode.parameters = { ...activeNode.parameters, document: 'b' };
+		await waitFor(() =>
+			expect(emitted('update')).toEqual([
+				[expect.objectContaining({ value: expect.objectContaining({ value: '' }) })],
+			]),
+		);
 	});
 
 	test('should not load remote options in read-only mode', async () => {
@@ -1188,11 +1348,9 @@ describe('ParameterInput.vue', () => {
 
 			// Now the update event should have been emitted
 			await waitFor(() => {
-				const updateEvents = emitted('update');
-				expect(updateEvents).toBeDefined();
-				expect(updateEvents.length).toBeLessThan(5);
-				expect(updateEvents).toContainEqual([expect.objectContaining({ value: 'hello' })]);
+				expect(emitted('update')).toContainEqual([expect.objectContaining({ value: 'hello' })]);
 			});
+			expect(emitted('update').length).toBeLessThan(5);
 		});
 	});
 
@@ -1484,6 +1642,36 @@ describe('ParameterInput.vue', () => {
 
 		test('should reset options value to default when the reloaded list is empty', async () => {
 			const { emitted, activeNode } = renderModelParam(async () => []);
+			await switchCredentialsAndReload(activeNode);
+			await expectModelResetToDefault(emitted);
+		});
+
+		test.each([
+			['the test world list does not have it', async () => [{ name: 'GPT-4', value: 'gpt-4' }]],
+			['the test world list is empty', async () => []],
+			[
+				'the test world list fails to load',
+				async () => {
+					throw new Error('The test world is gone.');
+				},
+			],
+		])(
+			'should keep the saved value on credential change while a test world gives the lists and %s',
+			async (_case, getModels) => {
+				mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: true };
+				const { emitted, activeNode } = renderModelParam(getModels);
+				await switchCredentialsAndReload(activeNode);
+				expect(emitted('update') ?? []).not.toContainEqual([
+					expect.objectContaining({ name: 'model' }),
+				]);
+			},
+		);
+
+		test('should reset options value to default when no test world gives the lists', async () => {
+			mockNodeTypesState = { ...mockNodeTypesState, isParameterListSourceActive: false };
+			const { emitted, activeNode } = renderModelParam(async () => [
+				{ name: 'GPT-4', value: 'gpt-4' },
+			]);
 			await switchCredentialsAndReload(activeNode);
 			await expectModelResetToDefault(emitted);
 		});
@@ -2187,6 +2375,53 @@ describe('ParameterInput.vue', () => {
 			await nextTick();
 
 			expect(getByTestId('contributed-input')).toBeInTheDocument();
+		});
+	});
+
+	describe('invalid parameter options reporting', () => {
+		test('should report only safe node metadata and parameter name without node payload or options', async () => {
+			mockNdvState.activeNode = {
+				id: 'node-1',
+				name: 'Customer Secret Node',
+				parameters: { apiKey: 'sk-secret-value', email: 'jane@example.com' },
+				position: [0, 0],
+				type: 'n8n-nodes-base.httpRequest',
+				typeVersion: 4.2,
+			};
+
+			const { rerender } = renderComponent({
+				props: {
+					path: 'operation',
+					parameter: {
+						displayName: 'Operation',
+						name: 'operation',
+						type: 'options',
+						default: 'get',
+						options: [{ name: 'Get', value: 'get' }],
+					},
+					modelValue: 'get',
+				},
+			});
+
+			await rerender({
+				parameter: {
+					displayName: 'Operation',
+					name: 'operation',
+					type: 'options',
+					default: 'get',
+					options: [{ name: 'Broken', value: undefined as unknown as string }],
+				},
+			});
+			await nextTick();
+
+			expect(captureMessage).toHaveBeenCalledWith('Invalid parameter options', {
+				level: 'error',
+				extra: {
+					nodeType: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4.2,
+					parameter: 'operation',
+				},
+			});
 		});
 	});
 });

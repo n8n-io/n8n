@@ -3,6 +3,7 @@ import { N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import type { IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
+import { RouterLink, type RouteLocationRaw } from 'vue-router';
 
 import type { ChipRestriction } from './AgentCapabilitiesSection.types';
 import { chipRestrictionText } from './AgentCapabilitiesSection.utils';
@@ -11,6 +12,7 @@ const props = withDefaults(
 	defineProps<{
 		icon?: IconName;
 		disabled?: boolean;
+		highlighted?: boolean;
 		deactivated?: boolean;
 		variant?: 'default' | 'suggestion';
 		active?: boolean;
@@ -27,9 +29,12 @@ const props = withDefaults(
 		/** Set when a policy locks this chip. It outranks `invalid` and `warning`. */
 		restriction?: ChipRestriction | null;
 		clickable?: boolean;
+		/** Renders the chip as a link to this route. `clickable` and `disabled` do not apply. */
+		to?: RouteLocationRaw;
 	}>(),
 	{
 		disabled: false,
+		highlighted: false,
 		deactivated: false,
 		variant: 'default',
 		active: false,
@@ -40,8 +45,17 @@ const props = withDefaults(
 		warningReasons: () => [],
 		restriction: null,
 		clickable: true,
+		to: undefined,
 	},
 );
+
+const tag = computed(() => {
+	if (props.to !== undefined) return RouterLink;
+	return props.clickable ? 'button' : 'span';
+});
+const isButton = computed(() => props.to === undefined && props.clickable);
+// Pass `to` only to RouterLink. A `button` or `span` does not accept it.
+const linkProps = computed(() => (props.to !== undefined ? { to: props.to } : {}));
 
 const i18n = useI18n();
 const reasons = computed(() => (props.invalid ? props.invalidReasons : props.warningReasons));
@@ -65,22 +79,24 @@ const emit = defineEmits<{
 
 <template>
 	<component
-		:is="props.clickable ? 'button' : 'span'"
-		:type="props.clickable ? 'button' : undefined"
+		:is="tag"
+		v-bind="linkProps"
+		:type="isButton ? 'button' : undefined"
 		:class="[
 			$style.chip,
 			props.variant === 'suggestion' ? $style.suggestion : $style.default,
 			{
+				[$style.highlighted]: props.highlighted,
 				[$style.active]: props.active,
 				[$style.deactivated]: props.deactivated,
 				[$style.restricted]: !!props.restriction,
 				[$style.invalid]: props.invalid && !props.deactivated && !props.restriction,
 				[$style.warning]:
 					props.warning && !props.invalid && !props.deactivated && !props.restriction,
-				[$style.nonClickable]: !props.clickable,
+				[$style.nonClickable]: !props.to && !props.clickable,
 			},
 		]"
-		:disabled="props.clickable ? props.disabled : undefined"
+		:disabled="isButton ? props.disabled : undefined"
 		:aria-description="
 			props.deactivated ? i18n.baseText('agents.builder.capabilities.deactivated') : undefined
 		"
@@ -138,7 +154,11 @@ const emit = defineEmits<{
 
 <style module lang="scss">
 @use '@n8n/design-system/css/mixins/_focus.scss' as focus;
+@use '@n8n/design-system/css/mixins/motion';
 .chip {
+	--agent-chip--base: light-dark(var(--background--surface), var(--background--subtle));
+	--agent-chip--background: var(--agent-chip--base);
+
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
@@ -146,7 +166,7 @@ const emit = defineEmits<{
 	padding: var(--spacing--xs);
 	border: var(--border);
 	border-radius: var(--radius--full);
-	background: light-dark(var(--background--surface), var(--background--subtle));
+	background: var(--agent-chip--background);
 	box-shadow: var(--shadow--xs);
 	font-family: inherit;
 	cursor: pointer;
@@ -156,8 +176,52 @@ const emit = defineEmits<{
 	}
 }
 
+a.chip {
+	color: inherit;
+	text-decoration: none;
+}
+
 .default:not(:disabled):not(.deactivated):hover {
-	background-color: var(--background--hover);
+	--agent-chip--background: var(--background--hover);
+}
+
+.highlighted {
+	position: relative;
+	overflow: hidden;
+	border-color: transparent;
+	// The hover color is translucent, so an opaque base keeps the border gradient out of the fill.
+	background:
+		linear-gradient(var(--agent-chip--background), var(--agent-chip--background)) padding-box,
+		linear-gradient(var(--agent-chip--base), var(--agent-chip--base)) padding-box,
+		var(--assistant--color--highlight-gradient) border-box;
+
+	// A light tint of the border gradient.
+	&::before,
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+	}
+
+	&::before {
+		background: var(--assistant--color--highlight-gradient);
+		opacity: 0.12;
+	}
+
+	// A light band that moves across the chip.
+	&::after {
+		background: linear-gradient(
+			105deg,
+			transparent 40%,
+			var(--color--white-alpha-200) 50%,
+			transparent 60%
+		);
+		background-size: 200% 100%;
+		animation: shimmer calc(var(--duration--slowest) * 2) var(--easing--ease-in-out) 2;
+
+		@include motion.reduced-motion;
+	}
 }
 
 .chip:disabled {

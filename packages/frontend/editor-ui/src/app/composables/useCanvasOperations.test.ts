@@ -52,7 +52,7 @@ import {
 	ReplaceNodeParametersCommand,
 	UpdateNodeGroupCommand,
 } from '@/app/models/history';
-import type { Command } from '@/app/models/history';
+import type { Command, NodeVersionConnection } from '@/app/models/history';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -99,15 +99,16 @@ import {
 	SLACK_NODE_TYPE,
 	STICKY_NODE_TYPE,
 	SWITCH_NODE_TYPE,
-	VIEWS,
 	WAIT_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	EnterpriseEditionFeature,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { Connection } from '@vue-flow/core';
+import type { CanvasConnectionEndpoints } from '@/features/workflows/canvas/canvas.types';
+import type { Connection } from '@xyflow/vue';
 import { useClipboard } from '@vueuse/core';
 import { createCanvasConnectionHandleString } from '@/features/workflows/canvas/canvas.utils';
 import { isVNode, nextTick, reactive, ref, shallowRef } from 'vue';
@@ -164,7 +165,10 @@ vi.mock('@n8n/rest-api-client/api/workflowHistory', () => ({
 	getWorkflowVersion: vi.fn().mockResolvedValue({ workflow: { nodes: [], connections: {} } }),
 }));
 
+import { getWorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
+import type { WorkflowVersion } from '@n8n/rest-api-client';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import { usePinnedData } from '@/app/composables/usePinnedData';
 import * as workflowHelpersModule from '@/app/composables/useWorkflowHelpers';
 import * as nodeGroupOperationGuards from '@/features/workflows/canvas/composables/useCanvasNodeGroupOperationGuards';
 import {
@@ -461,7 +465,7 @@ describe('useCanvasOperations', () => {
 			);
 
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				result.id,
 				result.position[1] + DEFAULT_AGENT_HEIGHT / 2,
 			);
@@ -812,8 +816,10 @@ describe('useCanvasOperations', () => {
 			);
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockReturnValue(nodeA as INodeUi);
 			nodeTypesStore.getNodeType = vi.fn().mockReturnValue(nodeTypeDescription);
-			geometryStore.getNodeHeight.mockImplementation((_canvasId, nodeId) =>
-				nodeId === agent.id ? 224 : undefined,
+			geometryStore.getNodeHeight.mockImplementation((canvasId, nodeId) =>
+				canvasId === workflowDocumentStoreInstance.documentId && nodeId === agent.id
+					? 224
+					: undefined,
 			);
 
 			const { resolveNodePosition } = useCanvasOperations();
@@ -2205,7 +2211,7 @@ describe('useCanvasOperations', () => {
 			const card = addNodeSpy.mock.calls[1][0];
 			expect(card.position).toEqual([224, -16]);
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				card.id,
 				-16 + DEFAULT_AGENT_HEIGHT / 2,
 			);
@@ -3178,7 +3184,7 @@ describe('useCanvasOperations', () => {
 			hasDataRef.value = false;
 		});
 
-		it('should only pin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', () => {
+		it('should only pin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const pinnableNode1 = createTestNode({ id: '1', name: 'PinnableNode1' });
@@ -3204,7 +3210,7 @@ describe('useCanvasOperations', () => {
 			getInputDataWithPinnedMock.mockReturnValue([{ json: { test: 'data' } }]);
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3213,7 +3219,7 @@ describe('useCanvasOperations', () => {
 			expect(unsetDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should correctly unpin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', () => {
+		it('should correctly unpin pinnable nodes when mix of pinnable and non-pinnable nodes are selected', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const pinnableNode1 = createTestNode({ id: '1', name: 'PinnableNode1' });
@@ -3236,7 +3242,7 @@ describe('useCanvasOperations', () => {
 			});
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2', '3'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3245,7 +3251,7 @@ describe('useCanvasOperations', () => {
 			expect(setDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should handle case where all nodes are non-pinnable', () => {
+		it('should handle case where all nodes are non-pinnable', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 
 			const nonPinnableNode1 = createTestNode({ id: '1', name: 'NonPinnableNode1' });
@@ -3257,7 +3263,7 @@ describe('useCanvasOperations', () => {
 			canPinNodeMock.mockReturnValue(false);
 
 			const { toggleNodesPinned } = useCanvasOperations();
-			toggleNodesPinned(['1', '2'], 'pin-icon-click');
+			await toggleNodesPinned(['1', '2'], 'pin-icon-click');
 
 			expect(historyStore.startRecordingUndo).toHaveBeenCalled();
 			expect(historyStore.stopRecordingUndo).toHaveBeenCalled();
@@ -3267,7 +3273,7 @@ describe('useCanvasOperations', () => {
 			expect(unsetDataMock).not.toHaveBeenCalled();
 		});
 
-		it('should not pin a selection that contains a restricted node type', () => {
+		it('should not pin a selection that contains a restricted node type', async () => {
 			const historyStore = mockedStore(useHistoryStore);
 			const toast = useToast();
 
@@ -3288,7 +3294,7 @@ describe('useCanvasOperations', () => {
 				(name) => ({ name, available: name !== 'n8n-nodes-base.slack' }),
 			);
 
-			useCanvasOperations().toggleNodesPinned(['1', '2'], 'pin-icon-click');
+			await useCanvasOperations().toggleNodesPinned(['1', '2'], 'pin-icon-click');
 
 			expect(setDataMock).not.toHaveBeenCalled();
 			expect(unsetDataMock).not.toHaveBeenCalled();
@@ -3582,7 +3588,7 @@ describe('useCanvasOperations', () => {
 	describe('createConnection', () => {
 		it('should not create a connection if source node does not exist', () => {
 			const uiStore = mockedStore(useUIStore);
-			const connection: Connection = { source: 'nonexistent', target: 'targetNode' };
+			const connection: CanvasConnectionEndpoints = { source: 'nonexistent', target: 'targetNode' };
 
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockReturnValueOnce(undefined);
 
@@ -3595,7 +3601,7 @@ describe('useCanvasOperations', () => {
 
 		it('should not create a connection if target node does not exist', () => {
 			const uiStore = mockedStore(useUIStore);
-			const connection: Connection = { source: 'sourceNode', target: 'nonexistent' };
+			const connection: CanvasConnectionEndpoints = { source: 'sourceNode', target: 'nonexistent' };
 
 			const sourceTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -3631,7 +3637,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -3776,7 +3782,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -4844,7 +4850,7 @@ describe('useCanvasOperations', () => {
 
 	describe('deleteConnection', () => {
 		it('should not delete a connection if source node does not exist', () => {
-			const connection: Connection = { source: 'nonexistent', target: 'targetNode' };
+			const connection: CanvasConnectionEndpoints = { source: 'nonexistent', target: 'targetNode' };
 
 			const targetTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -4858,7 +4864,7 @@ describe('useCanvasOperations', () => {
 		});
 
 		it('should not delete a connection if target node does not exist', () => {
-			const connection: Connection = { source: 'sourceNode', target: 'nonexistent' };
+			const connection: CanvasConnectionEndpoints = { source: 'sourceNode', target: 'nonexistent' };
 
 			const sourceTestNode = createTestNode();
 			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById')
@@ -4884,7 +4890,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -4979,7 +4985,7 @@ describe('useCanvasOperations', () => {
 				name: 'Node B',
 			});
 
-			const connection: Connection = {
+			const connection: CanvasConnectionEndpoints = {
 				source: nodeA.id,
 				sourceHandle: `outputs/${NodeConnectionTypes.Main}/0`,
 				target: nodeB.id,
@@ -6159,6 +6165,55 @@ describe('useCanvasOperations', () => {
 				expect.objectContaining({ parameters: { value: true } }),
 			]);
 		});
+
+		it('compares the loaded content with the published version before it adds default parameters', async () => {
+			setActivePinia(createTestingPinia({ stubActions: false }));
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({
+					name: SET_NODE_TYPE,
+					version: 1,
+					properties: [
+						createTestNodeProperties({
+							displayName: 'Value',
+							name: 'value',
+							type: 'boolean',
+							default: true,
+						}),
+					],
+				}),
+			]);
+			const node = createTestNode({ type: SET_NODE_TYPE, typeVersion: 1, parameters: {} });
+			const publishedVersion: WorkflowVersion = {
+				versionId: 'published',
+				workflowId: 'restored-workflow',
+				authors: 'Test Author',
+				createdAt: '2026-01-01T00:00:00.000Z',
+				updatedAt: '2026-01-01T00:00:00.000Z',
+				workflowPublishHistory: [],
+				name: null,
+				description: null,
+				nodes: [structuredClone(node)],
+				connections: {},
+			};
+			vi.mocked(getWorkflowVersion).mockResolvedValueOnce({
+				...publishedVersion,
+				versionId: 'restored',
+			});
+
+			const { workflowDocumentStore } = await useCanvasOperations().initializeWorkspace(
+				createTestWorkflow({
+					id: 'restored-workflow',
+					versionId: 'restored',
+					activeVersionId: 'published',
+					activeVersion: publishedVersion,
+					nodes: [node],
+					connections: {},
+				}),
+			);
+
+			expect(workflowDocumentStore.allNodes[0].parameters).toEqual({ value: true });
+			expect(workflowDocumentStore.isSavedContentPublished).toBe(true);
+		});
 	});
 
 	describe('initializeUnknownNodes', () => {
@@ -6890,6 +6945,39 @@ describe('useCanvasOperations', () => {
 			);
 
 			expect(result.nodes?.[0].position).toEqual([448, 448]);
+		});
+
+		it('removes only the credentials that do not exist on this instance', async () => {
+			vi.mocked(workflowDocumentStoreInstance.createWorkflowObject).mockImplementation(
+				(importedNodes, connections) =>
+					createTestWorkflowObject({ nodes: importedNodes, connections }),
+			);
+			const credentialsStore = mockedStore(useCredentialsStore);
+			credentialsStore.getCredentialById = vi.fn((id: string) =>
+				id === 'known' ? mock<ICredentialsResponse>({ id: 'known' }) : undefined,
+			) as unknown as typeof credentialsStore.getCredentialById;
+			const known = { id: 'known', name: 'Known' };
+			const withoutId = { id: null, name: 'Without ID' };
+
+			const result = await useCanvasOperations().importWorkflowData(
+				{
+					nodes: [
+						createTestNode({
+							name: 'Pasted',
+							credentials: {
+								n8nApi: { id: 'unknown', name: 'Unknown' },
+								slackApi: known,
+								withoutId,
+							},
+						}),
+					],
+					connections: {},
+				},
+				'paste',
+				{ trackEvents: false },
+			);
+
+			expect(result.nodes?.[0].credentials).toEqual({ slackApi: known, withoutId });
 		});
 
 		it('centers the bounding box when pasting nodes with different leftmost and topmost nodes', async () => {
@@ -8275,6 +8363,28 @@ describe('useCanvasOperations', () => {
 			expect(duplicatedNodeIds).not.toContain('2');
 		});
 
+		it('should copy the pinned data to the duplicated node', async () => {
+			useNodeTypesStore().nodeTypes = {
+				[SET_NODE_TYPE]: { 1: mockNodeTypeDescription({ name: SET_NODE_TYPE }) },
+			};
+			const node = createTestNode({ id: 'set', name: 'Edit Fields', type: SET_NODE_TYPE });
+			workflowDocumentStoreInstance.allNodes = [node];
+			workflowDocumentStoreInstance.canvasNames = new Set([node.name]);
+			vi.spyOn(workflowDocumentStoreInstance, 'pinnedDataByNodeName', 'get').mockReturnValue({
+				[node.name]: [{ json: { test: 1 } }],
+			});
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodesByIds').mockReturnValue([node]);
+			vi.mocked(workflowDocumentStoreInstance.outgoingConnectionsByNodeName).mockReturnValue({});
+			mockCreateWorkflowObject();
+
+			await useCanvasOperations().duplicateNodes([node.id]);
+
+			expect(vi.mocked(usePinnedData)).toHaveBeenCalledWith(
+				expect.objectContaining({ name: 'Edit Fields1' }),
+			);
+			expect(setDataMock).toHaveBeenCalledWith([{ test: 1 }], 'add-nodes');
+		});
+
 		it('places a duplicated node clear of the agent card under the last click', async () => {
 			const nodeTypesStore = useNodeTypesStore();
 			nodeTypesStore.nodeTypes = {
@@ -8657,6 +8767,246 @@ describe('useCanvasOperations', () => {
 			});
 		});
 	});
+	describe('revertChangeNodeVersion', () => {
+		// The live wire leaves output 0, where an edit after the update moved it.
+		const liveWire: [IConnection, IConnection] = [
+			{ node: 'HTTP', type: NodeConnectionTypes.Main, index: 0 },
+			{ node: 'Other', type: NodeConnectionTypes.Main, index: 0 },
+		];
+		const toRestore: NodeVersionConnection = [
+			{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 1 },
+			{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
+		];
+
+		const setup = (liveNode: INodeUi, otherName = 'Other') => {
+			const nodes = [
+				liveNode,
+				createTestNode({ id: 'other', name: otherName, type: SET_NODE_TYPE }),
+			];
+			mockedStore(useNodeTypesStore).getNodeType = vi.fn().mockReturnValue(
+				mockNodeTypeDescription({
+					name: SET_NODE_TYPE,
+					inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+					outputs: [NodeConnectionTypes.Main, NodeConnectionTypes.Main],
+				}),
+			);
+			workflowDocumentStoreInstance.allNodes = nodes;
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeByName').mockImplementation(
+				(name) => nodes.find((node) => node.name === name) ?? null,
+			);
+			vi.spyOn(workflowDocumentStoreInstance, 'getNodeById').mockImplementation((id) =>
+				nodes.find((node) => node.id === id),
+			);
+			const [source, target] = [liveNode.name, otherName];
+			vi.spyOn(workflowDocumentStoreInstance, 'outgoingConnectionsByNodeName').mockImplementation(
+				(name): INodeConnections =>
+					name === source ? { main: [[{ node: target, type: 'main', index: 0 }]] } : {},
+			);
+			vi.spyOn(workflowDocumentStoreInstance, 'incomingConnectionsByNodeName').mockReturnValue({});
+			return {
+				nodeId: 'http',
+				restoreTo: { name: 'HTTP', typeVersion: 1, parameters: { url: 'https://n8n.io' } },
+				fromVersion: 2,
+				connections: [toRestore],
+				onBeforeRevert: vi.fn(),
+				onStale: vi.fn(),
+			};
+		};
+		const liveNode = (overrides: Partial<INodeUi> = {}) =>
+			createTestNode({
+				id: 'http',
+				name: 'HTTP',
+				type: SET_NODE_TYPE,
+				typeVersion: 2,
+				parameters: { url: 'https://edited.example' },
+				...overrides,
+			});
+		const expectStale = (payload: ReturnType<typeof setup>) => {
+			expect(payload.onStale).toHaveBeenCalledOnce();
+			expect(payload.onBeforeRevert).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.setNodeTypeVersion).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.updateNodeProperties).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.removeConnection).not.toHaveBeenCalled();
+		};
+
+		it('reports a stale entry when the node no longer exists', () => {
+			const payload = setup(liveNode());
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, nodeId: 'deleted' });
+
+			expectStale(payload);
+		});
+
+		it('reports a stale entry when the node is not on the version the command expects to leave', () => {
+			const payload = setup(liveNode({ typeVersion: 3 }));
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expectStale(payload);
+		});
+
+		it('hands over the live node and wires, replaces the wires, and writes the node in between', () => {
+			const live = liveNode();
+			const payload = setup(live);
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(payload.onStale).not.toHaveBeenCalled();
+			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live, [
+				[
+					{ nodeId: 'http', type: 'main', index: 0 },
+					{ nodeId: 'other', type: 'main', index: 0 },
+				],
+			]);
+			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
+				connection: liveWire,
+			});
+			expect(workflowDocumentStoreInstance.setNodeTypeVersion).toHaveBeenCalledWith('HTTP', 1, {
+				url: 'https://n8n.io',
+			});
+			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'HTTP', type: 'main', index: 1 },
+					{ node: 'Other', type: 'main', index: 0 },
+				],
+			});
+			const [removed] = vi.mocked(workflowDocumentStoreInstance.removeConnection).mock
+				.invocationCallOrder;
+			const [written] = vi.mocked(workflowDocumentStoreInstance.setNodeTypeVersion).mock
+				.invocationCallOrder;
+			const [restored] = vi.mocked(workflowDocumentStoreInstance.addConnection).mock
+				.invocationCallOrder;
+			expect(removed).toBeLessThan(written);
+			expect(written).toBeLessThan(restored);
+		});
+
+		it('replaces and restores a wire that enters the node', () => {
+			const live = liveNode();
+			const payload = setup(live);
+			vi.spyOn(workflowDocumentStoreInstance, 'incomingConnectionsByNodeName').mockImplementation(
+				(name): INodeConnections =>
+					name === 'HTTP' ? { main: [[{ node: 'Other', type: 'main', index: 1 }]] } : {},
+			);
+			const incoming: NodeVersionConnection = [
+				{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
+				{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 1 },
+			];
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, connections: [incoming] });
+
+			expect(payload.onBeforeRevert).toHaveBeenCalledWith(live, [
+				[
+					{ nodeId: 'http', type: 'main', index: 0 },
+					{ nodeId: 'other', type: 'main', index: 0 },
+				],
+				[
+					{ nodeId: 'other', type: 'main', index: 1 },
+					{ nodeId: 'http', type: 'main', index: 0 },
+				],
+			]);
+			expect(workflowDocumentStoreInstance.removeConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'Other', type: 'main', index: 1 },
+					{ node: 'HTTP', type: 'main', index: 0 },
+				],
+			});
+			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'Other', type: 'main', index: 0 },
+					{ node: 'HTTP', type: 'main', index: 1 },
+				],
+			});
+		});
+
+		it('keeps a wire that is in both lists in place', () => {
+			const payload = setup(liveNode());
+			const unchanged: NodeVersionConnection = [
+				{ nodeId: 'http', type: NodeConnectionTypes.Main, index: 0 },
+				{ nodeId: 'other', type: NodeConnectionTypes.Main, index: 0 },
+			];
+
+			useCanvasOperations().revertChangeNodeVersion({ ...payload, connections: [unchanged] });
+
+			expect(workflowDocumentStoreInstance.removeConnection).not.toHaveBeenCalled();
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
+		});
+
+		it('updates the issues of the node under its current name', () => {
+			const payload = setup(liveNode({ name: 'HTTP renamed' }));
+			const parameterIssues = vi.fn();
+			const credentialIssues = vi.fn();
+			const inputIssues = vi.fn();
+			const nodeHelpersOriginal = nodeHelpers.useNodeHelpers();
+			vi.spyOn(nodeHelpers, 'useNodeHelpers').mockImplementation(() => ({
+				...nodeHelpersOriginal,
+				updateNodeParameterIssuesByName: parameterIssues,
+				updateNodeCredentialIssuesByName: credentialIssues,
+				updateNodeInputIssuesByName: inputIssues,
+			}));
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(parameterIssues).toHaveBeenCalledWith('HTTP renamed');
+			expect(credentialIssues).toHaveBeenCalledWith('HTTP renamed');
+			expect(inputIssues).toHaveBeenCalledWith('HTTP renamed');
+		});
+
+		it('uses the current names of both nodes when either was renamed after the change', () => {
+			const payload = setup(liveNode({ name: 'HTTP renamed' }), 'Other renamed');
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(workflowDocumentStoreInstance.setNodeTypeVersion).toHaveBeenCalledWith(
+				'HTTP renamed',
+				1,
+				{ url: 'https://n8n.io' },
+			);
+			expect(workflowDocumentStoreInstance.addConnection).toHaveBeenCalledWith({
+				connection: [
+					{ node: 'HTTP renamed', type: 'main', index: 1 },
+					{ node: 'Other renamed', type: 'main', index: 0 },
+				],
+			});
+		});
+
+		it('does not restore a wire to a node that no longer exists', () => {
+			const payload = setup(liveNode());
+
+			useCanvasOperations().revertChangeNodeVersion({
+				...payload,
+				connections: [[toRestore[0], { ...toRestore[1], nodeId: 'deleted' }]],
+			});
+
+			expect(workflowDocumentStoreInstance.addConnection).not.toHaveBeenCalled();
+		});
+
+		it('does not write credentials when neither the snapshot nor the node has any', () => {
+			const payload = setup(liveNode());
+
+			useCanvasOperations().revertChangeNodeVersion(payload);
+
+			expect(workflowDocumentStoreInstance.updateNodeProperties).not.toHaveBeenCalled();
+		});
+
+		it('restores the credentials of the snapshot', () => {
+			const credentials = { httpBasicAuth: { id: 'c1', name: 'Basic' } };
+			const payload = setup(
+				liveNode({ credentials: { httpBasicAuth: { id: 'c2', name: 'Other' } } }),
+			);
+
+			useCanvasOperations().revertChangeNodeVersion({
+				...payload,
+				restoreTo: { ...payload.restoreTo, credentials },
+			});
+
+			expect(workflowDocumentStoreInstance.updateNodeProperties).toHaveBeenCalledWith({
+				name: 'HTTP',
+				properties: { credentials },
+			});
+		});
+	});
+
 	describe('replaceNodeConnections', () => {
 		const sourceNode = createTestNode({ id: 'source', name: 'Source Node' });
 		const targetNode = createTestNode({ id: 'target', name: 'Target Node' });
@@ -9155,7 +9505,7 @@ describe('useCanvasOperations', () => {
 
 			// The handle of the 96 px node sits 48 px below its top
 			expect(geometryStore.setPendingCenterY).toHaveBeenCalledWith(
-				workflowDocumentStoreInstance.workflowId,
+				workflowDocumentStoreInstance.documentId,
 				card.id,
 				96 + DEFAULT_NODE_SIZE[1] / 2,
 			);
@@ -10399,6 +10749,24 @@ describe('useCanvasOperations', () => {
 
 			expect(position).toEqual([224, 0]);
 			// The AI Agent width (224) plus NODE_X_SPACING (128)
+			expect(target.position).toEqual([576, 0]);
+		});
+
+		it('should not move the target when an inserted AI Agent fits before it', () => {
+			const source = createTestNode({ id: 's', name: 'S', type: SET_NODE_TYPE, position: [0, 0] });
+			const target = createTestNode({
+				id: 't',
+				name: 'T',
+				type: SET_NODE_TYPE,
+				position: [576, 0],
+			});
+
+			const position = insertOnConnection(source, target, [source, target], {
+				nodeType: configurableNodeType,
+			});
+
+			// The AI Agent is 224 wide, so it ends 128 before T
+			expect(position).toEqual([224, 0]);
 			expect(target.position).toEqual([576, 0]);
 		});
 

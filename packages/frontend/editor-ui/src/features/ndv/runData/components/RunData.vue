@@ -33,6 +33,7 @@ import {
 	CORE_NODES_CATEGORY,
 	DATA_EDITING_DOCS_URL,
 	DATA_PINNING_DOCS_URL,
+	EnterpriseEditionFeature,
 	LOCAL_STORAGE_PIN_DATA_DISCOVERY_CANVAS_FLAG,
 	LOCAL_STORAGE_PIN_DATA_DISCOVERY_NDV_FLAG,
 	MAX_DISPLAY_DATA_SIZE,
@@ -40,6 +41,7 @@ import {
 	NODE_TYPES_EXCLUDED_FROM_OUTPUT_NAME_APPEND,
 	RUN_DATA_DEFAULT_PAGE_SIZE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DUMMY_PIN_DATA } from '@/app/constants/samples';
 
 import BinaryDataDisplay from './BinaryDataDisplay.vue';
@@ -61,8 +63,12 @@ import { dataPinningEventBus } from '@/app/event-bus';
 import { ndvEventBus } from '@/features/ndv/shared/ndv.eventBus';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useAiSimulatedDataGuard } from '@/app/composables/useAiSimulatedDataGuard';
+import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { getResourcePermissions } from '@n8n/permissions';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { injectWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
@@ -94,16 +100,16 @@ import {
 	N8nIconButton,
 	N8nInfoTip,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nSpinner,
 	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { resolveContributedComponent } from '@/app/utils/resolveContributedComponent';
 import { isBuiltInDisplayMode, PANE_DEFAULT_DISPLAY_MODE } from '@/features/ndv/shared/ndv.utils';
+import { FAILURE_REASON_TEXTS } from '@/experiments/gatewayCreditsByokFallback/gatewayCreditsBackupFailure';
 import { useRunDataDisplayModes } from '@/features/ndv/runData/composables/useRunDataDisplayModes';
 
 const LazyRunDataTable = defineAsyncComponent(async () => await import('./RunDataTable.vue'));
@@ -237,6 +243,7 @@ const search = ref('');
 const dataContainerRef = ref<HTMLDivElement>();
 
 const workflowId = useInjectWorkflowId();
+const workflowsStore = useWorkflowsStore();
 const nodeTypesStore = useNodeTypesStore();
 const ndvStore = injectNDVStore();
 const workflowExecutionStateStore = injectWorkflowExecutionStateStore();
@@ -248,6 +255,8 @@ const workflowDocumentStore = injectWorkflowDocumentStore();
 const sourceControlStore = useSourceControlStore();
 const collaborationStore = useCollaborationStore();
 const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
+const workflowsListStore = useWorkflowsListStore();
 const schemaPreviewStore = useSchemaPreviewStore();
 
 const toast = useToast();
@@ -271,7 +280,14 @@ const { isSubNodeType } = useNodeType({
 	node,
 });
 
-const isArchivedWorkflow = computed(() => workflowDocumentStore?.value?.isArchived ?? false);
+const isArchivedWorkflow = computed(() => {
+	if (route.name === VIEWS.EXECUTION_PREVIEW) {
+		// The preview document reflects the workflow at execution time.
+		return workflowsListStore.getWorkflowById(workflowId.value)?.isArchived ?? false;
+	}
+
+	return workflowDocumentStore?.value?.isArchived ?? false;
+});
 const isReadOnlyRoute = computed(() => route.meta.readOnlyCanvas === true);
 const isWaitNodeWaiting = computed(() => {
 	return (
@@ -469,6 +485,23 @@ const executionHints = computed(() => {
 
 	return [];
 });
+
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+const gatewayCreditsBackupHints = computed<NodeHint[]>(() => {
+	const reason =
+		currentNodeRunData.value?.[props.runIndex]?.metadata?.gatewayCreditsFallback?.ownFailure;
+	if (!reason) return [];
+	return [
+		{
+			message: i18n.baseText('experiments.gatewayCreditsByokFallback.notUsed.hint', {
+				interpolate: { reason: i18n.baseText(FAILURE_REASON_TEXTS[reason]) },
+			}),
+			type: 'warning',
+			location: 'outputPane',
+		},
+	];
+});
+// EOF Experiment cleanup
 
 const workflowExecution = computed(
 	() => props.workflowExecution ?? currentExecution.value?.data ?? undefined,
@@ -736,6 +769,34 @@ const pinButtonDisabled = computed(
 	() => hasNoData.value || hasBinaryData.value || isReadOnly.value,
 );
 
+const pinButtonDisabledTooltip = computed(() => {
+	if (route.name !== VIEWS.EXECUTION_PREVIEW) {
+		return i18n.baseText('ndv.pinData.disabled.readOnly');
+	}
+
+	const workflow = workflowsListStore.getWorkflowById(workflowId.value);
+	const redactionInfo = currentExecution.value?.data?.redactionInfo;
+	const hasDebugInEditor =
+		settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor];
+	const canEditWorkflow =
+		!isArchivedWorkflow.value && getResourcePermissions(workflow?.scopes).workflow.update;
+	const canUseExecutionData = !redactionInfo?.isRedacted || redactionInfo.canReveal;
+
+	if (!currentExecution.value || !hasDebugInEditor || !canEditWorkflow || !canUseExecutionData) {
+		return i18n.baseText('ndv.pinData.disabled.execution');
+	}
+
+	return i18n.baseText('ndv.pinData.disabled.executionWithEditorAction', {
+		interpolate: {
+			action: i18n.baseText(
+				currentExecution.value?.status === 'success'
+					? 'executionsList.debug.button.copyToEditor'
+					: 'executionsList.debug.button.debugInEditor',
+			),
+		},
+	});
+});
+
 const activeTaskMetadata = computed((): ITaskMetadata | null => {
 	if (!node.value) return null;
 	const errorMetadata = parseErrorMetadata(workflowRunErrorAsNodeError.value);
@@ -900,7 +961,9 @@ onMounted(() => {
 	}
 });
 
+let isUnmounted = false;
 onBeforeUnmount(() => {
+	isUnmounted = true;
 	hidePinDataDiscoveryTooltip();
 	ndvEventBus.off('setInputBranchIndex', setInputBranchIndex);
 });
@@ -979,7 +1042,9 @@ const nodeHints = computed<NodeHint[]>(() => {
 					hasMultipleInputItems,
 				});
 
-				return executionHints.value.concat(hints, genericHints).filter(shouldHintBeDisplayed);
+				return executionHints.value
+					.concat(gatewayCreditsBackupHints.value, hints, genericHints)
+					.filter(shouldHintBeDisplayed);
 			}
 		}
 	} catch (error) {
@@ -1048,14 +1113,30 @@ function pinDataDiscoveryComplete() {
 	useStorage(LOCAL_STORAGE_PIN_DATA_DISCOVERY_CANVAS_FLAG).value = 'true';
 }
 
-function enterEditMode({ origin }: EnterEditModeArgs) {
-	const inputData = pinnedData.data.value
+function getOutputToEdit() {
+	const data = pinnedData.data.value
 		? clearJsonKey(pinnedData.data.value)
 		: executionDataToJson(rawInputData.value);
+	const length = Array.isArray(data) ? data.length : Object.keys(data ?? {}).length;
 
-	const inputDataLength = Array.isArray(inputData)
-		? inputData.length
-		: Object.keys(inputData ?? {}).length;
+	return { data, length };
+}
+
+let latestEditRequest = 0;
+
+async function enterEditMode({ origin }: EnterEditModeArgs) {
+	const editRequest = ++latestEditRequest;
+	if (getOutputToEdit().length === 0) {
+		// Without output data, the editor starts from the last successful execution.
+		const nodeName = node.value?.name;
+		await workflowsStore.waitForLastSuccessfulExecution();
+		// The edit state is shared, so do not open it for a node that the user left during the wait,
+		// and do not replace the draft of a newer edit.
+		if (isUnmounted || node.value?.name !== nodeName || editRequest !== latestEditRequest) return;
+	}
+
+	// Read after the wait: a run can add output during it.
+	const { data: inputData, length: inputDataLength } = getOutputToEdit();
 
 	const lastSuccessfulExecutionItems = getOutputtedNodeItems(
 		lastSuccessfulExecution.value,
@@ -1651,6 +1732,8 @@ defineExpose({ enterEditMode });
 				<N8nIconButton
 					variant="outline"
 					size="small"
+					icon-size="small"
+					icon-only
 					v-if="
 						!props.disableEdit &&
 						canPinData &&
@@ -1670,6 +1753,7 @@ defineExpose({ enterEditMode });
 				<RunDataPinButton
 					v-if="showPinButton"
 					:disabled="pinButtonDisabled"
+					:disabled-tooltip="pinButtonDisabledTooltip"
 					:tooltip-contents-visibility="{
 						binaryDataTooltipContent: !!binaryData?.length,
 						pinDataDiscoveryTooltipContent:
@@ -1882,7 +1966,8 @@ defineExpose({ enterEditMode });
 
 			<div v-else-if="editMode.enabled" :class="$style.editMode">
 				<N8nText v-if="previousExecutionDataUsedInEditMode" class="mb-2xs" size="small"
-					>{{ i18n.baseText('runData.pinData.insertedExecutionData') }}
+					><span aria-hidden="true">💡</span>
+					{{ i18n.baseText('runData.pinData.insertedExecutionData') }}
 				</N8nText>
 				<div :class="[$style.editModeBody, 'ignore-key-press-canvas']">
 					<JsonEditor

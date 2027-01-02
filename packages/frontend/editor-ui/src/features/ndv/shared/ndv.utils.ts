@@ -28,6 +28,7 @@ import set from 'lodash/set';
 import unset from 'lodash/unset';
 
 import { captureException } from '@sentry/vue';
+import { shouldReportError } from '@/app/plugins/sentry';
 import { isPresent } from '@/app/utils/typesUtils';
 import { setParameterValue } from '@/app/utils/parameterUtils';
 import type { Ref } from 'vue';
@@ -251,7 +252,9 @@ export function updateDynamicConnections(
 			}
 		}
 	} catch (error) {
-		captureException(error);
+		if (shouldReportError(error)) {
+			captureException(error);
+		}
 	}
 
 	return null;

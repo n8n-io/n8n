@@ -4,12 +4,18 @@ import { Time } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource, type Repository } from '@n8n/typeorm';
+import { randomUUID } from 'node:crypto';
 
 import { createOwner, createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
+import { AccessToken } from '../database/entities/oauth-access-token.entity';
 import { OAuthClient } from '../database/entities/oauth-client.entity';
+import { RefreshToken } from '../database/entities/oauth-refresh-token.entity';
+import { AccessTokenRepository } from '../database/repositories/oauth-access-token.repository';
 import { UserConsentRepository } from '../database/repositories/oauth-user-consent.repository';
+
+const MCP_RESOURCE = 'http://localhost:5678/mcp-server/http';
 
 // The integration runner uses a migrated SQLite template in CI.
 const testServer = setupTestServer({ endpointGroups: ['mcp'], modules: ['oauth-server', 'mcp'] });
@@ -27,7 +33,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-	await testDb.truncate(['OAuthClient', 'UserConsent']);
+	await testDb.truncate(['AccessToken', 'OAuthClient', 'UserConsent']);
 });
 
 describe('GET /rest/mcp/oauth-clients', () => {
@@ -83,6 +89,71 @@ describe('GET /rest/mcp/oauth-clients', () => {
 			id: ownerClient.id,
 			grantedAt,
 			scopes: ['workflow:read', 'execution:read'],
+			lastUsedAt: null,
+		});
+	});
+
+	test('should return the last use time of a used grant', async () => {
+		const client = await oauthClientRepository.save({
+			id: 'used-client',
+			name: 'Used Client',
+			redirectUris: ['https://example.com/callback'],
+			grantTypes: ['authorization_code'],
+			tokenEndpointAuthMethod: 'none',
+		});
+		const usedAt = new Date('2026-11-13T10:00:00.000Z');
+		const grantedAt = usedAt.getTime() - Time.hours.toMilliseconds;
+		await userConsentRepository.save({
+			userId: owner.id,
+			clientId: client.id,
+			grantedAt,
+			scope: ['workflow:read'],
+		});
+		await userConsentRepository.save({
+			userId: member.id,
+			clientId: client.id,
+			grantedAt,
+			scope: ['workflow:read'],
+		});
+
+		await Container.get(AccessTokenRepository).insertToken(
+			{
+				token: 'used-client-token',
+				userId: owner.id,
+				clientId: client.id,
+				resource: MCP_RESOURCE,
+				expiresAt: Date.now() + 60 * 60_000,
+			},
+			{},
+		);
+		await userConsentRepository.recordLastUsed({
+			userId: owner.id,
+			clientId: client.id,
+			accessToken: 'used-client-token',
+			usedAt,
+			minIntervalMs: 60_000,
+		});
+
+		const mine = await testServer.authAgentFor(owner).get('/mcp/oauth-clients');
+
+		expect(mine.statusCode).toBe(200);
+		expect(mine.body.data.data[0].lastUsedAt).toBe(usedAt.toISOString());
+
+		const all = await testServer
+			.authAgentFor(owner)
+			.get('/mcp/oauth-clients')
+			.query({ ownership: 'all' });
+
+		expect(all.statusCode).toBe(200);
+		const lastUsedByOwner = Object.fromEntries(
+			all.body.data.data.map((row: { owner: { id: string }; lastUsedAt: string | null }) => [
+				row.owner.id,
+				row.lastUsedAt,
+			]),
+		);
+		expect(lastUsedByOwner).toEqual({
+			[owner.id]: usedAt.toISOString(),
+			[member.id]: null,
 		});
 	});
 
@@ -538,6 +609,56 @@ describe('DELETE /rest/mcp/oauth-clients/:clientId', () => {
 		expect(
 			await userConsentRepository.findOneBy({ userId: member.id, clientId: client.id }),
 		).not.toBeNull();
+		expect(await oauthClientRepository.findOneBy({ id: client.id })).not.toBeNull();
+	});
+
+	test('should remove the used and unused refresh tokens of the revoked grant only', async () => {
+		const client = await oauthClientRepository.save({
+			id: 'token-cleanup-client',
+			name: 'Token Cleanup Client',
+			redirectUris: ['https://example.com/callback'],
+			grantTypes: ['authorization_code', 'refresh_token'],
+			tokenEndpointAuthMethod: 'none',
+		});
+		const accessTokens = Container.get(DataSource).getRepository(AccessToken);
+		const refreshTokens = Container.get(DataSource).getRepository(RefreshToken);
+
+		for (const user of [owner, member]) {
+			const grant = { clientId: client.id, userId: user.id };
+			await userConsentRepository.save({
+				...grant,
+				grantedAt: Date.now(),
+				scope: ['workflow:read'],
+			});
+			await accessTokens.insert({ ...grant, token: `access-${user.id}` });
+			// One rotation: the first refresh token is consumed and its successor is unused.
+			const family = {
+				...grant,
+				resource: 'https://example.com/mcp-server/http',
+				scope: ['workflow:read'],
+				expiresAt: Date.now() + 60_000,
+				familyId: randomUUID(),
+			};
+			await refreshTokens.insert([
+				{ ...family, token: `consumed-refresh-${user.id}`, consumedAt: Date.now() },
+				{ ...family, token: `unused-refresh-${user.id}` },
+			]);
+		}
+
+		const response = await testServer.authAgentFor(owner).delete(`/mcp/oauth-clients/${client.id}`);
+
+		expect(response.statusCode).toBe(200);
+		const ownerGrant = { clientId: client.id, userId: owner.id };
+		expect(await accessTokens.countBy(ownerGrant)).toBe(0);
+		expect(await refreshTokens.countBy(ownerGrant)).toBe(0);
+
+		const memberGrant = { clientId: client.id, userId: member.id };
+		expect(await accessTokens.countBy(memberGrant)).toBe(1);
+		const memberRefreshTokens = await refreshTokens.findBy(memberGrant);
+		expect(memberRefreshTokens.map(({ token }) => token).sort()).toEqual([
+			`consumed-refresh-${member.id}`,
+			`unused-refresh-${member.id}`,
+		]);
 		expect(await oauthClientRepository.findOneBy({ id: client.id })).not.toBeNull();
 	});
 

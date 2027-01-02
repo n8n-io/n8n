@@ -121,6 +121,7 @@ describe('Source Control (Public API)', () => {
 				expect.objectContaining({ id: owner.id }),
 				expect.anything(),
 				'other',
+				expect.arrayContaining(['sourceControl:pull']),
 			);
 			expect(emitSpy).toHaveBeenCalledWith(
 				'source-control-user-pulled-api',
@@ -212,7 +213,7 @@ describe('Source Control (Public API)', () => {
 			expect(response.status).toBe(400);
 			expect(response.body).toEqual({
 				message:
-					"request/body/autoPublish Invalid enum value. Expected 'none' | 'all' | 'published', received 'not-a-valid-mode'",
+					'request/body/autoPublish Invalid option: expected one of "none"|"all"|"published"',
 			});
 		});
 	});
@@ -480,7 +481,7 @@ describe('Source Control (Public API)', () => {
 
 			expect(response.status).toBe(400);
 			expect(response.body).toEqual({
-				message: 'request/body/fileNames Array must contain at least 1 element(s)',
+				message: 'request/body/fileNames Too small: expected array to have >=1 items',
 			});
 		});
 

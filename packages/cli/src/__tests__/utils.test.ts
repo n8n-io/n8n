@@ -9,6 +9,7 @@ import {
 	shouldAssignExecuteMethod,
 	getAllKeyPaths,
 	isWorkflowIdValid,
+	parseNodeTypeIdentifier,
 	rightDiff,
 	satisfiesToolCapability,
 	stripToolSuffix,
@@ -123,6 +124,31 @@ describe('workflow start selection', () => {
 		expect(() =>
 			findCliWorkflowStart([disabledExecuteWorkflowTrigger, disabledManualTrigger]),
 		).toThrow(CliWorkflowOperationError);
+	});
+
+	it('names the Manual Trigger in the CLI error when no start node exists', () => {
+		const scheduleTrigger = mock<INode>({
+			name: 'Schedule Trigger',
+			type: 'n8n-nodes-base.scheduleTrigger',
+			disabled: false,
+		});
+
+		expect(() => findCliWorkflowStart([scheduleTrigger])).toThrow(
+			expect.objectContaining({
+				message: 'Missing node to start execution',
+				description: expect.stringContaining('Manual Trigger'),
+			}),
+		);
+	});
+
+	it('keeps the subworkflow error about the Execute Workflow Trigger', () => {
+		expect(() => findSubworkflowStart([])).toThrow(
+			expect.objectContaining({
+				message: 'Missing node to start execution',
+				description:
+					"Please make sure the workflow you're calling contains an Execute Workflow Trigger node",
+			}),
+		);
 	});
 
 	it('keeps disabled subworkflow triggers eligible for subworkflow execution', () => {
@@ -438,5 +464,33 @@ describe('isWorkflowIdValid', () => {
 		it('should accept IDs with mixed case', () => {
 			expect(isWorkflowIdValid('AbCdEfGhIjKlMnOp')).toBe(true);
 		});
+	});
+});
+
+describe('parseNodeTypeIdentifier', () => {
+	it('parses a node type and version', () => {
+		expect(parseNodeTypeIdentifier('n8n-nodes-base.httpRequest@4.2')).toEqual({
+			name: 'n8n-nodes-base.httpRequest',
+			version: 4.2,
+		});
+	});
+
+	it('parses a scoped package name', () => {
+		expect(parseNodeTypeIdentifier('@n8n/n8n-nodes-langchain.agent@1.1')).toEqual({
+			name: '@n8n/n8n-nodes-langchain.agent',
+			version: 1.1,
+		});
+	});
+
+	it('returns null for a scoped name without a version', () => {
+		expect(parseNodeTypeIdentifier('@n8n/n8n-nodes-langchain.agent')).toBeNull();
+	});
+
+	it.each(['x', 'x@', 'x@v1', 'x@1.x', 'x@4.2.1', 'x@1.'])('returns null for %s', (identifier) => {
+		expect(parseNodeTypeIdentifier(identifier)).toBeNull();
+	});
+
+	it('reads 1.0 as version 1', () => {
+		expect(parseNodeTypeIdentifier('x@1.0')).toEqual({ name: 'x', version: 1 });
 	});
 });

@@ -118,52 +118,6 @@ test.describe(
 				await expect(n8n.canvas.credentialModal.getCredentialInputs()).toHaveCount(6);
 				await expect(n8n.aiAssistant.getCredentialEditAssistantButton()).toHaveCount(1);
 			});
-
-			test('should not show assistant button when click to connect with some fields', async ({
-				n8n,
-				setupRequirements,
-			}) => {
-				await setupRequirements(aiEnabledRequirements);
-
-				await n8n.page.route('**/types/credentials.json', async (route) => {
-					const response = await route.fetch();
-					const credentials = (await response.json()) as Array<
-						{ name?: string } & Record<string, unknown>
-					>;
-					const index = credentials.findIndex((c) => c.name === 'microsoftOutlookOAuth2Api');
-					if (index >= 0) {
-						credentials[index] = {
-							...credentials[index],
-							__overwrittenProperties: [
-								'authUrl',
-								'accessTokenUrl',
-								'clientId',
-								'authentication',
-								'clientCredentialType',
-								'clientSecret',
-								'privateKey',
-								'certificate',
-								'graphApiBaseUrl',
-							],
-						};
-					}
-					await route.fulfill({
-						status: 200,
-						contentType: 'application/json',
-						body: JSON.stringify(credentials),
-					});
-				});
-
-				await n8n.start.fromBlankCanvas();
-				await n8n.canvas.addInitialNodeToCanvas(MANUAL_TRIGGER_NODE_NAME);
-				await n8n.canvas.addNode('Microsoft Outlook', { action: 'Get a calendar' });
-
-				await n8n.ndv.clickCreateNewCredential();
-
-				await expect(n8n.canvas.credentialModal.oauthConnectButton).toHaveCount(1);
-				await expect(n8n.canvas.credentialModal.getCredentialInputs()).toHaveCount(2);
-				await expect(n8n.aiAssistant.getCredentialEditAssistantButton()).toHaveCount(0);
-			});
 		});
 	},
 );

@@ -7,15 +7,8 @@ import type {
 	McpServerToolInputSettings,
 	McpServerToolResponse,
 } from '@n8n/api-types';
-import {
-	N8nBadge,
-	N8nCallout,
-	N8nIcon,
-	N8nLink,
-	N8nLoading,
-	N8nSpinner,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nBadge, N8nCallout, N8nIcon, N8nLink, N8nSpinner, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
@@ -35,6 +28,7 @@ const props = defineProps<{
 	fixedRawValues: Record<string, string>;
 	inputErrors: Record<string, string>;
 	canUpdate: boolean;
+	canUpdateInputs?: boolean;
 	showGenerate: boolean;
 	drafting: boolean;
 	generatingDescription: boolean;
@@ -154,7 +148,7 @@ defineExpose({ focusFirstInvalidInput });
 				:input-errors="inputErrors"
 				:loading="detailLoading"
 				:error="detailError"
-				:can-update="canUpdate"
+				:can-update="canUpdateInputs ?? canUpdate"
 				:show-generate="showGenerate"
 				:generating="generatingInputs"
 				:drafting="drafting"
@@ -295,7 +289,6 @@ defineExpose({ focusFirstInvalidInput });
 }
 
 .fieldName {
-	font-family: var(--font-family--monospace);
 	min-width: 0;
 	@include utils.utils-ellipsis;
 }

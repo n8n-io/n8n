@@ -1,7 +1,7 @@
 import { wrapUntrustedData, type ExecutionOptions } from '@n8n/agents';
 import type { User } from '@n8n/db';
 import {
-	CLOUD_BROWSER_SUMMARY_MAX_LENGTH,
+	CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH,
 	CloudBrowserTaskStorage,
 	createInstanceAiTraceContext,
 	orchestratorAgentId,
@@ -68,6 +68,8 @@ export interface InstanceAiCloudBrowserTaskServiceOptions {
 	tracing: Pick<InstanceAiTracingService, 'finalizeBackgroundTaskTracing'>;
 	/** Where the task's trace is sent: through the AI service proxy, or nowhere when unset. */
 	resolveTracingProxyConfig: (user: Pick<User, 'id'>) => Promise<ServiceProxyConfig | undefined>;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	/** Step hooks that show the task in the run debug panel. Unset while run debug is off. */
 	createRunDebugStepHooks?: (task: {
 		taskId: string;
@@ -366,6 +368,7 @@ export class InstanceAiCloudBrowserTaskService {
 					mcpServer,
 					userActionHost: mcpServer,
 					modelId: run.modelId,
+					maxOutputTokens: this.options.maxOutputTokens,
 					threadId,
 					runId,
 					eventBus,
@@ -506,6 +509,7 @@ export class InstanceAiCloudBrowserTaskService {
 				resolve,
 				threadId,
 				userId: user.id,
+				runId: run.runId,
 				createdAt: Date.now(),
 			});
 		});
@@ -641,17 +645,17 @@ export class InstanceAiCloudBrowserTaskService {
 
 /**
  * The task's summary, cleaned for the prompt, and a note when it was cut. The agent's prompt
- * states the length limit, so a cut is rare. The note goes outside the untrusted block, so the
+ * asks for a shorter summary, so a cut is rare. The note goes outside the untrusted block, so the
  * orchestrator does not present a partial answer as complete.
  */
 function taskSummaryLines(summary: string | undefined): string[] {
 	const text = sanitisePromptText(scrubSecretsInText(summary ?? ''), Number.POSITIVE_INFINITY);
 	const lines = [
-		wrapUntrustedData(text.slice(0, CLOUD_BROWSER_SUMMARY_MAX_LENGTH), CLOUD_BROWSER_AGENT_ROLE),
+		wrapUntrustedData(text.slice(0, CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH), CLOUD_BROWSER_AGENT_ROLE),
 	];
-	if (text.length > CLOUD_BROWSER_SUMMARY_MAX_LENGTH) {
+	if (text.length > CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH) {
 		lines.push(
-			`The report was cut after ${CLOUD_BROWSER_SUMMARY_MAX_LENGTH} of its ${text.length} characters. Tell the user that the end is missing.`,
+			`The report was cut after ${CLOUD_BROWSER_SUMMARY_CUTOFF_LENGTH} of its ${text.length} characters. Tell the user that the end is missing.`,
 		);
 	}
 	return lines;

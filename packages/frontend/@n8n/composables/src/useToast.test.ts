@@ -3,7 +3,7 @@ import { APP_Z_INDEXES } from '@n8n/frontend-constants/z-indexes';
 import { createTestingPinia } from '@pinia/testing';
 import { screen, waitFor, within } from '@testing-library/vue';
 import { ElNotification } from 'element-plus';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import { h, defineComponent } from 'vue';
 
 import { useTelemetry } from './useTelemetry';
@@ -57,13 +57,10 @@ describe('useToast', () => {
 		const messageData = { message: 'Test message', title: 'Test title' };
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }),
-			).toHaveTextContent('Test title');
-			expect(screen.getByRole('alert')).toContainHTML('<p>Test message</p>');
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		expect(within(alert).getByRole('heading', { level: 2 })).toHaveTextContent('Test title');
+		expect(alert).toContainHTML('<p>Test message</p>');
 	});
 
 	it('should sanitize message and title', async () => {
@@ -73,13 +70,10 @@ describe('useToast', () => {
 		};
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }),
-			).toHaveTextContent('alert("xss")');
-			expect(screen.getByRole('alert')).toContainHTML('<p>alert("xss")</p>');
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		expect(within(alert).getByRole('heading', { level: 2 })).toHaveTextContent('alert("xss")');
+		expect(alert).toContainHTML('<p>alert("xss")</p>');
 	});
 
 	it('should sanitize but keep valid, allowed HTML tags', async () => {
@@ -91,18 +85,14 @@ describe('useToast', () => {
 
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }),
-			).toHaveTextContent('Title');
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }).querySelectorAll('*'),
-			).toHaveLength(0);
-			expect(screen.getByRole('alert')).toContainHTML(
-				'<a data-action="reload">Refresh</a> to see the <strong>latest status</strong>.<br /> <a href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/" target="_blank">More info</a> or go to the <a href="/settings/usage">Usage and plan</a> settings page.',
-			);
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		const heading = within(alert).getByRole('heading', { level: 2 });
+		expect(heading).toHaveTextContent('Title');
+		expect(heading.querySelectorAll('*')).toHaveLength(0);
+		expect(alert).toContainHTML(
+			'<a data-action="reload">Refresh</a> to see the <strong>latest status</strong>.<br /> <a href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait/" target="_blank">More info</a> or go to the <a href="/settings/usage">Usage and plan</a> settings page.',
+		);
 	});
 
 	it('should render component as message, sanitized as well', async () => {
@@ -116,16 +106,10 @@ describe('useToast', () => {
 
 		toast.showMessage(messageData);
 
-		await waitFor(() => {
-			expect(screen.getByRole('alert')).toBeVisible();
-			expect(
-				within(screen.getByRole('alert')).queryByRole('heading', { level: 2 }),
-			).toHaveTextContent('');
-			expect(
-				within(screen.getByRole('alert')).getByRole('heading', { level: 2 }).querySelectorAll('*'),
-			).toHaveLength(0);
-			expect(screen.getByRole('alert')).toContainHTML('<p>Test <strong>content</strong></p>');
-		});
+		const alert = await screen.findByRole('alert');
+		expect(alert).toBeVisible();
+		expect(within(alert).getByRole('heading', { level: 2 })).toBeEmptyDOMElement();
+		expect(alert).toContainHTML('<p>Test <strong>content</strong></p>');
 	});
 
 	describe('telemetry tracking for error messages', () => {
@@ -360,6 +344,63 @@ describe('useToast', () => {
 
 		it('should handle being called when there are no sticky notifications', () => {
 			expect(() => toast.clearAllStickyNotifications()).not.toThrow();
+		});
+	});
+
+	describe('clearStickyNotificationsOnRun', () => {
+		it('keeps a toast with keepOnRun until all toasts are cleared', () => {
+			const notify = createNotifySpy();
+			setNotify(notify);
+			onTestFinished(() => setNotify(ElNotification));
+			toast.showMessage({ message: 'Failed', duration: 0 });
+			toast.showMessage({ message: 'Switch back', duration: 0, keepOnRun: true });
+			const [failed, switchBack] = notify.mock.results.map(({ value }) => value);
+
+			toast.clearStickyNotificationsOnRun();
+
+			expect(failed.close).toHaveBeenCalledTimes(1);
+			expect(switchBack.close).not.toHaveBeenCalled();
+
+			toast.clearAllStickyNotifications();
+
+			expect(switchBack.close).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('keepTitleCase', () => {
+		let notifySpy: ReturnType<typeof createNotifySpy>;
+
+		beforeEach(() => {
+			notifySpy = createNotifySpy();
+			setNotify(notifySpy);
+		});
+
+		afterEach(() => {
+			setNotify(ElNotification);
+		});
+
+		it('adds the keep-title-case modifier and keeps the default class', () => {
+			useToast().showMessage({ message: 'Added', title: 'iOS team', keepTitleCase: true });
+
+			const options = notifySpy.mock.calls[0][0];
+			expect(options.customClass).toBe('content-toast el-notification--keep-title-case');
+			expect(options).not.toHaveProperty('keepTitleCase');
+		});
+
+		it('adds the modifier to a class from the caller', () => {
+			useToast().showMessage({ message: 'Added', customClass: 'clickable', keepTitleCase: true });
+
+			expect(notifySpy).toHaveBeenCalledWith(
+				expect.objectContaining({ customClass: 'clickable el-notification--keep-title-case' }),
+			);
+		});
+
+		it('keeps only the default class without the option', () => {
+			useToast().showMessage({ message: 'Added' });
+
+			expect(notifySpy).toHaveBeenCalledWith(
+				expect.objectContaining({ customClass: 'content-toast' }),
+			);
 		});
 	});
 

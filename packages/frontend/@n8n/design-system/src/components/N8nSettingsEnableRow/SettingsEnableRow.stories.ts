@@ -6,6 +6,7 @@ import N8nSettingsRowGroup from '../N8nSettingsRowGroup';
 
 const meta = {
 	title: 'Areas/Settings/SettingsEnableRow',
+	tags: ['visual'],
 	component: N8nSettingsEnableRow,
 	parameters: {
 		docs: {
@@ -23,6 +24,9 @@ type Story = StoryObj<typeof meta>;
 const frame = (inner: string) => `<div style="max-width: 45rem;">${inner}</div>`;
 
 export const Default: Story = {
+	parameters: {
+		visual: { states: [{ name: 'focus', action: 'focus', selector: '[role="switch"]' }] },
+	},
 	args: {
 		title: 'Enable Agents',
 		description: 'Allow users to build and run agents on this instance.',
@@ -112,6 +116,23 @@ export const Disabled: Story = {
 		description: 'Chat is turned off for this instance.',
 		enabled: false,
 		disabled: true,
+	},
+	render: (args) => ({
+		components: { N8nSettingsEnableRow, N8nSettingsRowGroup },
+		setup: () => ({ args }),
+		template: frame(
+			'<N8nSettingsRowGroup><N8nSettingsEnableRow v-bind="args" /></N8nSettingsRowGroup>',
+		),
+	}),
+};
+
+export const DisabledWithReason: Story = {
+	args: {
+		title: 'Enable Chat',
+		description: 'Allow users to chat with agents.',
+		enabled: true,
+		disabled: true,
+		disabledReason: 'Set by the N8N_CHAT_ENABLED environment variable.',
 	},
 	render: (args) => ({
 		components: { N8nSettingsEnableRow, N8nSettingsRowGroup },

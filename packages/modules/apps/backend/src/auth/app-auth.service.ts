@@ -75,7 +75,7 @@ export class AppAuthService {
 
 	async requireApp(req: Request, appId?: string, kind: AppHostKind = 'published'): Promise<App> {
 		const namespace = this.namespace(req, kind);
-		const app = namespace ? await this.apps.findByNamespace(namespace) : null;
+		const app = namespace ? await this.apps.findByNamespace(namespace, {}) : null;
 		if (
 			!app ||
 			(kind === 'published' && !app.publishedVersionId) ||

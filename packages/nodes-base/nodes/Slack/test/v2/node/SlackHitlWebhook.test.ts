@@ -23,8 +23,8 @@ const sendAndWaitWebhook = vi.mocked(sendAndWaitUtils.sendAndWaitWebhook);
 
 // The node reads only the decision; the HMAC is verified before node code runs (v1:
 // `HitlInteractionWebhooks.validate`, v2: `locateResume`). Any secret works here.
-const APPROVE_VALUE = buildHitlCallbackReference('e1', 'a', 'ref-secret');
-const DECLINE_VALUE = buildHitlCallbackReference('e1', 'd', 'ref-secret');
+const APPROVE_VALUE = buildHitlCallbackReference('e1', 'wait-1', 'a', 'ref-secret');
+const DECLINE_VALUE = buildHitlCallbackReference('e1', 'wait-1', 'd', 'ref-secret');
 const STEP_BOUND_APPROVE_VALUE = `${HITL_CALLBACK_PREFIX_V2}AZJqTn9ccACAAAAAAAAAAQ|a|mac`;
 
 interface ContextOptions {

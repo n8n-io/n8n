@@ -142,6 +142,7 @@ describe('N8nChatAgentSection', () => {
 		await flushPromises();
 
 		expect(wrapper.find('[data-test-id="n8n-chat-agent-section"]').exists()).toBe(false);
+		expect(wrapper.emitted('empty')).toHaveLength(1);
 	});
 
 	it('renders nothing when the request fails', async () => {
@@ -151,5 +152,24 @@ describe('N8nChatAgentSection', () => {
 		await flushPromises();
 
 		expect(wrapper.find('[data-test-id="n8n-chat-agent-section"]').exists()).toBe(false);
+		expect(wrapper.emitted('empty')).toHaveLength(1);
+	});
+
+	it('does not report empty while loading', async () => {
+		listN8nChatAgentsMock.mockReturnValue(new Promise(() => {}));
+
+		const wrapper = renderSection();
+		await flushPromises();
+
+		expect(wrapper.emitted('empty')).toBeUndefined();
+	});
+
+	it('does not report empty once agents have loaded', async () => {
+		listN8nChatAgentsMock.mockResolvedValue({ count: 1, data: [agent('a1', 'One')] });
+
+		const wrapper = renderSection();
+		await flushPromises();
+
+		expect(wrapper.emitted('empty')).toBeUndefined();
 	});
 });

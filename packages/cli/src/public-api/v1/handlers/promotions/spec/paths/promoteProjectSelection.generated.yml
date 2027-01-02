@@ -1,11 +1,21 @@
 operationId: promoteProjectSelection
 tags:
   - Promotions
-summary: "Beta: Promote a selection of a project's workflows and folders"
+summary: 'Beta: Promote selected workflows, folders, and credentials'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Promotes a chosen set of a team project's workflows and folders to the branch of the project's Promote environment. The project's own details (name, icon, description and telemetry tags) are always written, so a request without workflowIds and folderIds promotes only the project. A selected folder is written with the folders above it; a renamed or moved folder moves the workflows inside it on the branch, without changing their content. Status 400 with 'Nothing to promote' means the branch already matches the selection. Send ids only; the server reads each one now, so the push carries the current state. Live and archived workflows the project owns are exported, so an archived id stays on the branch as archived; an id whose workflow is gone from the instance leaves the branch, matching the project's change list. A workflow that moved into or out of the project since the branch was written is refused with 400; move it back first. A deletion the branch does not hold under this project rejects the whole request before any write. Requires a Promote environment to resolve for the project (its own Promote environment, otherwise the instance Promote environment). Optionally send expectedPreviewRevision with the revision of the reviewed Promote preview. Status `preview-changed` means the project on this instance or its branch changed since that review, and nothing was pushed. Status `promoted` includes counts and git. Inspect status before reading counts. When the requireApproval setting is alwaysRequired, the push always goes to a new branch, whatever the environment setting is. Instance owners and admins can always promote. Project admins and editors can promote their project when the whoCanPromote setting allows their role. Another operation on the same environment returns 423.
+  Push the selected changes to the project's Promote branch or the instance default. n8n always pushes project details, even if you omit all three ID lists. Selected folders include their parents. Credentials must belong to this project. Secret values stay on the instance.
+
+  Archived workflows stay archived. Selecting a deleted workflow removes it from the branch. Move workflows back to their original project before promoting them. If the branch already matches the selection, n8n returns HTTP 400 with `Nothing to promote`.
+
+  When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.
+
+  To promote only what you reviewed, call `getPromotionChanges` with `direction=promote`. Send its `revision` as `expectedPreviewRevision`.
+
+  Check `status`. For `preview-changed`, review the changes again. For `missing-dependencies`, review `missingDependencies` and set `confirmMissingDependencies` to push without them. Only `promoted` means n8n pushed changes. See `counts` and `git.branchName` for the result.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
 
   Requires the `promotions:promote` API key scope.
 x-required-scope: promotions:promote
@@ -14,7 +24,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
 requestBody:
@@ -35,23 +45,26 @@ requestBody:
               type: string
               minLength: 1
               maxLength: 36
-            description: Folders of the project to promote. Promote writes a selected folder with its current name and place, even when it is empty.
+            description: Folder IDs to promote. Includes empty folders and preserves their names and locations.
           credentialIds:
             type: array
             items:
               type: string
               minLength: 1
               maxLength: 36
-            description: Credentials that the project owns, to promote without a selected workflow that uses them. Promote writes a credential under the folder of its owner project. It never writes secret values.
+            description: IDs of credentials this project owns. You can promote them separately from workflows. Secret values stay on this instance.
           commitMessage:
             type: string
             minLength: 1
             maxLength: 1000
-            description: Message for the promotion commit. If you omit it, the commit uses a generated message.
+            description: Git commit message. By default, n8n generates one.
           expectedPreviewRevision:
             type: string
             pattern: ^[0-9a-f]{64}$
-            description: The `revision` of the reviewed preview. The operation builds the preview again. When it differs, the operation returns status `preview-changed` and changes nothing.
+            description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
+          confirmMissingDependencies:
+            type: boolean
+            description: Push without missing dependencies. Otherwise, n8n returns `missing-dependencies` and pushes nothing. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.
         additionalProperties: false
 responses:
   '200':
@@ -59,100 +72,7 @@ responses:
     content:
       application/json:
         schema:
-          oneOf:
-            - type: object
-              properties:
-                environmentId:
-                  type: string
-                  minLength: 1
-                  maxLength: 36
-                counts:
-                  type: object
-                  properties:
-                    workflows:
-                      type: integer
-                      minimum: 0
-                    folders:
-                      type: integer
-                      minimum: 0
-                    credentials:
-                      type: integer
-                      minimum: 0
-                    dataTables:
-                      type: integer
-                      minimum: 0
-                    variables:
-                      type: integer
-                      minimum: 0
-                    tags:
-                      type: integer
-                      minimum: 0
-                  required:
-                    - workflows
-                    - folders
-                    - credentials
-                    - dataTables
-                    - variables
-                    - tags
-                git:
-                  type: object
-                  properties:
-                    commitSha:
-                      type: string
-                    branchName:
-                      type: string
-                  required:
-                    - commitSha
-                    - branchName
-                review:
-                  type: object
-                  properties:
-                    reviewId:
-                      type: string
-                      minLength: 1
-                      maxLength: 36
-                    number:
-                      type: integer
-                    webUrl:
-                      type: string
-                  required:
-                    - reviewId
-                    - number
-                    - webUrl
-                warnings:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      message:
-                        type: string
-                      linkUrl:
-                        type: string
-                    required:
-                      - message
-                status:
-                  type: string
-                  enum:
-                    - promoted
-              required:
-                - environmentId
-                - counts
-                - git
-                - status
-            - type: object
-              properties:
-                status:
-                  type: string
-                  enum:
-                    - preview-changed
-                environmentId:
-                  type: string
-                  minLength: 1
-                  maxLength: 36
-              required:
-                - status
-                - environmentId
-          type: object
+          $ref: ../../../../shared/spec/schemas/promotePackageResultDto.generated.yml
   '400':
     $ref: ../../../../shared/spec/responses/badRequest.yml
   '401':

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, watch, computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import * as dataTableApi from '@/features/core/dataTable/dataTable.api';
 import * as projectsApi from './projects.api';
 import * as workflowsApi from '@/app/api/workflows';
@@ -20,6 +21,8 @@ import { hasPermission } from '@/app/utils/rbac/permissions';
 import type { IWorkflowDb } from '@/Interface';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { STORES } from '@n8n/stores';
+import { ResponseError } from '@n8n/rest-api-client/utils';
+import { isAxiosError } from 'axios';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { getResourcePermissions } from '@n8n/permissions';
 import type {
@@ -35,6 +38,7 @@ import type {
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { hasRole } from '@/app/utils/rbac/checks';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
+import { fetchProjectCollectionCount } from '@/features/shared/knowledge/collections.api';
 import {
 	getProjectWorkflowReviewSettings,
 	updateProjectWorkflowReviewSettings,
@@ -44,7 +48,24 @@ export type ResourceCounts = {
 	credentials: number;
 	workflows: number;
 	dataTables: number;
+	/**
+	 * The number of shared knowledge collections.
+	 * It is missing when the collections can't be read, for example when the agents module is off.
+	 */
+	collections?: number;
 };
+
+function getHttpStatus(error: unknown): number | undefined {
+	if (error instanceof ResponseError) {
+		return error.httpStatusCode;
+	}
+
+	if (isAxiosError(error)) {
+		return error.response?.status;
+	}
+
+	return undefined;
+}
 
 export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	const route = useRoute();
@@ -59,6 +80,7 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	const personalProject = ref<Project | null>(null);
 	const currentProject = ref<Project | null>(null);
 	const currentProjectPoolSettings = ref<ProjectPoolSettingsResponse | null>(null);
+	const { next: nextPoolSettingsFetch } = useLatestFetch();
 	const currentProjectWorkflowReviewSettings = ref<ProjectWorkflowReviewSettingsResponse | null>(
 		null,
 	);
@@ -214,11 +236,12 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 	};
 
 	const fetchProjectPoolSettings = async (projectId: string): Promise<void> => {
+		const isLatestPoolSettingsFetch = nextPoolSettingsFetch();
 		currentProjectPoolSettings.value = null;
-		currentProjectPoolSettings.value = await getProjectPoolSettings(
-			rootStore.restApiContext,
-			projectId,
-		);
+		const settings = await getProjectPoolSettings(rootStore.restApiContext, projectId);
+		if (isLatestPoolSettingsFetch() && currentProjectId.value === projectId) {
+			currentProjectPoolSettings.value = settings;
+		}
 	};
 
 	const updateCurrentProjectPoolSettings = async (
@@ -323,7 +346,16 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		// Compare against the loaded project, not currentProjectId: a `?projectId=` query param
 		// makes currentProjectId truthy without currentProject ever being fetched
 		if (workflowHomeProject?.id && currentProject.value?.id !== workflowHomeProject.id) {
-			await getProject(workflowHomeProject.id);
+			try {
+				await getProject(workflowHomeProject.id);
+			} catch (error) {
+				// A user with a share on the workflow and no role in its home project cannot read it.
+				if (!(error instanceof ResponseError) || error.httpStatusCode !== 403) throw error;
+				// A later call for another workflow owns the nav now.
+				if (projectNavActiveId.value !== workflowHomeProject.id) return;
+				projectNavActiveId.value = 'shared';
+				setCurrentProject(null);
+			}
 		}
 	};
 
@@ -347,17 +379,35 @@ export const useProjectsStore = defineStore(STORES.PROJECTS, () => {
 		return undefined;
 	};
 
+	const countProjectCollections = async (projectId: string): Promise<number | undefined> => {
+		try {
+			return await fetchProjectCollectionCount(rootStore.restApiContext, projectId);
+		} catch (error) {
+			// Make sure that an unexpected error stops the dialog, so a project never looks empty by mistake.
+			// A 404 without a JSON body comes when the knowledge module is off.
+			const httpStatus = getHttpStatus(error);
+			const isCountUnavailable = httpStatus === 403 || httpStatus === 404;
+			if (!isCountUnavailable) {
+				throw error;
+			}
+
+			return undefined;
+		}
+	};
+
 	const getResourceCounts = async (projectId: string): Promise<ResourceCounts> => {
-		const [credentials, workflows, dataTables] = await Promise.all([
+		const [credentials, workflows, dataTables, collections] = await Promise.all([
 			credentialsApi.getAllCredentials(rootStore.restApiContext, { filter: { projectId } }),
 			workflowsApi.getWorkflows(rootStore.restApiContext, { projectId }),
 			dataTableApi.fetchDataTablesApi(rootStore.restApiContext, projectId),
+			countProjectCollections(projectId),
 		]);
 
 		return {
 			credentials: credentials.length,
 			workflows: workflows.count,
 			dataTables: dataTables.count,
+			...(collections === undefined ? {} : { collections }),
 		};
 	};
 

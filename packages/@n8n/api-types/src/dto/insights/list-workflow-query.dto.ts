@@ -30,7 +30,7 @@ const VALID_SORT_OPTIONS = [
 // ---------------------
 
 const sortByValidator = z
-	.enum(VALID_SORT_OPTIONS, { message: `sortBy must be one of: ${VALID_SORT_OPTIONS.join(', ')}` })
+	.enum(VALID_SORT_OPTIONS, { error: `sortBy must be one of: ${VALID_SORT_OPTIONS.join(', ')}` })
 	.optional();
 
 export class ListInsightsWorkflowQueryDto extends Z.class({

@@ -7,7 +7,6 @@ import {
 	findObjectProperty,
 	getBooleanLiteralValue,
 	getStringLiteralValue,
-	isFileType,
 	isNodeTypeClass,
 } from '../utils/index.js';
 
@@ -26,8 +25,6 @@ export const OpenEndedNodeFieldsRule = createRule({
 	},
 	defaultOptions: [],
 	create(context) {
-		if (!isFileType(context.filename, '.node.ts')) return {};
-
 		return {
 			ClassDeclaration(node) {
 				if (!isNodeTypeClass(node)) return;

@@ -462,10 +462,7 @@ describe('Projects in Public API', () => {
 				.send({ name: 'some-project', extra: true });
 
 			expect(response.status).toBe(400);
-			expect(response.body).toHaveProperty(
-				'message',
-				"request/body Unrecognized key(s) in object: 'extra'",
-			);
+			expect(response.body).toHaveProperty('message', 'request/body Unrecognized key: "extra"');
 		});
 
 		it.each(['type'])('should reject the read-only field %s', async (key) => {
@@ -724,10 +721,7 @@ describe('Projects in Public API', () => {
 				.send({ name: 'new-name', icon: { type: 'icon', value: 'layers' } });
 
 			expect(response.status).toBe(400);
-			expect(response.body).toHaveProperty(
-				'message',
-				"request/body Unrecognized key(s) in object: 'icon'",
-			);
+			expect(response.body).toHaveProperty('message', 'request/body Unrecognized key: "icon"');
 			await expect(getProjectByNameOrFail('old-name')).resolves.not.toThrow();
 		});
 

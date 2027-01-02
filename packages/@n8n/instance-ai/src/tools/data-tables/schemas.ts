@@ -1,5 +1,5 @@
 /** Zod pieces that the data table tools share. */
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const projectIdDescribe =
 	"Project ID. Scopes list (defaults to this conversation's project); for id-based actions, disambiguates when `dataTableId` is a name found in multiple accessible projects. Ignored when `dataTableId` is a UUID.";

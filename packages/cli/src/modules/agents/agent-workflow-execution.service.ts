@@ -5,10 +5,12 @@ import type {
 	CredentialProvider,
 	StreamChunk,
 } from '@n8n/agents';
+import { runWithModelCallContext, type ModelCallContext } from '@n8n/ai-utilities/model-usage';
 import type {
 	AgentJsonConfig,
 	AgentSkill,
 	AgentToolGuardrailConfig,
+	AgentModelGuardrailConfig,
 	BudgetGuardrailConfig,
 } from '@n8n/api-types';
 import {
@@ -17,11 +19,14 @@ import {
 	RunnableInlineAgentConfigSchema,
 	sanitizeAgentJsonConfig,
 	sanitizeAgentSkillBodies,
+	unwrapToolCatalogCall,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { AiConfig, AgentsConfig } from '@n8n/config';
+import { AiConfig, AgentsConfig, isHumanReviewEnabled } from '@n8n/config';
+import { AGENT_APPROVAL_MODULE } from '@n8n/constants';
 import { Service } from '@n8n/di';
 import { context } from '@opentelemetry/api';
+
 import type { LanguageModel } from 'ai';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -37,8 +42,13 @@ import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';
 
+import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
 import type { StartExecutionParams } from './agent-execution.service';
+import { turnTimeoutOf } from './agent-turn-timeout.error';
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentRunTracingService } from './agent-run-tracing.service';
+import { AgentTurnGate } from './queue/agent-turn-gate.service';
+import { MAX_TURN_DEPTH, runsInParentPlace, turnDepth } from './queue/agent-turn-nesting';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type {
@@ -126,6 +136,8 @@ interface WorkflowAgentStreamParams {
 	budget?: BudgetGuardrailConfig;
 	/** Saved tool guardrail config. Absent when the agent has none. */
 	toolGuardrails?: AgentToolGuardrailConfig[];
+	/** Saved model guardrail config. Absent when the agent has none. */
+	modelGuardrails?: AgentModelGuardrailConfig[];
 	/** Model instance for the jailbreak/nsfw/topicalAlignment guardrail kinds. */
 	guardrailModel?: LanguageModel;
 	guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
@@ -220,8 +232,8 @@ const WORKFLOW_AGENT_CLOSE_TIMEOUT_MS = 10_000;
 /**
  * Executes agents invoked from inside a workflow execution (the AI Agent node
  * or a "Message an Agent" tool call): non-streaming runs against isolated
- * compiles that never touch the shared runtime cache. The interactive chat /
- * scheduled-task paths live in `AgentExecutionOrchestratorService`.
+ * compiles. The interactive chat / scheduled-task paths live in
+ * `AgentExecutionOrchestratorService`.
  */
 @Service()
 export class AgentWorkflowExecutionService {
@@ -242,7 +254,50 @@ export class AgentWorkflowExecutionService {
 		private readonly checkpointStorage: N8NCheckpointStorage,
 		private readonly backgroundJobs: AgentBackgroundJobRepository,
 		private readonly agentsConfig: AgentsConfig,
+		private readonly collectionTelemetry: AgentCollectionTelemetryService,
+		private readonly cluster: AgentClusterService,
+		private readonly gate: AgentTurnGate,
 	) {}
+
+	/**
+	 * Run an agent turn that a workflow starts, once the gate has room for it.
+	 * The turn holds its place until its execution starts or `turn` ends. A
+	 * turn inside another agent turn, such as a Message an Agent node in a
+	 * workflow tool, never waits: its parent already holds a place. A turn in
+	 * work that its parent does not wait for, such as a guardrail approval
+	 * workflow, waits for room of its own, but still counts toward the depth
+	 * limit, so a loop through it stops too. A worker runs workflows within its
+	 * own job limit, so the gate applies only on mains.
+	 */
+	private async runWorkflowTurn<T>(turn: () => Promise<T>, abortSignal?: AbortSignal): Promise<T> {
+		abortSignal?.throwIfAborted();
+		const depth = turnDepth();
+		if (depth >= MAX_TURN_DEPTH) {
+			throw new UserError(
+				`Agents call each other more than ${MAX_TURN_DEPTH} levels deep. Remove the loop between the agent and its workflow tools or approval workflows.`,
+			);
+		}
+		if (this.cluster.isWorker) return await turn();
+		const turnClass = runsInParentPlace() ? 'nested' : 'background';
+		const admission = await this.gate.waitForRoom(
+			turnClass,
+			...(abortSignal ? [{ abortSignal }] : []),
+		);
+		if (!admission.admitted) {
+			abortSignal?.throwIfAborted();
+			if (admission.reason === 'left') {
+				throw new DOMException('Workflow execution stopped', 'AbortError');
+			}
+			throw new OperationalError('n8n is busy running other agents. Try again in a moment.', {
+				extra: { reason: admission.reason, retryAfterSeconds: admission.retryAfterSeconds },
+			});
+		}
+		if (abortSignal?.aborted) {
+			admission.claim.release();
+			abortSignal.throwIfAborted();
+		}
+		return await admission.claim.run(turn);
+	}
 
 	private normalizeWorkflowStreamError(error: unknown, outputSchema?: JSONSchema7): Error {
 		const normalizedError = error instanceof Error ? error : new Error(String(error));
@@ -297,9 +352,8 @@ export class AgentWorkflowExecutionService {
 	}
 
 	/**
-	 * Compile an agent in isolation without writing to the shared runtime cache.
-	 * Used by executeForWorkflow so that concurrent Slack / chat executions
-	 * are not affected.
+	 * Compile an agent in isolation for `executeForWorkflow` so that concurrent
+	 * Slack / chat executions are not affected.
 	 */
 	async compileIsolated(
 		runSource: AgentRunSource,
@@ -316,6 +370,7 @@ export class AgentWorkflowExecutionService {
 		budget?: BudgetGuardrailConfig;
 		modelCredentialGatewayManaged?: boolean;
 		toolGuardrails?: AgentToolGuardrailConfig[];
+		modelGuardrails?: AgentModelGuardrailConfig[];
 		guardrailModel?: LanguageModel;
 		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
 		guardrailModelId?: string;
@@ -332,9 +387,8 @@ export class AgentWorkflowExecutionService {
 			// execution (AI Agent node, or a "Message an Agent" tool call from
 			// another workflow) — there is no interactive n8n user, only a bare
 			// telemetry id (see `executeForWorkflow`'s `telemetryUserId`), and for
-			// webhook/trigger-fired executions even that can be absent. This
-			// runtime also isn't cached (see the docstring above), so there's no
-			// cache-key concern here either — just no per-user tool filtering.
+			// webhook/trigger-fired executions even that can be absent. No per-user
+			// tool filtering runs here.
 			const reconstructed = await this.agentRuntimeReconstructionService.reconstructFromAgentEntity(
 				runSource,
 				credentialProvider,
@@ -342,7 +396,10 @@ export class AgentWorkflowExecutionService {
 				undefined,
 				undefined,
 				instrumentation,
-				'manual',
+				// Same rule as chat and task turns: a production run executes its
+				// workflow tools as production runs, so queue mode sends them to
+				// workers and production save settings apply.
+				runType === 'production' ? 'integrated' : 'manual',
 				sandboxPrincipalHash,
 				{ supportsHitl, allowPlanTools: false, allowBackgroundTasks: false },
 			);
@@ -353,6 +410,7 @@ export class AgentWorkflowExecutionService {
 				budget: reconstructed.budget,
 				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
 				toolGuardrails: reconstructed.toolGuardrails,
+				modelGuardrails: reconstructed.modelGuardrails,
 				guardrailModel: reconstructed.guardrailModel,
 				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 				guardrailModelId: reconstructed.guardrailModelId,
@@ -391,6 +449,7 @@ export class AgentWorkflowExecutionService {
 		budget?: BudgetGuardrailConfig;
 		modelCredentialGatewayManaged?: boolean;
 		toolGuardrails?: AgentToolGuardrailConfig[];
+		modelGuardrails?: AgentModelGuardrailConfig[];
 		guardrailModel?: LanguageModel;
 		guardrailWorkflowContext?: ReconstructedAgentRuntime['guardrailWorkflowContext'];
 		guardrailModelId?: string;
@@ -419,6 +478,7 @@ export class AgentWorkflowExecutionService {
 				budget: reconstructed.budget,
 				modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
 				toolGuardrails: reconstructed.toolGuardrails,
+				modelGuardrails: reconstructed.modelGuardrails,
 				guardrailModel: reconstructed.guardrailModel,
 				guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 				guardrailModelId: reconstructed.guardrailModelId,
@@ -464,6 +524,16 @@ export class AgentWorkflowExecutionService {
 			const parentCtx = tracing.executionId
 				? this.executionLevelTracer.getActiveContext(tracing.executionId, tracing.nodeName)
 				: undefined;
+			// An inline agent has no saved agent ID, so its model calls belong to the workflow node.
+			const modelCallContext: ModelCallContext = {
+				callerType: 'agent',
+				agentId: params.savedAgentId,
+				threadId: params.threadId,
+				projectId: tracing.projectId,
+				workflowId: tracing.workflowId,
+				executionId: tracing.executionId,
+				nodeName: tracing.nodeName,
+			};
 			const run = async () =>
 				await this.runWorkflowAgentStream(
 					params,
@@ -472,10 +542,11 @@ export class AgentWorkflowExecutionService {
 					state,
 					parentCtx !== undefined,
 				);
+			const scopedRun = async () => await runWithModelCallContext(modelCallContext, run);
 			if (parentCtx) {
-				await context.with(parentCtx, run);
+				await context.with(parentCtx, scopedRun);
 			} else {
-				await run();
+				await scopedRun();
 			}
 		} catch (error) {
 			state.executionError = error;
@@ -537,6 +608,7 @@ export class AgentWorkflowExecutionService {
 			sandboxScope,
 			budget,
 			toolGuardrails,
+			modelGuardrails,
 			guardrailModel,
 			guardrailWorkflowContext,
 			guardrailModelId,
@@ -567,6 +639,10 @@ export class AgentWorkflowExecutionService {
 			agentId: telemetryAgentId,
 			...(savedAgentId ? { alertAgentId: savedAgentId } : {}),
 			...(params.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(budget?.alertConfigurationId
+				? { alertConfigurationId: budget.alertConfigurationId }
+				: {}),
+			...(guardrailApproval ? { approvalContext: guardrailApproval } : {}),
 		};
 		const options = withBudgetGuardrail(
 			{
@@ -596,15 +672,24 @@ export class AgentWorkflowExecutionService {
 				}),
 				...modelStreamStallOptions(this.aiConfig),
 				...(telemetry ? { telemetry } : {}),
+				// A stop request or the turn time limit ends the recorded execution.
+				...(params.admission
+					? { abortSignal: this.turnExecutionService.getAbortSignal(params.admission.executionId) }
+					: {}),
+				// Only stored agents have a recorded thread that shows a title.
+				...(recordingParams
+					? { onThreadTitle: this.turnExecutionService.threadTitleHandler(recordingParams) }
+					: {}),
 			},
 			budgetInput,
 		);
 		// A workflow-invoked agent runs the same guardrail config a chat run
-		// does: the reconstruction result carries it alongside the registry it
-		// resolves refs against.
-		if (!toolGuardrails || !toolRegistry) return options;
+		// does. Model guardrails attach even when the agent has no tool
+		// guardrails. The registry resolves tool-guardrail refs.
+		if ((!toolGuardrails?.length && !modelGuardrails?.length) || !toolRegistry) return options;
 		return withToolGuardrails(options, {
 			toolGuardrails,
+			modelGuardrails,
 			toolRegistry,
 			guardrailModel,
 			guardrailWorkflowContext,
@@ -637,17 +722,21 @@ export class AgentWorkflowExecutionService {
 
 	private collectWorkflowChunk(value: StreamChunk, state: WorkflowAgentStreamState): void {
 		switch (value.type) {
-			case 'tool-call':
-				state.toolInputs.set(value.toolCallId, { toolName: value.toolName, input: value.input });
+			case 'tool-call': {
+				const { toolName, args } = unwrapToolCatalogCall(value.toolName, value.input);
+				state.toolInputs.set(value.toolCallId, { toolName, input: args });
 				break;
-			case 'tool-result':
+			}
+			case 'tool-result': {
+				const recorded = state.toolInputs.get(value.toolCallId);
 				state.toolCalls.push({
-					toolName: value.toolName,
-					input: state.toolInputs.get(value.toolCallId)?.input ?? null,
+					toolName: recorded?.toolName ?? value.toolName,
+					input: recorded?.input ?? null,
 					result: value.output,
 				});
 				state.toolInputs.delete(value.toolCallId);
 				break;
+			}
 			case 'finish':
 				if (value.structuredOutput !== undefined) state.structuredOutput = value.structuredOutput;
 		}
@@ -680,8 +769,25 @@ export class AgentWorkflowExecutionService {
 			recorder,
 			streamAdapter,
 		);
-		const { structuredOutput, toolCalls, streamError, executionStarted, runId } = consumption;
-		let { executionError } = consumption;
+		const { structuredOutput, toolCalls, executionStarted, runId } = consumption;
+		let { executionError, streamError } = consumption;
+		const limit = agentExecutionId
+			? turnTimeoutOf(this.turnExecutionService.getAbortSignal(agentExecutionId))
+			: undefined;
+		// A run that finished or parked before the limit fired keeps its outcome.
+		// A stream that the abort closed has no finish chunk: its reason stays 'unknown'.
+		const ended = recorder.getMessageRecord();
+		const timeout =
+			limit &&
+			!recorder.suspended &&
+			(['cancelled', 'error', 'unknown'].includes(ended.finishReason) || ended.error !== null)
+				? limit
+				: undefined;
+		if (timeout) {
+			// The time limit stopped the run: fail the node with the limit, not the abort error.
+			streamError = createWorkflowAgentExecutionError(this.workflowFailureMessage(timeout.message));
+			executionError ??= timeout;
+		}
 		let beforeFinalizeError: Error | undefined;
 		if (params.beforeFinalize) {
 			try {
@@ -699,7 +805,13 @@ export class AgentWorkflowExecutionService {
 				executionId: agentExecutionId,
 				executionStarted,
 				executionError,
-				params: { ...recordingParams, record: messageRecord },
+				// A cancelled record lets the execution record the time limit as its error.
+				params: {
+					...recordingParams,
+					record: timeout
+						? { ...messageRecord, finishReason: 'cancelled', error: null }
+						: messageRecord,
+				},
 				runId,
 			});
 		}
@@ -802,23 +914,30 @@ export class AgentWorkflowExecutionService {
 		if (
 			workflowContext?.supportsSuspension &&
 			!workflowContext.continuation &&
-			!this.agentsConfig.humanReviewEnabled
+			!(await isHumanReviewEnabled(this.agentsConfig))
 		)
-			throw new UserError('Message an Agent version 4 requires human review to be enabled');
-		return await this.executeForWorkflowInternal({
-			agentId,
-			message,
-			executionId,
-			threadId,
-			projectId,
-			telemetryUserId,
-			useDraftVersion,
-			outputSchema,
-			workflowContext,
-			sandboxScope,
-			streamObserver,
-			prepareForEval,
-		});
+			throw new UserError(
+				'Message an Agent version 4 requires human review to be enabled. ' +
+					`Set N8N_AGENTS_MODULES=${AGENT_APPROVAL_MODULE} on this instance, or use version 3.1 of the node.`,
+			);
+		return await this.runWorkflowTurn(
+			async () =>
+				await this.executeForWorkflowInternal({
+					agentId,
+					message,
+					executionId,
+					threadId,
+					projectId,
+					telemetryUserId,
+					useDraftVersion,
+					outputSchema,
+					workflowContext,
+					sandboxScope,
+					streamObserver,
+					prepareForEval,
+				}),
+			workflowContext?.abortSignal,
+		);
 	}
 
 	/**
@@ -864,6 +983,7 @@ export class AgentWorkflowExecutionService {
 			snapshot,
 			modelCredentialGatewayManaged,
 			toolGuardrails,
+			modelGuardrails,
 			guardrailModel,
 			guardrailWorkflowContext,
 			guardrailModelId,
@@ -881,6 +1001,7 @@ export class AgentWorkflowExecutionService {
 				budget,
 				modelCredentialGatewayManaged,
 				toolGuardrails,
+				modelGuardrails,
 				guardrailModel,
 				guardrailWorkflowContext,
 				guardrailModelId,
@@ -909,7 +1030,7 @@ export class AgentWorkflowExecutionService {
 				};
 			}
 			for (const executionId of snapshot?.approvalExecutionIds ?? []) {
-				await this.backgroundJobs.consumeApprovalJob(executionId);
+				await this.backgroundJobs.consumeApprovalJob(executionId, {});
 			}
 			return this.buildWorkflowResult({
 				run,
@@ -976,9 +1097,14 @@ export class AgentWorkflowExecutionService {
 		const snapshot = jsonParse<WorkflowRunSnapshot>(serializedSnapshot);
 		const call = Object.values(checkpoint.pendingToolCalls).find((entry) => entry.suspended);
 		if (!call) throw new OperationalError('The Agent has no pending tool call');
-		if (!(await this.agentRepository.findByIdAndProjectId(params.agentId, params.projectId))) {
+		const agent = await this.agentRepository.findByIdAndProjectId(params.agentId, params.projectId);
+		if (!agent) {
 			throw new UserError('Agent not found or not accessible');
 		}
+		const publishedById =
+			snapshot.runType === 'production'
+				? (agent.activeVersion?.publishedById ?? undefined)
+				: undefined;
 		const reconstructed =
 			await this.agentRuntimeReconstructionService.reconstructFromResolvedSource({
 				config: snapshot.config,
@@ -991,7 +1117,10 @@ export class AgentWorkflowExecutionService {
 					params.projectId,
 					undefined,
 					params.agentId,
+					undefined,
+					publishedById,
 				),
+				...(publishedById !== undefined ? { publishedById } : {}),
 				runtimeProfile: 'top-level',
 				runType: snapshot.runType,
 				workflowToolExecutionMode: snapshot.runType === 'production' ? 'integrated' : 'manual',
@@ -1018,6 +1147,7 @@ export class AgentWorkflowExecutionService {
 			budget: reconstructed.budget,
 			modelCredentialGatewayManaged: reconstructed.modelCredentialGatewayManaged,
 			toolGuardrails: reconstructed.toolGuardrails,
+			modelGuardrails: reconstructed.modelGuardrails,
 			guardrailModel: reconstructed.guardrailModel,
 			guardrailWorkflowContext: reconstructed.guardrailWorkflowContext,
 			guardrailModelId: reconstructed.guardrailModelId,
@@ -1042,6 +1172,8 @@ export class AgentWorkflowExecutionService {
 			sandboxScope,
 			prepareForEval,
 		} = params;
+		// Runs next to the preparation, so the count adds no wait to the run.
+		const collectionCountPromise = this.collectionTelemetry.countCollections(agentId, projectId);
 		// Keep the original intent if deletion happens during preparation.
 		const sessionMode = await this.turnExecutionService.getSessionMode(threadId);
 		const loaded = await this.loadWorkflowAgent(params);
@@ -1051,7 +1183,8 @@ export class AgentWorkflowExecutionService {
 			prepareForEval,
 		);
 		const agentData = runSource.agent;
-		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource);
+		const collectionCount = await collectionCountPromise;
+		const telemetryConfiguration = buildAgentConfigurationTelemetry(runSource, collectionCount);
 		const runType: AgentRunTelemetryType = useDraftVersion ? 'test' : 'production';
 
 		const recordingParams: StartExecutionParams = {
@@ -1107,6 +1240,7 @@ export class AgentWorkflowExecutionService {
 			resume: undefined,
 			modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
 			toolGuardrails: compiled.toolGuardrails,
+			modelGuardrails: compiled.modelGuardrails,
 			guardrailModel: compiled.guardrailModel,
 			guardrailWorkflowContext: compiled.guardrailWorkflowContext,
 			guardrailModelId: compiled.guardrailModelId,
@@ -1122,11 +1256,16 @@ export class AgentWorkflowExecutionService {
 			throw new OperationalError('Agent not found or not accessible.');
 		}
 
+		const publishedById = useDraftVersion
+			? undefined
+			: (agentEntity.activeVersion?.publishedById ?? undefined);
 		const credentialProvider = createAgentCredentialProvider(
 			this.credentialsService,
 			projectId,
 			undefined,
 			agentId,
+			undefined,
+			publishedById,
 		);
 
 		const runSource = await resolveAgentRunSource(
@@ -1169,6 +1308,7 @@ export class AgentWorkflowExecutionService {
 			| 'resume'
 			| 'modelCredentialGatewayManaged'
 			| 'toolGuardrails'
+			| 'modelGuardrails'
 			| 'guardrailModel'
 			| 'guardrailWorkflowContext'
 			| 'guardrailModelId'
@@ -1231,9 +1371,40 @@ export class AgentWorkflowExecutionService {
 		runType: AgentRunTelemetryType = 'production',
 		outputSchema?: JSONSchema7,
 		workflowContext?: ExecuteAgentWorkflowContext,
-		{ streamObserver, prepareForEval }: WorkflowAgentRunOptions = {},
+		options: WorkflowAgentRunOptions = {},
 	): Promise<ExecuteAgentData> {
 		await this.settingsService.assertEnabled();
+		// An inline agent records no execution, so its place counts until the run ends.
+		return await this.runWorkflowTurn(
+			async () =>
+				await this.runInlineForWorkflow(
+					inlineAgent,
+					message,
+					executionId,
+					threadId,
+					projectId,
+					telemetryUserId,
+					runType,
+					outputSchema,
+					workflowContext,
+					options,
+				),
+			workflowContext?.abortSignal,
+		);
+	}
+
+	private async runInlineForWorkflow(
+		inlineAgent: InlineAgentPayload,
+		message: string,
+		executionId: string,
+		threadId: string,
+		projectId: string,
+		telemetryUserId: string | undefined,
+		runType: AgentRunTelemetryType,
+		outputSchema: JSONSchema7 | undefined,
+		workflowContext: ExecuteAgentWorkflowContext | undefined,
+		{ streamObserver, prepareForEval }: WorkflowAgentRunOptions,
+	): Promise<ExecuteAgentData> {
 		const { runtimeConfig, skills, credentialProvider } = await this.prepareInlineRuntime(
 			inlineAgent,
 			projectId,
@@ -1279,6 +1450,7 @@ export class AgentWorkflowExecutionService {
 				budget: compiled.budget,
 				modelCredentialGatewayManaged: compiled.modelCredentialGatewayManaged,
 				toolGuardrails: compiled.toolGuardrails,
+				modelGuardrails: compiled.modelGuardrails,
 				guardrailModel: compiled.guardrailModel,
 				guardrailWorkflowContext: compiled.guardrailWorkflowContext,
 				guardrailModelId: compiled.guardrailModelId,

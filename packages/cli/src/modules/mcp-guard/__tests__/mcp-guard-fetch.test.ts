@@ -75,22 +75,22 @@ describe('withMcpGuard', () => {
 describe('isMcpGuardActive', () => {
 	afterEach(() => vi.unstubAllEnvs());
 
-	it('should be off unless MCP_GUARD_HYDRATION is plan', () => {
-		expect(isMcpGuardActive('test', false, true)).toBe(false);
-		vi.stubEnv('MCP_GUARD_HYDRATION', 'true');
-		expect(isMcpGuardActive('test', false, true)).toBe(false);
-		vi.stubEnv('MCP_GUARD_HYDRATION', 'agent');
-		expect(isMcpGuardActive('test', false, true)).toBe(false);
+	it('should follow the safe testing flag', () => {
+		expect(isMcpGuardActive('test', false, true, true)).toBe(true);
+		expect(isMcpGuardActive('test', false, true, false)).toBe(false);
+		expect(isMcpGuardActive('test', false, true, undefined)).toBe(false);
+	});
+
+	it('should ignore the MCP_GUARD_HYDRATION env var', () => {
 		vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
-		expect(isMcpGuardActive('test', false, true)).toBe(true);
+		expect(isMcpGuardActive('test', false, true, false)).toBe(false);
 	});
 
 	it('should stay off outside the preview chat and for an instrumented fetch', () => {
-		vi.stubEnv('MCP_GUARD_HYDRATION', 'plan');
-		expect(isMcpGuardActive('production', false, true)).toBe(false);
-		expect(isMcpGuardActive(undefined, false, true)).toBe(false);
-		expect(isMcpGuardActive('test', true, true)).toBe(false);
-		expect(isMcpGuardActive('test', false, false)).toBe(false);
-		expect(isMcpGuardActive('test', false, undefined)).toBe(false);
+		expect(isMcpGuardActive('production', false, true, true)).toBe(false);
+		expect(isMcpGuardActive(undefined, false, true, true)).toBe(false);
+		expect(isMcpGuardActive('test', true, true, true)).toBe(false);
+		expect(isMcpGuardActive('test', false, false, true)).toBe(false);
+		expect(isMcpGuardActive('test', false, undefined, true)).toBe(false);
 	});
 });

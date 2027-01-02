@@ -1,14 +1,20 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Alias } from 'vite';
 import { coverageConfigDefaults, defineConfig } from 'vitest/config';
 import type { InlineConfig } from 'vitest/node';
 
 import { changedFileCoverage } from './changed-file-coverage.js';
 import { coverageExcludes } from './coverage-excludes.js';
-import { profilingConfig, profilingReporters } from './profiling.js';
+import { profilingConfig } from './profiling.js';
+import { testReporters } from './reporters.js';
 import { retryConfig } from './retry.js';
+import { shardConfig } from './shard.js';
+import { forkPoolOptions } from './worker-pool.js';
 
+export { forkPoolOptions };
+export { sharedWorkerProjects } from './shared-worker-projects.js';
 export { profilingReporters } from './profiling.js';
 
 /**
@@ -33,25 +39,6 @@ export const cjsPinAliases = (deps: string[], from: string = process.cwd()): Ali
 };
 
 /**
- * Per-suite fork-pool cap, applied only in CI.
- *
- * CI runs many package test suites concurrently under turbo. Without a cap, each
- * suite's fork pool is sized to the full core count, so a small runner ends up
- * massively oversubscribed (e.g. ~10 suites × 4 forks on a 4-vCPU box): CPU is
- * pegged for the whole run and timing-sensitive tests flake into timeouts.
- *
- * Capping each suite to half the available cores keeps the product with turbo's
- * `--concurrency` near the core count, and adapts to the runner size instead of
- * a hardcoded value. Off outside CI, so a single-package `pnpm test` keeps full
- * parallelism and behaviour is unchanged.
- */
-export const forkPoolOptions = (): InlineConfig => {
-	if (process.env.CI !== 'true') return {};
-	// Vitest accepts a percentage for `maxWorkers` (half of availableParallelism).
-	return { pool: 'forks', maxWorkers: '50%' };
-};
-
-/**
  * Shared test options without the outer defineConfig wrapper.
  * Use this when you need to spread the config into workspace projects.
  */
@@ -71,6 +58,7 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 	server: { deps: { inline: ['vitest-mock-extended'] } },
 	...forkPoolOptions(),
 	...retryConfig(),
+	...shardConfig(),
 	outputFile: { junit: './junit.xml' },
 	...(process.env.COVERAGE_ENABLED === 'true'
 		? {
@@ -86,18 +74,40 @@ export const createBaseInlineConfig = (options: InlineConfig = {}): InlineConfig
 			}
 		: {}),
 	...options,
-	reporters: profilingReporters(
-		options.reporters ?? (process.env.CI === 'true' ? ['default', 'junit'] : ['default']),
-	),
+	reporters: testReporters(options.reporters),
 });
+
+export type NodeConfigExtras = {
+	pinCjs?: string[];
+	/**
+	 * Run many test files in one worker and keep the built packages loaded. Each file still gets
+	 * new source modules. See `setup/shared-worker.ts` for what this resets and what can leak.
+	 * Set `projects` to `sharedWorkerProjects()` with it.
+	 */
+	sharedWorkers?: boolean;
+};
+
+const setupFile = (name: string) => fileURLToPath(new URL(`./setup/${name}.js`, import.meta.url));
 
 export const createVitestConfig = (
 	options: InlineConfig = {},
-	{ pinCjs = [] }: { pinCjs?: string[] } = {},
-) =>
-	defineConfig({
-		test: createBaseInlineConfig(options),
-		...(pinCjs.length ? { resolve: { alias: cjsPinAliases(pinCjs) } } : {}),
+	{ pinCjs = [], sharedWorkers = false }: NodeConfigExtras = {},
+) => {
+	const alias = cjsPinAliases(pinCjs);
+	if (sharedWorkers) alias.push({ find: /^nock$/, replacement: setupFile('nock') });
+
+	return defineConfig({
+		test: createBaseInlineConfig(
+			sharedWorkers
+				? {
+						...options,
+						// First, so that it runs before a setup file adds state.
+						setupFiles: [setupFile('shared-worker'), ...[options.setupFiles ?? []].flat()],
+					}
+				: options,
+		),
+		...(alias.length ? { resolve: { alias } } : {}),
 	});
+};
 
 export const vitestConfig = createVitestConfig();

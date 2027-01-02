@@ -8,15 +8,13 @@ on:
     paths:
       - 'docker/docker-bake.hcl'
       - 'docker/images/n8n-base/Dockerfile'
-      - 'docker/images/n8n-base/Dockerfile.debian'
-      - '.github/scripts/docker/base-debian-smoke-check.mjs'
+      - '.github/scripts/docker/base-smoke-check.sh'
       - '.github/workflows/build-base-image.yml'
   pull_request:
     paths:
       - 'docker/docker-bake.hcl'
       - 'docker/images/n8n-base/Dockerfile'
-      - 'docker/images/n8n-base/Dockerfile.debian'
-      - '.github/scripts/docker/base-debian-smoke-check.mjs'
+      - '.github/scripts/docker/base-smoke-check.sh'
       - '.github/scripts/docker/bake-inputs-changed.mjs'
       - '.github/workflows/build-base-image.yml'
   workflow_dispatch:
@@ -32,24 +30,22 @@ on:
         default: ''
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     env:
       PLATFORMS: linux/amd64,linux/arm64
     strategy:
       fail-fast: false
       matrix:
-        # One entry per published image. docker-bake.hcl holds each image's
-        # Dockerfile, tag and build args.
-        include:
-          - bake_target: base-node-22
-          - bake_target: base-node-24
-          - bake_target: base
-          - bake_target: base-debian
-            # The Docker smoke test builds n8n-debian on the published base, so
-            # it does not test a change to this Dockerfile. Check it here.
-            smoke_check: .github/scripts/docker/base-debian-smoke-check.mjs
+        # Bake sets the Dockerfile, stage, tag and build args for each image.
+        bake_target: [base-node-22, base-node-24, base, base-debian]
     steps:
       # A pin must point at an image that master built. See docker/AGENTS.md.
       - name: Publish from master only
@@ -68,7 +64,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           TARGET: ${{ matrix.bake_target }}
-          PR_PATHS: .github/workflows/build-base-image.yml${{ matrix.smoke_check && format(',{0}', matrix.smoke_check) || '' }}
+          PR_PATHS: .github/workflows/build-base-image.yml,.github/scripts/docker/base-smoke-check.sh
           # A dispatch can build some targets only, so the other tags stay on their digests.
           ONLY: ${{ inputs.targets }}
         run: |
@@ -96,29 +92,31 @@ jobs:
           TARGET: ${{ matrix.bake_target }}
         run: |
           set -euo pipefail
-          target=$(docker buildx bake -f docker/docker-bake.hcl --print "$TARGET" | jq -c --arg t "$TARGET" '.target[$t]')
-          dockerfile=$(jq -r '.dockerfile' <<<"$target")
-          tag=$(jq -r '.tags[0] | sub("^n8nio/base:"; "")' <<<"$target")
-          build_args=$(jq -r '.args | to_entries[] | "\(.key)=\(.value)"' <<<"$target")
-          grep -qE '^DHI_REF=.+@sha256:' <<<"$build_args" || { echo "::error::No pinned DHI_REF"; exit 1; }
+          target_json=$(docker buildx bake -f docker/docker-bake.hcl --print "$TARGET" | jq -c --arg t "$TARGET" '.target[$t]')
+          dockerfile=$(jq -er '.dockerfile' <<<"$target_json")
+          stage=$(jq -er '.target' <<<"$target_json")
+          tag=$(jq -er '.tags[0] | sub("^n8nio/base:"; "")' <<<"$target_json")
+          build_args=$(jq -r '.args | to_entries[] | "\(.key)=\(.value)"' <<<"$target_json")
+          case "$stage" in
+            alpine) images=(ALPINE_IMAGE) ;;
+            debian) images=(ALPINE_IMAGE DEBIAN_IMAGE) ;;
+            *) echo "::error::Unknown base stage: $stage"; exit 1 ;;
+          esac
+          for image in "${images[@]}"; do
+            grep -qE "^${image}=.+@sha256:[0-9a-f]{64}$" <<<"$build_args" || {
+              echo "::error::No pinned $image for $TARGET"; exit 1;
+            }
+          done
           {
             echo "dockerfile=$dockerfile"
+            echo "stage=$stage"
             echo "tag=$tag"
             echo "build_args<<BUILD_ARGS_EOF"
             echo "$build_args"
             echo "BUILD_ARGS_EOF"
           } >> "$GITHUB_OUTPUT"
-          echo "n8nio/base:$tag from $dockerfile with:"
+          echo "n8nio/base:$tag from $dockerfile (stage $stage) with:"
           echo "$build_args"
-
-      - name: Login to DHI Registry (for pulling base images)
-        if: steps.gate.outputs.changed == 'true'
-        uses: ./.github/actions/docker-registry-login
-        with:
-          login-ghcr: 'false'
-          login-dhi: 'true'
-          dockerhub-username: ${{ secrets.DOCKER_USERNAME }}
-          dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Login to Docker registries (for pushing)
         if: steps.gate.outputs.changed == 'true' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push == true))
@@ -130,20 +128,20 @@ jobs:
           dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Smoke check
-        if: steps.gate.outputs.changed == 'true' && matrix.smoke_check
+        if: steps.gate.outputs.changed == 'true'
         env:
           DOCKERFILE: ${{ steps.inputs.outputs.dockerfile }}
+          STAGE: ${{ steps.inputs.outputs.stage }}
           BUILD_ARGS: ${{ steps.inputs.outputs.build_args }}
-          SMOKE_CHECK: ${{ matrix.smoke_check }}
         run: |
           set -euo pipefail
           args=()
           while IFS= read -r arg; do args+=(--build-arg "$arg"); done <<<"$BUILD_ARGS"
           for platform in ${PLATFORMS//,/ }; do
-            docker buildx build --platform "$platform" "${args[@]}" \
+            docker buildx build --platform "$platform" --target "$STAGE" "${args[@]}" \
               -f "$DOCKERFILE" -t base-smoke --load .
-            docker run --rm --platform "$platform" --user root --entrypoint node \
-              -v "$PWD/$SMOKE_CHECK:/check.mjs:ro" base-smoke /check.mjs
+            docker run --rm -i --platform "$platform" --user root --entrypoint /bin/sh \
+              base-smoke -s "$STAGE" < .github/scripts/docker/base-smoke-check.sh
           done
 
       # The builder starts empty on each run. This step reuses the layers the
@@ -154,6 +152,7 @@ jobs:
         with:
           context: .
           file: ./${{ steps.inputs.outputs.dockerfile }}
+          target: ${{ steps.inputs.outputs.stage }}
           build-args: ${{ steps.inputs.outputs.build_args }}
           platforms: ${{ env.PLATFORMS }}
           provenance: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.push == true) }}

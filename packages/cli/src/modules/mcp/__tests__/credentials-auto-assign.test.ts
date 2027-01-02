@@ -490,14 +490,20 @@ describe('autoPopulateNodeCredentials', () => {
 			]);
 		});
 
-		test('switches auth when the controlling param is absent (relying on the type default)', async () => {
+		test.each([
+			['an unrelated param is set', { authentication: ['apiKey'] }],
+			[
+				'a set param already matches the activation',
+				{ authentication: ['apiKey'], operation: ['Split PDF'] },
+			],
+		])('switches auth when the controlling param is absent and %s', async (_, apiKeyShow) => {
 			// Mirrors a real inserted node: `authentication` is NOT stored (defaults are
-			// not persisted), and an unrelated `operation` param IS present.
+			// not persisted), and an `operation` param IS present.
 			const desc = {
 				...makeNodeTypeDescription({ name: 'n8n-nodes-base.service' }),
 				credentials: [
 					{ name: 'serviceOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
-					{ name: 'serviceApiKey', displayOptions: { show: { authentication: ['apiKey'] } } },
+					{ name: 'serviceApiKey', displayOptions: { show: apiKeyShow } },
 				],
 				properties: [
 					{
@@ -558,6 +564,65 @@ describe('autoPopulateNodeCredentials', () => {
 				serviceApiKey: { id: null, name: 'Gateway credits', __aiGatewayManaged: true },
 			});
 			expect(node.parameters.authentication).toBe('apiKey');
+		});
+
+		test('keeps an unsupported auth that the code sets', async () => {
+			const desc = {
+				...makeNodeTypeDescription({ name: 'n8n-nodes-base.service' }),
+				credentials: [
+					{ name: 'serviceOAuth2Api', displayOptions: { show: { authentication: ['oAuth2'] } } },
+					{ name: 'serviceApiKey', displayOptions: { show: { authentication: ['apiKey'] } } },
+				],
+				properties: [
+					{
+						displayName: 'Authentication',
+						name: 'authentication',
+						type: 'options',
+						options: [
+							{ name: 'OAuth2', value: 'oAuth2' },
+							{ name: 'API Key', value: 'apiKey' },
+						],
+						default: 'oAuth2',
+					},
+				],
+			} as unknown as INodeTypeDescription;
+			const node = makeNode({
+				type: 'n8n-nodes-base.service',
+				parameters: { authentication: 'oAuth2' },
+			});
+			const { credentialsService, nodeTypes } = createMocks({
+				usableCredentials: [],
+				nodeTypeDescriptions: new Map([['n8n-nodes-base.service', desc]]),
+			});
+			const aiGatewayService = {
+				isAvailable: vi.fn().mockResolvedValue({
+					available: true,
+					config: {
+						nodes: ['n8n-nodes-base.service'],
+						credentialTypes: ['serviceApiKey'],
+						providerConfig: {
+							serviceApiKey: {
+								gatewayPath: '/v1/gateway/service',
+								urlField: 'url',
+								apiKeyField: 'apiKey',
+							},
+						},
+					},
+				}),
+			} as unknown as import('@/services/ai-gateway.service').AiGatewayService;
+
+			const result = await autoPopulateNodeCredentials(
+				makeWorkflow([node]),
+				user,
+				nodeTypes,
+				credentialsService,
+				projectId,
+				aiGatewayService,
+			);
+
+			expect(node.credentials?.serviceApiKey).toBeUndefined();
+			expect(node.parameters.authentication).toBe('oAuth2');
+			expect(result.assignments).toEqual([]);
 		});
 
 		test('does not rewrite a parameter that already activates the assigned credential type', async () => {

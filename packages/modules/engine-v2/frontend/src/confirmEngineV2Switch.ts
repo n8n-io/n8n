@@ -1,4 +1,4 @@
-import { useMessage } from '@n8n/design-system';
+import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { h } from 'vue';
 

@@ -84,6 +84,7 @@ const showCallbackUrlsDialog = ref(false);
 const savingCallbackUrls = ref(false);
 
 const preferencesSaving = ref(false);
+const skillsSaving = ref(false);
 const globalPreferencesEnabled = computed(
 	() => settingsStore.settings.aiPreferences?.enabled === true,
 );
@@ -147,6 +148,17 @@ watch(
 	},
 	{ immediate: true },
 );
+
+const onToggleSkills = async (enabled: boolean) => {
+	skillsSaving.value = true;
+	try {
+		await mcpStore.setSkillsEnabled(enabled);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.mcp.skills.error.title'));
+	} finally {
+		skillsSaving.value = false;
+	}
+};
 
 const onTogglePreferences = async (enabled: boolean) => {
 	preferencesSaving.value = true;
@@ -431,7 +443,7 @@ onBeforeUnmount(() => {
 							/>
 						</template>
 					</N8nSettingsRow>
-					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): keep the row and button; use title/description fallbacks, unwrap connectHint, and restore variant="outline". -->
+					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): keep the row and button; use title/description fallbacks, unwrap connectHint, and remove the variant binding. -->
 					<N8nSettingsRow
 						:title="
 							discoveryOverrides?.clientTitle ?? i18n.baseText('settings.mcp.yourClient.title')
@@ -447,7 +459,7 @@ onBeforeUnmount(() => {
 								v-model:dismissed="connectHintDismissed"
 							>
 								<N8nButton
-									:variant="discoveryOverrides?.connectVariant ?? 'outline'"
+									:variant="discoveryOverrides?.connectVariant"
 									size="medium"
 									icon="mcp"
 									:label="i18n.baseText('settings.mcp.yourClient.connect')"
@@ -549,6 +561,16 @@ onBeforeUnmount(() => {
 						:show-enterprise-readiness-badge="settingsStore.isEnterprisePlan"
 						switch-test-id="mcp-preferences-toggle"
 						@update:enabled="onTogglePreferences"
+					/>
+					<N8nSettingsEnableRow
+						v-if="settingsStore.isModuleActive('agents')"
+						:title="i18n.baseText('settings.mcp.skills.title')"
+						:description="i18n.baseText('settings.mcp.skills.description')"
+						:enabled="mcpStore.skillsEnabled"
+						:disabled="!canToggleMCP || skillsSaving"
+						:show-enterprise-readiness-badge="settingsStore.isEnterprisePlan"
+						switch-test-id="mcp-skills-toggle"
+						@update:enabled="onToggleSkills"
 					/>
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>

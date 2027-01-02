@@ -6,9 +6,15 @@ interface ExecutingNodeRefs {
 	lastAddedExecutingNode: Ref<string | null>;
 }
 
+export type RunInFlight = {
+	nodeName: string;
+	executionIndex: number | undefined;
+};
+
 interface ExecutingNodeStrategy {
 	add(nodeName: string, sequenceNumber: number, executionIndex: number | undefined): void;
 	remove(nodeName: string, executionIndex: number | undefined): void;
+	getRunsInFlight(): RunInFlight[];
 }
 
 /**
@@ -50,6 +56,10 @@ function createLatestNodeStrategy({
 				executingNode.value = [];
 			}
 		},
+		// This strategy does not track runs.
+		getRunsInFlight() {
+			return [];
+		},
 	};
 }
 
@@ -88,6 +98,9 @@ function createConcurrentNodeStrategy({
 			lastAddedExecutingNode.value = nodeName;
 			if ([...runsInFlight.values()].includes(nodeName)) return;
 			executingNode.value = executingNode.value.filter((name) => name !== nodeName);
+		},
+		getRunsInFlight() {
+			return [...runsInFlight].map(([executionIndex, nodeName]) => ({ nodeName, executionIndex }));
 		},
 	};
 }
@@ -140,11 +153,17 @@ export function useExecutingNode() {
 		return executingNode.value.includes(nodeName);
 	}
 
+	/** The runs that started and did not finish. Empty for a v1 run. */
+	function getRunsInFlight(): RunInFlight[] {
+		return strategy?.getRunsInFlight() ?? [];
+	}
+
 	return {
 		executingNode,
 		lastAddedExecutingNode,
 		addExecutingNode,
 		removeExecutingNode,
+		getRunsInFlight,
 		isNodeExecuting,
 		clearNodeExecutionQueue,
 	};

@@ -34,16 +34,43 @@ const testCase: WorkflowTestCase = {
 };
 
 const expectationKey = 'track-order › Gives the ship date';
+const verdict = { expectation: expectationKey, pass: false, reason: 'no date' };
 
 function run(): WorkflowTestCaseResult {
 	return {
 		testCase,
 		workflowBuildSuccess: true,
 		executionScenarioResults: [
-			{ scenario: graded, success: false, score: 0, reasoning: 'Failed expectations' },
+			{
+				scenario: graded,
+				success: false,
+				score: 0,
+				reasoning: 'Failed expectations',
+				expectationResults: [verdict],
+			},
 			{ scenario: checklist, success: true, score: 1, reasoning: 'ok' },
 		],
-		buildExpectationResults: [{ expectation: expectationKey, pass: false, reason: 'no date' }],
+		buildExpectationResults: [verdict],
+	};
+}
+
+/** The graded scenario's run failed before the judge, e.g. the server refused it. */
+function runEndedBeforeJudge(): WorkflowTestCaseResult {
+	return {
+		testCase,
+		workflowBuildSuccess: true,
+		executionScenarioResults: [
+			{
+				scenario: graded,
+				success: false,
+				score: 0,
+				reasoning: 'Agent scenario execution error: n8n API POST failed (400)',
+				failureCategory: 'framework_issue',
+				attribution: 'framework_issue',
+			},
+			{ scenario: checklist, success: true, score: 1, reasoning: 'ok' },
+		],
+		buildExpectationResults: [],
 	};
 }
 
@@ -89,5 +116,56 @@ describe('scenarios graded by expectations', () => {
 
 		expect(gate.units.map((unit) => unit.slug)).not.toContain('agent-case/track-order');
 		expect(gate.excluded.map((unit) => unit.slug)).not.toContain('agent-case/track-order');
+	});
+});
+
+describe('scenarios graded by expectations whose run ended before the judge', () => {
+	const ended = () => aggregateResults([[runEndedBeforeJudge()]], 1);
+
+	it('count that run as a failed trial of the scenario', () => {
+		const [gradedUnit] = ended().testCases[0].executionScenarios;
+
+		expect(gradedUnit.evaluatedCount).toBe(1);
+		expect(gradedUnit.passCount).toBe(0);
+	});
+
+	it('count in the per-run scored counts', () => {
+		expect(getRunScoredCounts(runEndedBeforeJudge())).toEqual({ passCount: 1, totalCount: 2 });
+	});
+
+	it('count in the per-iteration pass rate', () => {
+		expect(computePassRatePerIter(ended())).toBe('50%');
+	});
+
+	it('are a failing gate unit', () => {
+		const gate = evaluateGate(ended(), {
+			slugByTestCase: new Map([[testCase, 'agent-case']]),
+		});
+
+		expect(gate.units).toContainEqual(
+			expect.objectContaining({ slug: 'agent-case/track-order', passCount: 0, total: 1 }),
+		);
+		expect(gate.green).toBe(false);
+	});
+
+	it('are a failed comparison unit', () => {
+		const bucket = bucketFromEvaluation(ended(), [{ testCase, fileSlug: 'agent-case' }], 'x');
+
+		expect(bucket.evaluationUnits.get('agent-case/track-order')).toMatchObject({
+			passed: 0,
+			total: 1,
+			failureCategories: { framework_issue: 1 },
+		});
+		expect(bucket.trialTotal).toBe(2);
+	});
+
+	it('stay out of the count when the run is incomplete', () => {
+		const result = runEndedBeforeJudge();
+		result.executionScenarioResults[0].incomplete = true;
+
+		expect(getRunScoredCounts(result)).toEqual({ passCount: 1, totalCount: 1 });
+		expect(aggregateResults([[result]], 1).testCases[0].executionScenarios[0].evaluatedCount).toBe(
+			0,
+		);
 	});
 });

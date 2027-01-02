@@ -1,0 +1,17 @@
+type: object
+properties:
+  authType:
+    type: string
+    enum:
+      - token
+  username:
+    type: string
+    minLength: 1
+    description: Required for Git with a token. GitLab always uses `n8n` as the Git username.
+  password:
+    type: string
+    minLength: 1
+required:
+  - authType
+  - password
+additionalProperties: false

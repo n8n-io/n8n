@@ -46,6 +46,7 @@ import type { CodeNodeLanguageOption } from '@/features/shared/editors/component
 import CodeNodeEditor from '@/features/shared/editors/components/CodeNodeEditor/CodeNodeEditor.vue';
 import CredentialsSelect from '@/features/credentials/components/CredentialsSelect.vue';
 import ExpressionEditModal from './ExpressionEditModal.vue';
+import ParameterNewTag from './ParameterNewTag.vue';
 import ExpressionParameterInput from './ExpressionParameterInput.vue';
 import HtmlEditor from '@/features/shared/editors/components/HtmlEditor/HtmlEditor.vue';
 import InlineExpressionTip from '@/features/shared/editors/components/InlineExpressionEditor/InlineExpressionTip.vue';
@@ -77,6 +78,7 @@ import {
 	ExpressionLocalResolveContextSymbol,
 	HTML_NODE_TYPE,
 	NODES_USING_CODE_NODE_EDITOR,
+	NodeVersionNewParameterKey,
 	ToolConfigCredentialSelectedKey,
 } from '@/app/constants';
 
@@ -89,6 +91,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { htmlEditorEventBus } from '@/app/event-bus';
+import { CREDENTIAL_SECRET_INPUT_ATTRS } from '@/features/credentials/credentials.constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -123,10 +126,9 @@ import {
 	N8nIconPicker,
 	N8nInput,
 	N8nInputNumber,
-	N8nOption,
-	N8nSelect,
 	N8nSwitch,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useCollectionOverhaul } from '@/app/composables/useCollectionOverhaul';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import {
@@ -191,6 +193,8 @@ const emit = defineEmits<{
 
 const externalHooks = useExternalHooks();
 const i18n = useI18n();
+// Checked here so that a dropdown option only mounts a tag when it is new.
+const isNewParameter = inject(NodeVersionNewParameterKey, undefined);
 const nodeHelpers = useNodeHelpers();
 const { debounce } = useDebounce();
 const workflowHelpers = useWorkflowHelpers();
@@ -1485,6 +1489,8 @@ watch(
 		await loadRemoteParameterOptions();
 		// Credentials changed again while loading — a newer run will validate the fresh results.
 		if (!node.value || node.value.credentials !== newCredentials) return;
+		// A test world list does not show the real values, so it cannot tell if the value is still valid.
+		if (nodeTypesStore.isParameterListSourceActive) return;
 		const hadCredentials = oldCredentials !== undefined && Object.keys(oldCredentials).length > 0;
 		if (
 			!hadCredentials ||
@@ -1543,15 +1549,15 @@ const unwatchParameterOptions = watch(
 	[remoteParameterOptions, () => props.parameter.options],
 	([remoteOptions, options]) => {
 		const allOptions = [...remoteOptions, ...(options ?? [])];
-		const invalidOptions = allOptions.filter((option) => !isValidParameterOption(option));
+		const hasInvalidOption = allOptions.some((option) => !isValidParameterOption(option));
 
-		if (invalidOptions.length > 0) {
+		if (hasInvalidOption) {
 			captureMessage('Invalid parameter options', {
 				level: 'error',
 				extra: {
-					invalidOptions,
+					nodeType: node.value?.type,
+					typeVersion: node.value?.typeVersion,
 					parameter: props.parameter.name,
-					node: node.value,
 				},
 			});
 			unwatchParameterOptions();
@@ -1973,6 +1979,7 @@ onUpdated(async () => {
 					:class="{ 'input-with-opener': true, 'ph-no-capture': shouldRedactValue }"
 					:size="parameterInputSize"
 					:type="getStringInputType"
+					v-bind="isForCredential && isSecretParameter ? CREDENTIAL_SECRET_INPUT_ATTRS : undefined"
 					:masked="isMaskedTextarea"
 					:rows="editorRows"
 					:disabled="
@@ -2142,7 +2149,12 @@ onUpdated(async () => {
 							class="option-headline"
 							:class="{ 'remote-parameter-option': isRemoteParameterOption(option) }"
 						>
-							{{ getOptionsOptionDisplayName(option) }}
+							{{ getOptionsOptionDisplayName(option)
+							}}<ParameterNewTag
+								v-if="isNewParameter?.(`${path}=${option.value}`)"
+								class="option-new-tag"
+								:path="`${path}=${option.value}`"
+							/>
 						</div>
 						<div
 							v-if="option.description"
@@ -2177,7 +2189,14 @@ onUpdated(async () => {
 					:label="getOptionsOptionDisplayName(option)"
 				>
 					<div class="list-option">
-						<div class="option-headline">{{ getOptionsOptionDisplayName(option) }}</div>
+						<div class="option-headline">
+							{{ getOptionsOptionDisplayName(option)
+							}}<ParameterNewTag
+								v-if="isNewParameter?.(`${path}=${option.value}`)"
+								class="option-new-tag"
+								:path="`${path}=${option.value}`"
+							/>
+						</div>
 						<div
 							v-if="option.description"
 							v-n8n-html="getOptionsOptionDescription(option)"
@@ -2365,6 +2384,10 @@ onUpdated(async () => {
 		font-weight: var(--font-weight--medium);
 		line-height: var(--line-height--md);
 		overflow-wrap: break-word;
+	}
+
+	.option-new-tag {
+		margin-inline-start: var(--spacing--3xs);
 	}
 
 	.option-description {

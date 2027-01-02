@@ -29,8 +29,8 @@ export const setupResumeSchema = z.object({
 	scope: z.enum(['once', 'session']).optional(),
 	credentialDestination: credentialDestinationDecisionSchema.optional(),
 	action: z.enum(['apply']).optional(),
-	credentials: z.record(z.record(z.string())).optional(),
-	nodeParameters: z.record(z.record(z.unknown())).optional(),
+	credentials: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+	nodeParameters: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
 	/** Node names whose cards the user actively skipped, so the tool can tell a declined
 	 *  card apart from one that is merely still unconfigured. */
 	skippedNodes: z.array(z.string()).optional(),

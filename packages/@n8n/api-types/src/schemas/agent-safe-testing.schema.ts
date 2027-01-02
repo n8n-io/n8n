@@ -3,6 +3,32 @@ import { z } from 'zod';
 /** PostHog flag: agent draft runs are test runs that send nothing to real services. */
 export const AGENT_SAFE_TESTING_FLAG = '140_agent_safe_testing';
 
+/** The variant that turns safe testing on when the flag is multivariate. */
+export const AGENT_SAFE_TESTING_TEST_VARIANT = 'test';
+
+/**
+ * Whether a value of the flag turns safe testing on. The flag can be a boolean or multivariate, so
+ * `true` and the `test` variant turn it on. Every other value keeps it off. The backend and the
+ * editor both use this check, so they make the same decision for the same value.
+ */
+export function isAgentSafeTestingEnabled(flagValue: unknown): boolean {
+	return flagValue === true || flagValue === AGENT_SAFE_TESTING_TEST_VARIANT;
+}
+
+/**
+ * Per-user PostHog flag: which simulator a new test chat uses. Variants are the values of
+ * `testChatSimulatorSchema`. The optional payload `{ "providers": ["slack"] }` limits the AI Gym
+ * to these providers. Without a payload, the AI Gym serves all its built-in providers.
+ */
+export const AGENT_TEST_CHAT_SIMULATOR_FLAG = 'agent_test_chat_simulator';
+
+/**
+ * The simulator of a test chat. `llm-mock` invents each tool reply with an LLM. `gym` serves it
+ * from the AI Gym, so a later read sees an earlier write. A test chat keeps its simulator.
+ */
+export const testChatSimulatorSchema = z.enum(['llm-mock', 'gym']);
+export type TestChatSimulator = z.infer<typeof testChatSimulatorSchema>;
+
 /**
  * How a preview chat runs, chosen when it starts. `test` sends every tool call to a
  * simulation; `live` runs the draft against real services, as before safe testing.
@@ -56,6 +82,24 @@ export const toolCallEvidenceSchema = z.enum([
 ]);
 export type ToolCallEvidence = z.infer<typeof toolCallEvidenceSchema>;
 
+/**
+ * Why the LLM mock made up the reply of a call in place of the AI Gym. Set only on the route
+ * `simulated_made_up`. A call never falls back to the real service. The telemetry event of a
+ * simulated test chat request uses the same list.
+ */
+export const TOOL_CALL_FALLBACK_REASONS = [
+	// The Gym does not have the tool, its kind (MCP, web search) or the route of the request.
+	'gym_unsupported_tool',
+	// The Gym does not have the host of the request.
+	'gym_unknown_host',
+	// The Gym has the service but does not accept the auth that n8n sent.
+	'gym_auth_unsupported',
+	// The Gym did not load on this instance, so the LLM mock answers each call.
+	'gym_not_loaded',
+] as const;
+export const toolCallFallbackReasonSchema = z.enum(TOOL_CALL_FALLBACK_REASONS);
+export type ToolCallFallbackReason = z.infer<typeof toolCallFallbackReasonSchema>;
+
 /** The reasons that fit each route, so a payload cannot claim a blocked call was served. */
 const REASONS_BY_ROUTE: Record<ToolCallRoute, readonly ToolCallReason[]> = {
 	simulated: ['served_from_world'],
@@ -81,18 +125,24 @@ export const toolCallSimulationSchema = z
 							toolCallEvidenceSchema.options.indexOf(items[index - 1]) <
 								toolCallEvidenceSchema.options.indexOf(item),
 					),
-				{ message: 'Evidence holds each value at most once, in the order of the enum' },
+				{ error: 'Evidence holds each value at most once, in the order of the enum' },
 			)
 			.optional(),
+		/** Set when the LLM mock answered in place of the AI Gym. */
+		fallbackReason: toolCallFallbackReasonSchema.optional(),
 	})
 	.refine(({ route, reason }) => REASONS_BY_ROUTE[route].includes(reason), {
-		message: 'The reason does not fit the route',
+		error: 'The reason does not fit the route',
 		path: ['reason'],
 	})
 	.refine(({ route, evidence }) => route !== 'blocked' || evidence === undefined, {
-		message: 'A blocked call has no evidence',
+		error: 'A blocked call has no evidence',
 		path: ['evidence'],
-	});
+	})
+	.refine(
+		({ route, fallbackReason }) => fallbackReason === undefined || route === 'simulated_made_up',
+		{ error: 'Only a made-up reply has a fallback reason', path: ['fallbackReason'] },
+	);
 export type ToolCallSimulation = z.infer<typeof toolCallSimulationSchema>;
 
 export const toolTestKindSchema = z.enum([
@@ -132,6 +182,18 @@ export interface AgentTestRunToolsResponse {
 
 export interface AgentTestRunResetResponse {
 	reset: boolean;
+}
+
+/**
+ * The items of a node setting of a node tool in a test chat, for example a dropdown. They come
+ * from the world of the chat, never from the real service.
+ */
+export interface AgentTestWorldLookupResponse<T> {
+	result: T;
+	/** Why the result is empty, for example because the test chat has no world yet. */
+	hint?: string;
+	/** Set when the test world answered a request for the list, so its items can be test-only. */
+	fromTestWorld?: boolean;
 }
 
 /** The most held write actions a test chat keeps, and so the most one commit can replay. */

@@ -1,9 +1,10 @@
+import { NO_NETWORK_ERROR_CODE, ResponseError } from '@n8n/rest-api-client';
 import { INSTANCE_AI_PREFILL_TYPE_FALLBACK } from '../prefills';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
 	instanceAiReady: { value: true },
-	settings: { newThreadsUseAssistantAgent: false },
+	settings: { isAssistantAgentEnabled: false },
 	telemetryTrack: vi.fn(),
 	routerPush: vi.fn(),
 	syncThread: vi.fn(),
@@ -97,7 +98,7 @@ describe('useInstanceAiHandoff', () => {
 		localStorage.clear();
 		forgetAssistantAgentThread('thread-1');
 		mocks.instanceAiReady.value = true;
-		mocks.settings.newThreadsUseAssistantAgent = false;
+		mocks.settings.isAssistantAgentEnabled = false;
 		mocks.syncThread.mockResolvedValue(undefined);
 		mocks.updateThreadMetadata.mockResolvedValue(undefined);
 		mocks.deleteThread.mockResolvedValue(true);
@@ -434,16 +435,34 @@ describe('useInstanceAiHandoff', () => {
 			expect(mocks.captureException).toHaveBeenCalledWith(failure, expect.anything());
 		});
 
-		it('deletes the thread and does not send when the navigation throws', async () => {
-			const error = new Error('Failed to fetch dynamically imported module');
+		it.each([
+			new TypeError('Failed to fetch dynamically imported module'),
+			new ResponseError('Network unavailable', { errorCode: NO_NETWORK_ERROR_CODE }),
+		])('cleans up without reporting a navigation error: $message', async (error) => {
+			stashPendingComposerDraft('thread-1', {
+				text: 'The execution failed.',
+				prefillType: 'handoff_execution_error',
+			});
 			mocks.routerPush.mockRejectedValueOnce(error);
 
-			await start();
+			await expect(start()).resolves.toBe('failed');
 
 			expect(mocks.sendMessage).not.toHaveBeenCalled();
+			expect(getPendingComposerDraft('thread-1')).toBeNull();
 			expect(mocks.deleteThread).toHaveBeenCalledWith('thread-1', { silent: true });
 			expect(mocks.showError).toHaveBeenCalledOnce();
-			expect(mocks.captureException).toHaveBeenCalledWith(error, expect.anything());
+			expect(mocks.captureException).not.toHaveBeenCalled();
+		});
+
+		it('reports a 502 navigation error once with the hand-off source', async () => {
+			const error = new ResponseError('Bad Gateway', { httpStatusCode: 502 });
+			mocks.routerPush.mockRejectedValueOnce(error);
+
+			await expect(start()).resolves.toBe('failed');
+
+			expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(error, {
+				tags: { source: 'instance-ai-handoff' },
+			});
 		});
 
 		it('reports a failed start when the thread cannot be created', async () => {
@@ -507,6 +526,7 @@ describe('useInstanceAiHandoff', () => {
 		expect(setPendingHandoff).toHaveBeenCalledWith({
 			workflowId: 'wf-1',
 			workflow: { id: 'wf-1', name: 'My Workflow' },
+			workflowSaved: false,
 		});
 		expect(mocks.sendMessage).not.toHaveBeenCalled();
 	});
@@ -833,7 +853,7 @@ describe('useInstanceAiHandoff', () => {
 			expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'InstanceAi' });
 		});
 	});
-	describe('with the Assistant agent flag on', () => {
+	describe('with the Assistant agent enabled', () => {
 		const runtimeOf = (threadId: string) =>
 			knownAssistantThreadRuntime(threadId, {
 				assistantAgentEnabled: true,
@@ -841,7 +861,7 @@ describe('useInstanceAiHandoff', () => {
 			});
 
 		beforeEach(() => {
-			mocks.settings.newThreadsUseAssistantAgent = true;
+			mocks.settings.isAssistantAgentEnabled = true;
 		});
 
 		it('provisions a launched thread without creating it on the current runtime', async () => {

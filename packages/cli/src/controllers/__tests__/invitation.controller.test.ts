@@ -114,12 +114,12 @@ describe('InvitationController', () => {
 			const token = 'valid-jwt-token';
 			const inviterId = uuidv4();
 			const inviteeId = uuidv4();
-			const inviter = mock<Person>({
+			const inviter = Object.assign(mock<Person>(), {
 				id: inviterId,
 				email: 'valid@email.com',
 				role: GLOBAL_OWNER_ROLE,
 			});
-			const invitee = mock<Person>({
+			const invitee = Object.assign(mock<Person>(), {
 				id: inviteeId,
 				email: 'valid@email.com',
 				password: null,
@@ -236,12 +236,12 @@ describe('InvitationController', () => {
 			const token = 'valid-jwt-token';
 			const inviterId = uuidv4();
 			const inviteeId = uuidv4();
-			const inviter = mock<Person>({
+			const inviter = Object.assign(mock<Person>(), {
 				id: inviterId,
 				email: 'valid@email.com',
 				role: GLOBAL_OWNER_ROLE,
 			});
-			const invitee = mock<Person>({
+			const invitee = Object.assign(mock<Person>(), {
 				id: inviteeId,
 				email: 'valid@email.com',
 				password: 'Password123!',

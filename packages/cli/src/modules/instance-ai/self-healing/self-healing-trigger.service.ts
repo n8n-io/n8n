@@ -1,4 +1,4 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { InstanceAiConfig } from '@n8n/config';
 import { SharedWorkflowRepository } from '@n8n/db';
 import {
@@ -22,6 +22,7 @@ export class SelfHealingTriggerService {
 		private readonly publisher: Publisher,
 		private readonly ownership: SharedWorkflowRepository,
 		private readonly logger: Logger,
+		private readonly modules: ModuleRegistry,
 	) {}
 
 	@OnLifecycleEvent('workflowExecuteAfter')
@@ -56,15 +57,16 @@ export class SelfHealingTriggerService {
 
 		try {
 			if (this.instanceSettings.instanceType !== 'main') {
-				// Ask main to investigate. This process does not run the Assistant.
+				// Ask main to investigate. Only main runs investigations.
 				await this.publisher.publishCommand({ command: 'self-healing-failure', payload: failure });
 				return;
 			}
 
+			if (!this.modules.isActive('agents')) return;
 			const project = await this.ownership.getWorkflowOwningProject(failure.workflowId);
 			if (!project) return;
 
-			// The Assistant runtime must only load on main processes.
+			// The investigation service must only load on main processes.
 			const { SelfHealingInvestigationService } = await import(
 				'./self-healing-investigation.service.js'
 			);

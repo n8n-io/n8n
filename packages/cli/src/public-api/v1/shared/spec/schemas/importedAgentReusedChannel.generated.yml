@@ -1,0 +1,13 @@
+type: object
+properties:
+  type:
+    type: string
+    description: Channel type, for example `slack`.
+  status:
+    type: string
+    enum:
+      - reused
+    description: The Agent kept its existing channel connection.
+required:
+  - type
+  - status

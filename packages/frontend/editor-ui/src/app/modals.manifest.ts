@@ -2,6 +2,9 @@ import { modalRegistry, type ModalDefinition } from '@n8n/frontend-module-sdk';
 
 import { EXPOSE_ALL_WORKFLOWS_TO_MCP_MODALS } from '@/experiments/exposeAllWorkflowsToMcp/modals';
 import { MCP_JSON_NUDGE_MODALS } from '@/experiments/mcpJsonNudge/modals';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { UNPUBLISHED_WORKFLOWS_REMINDER_MODALS } from '@/experiments/unpublishedWorkflowsReminder/modals';
+// EOF Experiment cleanup
 import { SURFACE_MCP_TO_NEW_CLOUD_USERS_MODALS } from '@/experiments/surfaceMcpToNewCloudUsers/modals';
 import { AUTH_MODALS } from '@/features/core/auth/modals';
 
@@ -34,6 +37,9 @@ const experimentModals: ModalDefinition[][] = [
 	SURFACE_MCP_TO_NEW_CLOUD_USERS_MODALS,
 	EXPOSE_ALL_WORKFLOWS_TO_MCP_MODALS,
 	MCP_JSON_NUDGE_MODALS,
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	UNPUBLISHED_WORKFLOWS_REMINDER_MODALS,
+	// EOF Experiment cleanup
 ];
 
 export const registerExperimentModals = () => {

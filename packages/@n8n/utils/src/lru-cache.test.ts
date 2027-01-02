@@ -21,6 +21,18 @@ describe('LruCache', () => {
 	it('should return undefined for missing keys', () => {
 		const cache = new LruCache<string, number>(3);
 		expect(cache.get('missing')).toBeUndefined();
+		expect(cache.peek('missing')).toBeUndefined();
+	});
+
+	it('should peek without refreshing recency', () => {
+		const cache = new LruCache<string, number>(2);
+		cache.set('a', 1);
+		cache.set('b', 2);
+		expect(cache.peek('a')).toBe(1); // does not refresh 'a', so 'a' stays oldest
+		cache.set('c', 3); // evicts 'a', not 'b'
+		expect(cache.peek('a')).toBeUndefined();
+		expect(cache.peek('b')).toBe(2);
+		expect(cache.peek('c')).toBe(3);
 	});
 
 	it('should evict the least recently used entry when over capacity', () => {

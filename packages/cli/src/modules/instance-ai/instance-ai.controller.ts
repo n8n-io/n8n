@@ -49,6 +49,7 @@ import {
 } from '@n8n/instance-ai/parsers';
 import type { NextFunction, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { AssistantCloudBrowserTelemetryService } from './assistant-agent/assistant-cloud-browser-telemetry.service';
 import { InstanceAiBrowserSessionService } from './browser/instance-ai-browser-session.service';
 import { InstanceAiCloudBrowserService } from './browser/instance-ai-cloud-browser.service';
 import { DurableEventLog } from './event-bus/durable-event-log';
@@ -65,7 +66,8 @@ import { InstanceAiOnboardingService, startsOnboardingFirstTurn } from './onboar
 
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { ProjectService } from '@/services/project.service.ee';
-import { TelemetryProxy } from '@n8n/backend-services';
+import { toUserLike } from '@/utils/to-user-like';
+import { EventService, TelemetryProxy } from '@n8n/backend-services';
 
 type FlushableResponse = Response & { flush?: () => void };
 
@@ -98,6 +100,8 @@ export class InstanceAiController {
 		private readonly threadTabsService: InstanceAiThreadTabsService,
 		private readonly telemetry: TelemetryProxy,
 		private readonly cloudBrowserService: InstanceAiCloudBrowserService,
+		private readonly eventService: EventService,
+		private readonly cloudBrowserTelemetry: AssistantCloudBrowserTelemetryService,
 	) {
 		this.instanceAiConfig = globalConfig.instanceAi;
 	}
@@ -569,7 +573,7 @@ export class InstanceAiController {
 		// so validate the request body against the union schema directly.
 		const parseResult = InstanceAiConfirmRequestDto.safeParse(req.body);
 		if (!parseResult.success) {
-			throw new BadRequestError(parseResult.error.errors[0].message);
+			throw new BadRequestError(parseResult.error.issues[0].message);
 		}
 
 		// The host-seeded onboarding card has no run to resume: settle it and post the follow-up
@@ -737,6 +741,7 @@ export class InstanceAiController {
 	) {
 		this.requireInstanceAiEnabled();
 		await this.cloudBrowserService.deleteSavedLogin(req.user.id, savedLoginId);
+		this.cloudBrowserTelemetry.trackSavedLoginDeleted(req.user.id);
 		return { ok: true };
 	}
 
@@ -752,6 +757,7 @@ export class InstanceAiController {
 		this.requireInstanceAiEnabled();
 		await this.assertThreadAccess(req.user.id, threadId);
 		await this.instanceAiService.routeCorrectionToTask(threadId, taskId, payload.message);
+		this.instanceAiService.recordMessage(req.user, threadId);
 		return { ok: true };
 	}
 
@@ -843,19 +849,28 @@ export class InstanceAiController {
 		};
 		try {
 			// An onboarding thread opens with the greeting and the first question card in place.
-			return payload.source === 'onboarding'
-				? await this.onboarding.ensureThread(
-						req.user,
-						requestedThreadId,
-						payload.projectId,
-						launchMetadata,
-					)
-				: await this.memoryService.ensureThread(
-						req.user.id,
-						requestedThreadId,
-						payload.projectId,
-						launchMetadata,
-					);
+			const result =
+				payload.source === 'onboarding'
+					? await this.onboarding.ensureThread(
+							req.user,
+							requestedThreadId,
+							payload.projectId,
+							launchMetadata,
+						)
+					: await this.memoryService.ensureThread(
+							req.user.id,
+							requestedThreadId,
+							payload.projectId,
+							launchMetadata,
+						);
+			if (result.created) {
+				this.eventService.emit('assistant-thread-created', {
+					user: toUserLike(req.user),
+					threadId: result.thread.id,
+					projectId: payload.projectId,
+				});
+			}
+			return result;
 		} catch (error) {
 			this.instanceAiErrorReporter.report(error, {
 				component: 'instance-ai-ensure-thread',
@@ -877,7 +892,13 @@ export class InstanceAiController {
 		this.requireInstanceAiEnabled();
 		await this.assertThreadAccess(req.user.id, threadId);
 		await this.instanceAiService.routeClearThreadState(threadId, req.user.id);
+		const projectId = await this.memoryService.getThreadProjectId(threadId);
 		await this.memoryService.deleteThread(threadId);
+		this.eventService.emit('assistant-thread-deleted', {
+			user: toUserLike(req.user),
+			threadId,
+			projectId: projectId ?? null,
+		});
 		return { ok: true };
 	}
 

@@ -1,6 +1,7 @@
-import { describeTopology, requiredServices, servicePorts } from '../config/env-yaml';
+import { describeTopology, isSharedService, requiredServices } from '../config/env-yaml';
 import type { RigEnv } from '../environment';
 import { serviceAddress, servicesStatus, type ServiceName } from '../services/compose';
+import { hostPorts, sharedDatabase, sharedRedisPrefixes } from '../services/shared';
 import { type Component, portsOf } from '../topology/components';
 import { isReady, readinessProbe } from './health';
 import { type ComponentState, liveState } from './state';
@@ -21,6 +22,12 @@ export interface ServiceStatusEntry {
 	/** The host ports, with the slot. */
 	ports: number[];
 	address: string;
+	/** True when the shared Postgres or Redis serves this service. */
+	shared: boolean;
+	/** The database of the instance in the shared Postgres. Null for other services. */
+	database: string | null;
+	/** The Redis key prefixes of the instance in the shared Redis. Null for other services. */
+	keyPrefixes: string[] | null;
 }
 
 export interface ComponentStatusEntry {
@@ -54,6 +61,12 @@ export interface EnvStatus {
 	 * it can differ from the `source` of the running components.
 	 */
 	source: string | null;
+	/**
+	 * The instance of the environment: `id` and the real path of its checkout.
+	 * Before the first start, `id` is the id it will get. Both are null when rig
+	 * finds no checkout and no checkout has run the environment.
+	 */
+	instance: { id: string | null; checkout: string | null };
 	urls: { editor: string | null; mail: string | null; public: string | null };
 	services: ServiceStatusEntry[];
 	components: ComponentStatusEntry[];
@@ -85,15 +98,20 @@ function componentEntry(
 /** Reads the state of the services and components of an environment. */
 export async function collectStatus(env: RigEnv, supervisor: Supervisor): Promise<EnvStatus> {
 	const needed = requiredServices(env.topology);
-	const statuses = needed.length > 0 ? servicesStatus(env.name, env.topology) : [];
+	const statuses = needed.length > 0 ? servicesStatus(env.instanceKey, env.topology) : [];
 	const services = needed.map((name): ServiceStatusEntry => {
 		const status = statuses.find((s) => s.name === name);
+		const shared = isSharedService(env.topology, name);
 		return {
 			name,
 			state: status?.state ?? 'stopped',
 			health: status?.health || null,
-			ports: servicePorts(env.topology, name),
-			address: serviceAddress(env.topology, env.paths, name),
+			ports: hostPorts(env.topology, name),
+			address: serviceAddress(env.topology, env.paths, name, env.instanceKey),
+			shared,
+			database: shared && name === 'postgres' ? sharedDatabase(env.instanceKey) : null,
+			keyPrefixes:
+				shared && name === 'redis' ? Object.values(sharedRedisPrefixes(env.instanceKey)) : null,
 		};
 	});
 
@@ -119,6 +137,7 @@ export async function collectStatus(env: RigEnv, supervisor: Supervisor): Promis
 		topology: describeTopology(env.topology),
 		slot: env.topology.slot,
 		source: env.repoRoot ?? null,
+		instance: { id: env.instance.id ?? null, checkout: env.instance.checkout ?? null },
 		urls: {
 			editor: env.component('main-1') ? env.editorUrl('main-1') : null,
 			mail: env.mailUrl() ?? null,

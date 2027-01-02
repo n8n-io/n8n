@@ -3,12 +3,13 @@ import { Flags } from '@oclif/core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { toPackagesError } from './package-error';
+import { savedSkillResults, toPackagesError } from './package-error';
 import { BaseCommand } from '../../base-command';
 
 export default class PackageImportSelection extends BaseCommand {
 	static override description =
-		'Import a chosen subset of workflows from an n8n project package (.n8np)';
+		'Import selected workflows, Skills, and Preferences from a project package\n\n' +
+		"Use the project ID from the package. n8n creates the project if it's missing. With new-version, selected workflows keep the archive status from the package. Use package import for packages with Agents.";
 
 	static override examples = [
 		'<%= config.bin %> package import-selection --file=export.n8np --selected-project-id=<id> --selected-workflow-ids=<id1>,<id2>',
@@ -26,53 +27,64 @@ export default class PackageImportSelection extends BaseCommand {
 		}),
 		preferenceConflictPolicy: Flags.option({
 			description:
-				'How to handle changed Preferences. Use replace to replace their content explicitly',
+				'If a Preference differs, fail stops the import (default), skip keeps the existing content, and replace updates it.',
 			options: ['fail', 'skip', 'replace'] as const,
 			aliases: ['preference-conflict-policy'],
 		})(),
 		deletedPreferenceIds: Flags.string({
-			description:
-				'Destination Preference UUIDs to remove. Personal Preferences must belong to you',
+			description: 'Destination Preference IDs to delete. Personal Preferences must belong to you.',
 			multiple: true,
 			delimiter: ',',
 			aliases: ['deleted-preference-ids'],
 		}),
 
-		file: Flags.string({ description: 'Path to the .n8np project package file', required: true }),
+		selectedSkillIds: Flags.string({
+			description: 'Source Skill IDs to import',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['selected-skill-ids'],
+		}),
+		deletedSkillIds: Flags.string({
+			description: 'Destination Skill IDs to remove',
+			multiple: true,
+			delimiter: ',',
+			aliases: ['deleted-skill-ids'],
+		}),
+		file: Flags.string({ description: 'Path to the .n8np project package', required: true }),
 		selectedProjectId: Flags.string({
-			description: 'Source project ID the selection is scoped to',
+			description: 'Project ID in the package',
 			required: true,
 			aliases: ['selected-project-id'],
 		}),
 		selectedWorkflowIds: Flags.string({
 			description:
-				'Source workflow IDs to import (comma-separated, or repeat the flag). Only these are imported',
+				'Workflow IDs to import from this project. Separate IDs with commas or repeat the flag.',
 			multiple: true,
 			delimiter: ',',
 			aliases: ['selected-workflow-ids'],
 		}),
 		deletedWorkflowIds: Flags.string({
 			description:
-				'Target workflow IDs to archive (comma-separated, or repeat the flag). Already absent or archived workflows are ignored.',
+				"Destination workflow IDs to remove. Separate IDs with commas or repeat the flag. Including a selected workflow's destination ID stops the entire import, even with skip.",
 			multiple: true,
 			delimiter: ',',
 			aliases: ['deleted-workflow-ids'],
 		}),
 		conflictPolicy: Flags.option({
-			description: 'What to do when a workflow already exists in the target project',
+			description:
+				'For existing workflows and Skills, new-version saves the imported version, skip keeps the current version, and fail stops the import on conflict.',
 			options: ['new-version', 'fail', 'skip'] as const,
 			default: 'new-version',
 			aliases: ['conflict-policy'],
 		})(),
 		idPolicy: Flags.option({
-			description:
-				'IDs for newly created workflows. Only source is supported. New workflows use the package IDs. Matched workflows keep their destination IDs.',
+			description: 'New workflows use package IDs. Existing workflows keep their IDs.',
 			options: ['source'] as const,
 			aliases: ['id-policy'],
 		})(),
 		overwriteDeletionPolicy: Flags.option({
 			description:
-				'How --deleted-workflow-ids removes each target workflow (default: archive). archive keeps it recoverable; hard-delete also drops the workflow and its execution history',
+				'Archive removed workflows (default) or use hard-delete to permanently delete them and their execution history.',
 			options: ['archive', 'hard-delete'] as const,
 			aliases: ['overwrite-deletion-policy'],
 		})(),
@@ -96,6 +108,8 @@ export default class PackageImportSelection extends BaseCommand {
 						selectedProjectId: flags.selectedProjectId,
 						selectedWorkflowIds: flags.selectedWorkflowIds ?? [],
 						selectedPreferenceIds: flags.selectedPreferenceIds,
+						selectedSkillIds: flags.selectedSkillIds,
+						deletedSkillIds: flags.deletedSkillIds,
 						deletedWorkflowIds: flags.deletedWorkflowIds,
 						conflictPolicy: flags.conflictPolicy,
 						preferenceConflictPolicy: flags.preferenceConflictPolicy,
@@ -105,6 +119,8 @@ export default class PackageImportSelection extends BaseCommand {
 					},
 				);
 			} catch (error) {
+				const saved = savedSkillResults(error);
+				if (saved && this.isJsonMode(flags)) this.output(saved, flags);
 				throw toPackagesError(error);
 			}
 			this.output(result, flags);

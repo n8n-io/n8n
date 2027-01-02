@@ -10,6 +10,7 @@ const CAPABILITY_SERVICES = {
 	observability: ['victoriaLogs', 'victoriaMetrics', 'vector'],
 	oidc: ['keycloak'],
 	proxy: ['proxy'],
+	'service-accounts': [],
 	'source-control': ['gitea'],
 	'trusted-sources': ['keycloak'],
 };
@@ -19,6 +20,7 @@ const SERVICE_IMAGES = {
 	cadvisor: ['cadvisor'],
 	cloudflared: ['cloudflared'],
 	gitea: ['gitea'],
+	gym: ['gym'],
 	kafka: ['kafka'],
 	kent: [],
 	keycloak: ['keycloak'],

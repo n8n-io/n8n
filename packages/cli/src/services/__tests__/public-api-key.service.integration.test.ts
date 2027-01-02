@@ -131,10 +131,17 @@ describe('PublicApiKeyService', () => {
 
 			// Act
 
+			// The role sync adds `user:changeLocale` to the owner role only in canvas-only mode.
+			const ownerRoleInCanvasOnlyMode = {
+				...GLOBAL_OWNER_ROLE,
+				scopes: [
+					...GLOBAL_OWNER_ROLE.scopes,
+					{ slug: 'user:changeLocale', displayName: 'user:changeLocale', description: null },
+				],
+			} as typeof GLOBAL_OWNER_ROLE;
+
 			const result = publicApiKeyService.apiKeyHasValidScopesForRole(
-				{
-					role: GLOBAL_OWNER_ROLE,
-				},
+				{ role: ownerRoleInCanvasOnlyMode },
 				ownerOnlyScopes,
 			);
 

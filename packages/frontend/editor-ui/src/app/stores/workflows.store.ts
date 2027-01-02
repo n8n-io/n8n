@@ -25,7 +25,11 @@ import { i18n } from '@n8n/i18n';
 
 import { computed, ref } from 'vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { ExecutionRedactionQueryDto, WorkflowPublicationStatus } from '@n8n/api-types';
+import type {
+	ExecutionProgressResponse,
+	ExecutionRedactionQueryDto,
+	WorkflowPublicationDetails,
+} from '@n8n/api-types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { updateCurrentUserSettings } from '@n8n/rest-api-client/api/users';
@@ -116,16 +120,37 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		};
 	}
 
+	type ExecutionStateStore = ReturnType<typeof useWorkflowExecutionStateStore>;
+
+	/** By store and not by workflow, because a workflow that opens again gets a new store. */
+	const lastSuccessfulExecutionFetches = new WeakMap<ExecutionStateStore, Promise<void>>();
+
+	const getExecutionStateStore = () =>
+		useWorkflowExecutionStateStore(createWorkflowDocumentId(workflowId.value));
+
+	/** Shares one request between callers: the response has the data of a whole execution. */
 	async function fetchLastSuccessfulExecution() {
-		const workflowDocumentStore = useWorkflowDocumentStore(
-			createWorkflowDocumentId(workflowId.value),
-		);
+		const executionStateStore = getExecutionStateStore();
+		let fetch = lastSuccessfulExecutionFetches.get(executionStateStore);
+		if (!fetch) {
+			fetch = loadLastSuccessfulExecution(workflowId.value, executionStateStore).finally(() =>
+				lastSuccessfulExecutionFetches.delete(executionStateStore),
+			);
+			lastSuccessfulExecutionFetches.set(executionStateStore, fetch);
+		}
+		await fetch;
+	}
+
+	/** Resolves when no request for the last successful execution is in flight. */
+	async function waitForLastSuccessfulExecution() {
+		await lastSuccessfulExecutionFetches.get(getExecutionStateStore());
+	}
+
+	async function loadLastSuccessfulExecution(id: string, executionStateStore: ExecutionStateStore) {
+		const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(id));
 		const workflowPermissions = getResourcePermissions(workflowDocumentStore.scopes).workflow;
 
 		try {
-			const wfId = workflowId.value;
-			const workflowDocumentStore = useWorkflowDocumentStore(createWorkflowDocumentId(wfId));
-
 			if (
 				isNewWorkflow.value ||
 				sourceControlStore.preferences.branchReadOnly ||
@@ -136,10 +161,8 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 				return;
 			}
 
-			useWorkflowExecutionStateStore(
-				createWorkflowDocumentId(workflowId.value),
-			).setLastSuccessfulExecution(
-				await workflowsApi.getLastSuccessfulExecution(rootStore.restApiContext, workflowId.value),
+			executionStateStore.setLastSuccessfulExecution(
+				await workflowsApi.getLastSuccessfulExecution(rootStore.restApiContext, id),
 			);
 		} catch (e: unknown) {
 			// no need to do anything if fails
@@ -251,6 +274,15 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		return response && unflattenExecutionData(response);
 	}
 
+	/** The status and the timing of each node run of an engine v2 execution, without output. */
+	async function getExecutionProgress(id: string): Promise<ExecutionProgressResponse> {
+		return await makeRestApiRequest<ExecutionProgressResponse>(
+			rootStore.restApiContext,
+			'GET',
+			`/executions/${id}/progress`,
+		);
+	}
+
 	/**
 	 * Check if workflow contains any node from specified package
 	 * by performing a quick check based on the node type name.
@@ -324,6 +356,7 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 				name: keptVersionData?.name ?? null,
 				description: keptVersionData?.description ?? null,
 			});
+			workflowDocumentStore.setSavedContent(updatedWorkflow);
 			workflowDocumentStore.setChecksum(updatedWorkflow.checksum);
 			// The server can change version-scoped settings (a restore sets the engine of the
 			// restored version), so a later settings save must not send the old value back.
@@ -362,8 +395,8 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		return updatedWorkflow;
 	}
 
-	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationStatus> {
-		return await makeRestApiRequest<WorkflowPublicationStatus>(
+	async function fetchPublicationStatus(id: string): Promise<WorkflowPublicationDetails> {
+		return await makeRestApiRequest<WorkflowPublicationDetails>(
 			rootStore.restApiContext,
 			'GET',
 			`/workflows/${id}/publication-status`,
@@ -519,6 +552,7 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		setWorkflowInactive,
 		getDuplicateCurrentWorkflowName,
 		getExecution,
+		getExecutionProgress,
 		createNewWorkflow,
 		updateWorkflow,
 		publishWorkflow,
@@ -531,6 +565,7 @@ export const useWorkflowsStore = defineStore(STORES.WORKFLOWS, () => {
 		getBinaryUrl,
 		getPartialIdForNode,
 		fetchLastSuccessfulExecution,
+		waitForLastSuccessfulExecution,
 		canViewWorkflows,
 	};
 });

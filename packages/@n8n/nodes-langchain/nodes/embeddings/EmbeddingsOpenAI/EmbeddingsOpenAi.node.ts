@@ -12,6 +12,12 @@ import {
 import type { ClientOptions } from 'openai';
 
 import { mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
 
 import { assertOpenAiCredentialAllowsUrl } from '../../vendors/OpenAi/helpers/credentials';
 import {
@@ -257,12 +263,15 @@ export class EmbeddingsOpenAi implements INodeType {
 		const configuration: ClientOptions = {
 			fetch: aiClientFetch,
 			defaultHeaders,
+			...getOpenAiClientIdentity(credentials.organizationId),
 		};
 		if (options.baseURL) {
 			assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 			configuration.baseURL = options.baseURL;
 		} else if (credentials.url) {
 			configuration.baseURL = credentials.url as string;
+		} else {
+			configuration.baseURL = 'https://api.openai.com/v1';
 		}
 
 		configuration.fetchOptions = {
@@ -273,9 +282,18 @@ export class EmbeddingsOpenAi implements INodeType {
 			),
 		};
 
-		configuration.defaultHeaders = mergeCustomHeaders(
+		const mergedHeaders = mergeCustomHeaders(
 			credentials,
 			(configuration.defaultHeaders ?? {}) as Record<string, string>,
+		);
+		configuration.defaultHeaders = mergedHeaders;
+		configuration.fetch = withoutHostEnvHeaders(
+			this.helpers.withGatewayCreditsBackup('openAiApi', aiClientFetch),
+			{
+				...bearerAuthHeaders(credentials.apiKey),
+				...organizationHeaders(credentials.organizationId),
+				...mergedHeaders,
+			},
 		);
 
 		const embeddings = new OpenAIEmbeddings({

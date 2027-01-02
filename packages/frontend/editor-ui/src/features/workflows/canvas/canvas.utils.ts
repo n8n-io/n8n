@@ -7,6 +7,7 @@ import type {
 import { computed, shallowReactive, type Ref } from 'vue';
 import type { INodeUi } from '@/Interface';
 import type {
+	CanvasConnectionEndpoints,
 	BoundingBox,
 	CanvasConnection,
 	CanvasConnectionData,
@@ -15,7 +16,7 @@ import type {
 	CanvasNodeDefaultRenderLabelSize,
 } from './canvas.types';
 import { CanvasConnectionMode } from './canvas.types';
-import type { Connection } from '@vue-flow/core';
+import { Position, type Connection, type InternalNode, type XYPosition } from '@xyflow/vue';
 import { isValidCanvasConnectionMode, isValidNodeConnectionType } from '@/app/utils/typeGuards';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { NODE_MIN_INPUT_ITEMS_COUNT } from '@/app/constants';
@@ -298,7 +299,7 @@ export function createCanvasConnectionHandleString({
 /**
  * Creates a canvas connection ID from a connection
  */
-export function createCanvasConnectionId(connection: Connection) {
+export function createCanvasConnectionId(connection: CanvasConnectionEndpoints) {
 	return `[${connection.source}/${connection.sourceHandle}][${connection.target}/${connection.targetHandle}]`;
 }
 
@@ -310,7 +311,7 @@ export function createCanvasConnectionId(connection: Connection) {
  * as we only allow groups with single input/output connections.
  */
 export function resolveCanonicalConnection(
-	connection: Connection & { data?: CanvasConnectionData },
+	connection: CanvasConnectionEndpoints & { data?: CanvasConnectionData },
 ): Connection {
 	const canonical = connection.data?.canonicals?.[0];
 	const { source, target, sourceHandle, targetHandle } = canonical ?? connection;
@@ -318,8 +319,8 @@ export function resolveCanonicalConnection(
 	return {
 		source,
 		target,
-		sourceHandle,
-		targetHandle,
+		sourceHandle: sourceHandle ?? null,
+		targetHandle: targetHandle ?? null,
 	};
 }
 
@@ -329,7 +330,7 @@ export function resolveCanonicalConnection(
 export function mapCanvasConnectionToLegacyConnection(
 	sourceNode: INodeUi,
 	targetNode: INodeUi,
-	connection: Connection,
+	connection: CanvasConnectionEndpoints,
 ): [IConnection, IConnection] {
 	// Output
 	const sourceNodeName = sourceNode?.name ?? '';
@@ -467,4 +468,33 @@ export function shouldIgnoreCanvasShortcut(
 		el.closest('[role="dialog"]') !== null ||
 		el.closest('.ignore-key-press-canvas') !== null
 	);
+}
+
+/**
+ * Returns where an edge starts or ends on a handle of a node, in flow coordinates, as Vue Flow
+ * draws it. Vue Flow 2 edges do not hold this position. Returns `undefined` when Vue Flow has not
+ * measured the handle.
+ */
+export function getHandleEdgePosition(
+	node: InternalNode | undefined,
+	handleId: string | null | undefined,
+): XYPosition | undefined {
+	const handleBounds = node?.internals.handleBounds;
+	const handle = [...(handleBounds?.target ?? []), ...(handleBounds?.source ?? [])].find(
+		({ id }) => id === handleId,
+	);
+	if (!node || !handle) return undefined;
+
+	const x = node.internals.positionAbsolute.x + handle.x;
+	const y = node.internals.positionAbsolute.y + handle.y;
+	switch (handle.position) {
+		case Position.Top:
+			return { x: x + handle.width / 2, y };
+		case Position.Bottom:
+			return { x: x + handle.width / 2, y: y + handle.height };
+		case Position.Right:
+			return { x: x + handle.width, y: y + handle.height / 2 };
+		default:
+			return { x, y: y + handle.height / 2 };
+	}
 }

@@ -125,13 +125,15 @@ export class WorkflowReviewAuthorizationService {
 			return null;
 		}
 
-		const [teamProjectIds, personalProject] = await Promise.all([
+		const [scopedProjectIds, personalProject] = await Promise.all([
 			this.projectService.getProjectIdsWithScope(user, ['workflow:read']),
-			// Team projects only above; directly shared workflows hang off the personal one.
+			// Always include the personal project: directly shared workflows hang off it.
 			this.projectRepository.getPersonalProjectForUser(user.id),
 		]);
 
-		return personalProject ? [...teamProjectIds, personalProject.id] : teamProjectIds;
+		return personalProject
+			? [...new Set([...scopedProjectIds, personalProject.id])]
+			: scopedProjectIds;
 	}
 
 	// #endregion
@@ -158,6 +160,7 @@ export class WorkflowReviewAuthorizationService {
 		const workflowRows =
 			await this.workflowReviewRequestWorkflowRepository.findLinkedWorkflowDetailsByRequestId(
 				request.id,
+				{},
 			);
 		const readableWorkflowRows = await this.filterReadableWorkflowRows(user, workflowRows);
 		// Seeing a review means reading what it covers — requesters included.
@@ -221,8 +224,12 @@ export class WorkflowReviewAuthorizationService {
 		const remainingIds = requests.map((request) => request.id).filter((id) => !openable.has(id));
 		if (remainingIds.length > 0) {
 			const [authoredIds, reviewingIds] = await Promise.all([
-				this.workflowReviewRequestAuthorRepository.findRequestIdsForUser(remainingIds, user.id),
-				this.workflowReviewRequestReviewerRepository.findRequestIdsForUser(remainingIds, user.id),
+				this.workflowReviewRequestAuthorRepository.findRequestIdsForUser(remainingIds, user.id, {}),
+				this.workflowReviewRequestReviewerRepository.findRequestIdsForUser(
+					remainingIds,
+					user.id,
+					{},
+				),
 			]);
 			for (const id of authoredIds) openable.add(id);
 			for (const id of reviewingIds) openable.add(id);

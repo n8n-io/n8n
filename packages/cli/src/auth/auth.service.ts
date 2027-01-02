@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
-import type { AuthenticatedRequest, Person } from '@n8n/db';
+import type { AuthenticatedRequest, AuthSession, Person } from '@n8n/db';
 import { GLOBAL_OWNER_ROLE, InvalidAuthTokenRepository, PersonRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -150,6 +150,8 @@ export class AuthService {
 			'/types/nodes.json',
 			'/types/credentials.json',
 			'/types/node-versions.json',
+			'/types/nodes.:locale.json',
+			'/types/credentials.:locale.json',
 			'/mcp-oauth/authorize/',
 
 			// Skip browser ID check for chat hub attachments
@@ -181,10 +183,10 @@ export class AuthService {
 
 			if (token) {
 				try {
-					const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token });
+					const isInvalid = await this.invalidAuthTokenRepository.existsByToken(token, {});
 					if (isInvalid) throw new AuthError('Unauthorized');
 
-					const [user, { usedMfa }] = await this.resolveJwt(token, req, res);
+					const [user, { usedMfa }, authSession] = await this.resolveJwt(token, req, res);
 					const mfaEnforced = await this.mfaService.isMFAEnforced();
 
 					if (mfaEnforced && !usedMfa && !allowSkipMFA) {
@@ -217,6 +219,7 @@ export class AuthService {
 					req.authInfo = {
 						usedMfa,
 					};
+					req.authSession = authSession;
 				} catch (error) {
 					if (error instanceof JsonWebTokenError || error instanceof AuthError) {
 						this.clearCookie(res);
@@ -339,16 +342,21 @@ export class AuthService {
 		// and a session for a different user overrides them on the form pages.
 	}
 
+	async hasSessionEnded(token: string): Promise<boolean> {
+		return await this.invalidAuthTokenRepository.existsByToken(token, {});
+	}
+
+	async findEndedSessions(tokens: string[]): Promise<string[]> {
+		return await this.invalidAuthTokenRepository.findInvalidTokens(tokens, {});
+	}
+
 	async invalidateToken(req: AuthenticatedRequest) {
 		const token = req.cookies[AUTH_COOKIE_NAME];
 		if (!token) return;
 		try {
 			const { exp } = this.jwtService.decodeUnverified(token);
 			if (exp) {
-				await this.invalidAuthTokenRepository.insert({
-					token,
-					expiresAt: new Date(exp * 1000),
-				});
+				await this.invalidAuthTokenRepository.insertToken(token, new Date(exp * 1000), {});
 			}
 		} catch (e) {
 			this.logger.warn('failed to invalidate auth token', { error: (e as Error).message });
@@ -418,7 +426,7 @@ export class AuthService {
 	 * @throws `AuthError('Unauthorized')` if the token is revoked or invalid
 	 */
 	async validateCookieToken(token: string): Promise<Person> {
-		const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token });
+		const isInvalid = await this.invalidAuthTokenRepository.existsByToken(token, {});
 		if (isInvalid) throw new AuthError('Unauthorized');
 		const { person } = await this.validateToken(token);
 		return person;
@@ -430,7 +438,7 @@ export class AuthService {
 		endpoint: string,
 		browserId: string | undefined,
 	): Promise<Person> {
-		const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token });
+		const isInvalid = await this.invalidAuthTokenRepository.existsByToken(token, {});
 		if (isInvalid) throw new AuthError('Unauthorized');
 
 		const { person, jwtPayload } = await this.validateToken(token);
@@ -451,7 +459,7 @@ export class AuthService {
 	 * @param cookie - The JWT string extracted from the `n8n-auth` browser cookie.
 	 */
 	async authenticateUserByCookie(cookie: string): Promise<Person> {
-		const isInvalid = await this.invalidAuthTokenRepository.existsBy({ token: cookie });
+		const isInvalid = await this.invalidAuthTokenRepository.existsByToken(cookie, {});
 		if (isInvalid) throw new AuthError('Unauthorized');
 
 		const { person, jwtPayload } = await this.validateToken(cookie);
@@ -533,7 +541,7 @@ export class AuthService {
 		token: string,
 		req: AuthenticatedRequest,
 		res: Response,
-	): Promise<[Person, { usedMfa: boolean }]> {
+	): Promise<[Person, { usedMfa: boolean }, AuthSession]> {
 		const { person, jwtPayload } = await this.validateToken(token);
 
 		const browserId = this.getBrowserId(req);
@@ -557,7 +565,11 @@ export class AuthService {
 			);
 		}
 
-		return [person, { usedMfa: jwtPayload.usedMfa ?? false }];
+		return [
+			person,
+			{ usedMfa: jwtPayload.usedMfa ?? false },
+			{ token, expiresAt: new Date(jwtPayload.exp * 1000) },
+		];
 	}
 
 	generateEmailChangeUrl(person: Person, newEmail: string) {
@@ -633,10 +645,15 @@ export class AuthService {
 		return person;
 	}
 
-	createJWTHash({ email, password, mfaEnabled, mfaSecret }: Person) {
+	createJWTHash({ email, password, mfaEnabled, mfaSecret, sessionGeneration }: Person) {
 		const payload = [email, password];
 		if (mfaEnabled && mfaSecret) {
 			payload.push(mfaSecret);
+		}
+		// Undefined counts as 0, the column default. Keep the column `int`:
+		// Postgres returns `bigint` as a string, which this check would skip.
+		if (typeof sessionGeneration === 'number' && sessionGeneration > 0) {
+			payload.push(`gen:${sessionGeneration}`);
 		}
 		return this.hash(payload.join(':')).substring(0, 10);
 	}

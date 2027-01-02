@@ -1,5 +1,6 @@
 import { computed } from 'vue';
 import { useLocalStorage } from '@vueuse/core';
+import { getRecommendedSkillsTreatment } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -11,7 +12,11 @@ import { getExperimentTelemetryPayload } from '@/experiments/utils';
 
 import { RECOMMENDED_SKILLS, type RecommendedSkillId } from './recommendedSkills';
 
-export type RecommendedSkillsEntryPoint = 'empty_state' | 'create_menu' | 'agent_skill_modal';
+export type RecommendedSkillsEntryPoint =
+	| 'empty_state'
+	| 'create_menu'
+	| 'agent_skill_modal'
+	| 'mcp_server_skill_modal';
 
 /** The IDs of the skills that the user created from each recommended skill. */
 type AddedRecommendedSkills = Partial<Record<RecommendedSkillId, string[]>>;
@@ -52,15 +57,14 @@ export function useRecommendedSkillsExperiment() {
 		RECOMMENDED_SKILLS.map(({ id }) => id).filter((id) => (addedSkills.value[id]?.length ?? 0) > 0),
 	);
 
-	const showRecommendedSkills = computed(() =>
-		posthogStore.isVariantEnabled(
-			RECOMMENDED_SKILLS_EXPERIMENT.name,
-			RECOMMENDED_SKILLS_EXPERIMENT.variant,
-		),
+	const currentVariant = computed(() =>
+		posthogStore.getVariant(RECOMMENDED_SKILLS_EXPERIMENT.name),
 	);
-
-	const hasVariant = computed(() =>
-		Boolean(posthogStore.getVariant(RECOMMENDED_SKILLS_EXPERIMENT.name)),
+	const treatment = computed(() => getRecommendedSkillsTreatment(currentVariant.value));
+	const showRecommendedSkills = computed(() => treatment.value !== undefined);
+	const hasVariant = computed(
+		() =>
+			showRecommendedSkills.value || currentVariant.value === RECOMMENDED_SKILLS_EXPERIMENT.control,
 	);
 
 	function trackExposure() {
@@ -68,15 +72,12 @@ export function useRecommendedSkillsExperiment() {
 	}
 
 	function trackCardsShown(entryPoint: RecommendedSkillsEntryPoint) {
+		if (!treatment.value) return;
 		telemetry.track(
 			TELEMETRY_EVENT.CONTEXT.USER_VIEWED_RECOMMENDED_SKILLS,
-			getExperimentTelemetryPayload(
-				RECOMMENDED_SKILLS_EXPERIMENT,
-				RECOMMENDED_SKILLS_EXPERIMENT.variant,
-				{
-					entry_point: entryPoint,
-				},
-			),
+			getExperimentTelemetryPayload(RECOMMENDED_SKILLS_EXPERIMENT, treatment.value, {
+				entry_point: entryPoint,
+			}),
 		);
 	}
 
@@ -90,17 +91,14 @@ export function useRecommendedSkillsExperiment() {
 		if (skillId && !skillIds.includes(skillId)) {
 			addedSkills.value = { ...addedSkills.value, [recommendedSkillId]: [...skillIds, skillId] };
 		}
+		if (!treatment.value) return;
 		telemetry.track(
 			TELEMETRY_EVENT.CONTEXT.USER_ADDED_RECOMMENDED_SKILL,
-			getExperimentTelemetryPayload(
-				RECOMMENDED_SKILLS_EXPERIMENT,
-				RECOMMENDED_SKILLS_EXPERIMENT.variant,
-				{
-					recommended_skill_id: recommendedSkillId,
-					...(skillId ? { skill_id: skillId } : {}),
-					entry_point: entryPoint,
-				},
-			),
+			getExperimentTelemetryPayload(RECOMMENDED_SKILLS_EXPERIMENT, treatment.value, {
+				recommended_skill_id: recommendedSkillId,
+				...(skillId ? { skill_id: skillId } : {}),
+				entry_point: entryPoint,
+			}),
 		);
 	}
 

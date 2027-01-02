@@ -265,13 +265,50 @@ describe('AgentExporter', () => {
 		expect(snapshot?.content.tasks).toEqual({ [taskId]: { ...task, timezone: null } });
 	});
 
-	it('exports skill refs without version pins', async () => {
+	it.each([true, false])('keeps draft Skill pins only during preview (%s)', async (preview) => {
+		vi.stubEnv('N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS', String(preview));
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
 		const { agent, draft, exporter } = setup();
-		draft.schema!.skills = [{ type: 'skill', id: 'support_source_skill', versionId: 'pinned' }];
-		const snapshot = await exporter.prepare(agent);
+		const versionId = '01900000-0000-4000-8000-000000000001';
+		draft.schema!.skills = [
+			{ type: 'skill', id: 'support_source_skill', versionId },
+			{ type: 'skill', id: 'follower' },
+		];
+
+		const snapshot = await exporter.prepare(agent, ExportVersionPolicy.Latest);
+
 		expect(snapshot?.content.config?.skills).toEqual([
-			{ type: 'skill', id: 'support_source_skill' },
+			{ type: 'skill', id: 'support_source_skill', ...(preview ? { versionId } : {}) },
+			{ type: 'skill', id: 'follower' },
 		]);
+		expect(draft.schema!.skills[0].versionId).toBe(versionId);
+	});
+
+	it('exports published Skill pins without loading Skill bodies', async () => {
+		const { agent, published, definitions, exporter } = setup();
+		agent.activeVersion!.schema = agent.schema;
+		published.schema!.skills = [
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000002',
+			},
+		];
+		definitions.readVersion.mockImplementation(async (_version, _ctx, options) => {
+			if (options?.skills !== 'references') throw new Error('Skill content is unavailable');
+			return published;
+		});
+		const snapshot = await exporter.prepare(agent, ExportVersionPolicy.PublishedStrict);
+		expect(snapshot?.content.config?.skills).toEqual([
+			{
+				type: 'skill',
+				id: 'support_source_skill',
+				versionId: '01900000-0000-4000-8000-000000000002',
+			},
+		]);
+		expect(snapshot?.metadata.versionId).toBe('published-version');
 	});
 
 	it('exports empty body maps for a null configuration', async () => {

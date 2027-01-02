@@ -14,7 +14,9 @@ parameters:
         - 'true'
         - 'false'
       default: 'false'
+      description: Whether to include how many users and projects use each role
     required: false
+    description: Whether to include how many users and projects use each role
     name: withUsageCount
     in: query
 responses:

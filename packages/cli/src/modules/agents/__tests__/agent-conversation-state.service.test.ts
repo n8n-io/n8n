@@ -227,5 +227,49 @@ describe('AgentConversationStateService', () => {
 
 			await expect(service.getSuspendedRun(AGENT_ID, RUN_ID)).resolves.toBeNull();
 		});
+
+		it('unwraps call_tool tool names in resolved checkpoint tool results', async () => {
+			const service = createService({
+				status: 'active',
+				checkpoint: {
+					status: 'suspended',
+					persistence: { threadId: 'agent-thread-1', resourceId: 'resource-1' },
+					pendingToolCalls: {},
+					messageList: {
+						messages: [
+							{
+								id: 'm-1',
+								createdAt: new Date(0),
+								role: 'assistant',
+								content: [
+									{
+										type: 'tool-call',
+										state: 'resolved',
+										toolCallId: 'tc-1',
+										toolName: 'call_tool',
+										input: { tool: 'slack_action', arguments: { action: 'respond' } },
+										output: { ok: true, queuedFileIds: ['file-1'] },
+									},
+								],
+							},
+						],
+						historyIds: [],
+						inputIds: [],
+						responseIds: ['m-1'],
+					},
+				},
+			});
+
+			await expect(service.getSuspendedRun(AGENT_ID, RUN_ID)).resolves.toEqual({
+				threadId: 'agent-thread-1',
+				toolResults: [
+					{
+						toolCallId: 'tc-1',
+						toolName: 'slack_action',
+						output: { ok: true, queuedFileIds: ['file-1'] },
+					},
+				],
+			});
+		});
 	});
 });

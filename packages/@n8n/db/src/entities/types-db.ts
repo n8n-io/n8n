@@ -19,7 +19,7 @@ import type {
 	ExecutionTracingContext,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import type { OperationContext } from '../services/transaction';
 import type { CredentialUsageScope, CredentialsEntity } from './credentials-entity';
@@ -77,6 +77,7 @@ export interface IExecutionBase {
 	resumeAttempts?: number; // see `ExecutionEntity.resumeAttempts`
 	workflowVersionId?: string | null; // see `ExecutionEntity.workflowVersionId`
 	usedPrivateCredentials?: boolean; // see `ExecutionEntity.usedPrivateCredentials`
+	startedById?: string | null; // see `ExecutionEntity.startedById`
 }
 
 // Required by PublicUser
@@ -453,6 +454,11 @@ export type AuthenticationInformation = {
 	mfaEnrollmentRequired?: boolean;
 };
 
+export type AuthSession = {
+	token: string;
+	expiresAt: Date;
+};
+
 /**
  * Permission context carried by a scoped JWT issued via OAuth 2.0 token exchange.
  * Present on AuthenticatedRequest only when authentication was performed via a
@@ -479,6 +485,7 @@ export type AuthenticatedRequest<
 > = Omit<APIRequest<RouteParams, ResponseBody, RequestBody, RequestQuery>, 'user' | 'cookies'> & {
 	user: User;
 	authInfo?: AuthenticationInformation;
+	authSession?: AuthSession;
 	cookies: Record<string, string | undefined>;
 	headers: express.Request['headers'] & {
 		'push-ref': string;

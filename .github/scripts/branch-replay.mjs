@@ -8,9 +8,8 @@
  * pushing. That invariant is what makes rewriting a shared branch safe, and what proves a
  * merge landed on the content it was supposed to.
  *
- * Callers: `sync-master-to-3x.mjs` (master → 3.x, rebased, with mechanical conflict
- * resolution and a conflict PR) and `sync-bundle-branch.mjs` (base → bundle/*, merged
- * because those branches receive PRs, fail-loud).
+ * Callers: `sync-bundle-branch.mjs` (base → bundle/*, merged because those branches receive
+ * PRs, fail-loud).
  *
  * Requires git 2.38+ (`merge-tree --write-tree`).
  */

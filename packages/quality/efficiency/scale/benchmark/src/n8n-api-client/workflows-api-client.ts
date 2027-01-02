@@ -11,8 +11,9 @@ export class WorkflowApiClient {
 		return response.data.data;
 	}
 
-	async createWorkflow(workflow: unknown): Promise<Workflow> {
-		const response = await this.apiClient.post<{ data: Workflow }>('/workflows', workflow);
+	async createWorkflow(workflow: Workflow): Promise<Workflow> {
+		const { id: _id, ...workflowWithoutId } = workflow;
+		const response = await this.apiClient.post<{ data: Workflow }>('/workflows', workflowWithoutId);
 
 		return response.data.data;
 	}

@@ -18,8 +18,9 @@ const digest = (char) => `sha256:${char.repeat(64)}`;
 const sha = 'e'.repeat(40);
 const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
 const base = TARGETS.find((spec) => spec.target === 'base');
+const buildInputs = hcl.split('target "')[0];
 const pin = readPin(hcl, 'RUNTIME_IMAGE');
-const dhiPin = readPin(hcl, 'DHI_REF');
+const alpinePin = readPin(hcl, 'ALPINE_IMAGE');
 const pinnedBase = `${pin.repository}@${pin.digest}`;
 const rebuiltBase = `n8nio/base@${digest('b')}`;
 
@@ -32,9 +33,9 @@ const finding = (id, pkg, fixed = '1.1-r0') => ({
 });
 const openssh = finding('CVE-1', 'openssh-client-common', '10.3_p1-r2');
 const tiff = finding('CVE-2', 'tiff', '4.7.2-r0');
-const zlib = finding('CVE-3', 'zlib');
+const musl = finding('CVE-3', 'musl');
 
-const dhi = (status = 'no-upstream-fix', remaining = [zlib], source = 'DHI_REF') => ({
+const upstream = (status = 'no-upstream-fix', remaining = [musl], source = 'ALPINE_IMAGE') => ({
 	source,
 	status,
 	pinned: readPin(hcl, source).ref,
@@ -49,16 +50,17 @@ const dhi = (status = 'no-upstream-fix', remaining = [zlib], source = 'DHI_REF')
 
 /** Fake lookups: each scan returns the findings of its ref, for all platforms or by platform. */
 const fakes = (overrides = {}) => {
-	const calls = { available: [] };
+	const calls = { available: [], distros: [] };
 	const scans = {
-		[pinnedBase]: [openssh, tiff, zlib],
-		[rebuiltBase]: [zlib],
+		[pinnedBase]: [openssh, tiff, musl],
+		[rebuiltBase]: [musl],
 		...overrides.scans,
 	};
 	return {
 		calls,
 		deps: {
-			scan: (ref, platform) => {
+			scan: (ref, platform, distro) => {
+				calls.distros.push(distro);
 				const found = scans[ref];
 				return { findings: Array.isArray(found) ? found : found[platform], packages: [] };
 			},
@@ -68,7 +70,7 @@ const fakes = (overrides = {}) => {
 				return typeof fixed === 'function' ? fixed(platform) : fixed;
 			},
 			findRun: async () => overrides.run ?? null,
-			bakeFileAt: async () => overrides.bake ?? hcl,
+			bakeFileAt: async () => overrides.bake ?? buildInputs,
 			resolve: () => ('digest' in overrides ? overrides.digest : digest('b')),
 			lastPullRequest: async () => overrides.pr ?? null,
 		},
@@ -77,11 +79,20 @@ const fakes = (overrides = {}) => {
 
 const plan = (
 	deps,
-	{ entry, tried, results = [dhi()], skipGate = false, at = now, spec = base } = {},
-) => planTarget(spec, { hcl, results, entry, tried, now: at, skipGate, deps });
+	{ entry, tried, results = [upstream()], skipGate = false, at = now, spec = base, gateHours } = {},
+) => planTarget(spec, { hcl, results, entry, tried, now: at, skipGate, gateHours, deps });
+
+describe('TARGETS', () => {
+	it('rebuilds only the Alpine base: the Debian base gets its fixes from the snapshot', () => {
+		assert.deepEqual(
+			TARGETS.map((spec) => spec.target),
+			['base'],
+		);
+	});
+});
 
 describe('sourceKeys', () => {
-	it('gives the findings of the pinned DHI image, not those of the newest digest', () => {
+	it('gives the findings of the pinned OS image, not those of the newest digest', () => {
 		const keys = sourceKeys({
 			removed: [finding('CVE-1', 'a')],
 			added: [finding('CVE-2', 'b')],
@@ -92,13 +103,13 @@ describe('sourceKeys', () => {
 });
 
 describe('rebuildFindings', () => {
-	it('keeps the findings that the DHI image does not have, with their platforms', () => {
+	it('keeps the findings that the upstream image does not have, with their platforms', () => {
 		const findings = rebuildFindings(
 			[
-				{ platform: 'linux/amd64', base: { findings: [openssh, zlib] } },
-				{ platform: 'linux/arm64', base: { findings: [openssh, tiff, zlib] } },
+				{ platform: 'linux/amd64', base: { findings: [openssh, musl] } },
+				{ platform: 'linux/arm64', base: { findings: [openssh, tiff, musl] } },
 			],
-			dhi(),
+			upstream(),
 		);
 		assert.deepEqual(
 			findings.map((f) => `${f.id} ${f.platforms.join('+')}`),
@@ -108,17 +119,17 @@ describe('rebuildFindings', () => {
 });
 
 describe('planTarget: find a rebuild', () => {
-	it('dispatches a rebuild when the DHI repository has a fix for a package that the base installs', async () => {
+	it('dispatches a rebuild when the OS repository has a fix for a package that the base installs', async () => {
 		const { deps, calls } = fakes();
 		const result = await plan(deps);
 		assert.equal(result.dispatch, true);
 		assert.deepEqual(result.entry.keys, ['CVE-1 openssh-client-common']);
 		assert.equal(result.entry.pinned, pin.ref);
 		assert.equal(result.entry.dispatchedAt, ago(0));
-		// The package manager of the pinned DHI image checks only the findings of the base packages.
+		// The package manager of the pinned OS image checks only the findings of the base packages.
 		assert.deepEqual(calls.available[0], {
 			distro: 'alpine',
-			ref: dhiPin.ref,
+			ref: alpinePin.ref,
 			platform: 'linux/amd64',
 			pkgs: ['openssh-client-common', 'tiff'],
 		});
@@ -126,11 +137,13 @@ describe('planTarget: find a rebuild', () => {
 			calls.available.map((call) => call.platform),
 			['linux/amd64', 'linux/arm64'],
 		);
+		assert.ok(calls.distros.length > 0);
+		for (const distro of calls.distros) assert.match(distro, /^alpine\/\d+\.\d+$/);
 	});
 
 	it('rebuilds for a finding that only one platform has a fix for', async () => {
 		const { deps, calls } = fakes({
-			scans: { [pinnedBase]: { 'linux/amd64': [zlib], 'linux/arm64': [openssh, zlib] } },
+			scans: { [pinnedBase]: { 'linux/amd64': [musl], 'linux/arm64': [openssh, musl] } },
 			available: (platform) =>
 				platform === 'linux/arm64' ? new Set(['openssh-client-common']) : new Set(),
 		});
@@ -143,24 +156,7 @@ describe('planTarget: find a rebuild', () => {
 		);
 	});
 
-	it('checks the Debian base with the Debian DHI image', async () => {
-		const debian = TARGETS.find((spec) => spec.target === 'base-debian');
-		const debianPin = readPin(hcl, 'DEBIAN_RUNTIME_IMAGE');
-		const client = finding('CVE-6', 'openssh-client', '1:10.0p1-7+deb13u4');
-		const { deps, calls } = fakes({
-			scans: { [`${debianPin.repository}@${debianPin.digest}`]: [client, zlib] },
-			available: new Set(['openssh-client']),
-		});
-		const results = [dhi(), dhi('no-upstream-fix', [zlib], 'DEBIAN_DHI_REF')];
-		const result = await plan(deps, { spec: debian, results });
-		assert.equal(result.dispatch, true);
-		assert.equal(result.entry.pinned, debianPin.ref);
-		assert.deepEqual(result.entry.keys, ['CVE-6 openssh-client']);
-		assert.equal(calls.available[0].distro, 'debian');
-		assert.equal(calls.available[0].ref, readPin(hcl, 'DEBIAN_DHI_REF').ref);
-	});
-
-	it('does not rebuild when the DHI repository has no fix yet', async () => {
+	it('does not rebuild when the OS repository has no fix yet', async () => {
 		const { deps } = fakes({ available: new Set() });
 		const result = await plan(deps);
 		assert.equal(result.dispatch, undefined);
@@ -168,24 +164,57 @@ describe('planTarget: find a rebuild', () => {
 		assert.match(result.note, /no fix yet/);
 	});
 
-	it('does not rebuild when each finding comes from the DHI image', async () => {
-		const { deps, calls } = fakes({ scans: { [pinnedBase]: [zlib] } });
+	it('waits for the Alpine pin when a rebuild cannot update zlib', async () => {
+		const zlib = finding('CVE-4', 'zlib');
+		const { deps } = fakes({ scans: { [pinnedBase]: [zlib] }, available: new Set(['zlib']) });
+		const results = [upstream('no-upstream-fix', [zlib])];
+		const result = await plan(deps, { results });
+		assert.equal(result.dispatch, undefined);
+		assert.equal(result.entry, undefined);
+	});
+
+	it('does not rebuild when each finding comes from the upstream image', async () => {
+		const { deps, calls } = fakes({ scans: { [pinnedBase]: [musl] } });
 		const result = await plan(deps);
 		assert.equal(result.dispatch, undefined);
 		assert.equal(calls.available.length, 0);
 	});
 
-	it('leaves the base to a refresh PR of the DHI pin', async () => {
-		for (const status of ['ready', 'in-24h-gate']) {
+	it('leaves the base to a refresh PR of the OS pin', async () => {
+		for (const status of ['ready', 'in-72h-gate']) {
 			const { deps, calls } = fakes();
-			const result = await plan(deps, { results: [dhi(status)] });
+			const result = await plan(deps, { results: [upstream(status)] });
 			assert.equal(result.dispatch, undefined);
 			assert.equal(calls.available.length, 0);
 		}
 	});
 
-	it('waits for the chain PR when the base is not built from the DHI pin', async () => {
-		const older = hcl.replace(dhiPin.ref, `${dhiPin.repository}:${dhiPin.tag}@${digest('0')}`);
+	it('leaves both bases to a pending Node refresh even when the OS pins are current', async () => {
+		for (const status of ['ready', 'in-72h-gate']) {
+			const { deps } = fakes();
+			const results = [
+				upstream(),
+				{ source: 'BUILDER_IMAGE', status, nodePatch: { to: '26.16.0' } },
+			];
+			const result = await plan(deps, { results });
+			assert.equal(result.dispatch, undefined);
+			assert.match(result.note, /Node/);
+		}
+	});
+
+	it('waits for the Node chain even when the OS pin did not change', async () => {
+		const bake = buildInputs.replace(
+			/^variable "NODE_VERSION" .*$/m,
+			'variable "NODE_VERSION" { default = "26.1.0" }',
+		);
+		const { deps } = fakes({ bake });
+		const result = await plan(deps);
+		assert.equal(result.dispatch, undefined);
+		assert.match(result.note, /chain PR is due/);
+	});
+
+	it('waits for the chain PR when the base is not built from the OS pin', async () => {
+		const older = buildInputs.replace(alpinePin.digest, digest('0'));
 		const { deps } = fakes({ bake: older });
 		const result = await plan(deps);
 		assert.equal(result.dispatch, undefined);
@@ -253,7 +282,7 @@ describe('planTarget: follow a rebuild', () => {
 	});
 
 	it('alerts when the rebuilt base removes no finding', async () => {
-		const { deps } = fakes({ run: run(), scans: { [rebuiltBase]: [openssh, tiff, zlib] } });
+		const { deps } = fakes({ run: run(), scans: { [rebuiltBase]: [openssh, tiff, musl] } });
 		const result = await plan(deps, { entry: pending() });
 		assert.match(result.events[0], /did not reduce the findings/);
 		assert.equal(result.entry, undefined);
@@ -261,26 +290,21 @@ describe('planTarget: follow a rebuild', () => {
 
 	it('alerts when the rebuilt base adds more findings than it removes', async () => {
 		const added = [finding('CVE-4', 'libpng'), finding('CVE-5', 'freetype')];
-		const { deps } = fakes({ run: run(), scans: { [rebuiltBase]: [tiff, zlib, ...added] } });
+		const { deps } = fakes({ run: run(), scans: { [rebuiltBase]: [tiff, musl, ...added] } });
 		const result = await plan(deps, { entry: pending() });
 		assert.match(result.events[0], /did not reduce the findings/);
 		assert.equal(result.change, undefined);
 	});
 
-	it('pins the Debian base from its own tag', async () => {
-		const debian = TARGETS.find((spec) => spec.target === 'base-debian');
-		const debianPin = readPin(hcl, 'DEBIAN_RUNTIME_IMAGE');
-		const { deps } = fakes({
-			run: run(),
-			scans: { [`${debianPin.repository}@${debianPin.digest}`]: [openssh, zlib] },
-		});
-		const result = await plan(deps, {
-			spec: debian,
-			entry: pending({ pinned: debianPin.ref }),
-			at: now + DAY,
-		});
-		assert.equal(result.change.source, 'DEBIAN_RUNTIME_IMAGE');
-		assert.match(result.change.newest, new RegExp(`^n8nio/base:[0-9.]+-debian-${sha}@`));
+	it('scans each base with the Alpine of the OS pin at the commit that built it', async () => {
+		const { deps, calls } = fakes({ run: run() });
+		// The pinned base was built before ALPINE_IMAGE moved to a newer Alpine.
+		const builtFrom = /-([0-9a-f]{40})@/.exec(pin.ref)[1];
+		const older = buildInputs.replace(alpinePin.ref, `alpine:3.1.0@${digest('0')}`);
+		deps.bakeFileAt = async (ref) => (ref === builtFrom ? older : buildInputs);
+		await plan(deps, { entry: pending() });
+		const current = `alpine/${alpinePin.tag.split('.').slice(0, 2).join('.')}`;
+		assert.deepEqual(new Set(calls.distros), new Set(['alpine/3.1', current]));
 	});
 
 	it('keeps the rebuilt base in the 24-hour gate, then pins it', async () => {
@@ -288,11 +312,31 @@ describe('planTarget: follow a rebuild', () => {
 		const first = await plan(deps, { entry: pending() });
 		assert.match(first.entry.built.ref, new RegExp(`^n8nio/base:[0-9.]+-${sha}@${digest('b')}$`));
 		assert.equal(first.change, undefined);
-		const later = await plan(deps, { entry: first.entry, at: now + DAY });
+		const at = Date.parse(first.entry.built.publishedAt) + DAY;
+		const later = await plan(deps, { entry: first.entry, at });
 		assert.equal(later.change.source, 'RUNTIME_IMAGE');
 		assert.equal(later.change.pinned, pin.ref);
 		assert.equal(later.change.newest, first.entry.built.ref);
 		assert.equal(later.change.gateSkipped, false);
+	});
+
+	it('applies the hours of the rebuild gate that the workflow sets', async () => {
+		const { deps } = fakes({ run: run() });
+		const first = await plan(deps, { entry: pending(), gateHours: 48 });
+		const publishedAt = Date.parse(first.entry.built.publishedAt);
+		const held = await plan(deps, { entry: first.entry, at: publishedAt + DAY, gateHours: 48 });
+		assert.equal(held.change, undefined);
+		assert.equal(held.note, 'the rebuilt base is in the 48-hour gate');
+		const later = await plan(deps, {
+			entry: first.entry,
+			at: publishedAt + 2 * DAY,
+			gateHours: 48,
+		});
+		assert.equal(later.change.gateHours, 48);
+		assert.equal(later.change.gateSkipped, false);
+		// A gate of 0 hours pins the rebuilt base in the same run.
+		const off = await plan(deps, { entry: pending(), gateHours: 0 });
+		assert.equal(off.change.gateSkipped, false);
 	});
 
 	it('lets a manual run skip the 24-hour gate', async () => {
@@ -329,7 +373,7 @@ describe('renderBody', () => {
 					publishedAt: '2026-11-24T02:30:00Z',
 					runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
 					gateSkipped: false,
-					platforms: [{ platform: 'linux/amd64', removed: [openssh] }],
+					platforms: [{ platform: 'linux/amd64', removed: [openssh], addedPackages: ['libfido2'] }],
 				},
 			],
 			{ runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8' },
@@ -340,5 +384,80 @@ describe('renderBody', () => {
 			/\| CVE-1 \| HIGH \| openssh-client-common \| 1\.0-r0 \| 10\.3_p1-r2 \| linux\/amd64 \|/,
 		);
 		assert.doesNotMatch(body, /skipped the 24-hour gate/);
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
+		assert.match(body, /New packages: `libfido2`\./);
+	});
+
+	it('tells why the PR gets no backport labels', () => {
+		const pins = [
+			{
+				source: 'RUNTIME_IMAGE',
+				pinned: 'n8nio/base:26.13.0-a@sha256:1',
+				newest: 'n8nio/base:26.13.0-b@sha256:2',
+				publishedAt: '2026-11-24T02:30:00Z',
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+				gateSkipped: false,
+				platforms: [{ platform: 'linux/amd64', removed: [openssh] }],
+			},
+		];
+		const runUrl = 'https://github.com/n8n-io/n8n/actions/runs/8';
+		assert.match(
+			renderBody(pins, { runUrl, otherBuild: ['RUNTIME_IMAGE'] }),
+			/^\*\*Backport labels: no\.\*\* The Dockerfile of `RUNTIME_IMAGE` changed/m,
+		);
+		assert.doesNotMatch(renderBody(pins, { runUrl }), /Backport labels/);
+	});
+
+	it('lists the findings that the rebuilt base adds', () => {
+		const body = renderBody(
+			[
+				{
+					source: 'RUNTIME_IMAGE',
+					pinned: 'n8nio/base:26.13.0-a@sha256:1',
+					newest: 'n8nio/base:26.13.0-b@sha256:2',
+					publishedAt: '2026-11-24T02:30:00Z',
+					runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+					gateSkipped: false,
+					platforms: [{ platform: 'linux/amd64', removed: [openssh, tiff], added: [musl] }],
+				},
+			],
+			{ runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8' },
+		);
+		const addedAt = body.indexOf('Added findings:');
+		assert.ok(addedAt > body.indexOf('Removed findings:'));
+		assert.match(
+			body.slice(addedAt),
+			/\| CVE-3 \| HIGH \| musl \| 1\.0-r0 \| 1\.1-r0 \| linux\/amd64 \|/,
+		);
+	});
+
+	it('makes the PR not ready for auto-merge when a rebuilt image skipped the gate', () => {
+		const change = (source, gateSkipped) => ({
+			source,
+			pinned: `n8nio/base:26.13.0-a@sha256:${source}1`,
+			newest: `n8nio/base:26.13.0-b@sha256:${source}2`,
+			publishedAt: '2026-11-24T02:30:00Z',
+			runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+			gateSkipped,
+			platforms: [{ platform: 'linux/amd64', removed: [openssh] }],
+		});
+		const body = renderBody(
+			[change('RUNTIME_IMAGE', false), change('DEBIAN_RUNTIME_IMAGE', true)],
+			{
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8',
+			},
+		);
+		assert.match(
+			body,
+			/\*\*Ready for auto-merge: no\.\*\* .* Reasons: a manual run skipped the 24-hour gate\./,
+		);
+		const longer = renderBody([{ ...change('RUNTIME_IMAGE', true), gateHours: 48 }], {
+			runUrl: 'https://github.com/n8n-io/n8n/actions/runs/8',
+		});
+		assert.match(longer, /Reasons: a manual run skipped the 48-hour gate\./);
+		assert.match(
+			longer,
+			/A manual run skipped the 48-hour gate: this image is less than 48 hours old\./,
+		);
 	});
 });

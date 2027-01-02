@@ -21,6 +21,14 @@ export async function emitApprovalReviewTraceEvent(
 		approval_decision: outcome.decision,
 		approval_decided_by: outcome.decidedBy,
 		approval_judge_failed: outcome.judgeFailed === true,
+		...(outcome.judgeFailure
+			? {
+					approval_judge_failure_reason: outcome.judgeFailure.reason,
+					...(outcome.judgeFailure.httpStatus !== undefined
+						? { approval_judge_http_status: outcome.judgeFailure.httpStatus }
+						: {}),
+				}
+			: {}),
 	};
 	try {
 		await emitTraceOnlyChildRun(

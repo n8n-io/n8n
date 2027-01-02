@@ -12,7 +12,11 @@ import type { INode, INodeTypeDescription } from 'n8n-workflow';
 import { getActiveCredentialTypes } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
 
-import { CredentialsFinderService, type UnusableCredential } from '@n8n/backend-services';
+import {
+	CredentialsFinderService,
+	type CredentialUsabilityOptions,
+	type UnusableCredential,
+} from '@n8n/backend-services';
 import { NodeTypes } from '@/node-types';
 import { OwnershipService } from '@/services/ownership.service';
 import { ProjectService } from '@/services/project.service.ee';
@@ -178,7 +182,7 @@ export class CredentialsPermissionChecker {
 	private async findUnusable(
 		user: User | null,
 		credentialIds: string[],
-		options: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<UnusableCredentials> {
 		const { instanceScopedIds, projectScopedIds } = await this.partitionByUsageScope(credentialIds);
 
@@ -249,12 +253,36 @@ export class CredentialsPermissionChecker {
 	async resolveInaccessibleCredentialIdsForUser(
 		user: User,
 		credentialIds: string[],
-		options: { ignoreGlobalUseScope?: boolean } = {},
+		options: CredentialUsabilityOptions = {},
 	): Promise<string[]> {
 		const unusable = CredentialsPermissionChecker.flatten(
 			await this.findUnusable(user, credentialIds, options),
 		);
 		return unusable.map((c) => c.id);
+	}
+
+	/** The ids among `credentialIds` that a team project owns. */
+	async findTeamOwnedCredentialIds(credentialIds: string[]): Promise<Set<string>> {
+		return await this.credentialsFinderService.findTeamOwnedCredentialIds(credentialIds);
+	}
+
+	/**
+	 * {@link resolveInaccessibleCredentialIdsForUser}, split by whether each
+	 * credential still exists. Nobody can use a deleted credential, so redaction
+	 * has to tell the two apart to decide who can reveal the data.
+	 */
+	async partitionInaccessibleCredentialIdsForUser(
+		user: User,
+		credentialIds: string[],
+		options: CredentialUsabilityOptions = {},
+	): Promise<{ inaccessible: string[]; deleted: string[] }> {
+		const unusable = CredentialsPermissionChecker.flatten(
+			await this.findUnusable(user, credentialIds, options),
+		);
+		return {
+			inaccessible: unusable.filter((c) => c.exists).map((c) => c.id),
+			deleted: unusable.filter((c) => !c.exists).map((c) => c.id),
+		};
 	}
 
 	/**
@@ -520,21 +548,23 @@ export class CredentialsPermissionChecker {
 	 * an Owner's or Admin's global `credential:use` does not count. A personal
 	 * project does not lend its owner's credentials, even when the workflow is
 	 * shared with it.
+	 *
+	 * @param userOrId - a `User` needs its role. An id loads the user only if the check needs it.
 	 */
 	async findUnusableInWorkflow(
 		workflowId: string,
 		credentialIds: string[],
-		userId: string,
+		userOrId: User | string,
 	): Promise<UnusableCredential[]> {
 		if (credentialIds.length === 0) return [];
 
 		const homeProject = await this.ownershipService.getWorkflowProjectCached(workflowId);
 		const isTeamProject = homeProject.type === 'team';
-		const { instanceScopedIds, projectScopedIds } = await this.partitionByUsageScope(credentialIds);
-		const carried = await this.findCarried(
-			isTeamProject ? await this.projectService.findTeamProjectsWorkflowIsIn(workflowId) : [],
-			projectScopedIds,
-		);
+		const [{ instanceScopedIds, projectScopedIds }, teamProjectIds] = await Promise.all([
+			this.partitionByUsageScope(credentialIds),
+			isTeamProject ? this.projectService.findTeamProjectsWorkflowIsIn(workflowId) : [],
+		]);
+		const carried = await this.findCarried(teamProjectIds, projectScopedIds);
 		const leftover = projectScopedIds.filter((id) => !carried.has(id));
 
 		// The ids are already partitioned, so this asks the finder directly rather
@@ -545,7 +575,7 @@ export class CredentialsPermissionChecker {
 				: [],
 			leftover.length > 0
 				? this.credentialsFinderService.findUnusableCredentialsForUser(
-						await this.loadUserWithRole(userId),
+						typeof userOrId === 'string' ? await this.loadUserWithRole(userOrId) : userOrId,
 						leftover,
 						{ ignoreGlobalUseScope: isTeamProject },
 					)

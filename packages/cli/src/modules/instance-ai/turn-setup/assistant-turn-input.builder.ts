@@ -38,7 +38,6 @@ import {
 	parsePendingAppTarget,
 	saveAgentBuilderTarget,
 	type InstanceAiContext,
-	type ManagedBackgroundTask,
 	type ProjectSummary,
 } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -50,10 +49,11 @@ import { nanoid } from 'nanoid';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
 import type { AssistantTurnEnvironment } from './assistant-turn-environment.factory';
-import type { AssistantTurnRuntime } from './assistant-turn-runtime';
+import type { AssistantRunningTask, AssistantTurnRuntime } from './assistant-turn-runtime';
 import { assertAgentTestHandoffScopes, resolveAgentTestHandoff } from '../agent-test-handoff';
 import { getAgentContextService } from '../agents-access';
 import {
+	formatAge,
 	INSTANCE_CONTEXT_CURSOR,
 	InstanceContextService,
 	readInstanceContextCursor,
@@ -90,6 +90,9 @@ import {
 	buildMigrationReportContextBlock,
 	resolveMigrationReportFinding,
 } from '../migration-report-handoff';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { resolveUnpublishedWorkflowsReminderHandoff } from '../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
+// EOF Experiment cleanup
 import { ONBOARDING_OPENING } from '../onboarding-opening';
 import { type OrchestratorResumeReason } from '../tracing';
 
@@ -139,6 +142,21 @@ function buildHandoffContextBlock(context: InstanceAiHandoffContext | undefined)
 		.join('\n');
 
 	return `${CREDENTIAL_CONTEXT_OPEN_TAG}\n${JSON.stringify(context)}\n\n${prose}\n${CREDENTIAL_CONTEXT_CLOSE_TAG}`;
+}
+
+/** One line of the `<running-tasks>` block. */
+function formatRunningTask({ role, taskId, cloudBrowserState }: AssistantRunningTask): string {
+	const task = `[Running task — ${role}]: taskId=${taskId}`;
+	if (!cloudBrowserState) return task;
+
+	const { status, statusChangedAt, hostname } = cloudBrowserState;
+	const details = [
+		task,
+		`state=${status}`,
+		...(hostname ? [`hostname=${hostname}`] : []),
+		`since=${formatAge(statusChangedAt, new Date())}`,
+	];
+	return details.join(', ');
 }
 
 export interface AssistantTurnScopeParams {
@@ -295,6 +313,7 @@ export class AssistantTurnInputBuilder {
 			instanceContextEnabled,
 			skillScope,
 			preferencesNoteVariant,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = environment;
 		const { eventBus } = runtime;
 		const {
@@ -315,11 +334,8 @@ export class AssistantTurnInputBuilder {
 
 		const enrichedMessage = await enrichMessageWithBackgroundTasks(
 			message,
-			runtime.getRunningBackgroundTasks?.() ?? [],
-			{
-				formatTask: async (task: ManagedBackgroundTask) =>
-					`[Running task — ${task.role}]: taskId=${task.taskId}`,
-			},
+			(await runtime.getRunningBackgroundTasks?.()) ?? [],
+			{ formatTask: formatRunningTask },
 		);
 
 		let handoffContextBlock = '';
@@ -366,6 +382,16 @@ export class AssistantTurnInputBuilder {
 				finding,
 				skill.instructions,
 			);
+		} else if (
+			handoffContext?.source === 'unpublished-workflows-reminder' &&
+			unpublishedWorkflowsReminderEnabled
+		) {
+			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder): remove this branch.
+			// Only the treatment arm gets the publish helper, and only for a workflow that the
+			// server finds eligible. Others get the plain hand-off block.
+			handoffContextBlock =
+				(await resolveUnpublishedWorkflowsReminderHandoff(handoffContext, user)) ??
+				buildHandoffContextBlock(handoffContext);
 		} else {
 			handoffContextBlock = buildHandoffContextBlock(handoffContext);
 		}
@@ -495,6 +521,7 @@ export class AssistantTurnInputBuilder {
 						threadArtifacts,
 						contextAttachments,
 						loadReplayedHistory,
+						message,
 					)
 				: '';
 		const [appTargetsBlock, mcpServerTargetBlock] =
@@ -873,8 +900,10 @@ export class AssistantTurnInputBuilder {
 		context: InstanceAiThreadArtifactsContext | undefined,
 		attachments: InstanceAiResourceAttachment[],
 		loadHistory: () => Promise<AgentDbMessage[]>,
+		/** The user's text, whose inline mentions the block lists apart from hand-offs. */
+		message?: string,
 	): Promise<string> {
-		const freshBlock = buildThreadArtifactsBlock(context, attachments);
+		const freshBlock = buildThreadArtifactsBlock(context, attachments, message);
 		if (!freshBlock) return '';
 		// A hand-off always rides its own turn: the parser rebuilds the attachments from it.
 		if (attachments.length > 0) return freshBlock;

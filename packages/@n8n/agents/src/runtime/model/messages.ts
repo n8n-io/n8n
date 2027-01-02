@@ -12,6 +12,7 @@ import type {
 } from 'ai';
 
 import { getProviderQuirks, PROVIDER_QUIRKS } from './provider-quirks';
+import { markRuntimeMessage } from '../../sdk/message';
 import type { FinishReason } from '../../types';
 import type {
 	AgentMessage,
@@ -128,8 +129,11 @@ function hasReplayableReasoningProviderOptions(
 
 function isReasoningMergedByProvider(part: AiContentPart): boolean {
 	if (part.type !== 'reasoning') return false;
-	return Object.keys(part.providerOptions ?? {}).some(
-		(namespace) => getProviderQuirks(namespace).mergesAdjacentAssistantMessages === true,
+	const namespaces = Object.keys(part.providerOptions ?? {});
+	return Object.entries(PROVIDER_QUIRKS).some(
+		([provider, quirks]) =>
+			quirks.mergesAdjacentAssistantMessages === true &&
+			namespaces.includes(quirks.providerOptionsNamespace ?? provider),
 	);
 }
 
@@ -315,9 +319,11 @@ function toModelContentOutput(output: ContentToolResultOutput): ContentToolResul
 			// Keep provider options, the same as `toAiContent` does for user files.
 			const options = candidate.providerOptions && { providerOptions: candidate.providerOptions };
 			if (candidate.data === undefined) {
+				// oxlint-disable-next-line typescript/no-deprecated -- Only another member of the union is deprecated: https://github.com/oxc-project/tsgolint/issues/1566
 				return { type: 'text', text: detachedFileText(candidate), ...options };
 			}
 			return {
+				// oxlint-disable-next-line typescript/no-deprecated -- Only another member of the union is deprecated: https://github.com/oxc-project/tsgolint/issues/1566
 				type: 'file',
 				data: { type: 'data', data: candidate.data },
 				mediaType: candidate.mediaType ?? 'application/octet-stream',
@@ -583,6 +589,15 @@ function toAssistantAiMessages(
 	return [assistantMsg, ...resultMessages];
 }
 
+/** True when `filterLlmMessages` built this user message from a runtime custom message. */
+function isConvertedRuntimeMessage(msg: Message): boolean {
+	if (!('data' in msg)) return false;
+	const data = msg.data;
+	if (typeof data !== 'object' || data === null || !('type' in data)) return false;
+	const type = data.type;
+	return typeof type === 'string' && type.startsWith('n8n:');
+}
+
 /**
  * Convert a single n8n Message to one or more AI SDK ModelMessages.
  *
@@ -615,6 +630,9 @@ function toAiMessageList(
 				.flatMap((block) => toUserAiContent(block))
 				.filter((p): p is TextPart | FilePart => p?.type === 'text' || p?.type === 'file');
 			const base: ModelMessage = { role: 'user', content: parts };
+			// Custom runtime messages are converted to user role before this step.
+			// Keep that origin so a guardrail does not read the reminder as user text.
+			if (isConvertedRuntimeMessage(msg)) markRuntimeMessage(base);
 			return [msg.providerOptions ? { ...base, providerOptions: msg.providerOptions } : base];
 		}
 

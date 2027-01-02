@@ -54,17 +54,24 @@ export type NewExecutionRecord = BaseExecutionRecord & {
 	errorSource: ErrorSourceLink | null;
 	/** Whether a failure of this execution resolves an error workflow. See `StartExecutionRequest`. */
 	resolveErrorWorkflowOnFailure: boolean;
+	/** When the engine cancels the execution if it has not ended. Missing or `null` means no timeout. */
+	deadline?: Date | null;
 };
 
 /**
  * What running an execution needs of its row. The execution path decides on
- * `status`, never on when anything happened, so the only time it carries is
- * `finishedAt`, which it reports but never decides on. The read path has its
- * own view (`ExecutionView`).
+ * `status` and on `deadline`. It reports `finishedAt` but never decides on it.
+ * The read path has its own view (`ExecutionView`).
  */
 export type ExecutionRecord = BaseExecutionRecord & {
 	/** When the execution ended, or `null` while it has not. */
 	finishedAt: Date | null;
+	/**
+	 * When the engine cancels the execution, or `null` for no timeout. The
+	 * timeout sweep cancels at this time. A step that settles later cancels the
+	 * execution too, in case the sweep is late.
+	 */
+	deadline: Date | null;
 };
 
 /** What `createExecution` did with the record. */
@@ -112,6 +119,19 @@ export interface PrunableExecutionQuery {
 	limit: number;
 	/** The last row of the previous batch. The result starts after it. */
 	after?: Pick<PrunableExecution, 'id' | 'finishedAt'>;
+}
+
+/**
+ * What an execution waits for, over all of its steps that are `waiting` when
+ * the store writes the `waiting` status.
+ */
+export interface ExecutionWaitSummary {
+	/** When the store wrote the `waiting` status. */
+	at: Date;
+	/** A waiting step accepts a resume request, with or without a deadline. */
+	awaitsRequest: boolean;
+	/** The latest deadline of the waiting steps that only a deadline can end, or `null` for none. */
+	lastDeadline: Date | null;
 }
 
 /** Thrown by `loadExecution` when no execution exists for the given id. */
@@ -171,6 +191,18 @@ export interface ExecutionStore {
 
 	/** Load only an execution's status. Throws `ExecutionNotFoundError` if absent. */
 	loadExecutionStatus(id: string): Promise<ExecutionStatus>;
+
+	/** Load only an execution's deadline, `null` for none. Throws `ExecutionNotFoundError` if absent. */
+	loadDeadline(id: string): Promise<Date | null>;
+
+	/**
+	 * The executions that have not ended and whose deadline is `at` or earlier,
+	 * earliest first, at most `limit`. A plain read: it locks no row.
+	 */
+	findExecutionsPastDeadline(at: Date, limit: number): Promise<string[]>;
+
+	/** The earliest deadline of an execution that has not ended, or `null` when none has one. */
+	nextDeadline(): Promise<Date | null>;
 
 	/**
 	 * The outputs the caller seeded for the given steps, by step key id. A key
@@ -251,8 +283,12 @@ export interface ExecutionStore {
 	 * The refresh takes no lock, so it can lose a race and confuse `running`
 	 * with `waiting`. Callers may test whether the execution ended, as both step
 	 * handlers do. Read the step rows to tell `running` from `waiting`.
+	 *
+	 * Returns what the execution waits for only when this call changed the
+	 * status to `waiting`, and `undefined` otherwise. The same race can make
+	 * the summary wrong.
 	 */
-	refreshLiveStatus(id: string): Promise<void>;
+	refreshLiveStatus(id: string): Promise<ExecutionWaitSummary | undefined>;
 
 	/**
 	 * The ids of the sub-executions of an execution that have not ended: `queued`,

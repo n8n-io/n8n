@@ -2,6 +2,8 @@ export const MCP_AGENT_SCOPES = ['agent:read', 'agent:write', 'agent:execute'] a
 
 export const MCP_SKILL_SCOPES = ['skill:read', 'skill:write'] as const;
 
+export const MCP_CUSTOM_SERVER_SCOPES = ['mcpServer:read', 'mcpServer:write'] as const;
+
 export const MCP_PREFERENCE_SCOPES = ['aiPreference:read', 'aiPreference:write'] as const;
 
 /**
@@ -17,6 +19,7 @@ export const MCP_INSTANCE_SCOPES = [
 	'execution:read',
 	...MCP_AGENT_SCOPES,
 	...MCP_SKILL_SCOPES,
+	...MCP_CUSTOM_SERVER_SCOPES,
 	'credential:read',
 	'credential:update',
 	'dataTable:read',
@@ -35,7 +38,14 @@ export type McpScope = (typeof MCP_INSTANCE_SCOPES)[number];
 export type McpClientType = 'cli' | 'ide' | 'editor' | 'assistant';
 
 /** Known client brands, used by the FE to pick the logo shown next to a client. */
-export type McpClientBrandName = 'claude' | 'cursor' | 'vscode' | 'openai' | 'mistral';
+export type McpClientBrandName =
+	| 'claude'
+	| 'cursor'
+	| 'vscode'
+	| 'openai'
+	| 'mistral'
+	| 'nod'
+	| 'werk';
 
 /**
  * Client names are free-form (self-reported at OAuth registration), so known
@@ -56,6 +66,8 @@ export const MCP_CLIENT_BRAND_MATCHERS: ReadonlyArray<{
 	{ pattern: /codex/i, brand: 'openai', type: 'cli' },
 	{ pattern: /chatgpt|openai/i, brand: 'openai', type: 'assistant' },
 	{ pattern: /mistral|\bvibe\b/i, brand: 'mistral', type: 'assistant' },
+	{ pattern: /\bnod\b/i, brand: 'nod', type: 'assistant' },
+	{ pattern: /n8n[- ]?werk/i, brand: 'werk', type: 'assistant' },
 ];
 
 export function getMcpClientType(clientName: string): McpClientType | null {

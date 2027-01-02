@@ -8,6 +8,24 @@ afterEach(() => {
 });
 
 describe('TelemetryRecorder', () => {
+	test('attributes a failure to the right service when starts overlap', () => {
+		vi.stubEnv('CONTAINER_TELEMETRY_VERBOSE', '1');
+		const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+		const telemetry = new TelemetryRecorder({});
+		const postgres = telemetry.startService('postgres');
+		const redis = telemetry.startService('redis');
+		postgres('failure', new Error('database unavailable'));
+		redis('success');
+		telemetry.flush(false);
+		expect(JSON.parse(String(log.mock.calls[0][0]))).toMatchObject({
+			failurePhase: 'service:postgres',
+			stages: [
+				{ name: 'service:postgres', outcome: 'failure', errorMessage: 'database unavailable' },
+				{ name: 'service:redis', outcome: 'success' },
+			],
+		});
+	});
+
 	test('correlates stages and keeps failed elapsed time', async () => {
 		vi.stubEnv('CONTAINER_TELEMETRY_VERBOSE', '1');
 		vi.stubEnv('N8N_TEST_PROFILE', 'sqlite');

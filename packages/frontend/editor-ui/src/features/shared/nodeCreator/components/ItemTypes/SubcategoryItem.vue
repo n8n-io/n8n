@@ -2,10 +2,12 @@
 import type { SubcategoryItemProps } from '@/Interface';
 import camelCase from 'lodash/camelCase';
 import { computed } from 'vue';
+import { NODE_ICON_SIZES } from '@/app/utils/nodeIcon';
 import { useI18n } from '@n8n/i18n';
 import type { BaseTextKey } from '@n8n/i18n';
 
-import { N8nNodeCreatorNode, N8nNodeIcon } from '@n8n/design-system';
+import { N8nNodeIcon } from '@n8n/design-system';
+import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
 export interface Props {
 	item: SubcategoryItemProps;
 }
@@ -32,6 +34,7 @@ const subcategoryName = computed(() => camelCase(props.item.subcategory || props
 				:name="item.icon"
 				:circle="false"
 				:show-tooltip="false"
+				:size="NODE_ICON_SIZES.nodeList.new"
 				v-bind="item.iconProps"
 			/>
 		</template>

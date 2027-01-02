@@ -12,6 +12,7 @@ import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import type { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import type { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
@@ -283,6 +284,23 @@ describe('ScheduleTriggerTaskHandler', () => {
 			expect(eventService.emit).not.toHaveBeenCalled();
 			// A redelivery that finds the effect already exists must not report a dispatch.
 			expect(onDispatch).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('policy refusal', () => {
+		test('skips the occurrence without a retry when a policy refuses the run', async () => {
+			workflowExecutionService.runWorkflow.mockRejectedValue(
+				new PolicyViolationError([
+					{ kind: 'execution-limit', checkId: 'check-1', message: 'Blocked by policy' },
+				]),
+			);
+
+			const decision = await handler.execute(buildTask(), report);
+
+			expect(decision).toEqual(report.notDispatched());
+			expect(onDispatch).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
+			expect(errorReporter.warn).not.toHaveBeenCalled();
 		});
 	});
 

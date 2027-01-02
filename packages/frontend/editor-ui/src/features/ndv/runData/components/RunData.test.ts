@@ -11,6 +11,7 @@ import {
 	createTestWorkflow,
 	createTestWorkflowObject,
 	createTestWorkflowExecutionResponse,
+	createMockEnterpriseSettings,
 	defaultNodeDescriptions,
 	defaultNodeTypes,
 	mockLoadedNodeType,
@@ -21,11 +22,17 @@ import { type MockedStore, mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/_
 import RunData from './RunData.vue';
 import { STORES } from '@n8n/stores';
 import {
+	EnterpriseEditionFeature,
 	MODAL_CONFIRM,
 	OPEN_AI_CHAT_MODEL_NODE_TYPE,
 	SET_NODE_TYPE,
 	TRIMMED_RUN_DATA_FILL_DELAY,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useAiSimulatedExecutionsStore } from '@/app/stores/aiSimulatedExecutions.store';
 import type { INodeUi, IRunDataDisplayMode } from '@/Interface';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
@@ -48,6 +55,7 @@ import {
 	type ITaskData,
 	type ITaskMetadata,
 	type NodeHint,
+	NodeOperationError,
 } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -60,6 +68,11 @@ import {
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 
 const MOCK_EXECUTION_URL = 'execution.url/123';
+const route = vi.hoisted(() => ({
+	name: '',
+	meta: { readOnlyCanvas: false },
+	params: {},
+}));
 
 const { trackOpeningRelatedExecution, resolveRelatedExecutionUrl, runWorkflow, confirmMock } =
 	vi.hoisted(() => ({
@@ -80,7 +93,7 @@ vi.mock('vue-router', () => {
 				href: '',
 			})),
 		}),
-		useRoute: () => reactive({ meta: {}, params: {} }),
+		useRoute: () => reactive(route),
 		RouterLink: vi.fn(),
 	};
 });
@@ -114,11 +127,167 @@ describe('RunData', () => {
 		resolveRelatedExecutionUrl.mockReturnValue('execution.url/123');
 	});
 
+	beforeEach(() => {
+		route.name = VIEWS.WORKFLOW;
+		route.meta.readOnlyCanvas = false;
+	});
+
 	afterEach(async () => {
 		// The table view loads through defineAsyncComponent. Wait for that import
 		// so its image is not fetched after the test environment is torn down.
 		await flushPromises();
 		await vi.dynamicImportSettled();
+	});
+
+	describe('disabled pin tooltip', () => {
+		function allowCopyToEditor() {
+			mockedStore(useSettingsStore).isEnterpriseFeatureEnabled = createMockEnterpriseSettings({
+				[EnterpriseEditionFeature.DebugInEditor]: true,
+			});
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'test-workflow', scopes: ['workflow:update'] }),
+			);
+		}
+
+		beforeEach(() => {
+			route.name = VIEWS.EXECUTION_PREVIEW;
+			route.meta.readOnlyCanvas = true;
+		});
+
+		it.each([
+			['success', 'Copy to editor'],
+			['error', 'Debug in editor'],
+		] as const)('shows the execution tooltip for %s with "%s" guidance', async (status, action) => {
+			const { getByTestId } = render({
+				displayMode: 'json',
+				executionStatus: status,
+				stubPinButton: false,
+			});
+			allowCopyToEditor();
+
+			await userEvent.hover(getByTestId('ndv-pin-data'));
+			await waitFor(() =>
+				expect(getByTestId('ndv-pin-data')).toHaveAccessibleDescription(
+					`This execution is read-only. Use ‘${action}’ to copy its data to the editor, where you can pin it.`,
+				),
+			);
+			expect(getByTestId('ndv-pin-data')).toHaveAttribute('aria-disabled', 'true');
+		});
+
+		it.each([
+			{
+				name: 'the Debug in editor feature is unavailable',
+				setup: () => {
+					mockedStore(useSettingsStore).isEnterpriseFeatureEnabled = createMockEnterpriseSettings();
+				},
+			},
+			{
+				name: 'the user cannot edit the workflow',
+				setup: () => {
+					useWorkflowsListStore().updateWorkflowInCache('test-workflow', { scopes: [] });
+				},
+			},
+		])('shows the execution read-only tooltip when $name', async ({ setup }) => {
+			const { getByTestId } = render({ displayMode: 'json', stubPinButton: false });
+			allowCopyToEditor();
+			setup();
+
+			await userEvent.hover(getByTestId('ndv-pin-data'));
+			await waitFor(() =>
+				expect(getByTestId('ndv-pin-data')).toHaveAccessibleDescription(
+					"This execution is read-only. You can't pin or unpin data here.",
+				),
+			);
+		});
+
+		it.each(['success', 'error'] as const)(
+			'shows the read-only tooltip when the workflow was archived after execution (%s)',
+			async (status) => {
+				const { getByTestId } = render({
+					displayMode: 'json',
+					executionStatus: status,
+					stubPinButton: false,
+				});
+				allowCopyToEditor();
+				workflowDocumentStore.setIsArchived(false);
+				useWorkflowsListStore().updateWorkflowInCache('test-workflow', { isArchived: true });
+
+				await userEvent.hover(getByTestId('ndv-pin-data'));
+				await waitFor(() =>
+					expect(getByTestId('ndv-pin-data')).toHaveAccessibleDescription(
+						"This execution is read-only. You can't pin or unpin data here.",
+					),
+				);
+			},
+		);
+
+		it.each([
+			{
+				canReveal: false,
+				tooltip: "This execution is read-only. You can't pin or unpin data here.",
+			},
+			{
+				canReveal: true,
+				tooltip:
+					'This execution is read-only. Use ‘Copy to editor’ to copy its data to the editor, where you can pin it.',
+			},
+		])(
+			'shows the execution tooltip for redacted data with canReveal=$canReveal',
+			async ({ canReveal, tooltip }) => {
+				const { getByTestId } = render({
+					displayMode: 'json',
+					stubPinButton: false,
+					executionStatus: 'success',
+					// Pinned data keeps the pin button visible when execution data is redacted.
+					pinnedData: [{ json: { message: 'Pinned output' } }],
+					redactionInfo: { isRedacted: true, canReveal, reason: 'manual' },
+				});
+				allowCopyToEditor();
+
+				await userEvent.hover(getByTestId('ndv-pin-data'));
+				await waitFor(() =>
+					expect(getByTestId('ndv-pin-data')).toHaveAccessibleDescription(tooltip),
+				);
+			},
+		);
+
+		it.each(['route', 'archived', 'environment', 'collaboration'])(
+			'shows the read-only tooltip outside executions: %s',
+			async (reason) => {
+				route.name = VIEWS.WORKFLOW;
+				route.meta.readOnlyCanvas = reason === 'route';
+				const { getByTestId } = render({ displayMode: 'json', stubPinButton: false });
+				if (reason === 'archived') {
+					useWorkflowsListStore().addWorkflow(
+						createTestWorkflow({ id: 'test-workflow', isArchived: false }),
+					);
+					workflowDocumentStore.setIsArchived(true);
+				}
+				if (reason === 'environment') useSourceControlStore().preferences.branchReadOnly = true;
+				if (reason === 'collaboration') mockedStore(useCollaborationStore).shouldBeReadOnly = true;
+
+				await userEvent.hover(getByTestId('ndv-pin-data'));
+				await waitFor(() =>
+					expect(getByTestId('ndv-pin-data')).toHaveAccessibleDescription(
+						"You can't change pinned data in this view.",
+					),
+				);
+				expect(getByTestId('ndv-pin-data')).toHaveAttribute('aria-disabled', 'true');
+			},
+		);
+	});
+
+	it('pins data in the unarchived editor document when the cached workflow is archived', async () => {
+		const { getByTestId } = render({ displayMode: 'json', stubPinButton: false });
+		useWorkflowsListStore().addWorkflow(
+			createTestWorkflow({ id: 'test-workflow', isArchived: true }),
+		);
+
+		await userEvent.click(getByTestId('ndv-pin-data'));
+
+		await waitFor(() =>
+			expect(workflowDocumentStore.pinnedDataByNodeName['Test Node']).toEqual([{ json: {} }]),
+		);
 	});
 
 	it("should render pin button in output panel disabled when there's binary data", () => {
@@ -140,6 +309,18 @@ describe('RunData', () => {
 
 		expect(getByTestId('ndv-pin-data')).toBeInTheDocument();
 		expect(getByTestId('ndv-pin-data')).toHaveAttribute('disabled');
+	});
+
+	it('renders edit and pin buttons as matching icon-only buttons', () => {
+		const { getByTestId } = render({ displayMode: 'table', stubPinButton: false });
+		const editButton = getByTestId('ndv-edit-pinned-data');
+		const pinButton = getByTestId('ndv-pin-data');
+
+		for (const button of [editButton, pinButton]) {
+			expect(button).toHaveAttribute('data-icon-only', 'true');
+			expect(button.querySelector('svg')).toHaveAttribute('height', '12px');
+			expect(button.querySelector('svg')).toHaveAttribute('width', '12px');
+		}
 	});
 
 	it("should not render pin button in input panel when there's binary data", () => {
@@ -699,6 +880,47 @@ describe('RunData', () => {
 		expect(getByTestId('ndv-data-pagination')).toBeInTheDocument();
 	});
 
+	it('goes back to the last page when a new run has fewer pages', async () => {
+		const items = (length: number) =>
+			Array.from({ length }, (_, id) => ({ json: { id: `item-${id}` } }));
+		const { getByTestId, findByText } = render({
+			defaultRunItems: items(100),
+			displayMode: 'json',
+		});
+
+		await userEvent.click(within(getByTestId('ndv-data-pagination')).getByText('4'));
+		expect(await findByText('"item-75"')).toBeInTheDocument();
+
+		const executionStateStore = useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowsStore.workflowId),
+		);
+		executionStateStore.setWorkflowExecutionData(
+			createTestWorkflowExecutionResponse({
+				status: 'success',
+				data: createRunExecutionData({
+					resultData: {
+						runData: {
+							'Test Node': [
+								{
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 1,
+									data: { main: [items(50)] },
+									source: [null],
+								},
+							],
+						},
+					},
+				}),
+			}),
+		);
+
+		expect(await findByText('"item-25"')).toBeInTheDocument();
+		expect(
+			within(getByTestId('ndv-data-pagination')).getAllByTestId('pagination-item'),
+		).toHaveLength(2);
+	});
+
 	describe('automatic built-in display modes', () => {
 		const binaryItem = {
 			json: {},
@@ -1194,6 +1416,44 @@ describe('RunData', () => {
 				expect(parsedData).toEqual([{ currentData: 'should be used' }]);
 				expect(parsedData).not.toEqual([{ previousData: 'should not be used' }]);
 			});
+		});
+
+		it('does not open the edit mode when the panel closes during the wait', async () => {
+			const { getByTitle, unmount } = render({
+				defaultRunItems: [],
+				displayMode: 'table',
+				paneType: 'output',
+			});
+			const { promise, resolve } = Promise.withResolvers<void>();
+			workflowsStore.waitForLastSuccessfulExecution.mockReturnValue(promise);
+
+			await userEvent.click(getByTitle('Edit Output'));
+			unmount();
+			resolve();
+			await flushPromises();
+
+			expect(ndvStore.setOutputPanelEditModeEnabled).not.toHaveBeenCalled();
+		});
+
+		it('opens the edit mode once when the user clicks again during the wait', async () => {
+			const { getByTitle } = render({
+				defaultRunItems: [],
+				displayMode: 'table',
+				paneType: 'output',
+			});
+			const first = Promise.withResolvers<void>();
+			workflowsStore.waitForLastSuccessfulExecution
+				.mockReturnValueOnce(first.promise)
+				.mockResolvedValueOnce(undefined);
+
+			await userEvent.click(getByTitle('Edit Output'));
+			await userEvent.click(getByTitle('Edit Output'));
+			await flushPromises();
+			expect(ndvStore.setOutputPanelEditModeValue).toHaveBeenCalledTimes(1);
+
+			first.resolve();
+			await flushPromises();
+			expect(ndvStore.setOutputPanelEditModeValue).toHaveBeenCalledTimes(1);
 		});
 
 		it('should use DUMMY_PIN_DATA when no input data and no previous execution', async () => {
@@ -2123,6 +2383,34 @@ describe('RunData', () => {
 	});
 
 	describe('node hints', () => {
+		it('should tell next to the error why the Gateway credits backup did not help', () => {
+			const { getByText, getByTestId } = render({
+				displayMode: 'table',
+				paneType: 'output',
+				runs: [
+					{
+						startTime: 0,
+						executionIndex: 0,
+						executionTime: 1,
+						source: [null],
+						executionStatus: 'error',
+						error: new NodeOperationError(nodes[0], 'Authorization failed'),
+						metadata: {
+							gatewayCreditsFallback: {
+								nodes: [],
+								ownFailure: 'noCredits',
+							},
+						},
+					},
+				],
+			});
+
+			expect(
+				getByText(/Gateway credits backup not used. You don't have enough Gateway credits left/),
+			).toBeInTheDocument();
+			expect(getByTestId('node-error-view')).toBeInTheDocument();
+		});
+
 		it("should render a location:'ndv' hint only in the output pane", () => {
 			const hints: NodeHint[] = [{ message: 'NDV hint', location: 'ndv' }];
 
@@ -2266,6 +2554,7 @@ describe('RunData', () => {
 		otherNodeRuns,
 		fetchedRunData,
 		inputNodes,
+		stubPinButton = true,
 		node,
 		disablePin = false,
 	}: {
@@ -2296,6 +2585,7 @@ describe('RunData', () => {
 		fetchedRunData?: IRunData;
 		/** The parent nodes that the input panel's schema view shows. */
 		inputNodes?: IConnectedNode[];
+		stubPinButton?: boolean;
 		node?: INodeUi;
 		disablePin?: boolean;
 		lastSuccessfulExecution?: {
@@ -2422,10 +2712,12 @@ describe('RunData', () => {
 					[WorkflowIdKey as unknown as string]: computed(() => workflowId ?? 'test-workflow'),
 				},
 				stubs: {
-					RunDataPinButton: {
-						template:
-							'<button data-test-id="ndv-pin-data" @click="$emit(\'togglePinData\')"></button>',
-					},
+					RunDataPinButton: stubPinButton
+						? {
+								template:
+									'<button data-test-id="ndv-pin-data" @click="$emit(\'togglePinData\')"></button>',
+							}
+						: false,
 					NodeErrorView: { template: '<div data-test-id="node-error-view"></div>' },
 					// Stub the async wrapper before Vue loads the schema module.
 					LazyRunDataSchema: {

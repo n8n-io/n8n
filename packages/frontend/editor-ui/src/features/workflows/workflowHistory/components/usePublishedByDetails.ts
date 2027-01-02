@@ -1,5 +1,7 @@
 import { computed, unref, type Ref } from 'vue';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { formatTimestamp } from '../utils';
 
 type PublishInfo = {
@@ -8,7 +10,9 @@ type PublishInfo = {
 };
 
 export const usePublishedByDetails = (publishInfo: Ref<PublishInfo | undefined>) => {
-	const i18n = useI18n();
+	// Experiment cleanup (169_clarify_publishing)
+	const i18n = useClarifyPublishingI18n();
+	// EOF Experiment cleanup
 
 	return computed(() => {
 		const info = unref(publishInfo);

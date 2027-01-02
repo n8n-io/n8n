@@ -2,13 +2,15 @@
 import { EventService, TelemetryProxy } from '@n8n/backend-services';
 // EOF Experiment cleanup
 import type { AgentActor, AgentIntegrationConfig, AgentJsonConfig } from '@n8n/api-types';
-import type { User } from '@n8n/db';
+import { CredentialsRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import isEqual from 'lodash/isEqual';
 import { InstanceSettings } from 'n8n-core';
 
 import { buildVectorStoreFingerprints } from './agent-knowledge-telemetry';
+import { attachAgentGraph, resolveModelCredentialType } from './agent-graph-telemetry';
+import type { AgentDraftSkillPinState } from './agent-skill-version-telemetry.service';
 import { buildAgentCapabilityTelemetryProperties } from './agent-telemetry';
 import { builderTelemetrySessionProperties } from './builder/builder-telemetry-session';
 import type { Agent } from './entities/agent.entity';
@@ -97,7 +99,10 @@ const CONFIG_SETTINGS: Array<{
 	},
 	{
 		name: 'budget_alert',
-		select: (config) => config?.config?.guardrails?.budget?.alertThresholdPercent,
+		select: (config) => [
+			config?.config?.guardrails?.budget?.alertThresholdPercent,
+			config?.config?.guardrails?.budget?.alertConfigurationId,
+		],
 	},
 	{
 		name: 'session_cost_cap',
@@ -155,6 +160,8 @@ export interface AgentModificationEvent {
 	by: AgentActor;
 	changedParts: AgentConfigPart[];
 	changedSettings?: AgentConfigSetting[];
+	/** Aggregate draft skill pin counts. Resolved asynchronously when pinned refs exist. */
+	draftSkillPinState?: AgentDraftSkillPinState;
 }
 
 export type AgentCreationEvent = Omit<AgentModificationEvent, 'changedParts' | 'changedSettings'>;
@@ -185,6 +192,7 @@ function modificationProperties({
 	projectId,
 	user,
 	changedParts,
+	draftSkillPinState,
 }: AgentModificationEvent) {
 	return {
 		agent_id: agent.id,
@@ -192,6 +200,7 @@ function modificationProperties({
 		user_id: user.id,
 		changed_parts: changedParts,
 		...buildAgentCapabilityTelemetryProperties(config, agent.integrations),
+		...draftSkillPinState,
 		has_published_version: Boolean(agent.activeVersionId),
 	} as const;
 }
@@ -205,12 +214,12 @@ export class AgentModificationTelemetryService {
 		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 		private readonly eventService: EventService,
 		// EOF Experiment cleanup
+		private readonly credentialsRepository: CredentialsRepository,
 	) {}
 
 	record(event: AgentModificationEvent): void {
 		if (event.changedParts.length === 0) return;
 		try {
-			const { by } = event;
 			const properties = {
 				...modificationProperties(event),
 				...this.vectorStoreFingerprints(event),
@@ -218,29 +227,7 @@ export class AgentModificationTelemetryService {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			this.recordAssistantActivity(event, properties.capability_count, event.changedParts);
 			// EOF Experiment cleanup
-
-			if (by === 'user') {
-				this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT, {
-					...properties,
-					changed_settings: event.changedSettings ?? [],
-					event_version: '2',
-				});
-				return;
-			}
-
-			if (by === 'builder') {
-				this.telemetry.track(TELEMETRY_EVENT.AGENTS.BUILDER_MODIFIED_AGENT, {
-					...properties,
-					...builderTelemetrySessionProperties(),
-					event_version: '2',
-				});
-				return;
-			}
-
-			this.telemetry.track(TELEMETRY_EVENT.AGENTS.MCP_MODIFIED_AGENT, {
-				...properties,
-				event_version: '2',
-			});
+			this.dispatch(event, properties, (payload) => this.trackModification(event, payload));
 		} catch {
 			// Telemetry must never fail a write that already succeeded.
 		}
@@ -278,7 +265,7 @@ export class AgentModificationTelemetryService {
 			// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 			this.recordAssistantActivity(event, properties.capability_count);
 			// EOF Experiment cleanup
-			this.trackCreation(event.by, properties);
+			this.dispatch(event, properties, (payload) => this.trackCreation(event.by, payload));
 		} catch {
 			// Telemetry must never fail a write that already succeeded.
 		}
@@ -307,6 +294,87 @@ export class AgentModificationTelemetryService {
 	}
 	// EOF Experiment cleanup
 
+	/**
+	 * The common path stays synchronous. Only an Azure OpenAI credential id
+	 * needs a type lookup, and that lookup must not delay the other events.
+	 */
+	private dispatch(
+		event: AgentCreationEvent,
+		properties: ReturnType<typeof modificationProperties>,
+		track: (properties: ReturnType<typeof modificationProperties>) => void,
+	): void {
+		const resolution = resolveModelCredentialType(event.config?.model, event.config?.credential);
+		if (resolution.status === 'lookup') {
+			void this.dispatchResolved(event, properties, resolution.credentialId, track);
+			return;
+		}
+		track(this.withAgentGraph(event, properties, resolution.type));
+	}
+
+	private async dispatchResolved(
+		event: AgentCreationEvent,
+		properties: ReturnType<typeof modificationProperties>,
+		credentialId: string,
+		track: (properties: ReturnType<typeof modificationProperties>) => void,
+	): Promise<void> {
+		const modelCredentialType = await this.lookupModelCredentialType(credentialId);
+		try {
+			track(this.withAgentGraph(event, properties, modelCredentialType));
+		} catch {
+			// Telemetry must never fail a write that already succeeded.
+		}
+	}
+
+	private async lookupModelCredentialType(credentialId: string): Promise<string | undefined> {
+		try {
+			return (await this.credentialsRepository.findTypeById(credentialId)) ?? undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	private withAgentGraph<T extends ReturnType<typeof modificationProperties>>(
+		event: AgentCreationEvent,
+		properties: T,
+		modelCredentialType: string | undefined,
+	): T {
+		return attachAgentGraph(properties, {
+			config: event.config,
+			integrations: event.agent.integrations,
+			modelCredentialType,
+			hmacSecret: () => this.instanceSettings.hmacSignatureSecret,
+		});
+	}
+
+	private trackModification(
+		event: AgentModificationEvent,
+		properties: ReturnType<typeof modificationProperties>,
+	): void {
+		const { by } = event;
+		if (by === 'user') {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT, {
+				...properties,
+				changed_settings: event.changedSettings ?? [],
+				event_version: '3',
+			});
+			return;
+		}
+
+		if (by === 'builder') {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.BUILDER_MODIFIED_AGENT, {
+				...properties,
+				...builderTelemetrySessionProperties(),
+				event_version: '3',
+			});
+			return;
+		}
+
+		this.telemetry.track(TELEMETRY_EVENT.AGENTS.MCP_MODIFIED_AGENT, {
+			...properties,
+			event_version: '3',
+		});
+	}
+
 	private trackCreation(
 		by: AgentActor,
 		properties: ReturnType<typeof modificationProperties>,
@@ -316,20 +384,20 @@ export class AgentModificationTelemetryService {
 			case 'user':
 				this.telemetry.track(TELEMETRY_EVENT.AGENTS.USER_CREATED_AGENT, {
 					...properties,
-					event_version: '3',
+					event_version: '4',
 				});
 				return;
 			case 'builder':
 				this.telemetry.track(TELEMETRY_EVENT.AGENTS.BUILDER_CREATED_AGENT, {
 					...properties,
 					...builderTelemetrySessionProperties(),
-					event_version: '3',
+					event_version: '4',
 				});
 				return;
 			case 'mcp':
 				this.telemetry.track(TELEMETRY_EVENT.AGENTS.MCP_CREATED_AGENT, {
 					...properties,
-					event_version: '2',
+					event_version: '3',
 				});
 				return;
 		}

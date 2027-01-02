@@ -15,7 +15,7 @@ import type {
 import { isRecord } from '@n8n/utils/is-record';
 import { jsonParse } from 'n8n-workflow';
 import { UserError } from '@n8n/errors';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ASK_USER_TOOL_NAMES, TOOL_CALL_PART_TYPES } from './conversation-history-content';
 import { cleanStoredUserMessage, sanitisePromptText } from './internal-messages';

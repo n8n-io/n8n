@@ -23,12 +23,7 @@ export class CredentialModal extends BaseModal {
 		return new CredentialModal(page.getByRole('dialog').filter({ has: content }));
 	}
 
-	/**
-	 * Scope every inherited `BaseModal` method (`close`, `getCloseButton`, `getText`, …)
-	 * to this modal's root. The credential modal is frequently stacked on top of another
-	 * dialog (e.g. the chat-hub provider settings modal), so the default page-wide
-	 * `page.getByRole('dialog')` container would resolve the wrong dialog.
-	 */
+	/** Keep inherited modal actions scoped to the credential dialog when dialogs overlap. */
 	get container(): Locator {
 		return this.root;
 	}
@@ -129,6 +124,11 @@ export class CredentialModal extends BaseModal {
 		]);
 	}
 
+	/** The test ID of the save button is on a wrapper, which is always enabled. */
+	async waitForSaveEnabled(): Promise<void> {
+		await expect(this.getSaveButton().getByRole('button')).toBeEnabled();
+	}
+
 	async save(): Promise<void> {
 		await this.getSaveButton().click();
 		await this.waitForSaveComplete();
@@ -155,7 +155,7 @@ export class CredentialModal extends BaseModal {
 		}
 
 		if (!options?.skipSave) {
-			await expect(this.getSaveButton()).toBeEnabled();
+			await this.waitForSaveEnabled();
 			await this.save();
 		}
 
@@ -191,10 +191,6 @@ export class CredentialModal extends BaseModal {
 		await this.getNameInput().press('Enter');
 	}
 
-	getOAuthRedirectUrl() {
-		return this.root.page().getByTestId('oauth-redirect-url');
-	}
-
 	getModeSelector() {
 		return this.root.getByTestId('credential-mode-selector');
 	}
@@ -217,6 +213,21 @@ export class CredentialModal extends BaseModal {
 	 */
 	getFieldInput(key: string): Locator {
 		return this.root.getByTestId(`parameter-input-${key}`).locator('input, textarea');
+	}
+
+	/**
+	 * Get the combobox input for an options-type credential field
+	 */
+	getFieldCombobox(key: string): Locator {
+		return this.root.getByTestId(`parameter-input-${key}`).getByRole('combobox');
+	}
+
+	/**
+	 * Select an option by its visible label for an options-type credential field
+	 */
+	async selectFieldOption(key: string, optionLabel: string): Promise<void> {
+		await this.getFieldCombobox(key).click();
+		await this.getVisibleDropdownOption(optionLabel).click();
 	}
 
 	/**
@@ -255,25 +266,23 @@ export class CredentialModal extends BaseModal {
 		await this.getSharingListItem(name).getByTestId('project-sharing-remove').click();
 	}
 
+	/** The list shows only the first page of projects, so search for the user. */
+	async searchUserToShareWith(emailOrName: string): Promise<void> {
+		const select = this.getUsersSelect();
+		await select.click();
+		await select.locator('input').fill(emailOrName);
+	}
+
 	/**
 	 * Add a user to credential sharing
 	 * @param emailOrName - User email or name to share with
 	 */
 	async addUserToSharing(emailOrName: string): Promise<void> {
-		await this.getUsersSelect().click();
-		const dropdown = this.getVisibleDropdown();
-		// Wait for dropdown content to load
-		await dropdown.locator('.el-select-dropdown__item').first().waitFor({ state: 'visible' });
-
-		// Try to find by email or name (personal projects now show "Personal space" instead of email)
-		const byEmail = dropdown.getByText(emailOrName.toLowerCase(), { exact: false });
-		if ((await byEmail.count()) > 0) {
-			await byEmail.click();
-		} else {
-			// For personal projects, try matching by name part of email
-			const namePart = emailOrName.split('@')[0].replace(/[.-]/g, ' ');
-			await dropdown.getByText(new RegExp(namePart, 'i')).first().click();
-		}
+		await this.searchUserToShareWith(emailOrName);
+		await this.getVisibleDropdown()
+			.locator('.el-select-dropdown__item')
+			.filter({ hasText: emailOrName })
+			.click();
 	}
 
 	/**

@@ -1,9 +1,9 @@
-ARG NODE_VERSION=24
+ARG NODE_VERSION=26
 
 FROM node:${NODE_VERSION}-alpine
 
 ARG NODE_VERSION
-ARG PNPM_VERSION=12.4.2
+ARG PNPM_VERSION=12.29.0
 
 RUN apk add --no-cache \
     openssh sudo shadow bash libc-utils \

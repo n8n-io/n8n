@@ -26,24 +26,37 @@ const ENGINE_TIME_BUCKETS_SECONDS = [0.001, 0.0025, ...DURATION_BUCKETS_SECONDS]
 const FINISHED_STATUSES = ['completed', 'failed', 'cancelled'] as const;
 
 /**
- * Longest wait for one queue's depth. Prometheus scrapes every series in one
- * call, so a read that hangs, as an LLEN does while Redis is unreachable,
- * would take every other series with it.
+ * Prometheus scrapes every series in one call, so a read that hangs, as an LLEN
+ * does while Redis is unreachable, would take every other series with it.
  */
-const QUEUE_SIZE_TIMEOUT_MS = 1000;
+const SCRAPE_READ_TIMEOUT_MS = 1000;
 
-async function readQueueSize(queue: WorkQueuePublisher<unknown>): Promise<number | undefined> {
+async function readOnScrape<T>(read: () => Promise<T>): Promise<T | undefined> {
 	let timer: NodeJS.Timeout | undefined;
 	const timeout = new Promise<undefined>((resolve) => {
-		timer = setTimeout(() => resolve(undefined), QUEUE_SIZE_TIMEOUT_MS);
+		timer = setTimeout(() => resolve(undefined), SCRAPE_READ_TIMEOUT_MS);
 	});
 	try {
-		return await Promise.race([queue.size(), timeout]);
+		return await Promise.race([read(), timeout]);
 	} catch {
 		return undefined;
 	} finally {
 		clearTimeout(timer);
 	}
+}
+
+/**
+ * A scrape that times out leaves its read running. Without this, every later
+ * scrape would start one more.
+ */
+function shareInFlight<T>(read: () => Promise<T>): () => Promise<T> {
+	let pending: Promise<T> | undefined;
+	return async () => {
+		pending ??= read().finally(() => {
+			pending = undefined;
+		});
+		return await pending;
+	};
 }
 
 const engineSeconds = (handlerMs: number, shimMs: number) => Math.max(0, handlerMs - shimMs) / 1000;
@@ -123,7 +136,7 @@ export function createEngineMetrics({
 				async collect() {
 					await Promise.all(
 						[...publishers].map(async ([queue, publisher]) => {
-							const depth = await readQueueSize(publisher);
+							const depth = await readOnScrape(async () => await publisher.size());
 							// No value rather than a stale one.
 							if (depth === undefined) this.remove({ queue });
 							else this.set({ queue }, depth);
@@ -213,13 +226,29 @@ export function createEngineMetrics({
 		},
 
 		/**
-		 * Returns stores whose execution store counts each execution it ends. Only
-		 * the write that wins the compare-and-set returns a result, so every
-		 * finished execution counts once. It relies on the `ExecutionStore`
-		 * contract that only `finishExecution` and `cancelExecution` end an
-		 * execution.
+		 * Returns stores whose execution store counts each execution it ends, and
+		 * registers the gauge of live executions. Only the write that wins the
+		 * compare-and-set returns a result, so every finished execution counts once.
+		 * It relies on the `ExecutionStore` contract that only `finishExecution` and
+		 * `cancelExecution` end an execution.
 		 */
 		wrapStores(stores: EngineStores): EngineStores {
+			const store = stores.executionStore;
+			const countLive = shareInFlight(
+				async () => await stores.executionViewStore.countLiveExecutions(),
+			);
+			new Gauge({
+				name: name('executions_live'),
+				help: 'Executions in a live status in the engine database, by status. Every data plane reads the same database, so aggregate with max.',
+				labelNames: ['status'],
+				registers: [registry],
+				async collect() {
+					const counts = await readOnScrape(countLive);
+					// No value rather than a stale one.
+					if (counts === undefined) this.reset();
+					else for (const [status, count] of Object.entries(counts)) this.set({ status }, count);
+				},
+			});
 			const finished = new Counter({
 				name: name('executions_finished_total'),
 				help: 'Executions that this data plane process ended, by terminal status.',
@@ -228,7 +257,6 @@ export function createEngineMetrics({
 			});
 			for (const status of FINISHED_STATUSES) finished.inc({ status }, 0);
 
-			const store = stores.executionStore;
 			const finishExecution: ExecutionStore['finishExecution'] = async (id, status) => {
 				const result = await store.finishExecution(id, status);
 				if (result) finished.inc({ status });

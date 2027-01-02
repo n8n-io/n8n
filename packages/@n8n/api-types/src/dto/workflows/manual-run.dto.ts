@@ -70,7 +70,7 @@ export type ManualRunResponse =
 
 // Payloads with neither a trigger nor a destination fit none of the cases.
 const missingStartConditionSchema = z.custom<never>(() => false, {
-	message:
+	error:
 		'To run the workflow manually, specify either a trigger to start from or a destination node.',
 });
 
@@ -91,7 +91,7 @@ function schemaFor(data: unknown) {
 // call `safeParse` manually instead of using `@Body` (TypeScript reflection
 // doesn't work without a class anyway).
 export const ManualRunDto = {
-	safeParse(data: unknown): z.SafeParseReturnType<unknown, ManualRunPayload> {
+	safeParse(data: unknown): z.ZodSafeParseResult<ManualRunPayload> {
 		return schemaFor(data).safeParse(data);
 	},
 };

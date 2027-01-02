@@ -1,11 +1,19 @@
 operationId: continueApplyPackage
 tags:
   - Promotions
-summary: 'Beta: Continue Apply after binding setup'
+summary: 'Beta: Continue a blocked instance Apply'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Rechecks the configured source and current target bindings. Send expectedSource with the environmentId, branchName, and full commitSha from the reviewed Apply result. Send `confirmDestructiveChanges: true` to also apply destructive data table changes and delete the reported team projects. Send expectedPreviewRevision to confirm only what the reviewed preview showed. Status `source-changed` or `preview-changed` requires a new Apply review. Status `blocked` returns every blocker again, without import writes. Status `applied` includes counts and warnings. Inspect status before reading counts. Existing target variable values are preserved. Requires the same instance environment and permissions as Apply. The importer checks user write permissions; granular API-key write scopes are not passed to it. No server session or exactly-once guarantee is provided. Another operation on the same environment returns 423.
+  With `confirmDestructiveChanges`, n8n deletes team projects missing from the branch and all their contents. Projects with their own Apply environment are excluded. Without `expectedPreviewRevision`, n8n can also delete projects created since your review. Removing columns or changing their type deletes all values in them.
+
+  Send `expectedSource` with `environmentId`, `branchName`, and the full `commitSha` from the blocked result. Include `expectedPreviewRevision` to limit confirmations to the reviewed changes.
+
+  Resolve all dependencies marked `blocking: true`. To proceed without the others, set `confirmMissingDependencies`. You can't publish affected workflows until the dependencies are available.
+
+  If `status` is `source-changed` or `preview-changed`, get a new preview. For `blocked`, see `check` for remaining issues. Only `applied` includes counts.
+
+  HTTP 423 means another operation is running on the environment. Retry when it finishes.
 
   Requires the `promotions:apply` API key scope.
 x-required-scope: promotions:apply
@@ -46,10 +54,13 @@ requestBody:
           expectedPreviewRevision:
             type: string
             pattern: ^[0-9a-f]{64}$
-            description: The `revision` of the reviewed preview. The operation builds the preview again. When it differs, the operation returns status `preview-changed` and changes nothing.
+            description: Send the reviewed `revision`. If the preview changes, n8n returns `preview-changed` and makes no changes.
           confirmDestructiveChanges:
             type: boolean
-            description: 'Also applies destructive data table changes, which a `destructive-change` conflict reports: removed or retyped columns. The values in those columns are removed. Rows and other columns are kept. On a full apply, also deletes the team projects that a `project-deletion` conflict reports, with everything in them. Without `expectedPreviewRevision`, the confirmation covers every such change and deletion when Continue runs, including those that are not in the reviewed result.'
+            description: Allow column removals and type changes. Both delete all values in those columns. An instance Apply also deletes team projects missing from the branch and all their contents, unless they have their own Apply environment. Without `expectedPreviewRevision`, you also confirm changes since your review, including deletion of new projects.
+          confirmMissingDependencies:
+            type: boolean
+            description: 'Continue without missing dependencies marked `blocking: false`. Without `expectedPreviewRevision`, you also confirm dependencies that went missing after your review.'
         required:
           - expectedSource
         additionalProperties: false

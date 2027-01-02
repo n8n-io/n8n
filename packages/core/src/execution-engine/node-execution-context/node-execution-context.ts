@@ -30,6 +30,8 @@ import {
 	CHAT_TRIGGER_NODE_TYPE,
 	deepCopy,
 	ExpressionError,
+	isFromAIOnlyExpressionWithBlankNumberDefault,
+	isINodeProperties,
 	NodeHelpers,
 	NodeOperationError,
 } from 'n8n-workflow';
@@ -334,6 +336,8 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 		connectionInputData?: INodeExecutionData[],
 		itemIndex?: number,
 		options?: IGetDecryptedCredentialsOptions,
+		/** Replaces the credential slot of the node, for example for the Gateway credits backup. */
+		nodeCredentialsOverride?: INodeCredentialsDetails,
 	): Promise<T> {
 		const { workflow, node, additionalData, mode, runExecutionData, runIndex } = this;
 
@@ -453,9 +457,9 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 			};
 		}
 
-		const nodeCredentials = node.credentials
-			? node.credentials[type]
-			: ({} as INodeCredentialsDetails);
+		const nodeCredentials =
+			nodeCredentialsOverride ??
+			(node.credentials ? node.credentials[type] : ({} as INodeCredentialsDetails));
 
 		// TODO: solve using credentials via expression
 		// if (name.charAt(0) === '=') {
@@ -595,6 +599,19 @@ export abstract class NodeExecutionContext implements Omit<FunctionsBase, 'getCr
 				});
 				throw e;
 			}
+		}
+
+		// Use the node default if the omitted tool argument is the whole parameter.
+		if (returnData === undefined && isFromAIOnlyExpressionWithBlankNumberDefault(value)) {
+			const property = NodeHelpers.findDisplayedProperty(
+				parameterName,
+				nodeType.description.properties,
+				node.parameters,
+				node,
+				nodeType.description,
+			);
+			const nodeDefault = property && isINodeProperties(property) ? property.default : undefined;
+			if (typeof nodeDefault === 'number') returnData = nodeDefault;
 		}
 
 		// This is outside the try/catch because it throws errors with proper messages

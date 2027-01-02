@@ -63,7 +63,10 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 const roleComponentStubs = {
 	RoleHoverPopover: { template: '<div><slot /></div>' },
 	RoleContactAdminModal: { template: '<div />' },
-	CustomRolesUpgradeModal: { template: '<div />' },
+	CustomRolesUpgradeModal: {
+		props: { modelValue: { type: Boolean, default: false } },
+		template: '<div data-test-id="upgrade-modal" :data-open="String(modelValue)" />',
+	},
 };
 
 // Permission checks are scope-based; grant all scopes by default so the editable UI renders.
@@ -210,6 +213,66 @@ describe('SettingsUsersRoleCell', () => {
 			await user.click(screen.getByTestId(`role-${UNLICENSED_ROLE_SLUG}`));
 
 			expect(emitted()['update:role']).toBeUndefined();
+		});
+	});
+
+	describe('chat user role licensing', () => {
+		const piniaWithChatUser = (chatUserLicensed: boolean) =>
+			createTestingPinia({
+				initialState: {
+					settings: {
+						settings: {
+							activeModules: ['chat-hub'],
+						},
+						moduleSettings: {
+							'chat-hub': { enabled: true },
+						},
+					},
+					roles: {
+						roles: {
+							global: [
+								...globalRoles,
+								makeRole({
+									slug: ROLE.ChatUser,
+									displayName: 'Chat User',
+									licensed: chatUserLicensed,
+								}),
+							],
+							project: [],
+							credential: [],
+							workflow: [],
+							secretsProviderConnection: [],
+						},
+					},
+				},
+			});
+
+		it('should open upgrade modal and not emit "update:role" when selecting unlicensed Chat User', async () => {
+			const { emitted } = renderComponent({ pinia: piniaWithChatUser(false) });
+			const user = userEvent.setup();
+
+			await user.click(screen.getByTestId(`role-${ROLE.ChatUser}`));
+
+			expect(emitted()['update:role']).toBeUndefined();
+			expect(
+				screen
+					.getAllByTestId('upgrade-modal')
+					.some((el) => el.getAttribute('data-open') === 'true'),
+			).toBe(true);
+		});
+
+		it('should emit "update:role" when selecting licensed Chat User', async () => {
+			const { emitted } = renderComponent({ pinia: piniaWithChatUser(true) });
+			const user = userEvent.setup();
+
+			await user.click(screen.getByTestId(`role-${ROLE.ChatUser}`));
+
+			expect(emitted()['update:role']).toEqual([[{ role: ROLE.ChatUser, userId: '1' }]]);
+			expect(
+				screen
+					.getAllByTestId('upgrade-modal')
+					.some((el) => el.getAttribute('data-open') === 'true'),
+			).toBe(false);
 		});
 	});
 });

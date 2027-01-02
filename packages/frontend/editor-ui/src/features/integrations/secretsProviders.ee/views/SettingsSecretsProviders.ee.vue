@@ -11,15 +11,8 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import type { SecretProviderConnection } from '@n8n/api-types';
-import {
-	N8nButton,
-	N8nEmptyState,
-	N8nHeading,
-	N8nIcon,
-	N8nLink,
-	N8nLoading,
-	N8nText,
-} from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 import { I18nT } from 'vue-i18n';
@@ -181,9 +174,9 @@ function goToUpgrade() {
 	<div :class="$style.container">
 		<div class="mb-xl" :class="$style.headerContainer">
 			<div :class="$style.headerTitle">
-				<N8nHeading tag="h1" size="2xlarge">
+				<N8nText tag="h1" step="2xl">
 					{{ i18n.baseText('settings.secretsProviderConnections.title') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText
 					v-if="secretsProviders.isEnterpriseExternalSecretsEnabled.value && hasActiveProviders"
 					color="text-base"

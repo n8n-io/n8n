@@ -7,13 +7,14 @@ import type { CredentialRestriction } from '@n8n/api-types';
 import type { ICredentialsResponse } from '../credentials.types';
 import CredentialsView from './CredentialsView.vue';
 import { useUIStore } from '@/app/stores/ui.store';
+import { useInsightsStore } from '@n8n/frontend-module-insights';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
 import { waitFor, within, fireEvent } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { STORES } from '@n8n/stores';
 import { CREDENTIAL_SELECT_MODAL_KEY } from '../credentials.constants';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -58,6 +59,11 @@ const router = createRouter({
 		{
 			path: '/:projectId?/credentials/:credentialId?',
 			name: VIEWS.CREDENTIALS,
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/shared/credentials',
+			name: VIEWS.SHARED_CREDENTIALS,
 			component: { template: '<div></div>' },
 		},
 		{
@@ -113,6 +119,19 @@ describe('CredentialsView', () => {
 		settingsStore.isModuleActive = vi.fn().mockReturnValue(true);
 	};
 
+	it('hides the Insights summary when navigating from Overview to Shared with you', async () => {
+		mockedStore(useInsightsStore).isSummaryEnabled = true;
+		await router.push({ name: VIEWS.CREDENTIALS });
+		const { getByTestId, queryByTestId } = renderComponent({
+			global: { stubs: { ProjectHeader: false } },
+		});
+
+		expect(getByTestId('insights-summary-tabs')).toBeVisible();
+
+		await router.push({ name: VIEWS.SHARED_CREDENTIALS });
+		expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
+	});
+
 	it('should render credentials', () => {
 		const credentialsStore = mockedStore(useCredentialsStore);
 		credentialsStore.allCredentials = [
@@ -133,6 +152,38 @@ describe('CredentialsView', () => {
 		expect(getByTestId('credential-card-description')).toHaveTextContent(
 			'Use for production reports',
 		);
+	});
+
+	it('should sort credentials by name', async () => {
+		mockedStore(useCredentialsStore).allCredentials = ['Middle', 'Alpha', 'Zulu'].map(
+			(name, index) => ({
+				id: String(index),
+				name,
+				type: 'test',
+				createdAt: '2021-05-05T00:00:00Z',
+				updatedAt: '2021-05-05T00:00:00Z',
+				isManaged: false,
+			}),
+		);
+		mockedStore(useProjectsStore).isProjectHome = false;
+		const { getByTestId, getAllByTestId } = renderComponent();
+		const sortBy = async (label: string) => {
+			await userEvent.click(getByTestId('resources-list-sort'));
+			const options = getAllByTestId('resources-list-sort-item');
+			await userEvent.click(options.find((option) => option.textContent?.trim() === label)!);
+		};
+		const expectOrder = async (names: string[]) =>
+			await waitFor(() => {
+				const items = getAllByTestId('resources-list-item');
+				expect(items).toHaveLength(names.length);
+				items.forEach((item, index) => expect(item).toHaveTextContent(names[index]));
+			});
+
+		await sortBy('Sort by name (Z-A)');
+		await expectOrder(['Zulu', 'Middle', 'Alpha']);
+
+		await sortBy('Sort by name (A-Z)');
+		await expectOrder(['Alpha', 'Middle', 'Zulu']);
 	});
 
 	it('should disable cards based on permissions', () => {
@@ -829,6 +880,27 @@ describe('CredentialsView', () => {
 
 			expect(mockAuthorize).toHaveBeenCalledWith(credential);
 			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalled();
+		});
+
+		it('keeps the "Shared with me" filter when it refetches credentials', async () => {
+			enableDynamicCredentials();
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const credential = buildPrivateUnconnectedCredential();
+			credentialsStore.allCredentials = [credential];
+			credentialsStore.getCredentialById = vi.fn().mockReturnValue(credential);
+			mockAuthorize.mockResolvedValue(true);
+			await router.push({ name: VIEWS.SHARED_CREDENTIALS });
+
+			const { getByTestId } = renderComponent();
+			await flushPromises();
+			credentialsStore.fetchAllCredentials.mockClear();
+
+			await userEvent.click(getByTestId('credential-card-connect'));
+			await flushPromises();
+
+			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith(
+				expect.objectContaining({ onlySharedWithMe: true, includeGlobal: true }),
+			);
 		});
 
 		it('does not refetch credentials when the Connect flow is cancelled or fails', async () => {

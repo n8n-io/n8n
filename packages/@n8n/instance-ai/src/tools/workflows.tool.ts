@@ -63,6 +63,8 @@ import {
 	applyCredentialHints,
 	applyNodeChanges,
 	buildCompletedReport,
+	findParametersWithSecrets,
+	SECRET_PARAMETERS_GUIDANCE,
 } from './workflows/setup-workflow.service';
 import {
 	exceedsFullPayloadLimit,
@@ -442,7 +444,10 @@ type PublishRollbackResult = {
 	rolledBackWorkflowIds: string[];
 	rollbackErrors: Array<{ workflowId: string; error: string }>;
 };
-type WorkflowActionSchema = z.ZodDiscriminatedUnionOption<'action'>;
+type WorkflowActionSchema = z.ZodObject<
+	{ action: z.ZodType } & z.core.$ZodShape,
+	z.core.$ZodObjectConfig
+>;
 
 export interface WorkflowsToolOptions {
 	allowedActions?: readonly WorkflowAction[];
@@ -526,7 +531,7 @@ async function reportWorkflowChange<T>(
 	result: T,
 ): Promise<T> {
 	if (isRecord(result) && result.success === true) {
-		await context.onArtifactChanged?.({ type: 'workflow', id: workflowId });
+		await context.onArtifactChanged?.({ type: 'workflow', id: workflowId, change: 'modified' });
 	}
 	return result;
 }
@@ -1040,6 +1045,20 @@ interface RequiredCredentialDestination {
 	grantKey: string;
 }
 
+function extractNodeUrlForSetupHint(parameters: Record<string, unknown> | undefined): unknown {
+	const baseUrl = parameters?.baseUrl;
+	if (typeof baseUrl !== 'string' || !baseUrl) return parameters?.url;
+
+	const path = parameters?.path;
+	if (typeof path !== 'string' || !path.trim() || path.startsWith('=')) return baseUrl;
+
+	const trimmedPath = path.trim();
+	if (trimmedPath.startsWith('?') || trimmedPath.startsWith('#')) {
+		return `${baseUrl}${trimmedPath}`;
+	}
+	return `${baseUrl.replace(/\/+$/, '')}/${trimmedPath.replace(/^\/+/, '')}`;
+}
+
 function inspectCredentialDestinations(
 	workflowId: string,
 	requests: readonly SetupRequest[],
@@ -1047,7 +1066,9 @@ function inspectCredentialDestinations(
 ): { problems: string[]; destinations: RequiredCredentialDestination[] } {
 	const problems: string[] = [];
 	const byGrantKey = new Map<string, RequiredCredentialDestination>();
-	const nodeUrls = requestsForNodeUrls.map((request) => request.node.parameters?.url);
+	const nodeUrls = requestsForNodeUrls.map((request) =>
+		extractNodeUrlForSetupHint(request.node.parameters),
+	);
 	for (const request of requests) {
 		if (
 			request.credentialType !== TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE ||
@@ -1249,6 +1270,16 @@ async function handleSetupApply(
 					}
 				: {};
 
+		// Saved as typed so the user is not blocked; the agent moves the secret into a credential.
+		const parametersWithSecrets = findParametersWithSecrets(
+			resumeData.nodeParameters,
+			applyResult.applied,
+		);
+		const secretParametersReport =
+			parametersWithSecrets.length > 0
+				? { parametersWithSecrets, parametersWithSecretsGuidance: SECRET_PARAMETERS_GUIDANCE }
+				: {};
+
 		if (pendingRequests.length > 0) {
 			// Carry the parameter issues, not just the node name: a value the connected
 			// credential can't reach (e.g. a model outside the free-credits allowlist) is
@@ -1270,6 +1301,7 @@ async function handleSetupApply(
 				completedNodes: validCompletedNodes,
 				nodesStillNeedingSetup,
 				...skippedByUserReport,
+				...secretParametersReport,
 				failedNodes: mergedFailedNodes,
 				updatedNodes,
 				updatedConnections,
@@ -1282,6 +1314,7 @@ async function handleSetupApply(
 			publishStateNote: applyResult.publishStateNote,
 			completedNodes: validCompletedNodes,
 			...skippedByUserReport,
+			...secretParametersReport,
 			failedNodes: mergedFailedNodes,
 			updatedNodes,
 			updatedConnections,
@@ -1492,10 +1525,11 @@ async function handleSetup(
 	const destinationDecision = resumeData?.credentialDestination;
 
 	if (destinationDecision && !resumeData.approved) {
+		// Auto mode never answers this card. Say so, or the model blames Auto mode for the denial.
 		return {
 			success: false,
 			denied: true,
-			reason: `User did not approve credential use with ${destinationDecision.origin}.`,
+			reason: `The user chose not to use this credential with ${destinationDecision.origin}. The user answered this card. "Approve for me" (Auto mode) never answers it.`,
 		};
 	}
 
@@ -1561,7 +1595,9 @@ async function handleSetup(
 		// the workflow's own (action) endpoints as its probe testUrl. Checked against every
 		// analyzed node, not just the pending ones — narrowing it to what the card shows would
 		// let a skipped or out-of-scope node's endpoint through.
-		const nodeUrls = allSetupRequests.map((request) => request.node.parameters?.url);
+		const nodeUrls = allSetupRequests.map((request) =>
+			extractNodeUrlForSetupHint(request.node.parameters),
+		);
 		const hintProblems = (input.credentialHints ?? []).flatMap((hint) =>
 			findSetupHintProblems(hint, { nodeUrls }).map((problem) =>
 				hint.nodeName ? `${hint.nodeName}: ${problem}` : problem,

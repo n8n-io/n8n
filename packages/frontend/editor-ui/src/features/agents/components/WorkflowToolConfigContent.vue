@@ -1,22 +1,28 @@
 <script setup lang="ts">
 /** Configure a workflow tool without changing its trigger. */
-import { computed, onMounted, ref, toRaw, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
 import dateformat from 'dateformat';
 import {
 	N8nButton,
-	N8nCallout,
+	N8nCombobox,
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
-	N8nOption,
-	N8nSelect,
-	N8nSwitch2,
+	N8nSelect2,
+	N8nSwitch,
 	N8nText,
 } from '@n8n/design-system';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
-import { VIEWS } from '@/app/constants';
+import {
+	agentsEventBus,
+	WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY,
+	type AgentWorkflowPublishHelpRequest,
+} from '@/features/agents/agents.eventBus';
+import { AGENT_BUILDER_VIEW, AGENT_PREVIEW_VIEW } from '@/features/agents/constants';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { useAgentToolCatalog } from '../composables/useAgentToolCatalog';
 import type { WorkflowToolRef } from '../types';
 import { listWorkflowToolInputFields } from '../utils/workflowToolInputFields';
@@ -38,8 +44,15 @@ const emit = defineEmits<{
 const i18n = useI18n();
 const triggerLabel = workflowToolTriggerLabel();
 
+const route = useRoute();
 const router = useRouter();
+const instanceAiReady = useInstanceAiReady();
 const { availableWorkflows, projectWorkflows, loadWorkflows } = useAgentToolCatalog();
+const isAskingAssistant = ref(false);
+const onPublishHelpAccepted = inject(WORKFLOW_PUBLISH_HELP_ACCEPTED_KEY, undefined);
+const isAgentUi = computed(
+	() => route?.name === AGENT_BUILDER_VIEW || route?.name === AGENT_PREVIEW_VIEW,
+);
 
 const name = ref(props.initialRef.name ?? props.initialRef.workflow ?? '');
 const description = ref(props.initialRef.description ?? '');
@@ -67,6 +80,9 @@ async function reloadWorkflows() {
 }
 
 onMounted(reloadWorkflows);
+onBeforeUnmount(() => {
+	isAskingAssistant.value = false;
+});
 
 watch(
 	() => props.initialRef,
@@ -134,6 +150,37 @@ const isUnpublished = computed(
 		!isUnusable.value &&
 		targetWorkflow.value?.activeVersionId === null,
 );
+
+const canAskAssistant = computed(
+	() =>
+		instanceAiReady.value &&
+		isAgentUi.value &&
+		typeof route.params?.projectId === 'string' &&
+		typeof route.params?.agentId === 'string' &&
+		Boolean(targetWorkflow.value?.id),
+);
+
+async function askAssistantToPublish() {
+	if (isAskingAssistant.value) return;
+	const target = targetWorkflow.value;
+	const { projectId, agentId } = route.params;
+	if (!target?.id || typeof projectId !== 'string' || typeof agentId !== 'string') return;
+	isAskingAssistant.value = true;
+	try {
+		const request: AgentWorkflowPublishHelpRequest = {
+			projectId,
+			agentId,
+			workflow: { id: target.id, name: target.name },
+			onAccepted: () => {
+				if (isAskingAssistant.value) onPublishHelpAccepted?.();
+			},
+		};
+		agentsEventBus.emit('workflowPublishHelpRequested', request);
+		await request.handle?.();
+	} finally {
+		isAskingAssistant.value = false;
+	}
+}
 
 /**
  * Options are keyed by id so same-named workflows remain individually
@@ -222,9 +269,34 @@ function applyTarget(next: { id: string; name: string }) {
 	inputs.value = {};
 }
 
+const modeItems = computed(() => [
+	{ value: 'list', label: i18n.baseText('resourceLocator.mode.list') },
+	{ value: 'id', label: i18n.baseText('resourceLocator.mode.id') },
+]);
+
+const workflowItems = computed(() => {
+	const items = workflowOptions.value.map((option) => ({
+		value: option.id,
+		label: option.name || option.id,
+	}));
+	if (isMissing.value || isUnusable.value || isAmbiguous.value) {
+		const value = workflowId.value ?? workflow.value;
+		if (value) items.unshift({ value, label: workflow.value || value });
+	}
+	return items;
+});
+
+function workflowMeta(id: string | number) {
+	return workflowOptions.value.find((option) => option.id === id)?.meta;
+}
+
 function handleSelectWorkflow(optionId: string) {
 	const selected = workflowOptions.value.find((option) => option.id === optionId);
 	if (selected) applyTarget(selected);
+}
+
+function onWorkflowChange(value: string | string[] | undefined) {
+	if (typeof value === 'string') handleSelectWorkflow(value);
 }
 
 function openTargetWorkflow() {
@@ -240,6 +312,10 @@ function handleModeSwitch(next: 'list' | 'id') {
 	mode.value = next;
 	isIdUnresolvable.value = false;
 	enteredId.value = targetWorkflowId.value ?? '';
+}
+
+function onModeChange(value: string | number | undefined) {
+	if (value === 'list' || value === 'id') handleModeSwitch(value);
 }
 
 /** Only IDs offered in list mode can be used as workflow tools here. */
@@ -290,92 +366,54 @@ defineExpose({
 <template>
 	<div :class="$style.container">
 		<div :class="$style.field">
-			<label :class="$style.label" for="workflow-tool-description">
-				{{ i18n.baseText('agents.toolConfig.workflow.description') }}
-				<N8nText color="primary" size="small" bold>*</N8nText>
-			</label>
-			<N8nInput
-				id="workflow-tool-description"
-				v-model="description"
-				:class="{ [$style.invalidDescription]: showDescriptionError }"
-				type="textarea"
-				:rows="4"
-				aria-required="true"
-				:aria-invalid="showDescriptionError"
-				:placeholder="i18n.baseText('agents.toolConfig.workflow.description.placeholder')"
-				data-test-id="agent-workflow-tool-description"
-			/>
-			<N8nText size="xsmall" color="text-light">
-				{{ i18n.baseText('agents.toolConfig.workflow.description.hint') }}
-			</N8nText>
-		</div>
-
-		<N8nCallout theme="warning" data-test-id="agent-workflow-tool-target-notice">
-			{{
-				i18n.baseText('agents.toolConfig.workflow.target.notice', {
-					interpolate: { trigger: triggerLabel },
-				})
-			}}
-		</N8nCallout>
-
-		<div :class="$style.field">
 			<label :class="$style.label" for="workflow-tool-target">
 				{{ i18n.baseText('agents.toolConfig.workflow.target') }}
 				<N8nText color="primary" size="small" bold>*</N8nText>
 			</label>
 			<div :class="$style.controlRow">
-				<N8nSelect
-					:model-value="mode"
-					:class="$style.modeSelector"
-					data-test-id="agent-workflow-tool-target-mode"
-					@update:model-value="handleModeSwitch"
-				>
-					<N8nOption value="list" :label="i18n.baseText('resourceLocator.mode.list')" />
-					<N8nOption value="id" :label="i18n.baseText('resourceLocator.mode.id')" />
-				</N8nSelect>
-
-				<N8nSelect
-					v-if="mode === 'list'"
-					id="workflow-tool-target"
-					:model-value="selectedOptionId"
-					:class="$style.controlInput"
-					filterable
-					:loading="isLoadingWorkflows"
-					:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
-					:popper-class="$style.popper"
-					data-test-id="agent-workflow-tool-target"
-					@update:model-value="handleSelectWorkflow"
-				>
-					<N8nOption
-						v-if="isMissing || isUnusable || isAmbiguous"
-						:key="workflowId ?? workflow"
-						:value="workflowId ?? workflow"
-						:label="workflow"
+				<!-- The v2 controls set inheritAttrs: false and put class on an inner
+				     element, so the flex sizes have to live on these wrappers. -->
+				<div :class="$style.modeSelector">
+					<N8nSelect2
+						:model-value="mode"
+						:items="modeItems"
+						size="large"
+						data-test-id="agent-workflow-tool-target-mode"
+						@update:model-value="onModeChange"
 					/>
-					<N8nOption
-						v-for="option in workflowOptions"
-						:key="option.id"
-						:value="option.id"
-						:label="option.name"
+				</div>
+
+				<div v-if="mode === 'list'" :class="$style.controlInput">
+					<N8nCombobox
+						id="workflow-tool-target"
+						:model-value="selectedOptionId"
+						:items="workflowItems"
+						:loading="isLoadingWorkflows"
+						:placeholder="i18n.baseText('agents.toolConfig.workflow.target.placeholder')"
+						data-test-id="agent-workflow-tool-target"
+						@update:model-value="onWorkflowChange"
 					>
-						<div :class="$style.option">
-							<N8nText size="small" bold>{{ option.name }}</N8nText>
-							<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
-								{{ option.meta }}
-							</N8nText>
-						</div>
-					</N8nOption>
-				</N8nSelect>
-				<N8nInput
-					v-else
-					id="workflow-tool-target"
-					v-model="enteredId"
-					:class="$style.controlInput"
-					:placeholder="i18n.baseText('resourceLocator.id.placeholder')"
-					data-test-id="agent-workflow-tool-target-id"
-					@blur="handleEnterWorkflowId(enteredId)"
-					@keyup.enter="handleEnterWorkflowId(enteredId)"
-				/>
+						<template #item-label="{ item }">
+							<div v-if="workflowMeta(item.value)" :class="$style.option">
+								<N8nText size="small" bold>{{ item.label }}</N8nText>
+								<N8nText size="xsmall" color="text-light" :class="$style.optionMeta">
+									{{ workflowMeta(item.value) }}
+								</N8nText>
+							</div>
+							<template v-else>{{ item.label }}</template>
+						</template>
+					</N8nCombobox>
+				</div>
+				<div v-else :class="$style.controlInput">
+					<N8nInput
+						id="workflow-tool-target"
+						v-model="enteredId"
+						:placeholder="i18n.baseText('resourceLocator.id.placeholder')"
+						data-test-id="agent-workflow-tool-target-id"
+						@blur="handleEnterWorkflowId(enteredId)"
+						@keyup.enter="handleEnterWorkflowId(enteredId)"
+					/>
+				</div>
 
 				<N8nIconButton
 					v-if="targetWorkflowId"
@@ -439,11 +477,44 @@ defineExpose({
 			</N8nText>
 			<N8nText
 				v-else-if="isUnpublished"
-				size="xsmall"
+				size="small"
 				color="warning"
 				data-test-id="agent-workflow-tool-target-unpublished"
 			>
 				{{ i18n.baseText('agents.toolConfig.workflow.target.notPublished') }}
+				<!-- Inline text action inside the warning line; N8nButton adds block padding and height. -->
+				<button
+					v-if="canAskAssistant"
+					type="button"
+					:class="$style.askAssistantLink"
+					:disabled="isAskingAssistant"
+					data-test-id="agent-workflow-tool-target-unpublished-fix-with-assistant"
+					data-attr="agent-workflow-tool-target-unpublished-fix-with-assistant"
+					@click="askAssistantToPublish"
+				>
+					{{ i18n.baseText('agents.builder.preview.fixWithAssistant') }}
+				</button>
+			</N8nText>
+		</div>
+
+		<div :class="$style.field">
+			<label :class="$style.label" for="workflow-tool-description">
+				{{ i18n.baseText('agents.toolConfig.workflow.description') }}
+				<N8nText color="primary" size="small" bold>*</N8nText>
+			</label>
+			<N8nInput
+				id="workflow-tool-description"
+				v-model="description"
+				:class="{ [$style.invalidDescription]: showDescriptionError }"
+				type="textarea"
+				:rows="4"
+				aria-required="true"
+				:aria-invalid="showDescriptionError"
+				:placeholder="i18n.baseText('agents.toolConfig.workflow.description.placeholder')"
+				data-test-id="agent-workflow-tool-description"
+			/>
+			<N8nText size="xsmall" color="text-light">
+				{{ i18n.baseText('agents.toolConfig.workflow.description.hint') }}
 			</N8nText>
 		</div>
 
@@ -467,7 +538,7 @@ defineExpose({
 					:title="i18n.baseText('agents.toolConfig.workflow.allOutputs')"
 					:description="i18n.baseText('agents.toolConfig.workflow.allOutputs.hint')"
 				>
-					<N8nSwitch2
+					<N8nSwitch
 						id="agent-workflow-tool-all-outputs"
 						:model-value="allOutputs"
 						:aria-label="i18n.baseText('agents.toolConfig.workflow.allOutputs')"
@@ -558,13 +629,29 @@ defineExpose({
 	flex: 0 0 auto;
 }
 
-.popper {
-	// Give the two-line options room to breathe.
-	:global(.el-select-dropdown__item) {
-		height: auto;
-		line-height: var(--line-height--md);
-		padding-top: var(--spacing--2xs);
-		padding-bottom: var(--spacing--2xs);
+.askAssistantLink {
+	display: inline;
+	margin-inline-start: var(--spacing--4xs);
+	padding: 0;
+	border: none;
+	border-radius: var(--radius--sm);
+	background: transparent;
+	font: inherit;
+	font-weight: var(--font-weight--medium);
+	color: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+
+	&:hover:not(:disabled) {
+		color: var(--text-color);
+	}
+
+	&:disabled {
+		cursor: not-allowed;
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring;
 	}
 }
 
@@ -573,11 +660,13 @@ defineExpose({
 	flex-direction: column;
 	gap: var(--spacing--4xs);
 	min-width: 0;
+	white-space: normal;
 }
 
 .optionMeta {
 	display: block;
 	overflow: hidden;
+	white-space: nowrap;
 	text-overflow: ellipsis;
 }
 

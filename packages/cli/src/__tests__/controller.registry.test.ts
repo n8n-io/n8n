@@ -16,6 +16,7 @@ import {
 	GlobalScope,
 	Post,
 	Body,
+	EnabledWhen,
 	Licensed,
 	RestController,
 	RootLevelController,
@@ -152,6 +153,46 @@ describe('ControllerRegistry', () => {
 			expect(rejectUnauthenticated).toHaveBeenCalledOnce();
 			expect(authService.createAuthMiddleware).not.toHaveBeenCalled();
 			expect(read).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('Request validation', () => {
+		class ValidationBodyDto extends Z.class({
+			email: z.string(),
+		}) {}
+
+		@RestController('/validation')
+		// @ts-expect-error tsc complains about unused class
+		class ValidationController {
+			@Post('/body', { skipAuth: true })
+			body(@Body _body: ValidationBodyDto) {
+				return { ok: true };
+			}
+		}
+
+		beforeAll(() => {
+			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
+		});
+
+		it('responds with the first validation issue when the body does not match the DTO', async () => {
+			const { body } = await request(app)
+				.post('/rest/validation/body')
+				.send({ email: 123 })
+				.expect(400);
+
+			expect(body).toMatchObject({ code: 'invalid_type', path: ['email'] });
+		});
+
+		it('parses the body with abortEarly so that parsing stops at the first issue', async () => {
+			const safeParse = vi.spyOn(ValidationBodyDto, 'safeParse');
+
+			await request(app).post('/rest/validation/body').send({ email: 'a@b.com' }).expect(200);
+
+			expect(safeParse).toHaveBeenCalledWith(
+				{ email: 'a@b.com' },
+				expect.objectContaining({ abortEarly: true }),
+			);
+			safeParse.mockRestore();
 		});
 	});
 
@@ -383,6 +424,41 @@ describe('ControllerRegistry', () => {
 		});
 	});
 
+	describe('@EnabledWhen', () => {
+		let enabled = false;
+
+		@RestController('/test')
+		// @ts-expect-error tsc complains about unused class
+		class TestController {
+			@Get('/conditional')
+			@EnabledWhen(() => enabled)
+			conditional() {
+				return { ok: true };
+			}
+		}
+
+		beforeEach(() => {
+			authMiddleware.mockImplementation(async (_req, _res, next) => next());
+			lastActiveAtService.middleware.mockImplementation(async (_req, _res, next) => next());
+		});
+
+		it('should answer 404 before auth when the condition is false', async () => {
+			enabled = false;
+
+			await request(app).get('/rest/test/conditional').expect(404);
+
+			expect(authMiddleware).not.toHaveBeenCalled();
+		});
+
+		it('should run the route when the condition is true', async () => {
+			enabled = true;
+
+			await request(app)
+				.get('/rest/test/conditional')
+				.expect(200, { data: { ok: true } });
+		});
+	});
+
 	describe('License checks', () => {
 		@RestController('/test')
 		// @ts-expect-error tsc complains about unused class
@@ -607,6 +683,41 @@ describe('ControllerRegistry', () => {
 			expect(allowed('/bots.v2/Groups/1')).toBe(true);
 			expect(allowed('/botsXv2/Groups')).toBe(false);
 			expect(allowed('/bots.v2x')).toBe(false);
+		});
+	});
+
+	describe('Root paths', () => {
+		@RootLevelController('/root-paths')
+		// @ts-expect-error tsc complains about unused class
+		class RootPathsController {
+			static routers: StaticRouterMetadata[] = [
+				{ path: '/static', router: express.Router(), skipAuth: true },
+			];
+
+			@Get('/:id', { skipAuth: true })
+			read() {
+				return { ok: true };
+			}
+		}
+
+		it('returns the paths of the root-level controllers on the surface', () => {
+			const rootPaths = new ControllerRegistry(
+				license,
+				authService,
+				globalConfig,
+				metadata,
+				lastActiveAtService,
+				new RateLimitService(),
+				eventService,
+			).activate(mock<express.Application>());
+
+			expect(rootPaths.filter((path) => path.startsWith('/root-paths'))).toEqual([
+				'/root-paths/static',
+				'/root-paths/:id',
+			]);
+			expect(rootPaths).toEqual(expect.arrayContaining(['/public/info', '/ping']));
+			// Every entry is a root path, so REST and apps controllers are left out.
+			expect(rootPaths.filter((path) => /^\/(rest|apps-only)\b|^[^/]/.test(path))).toEqual([]);
 		});
 	});
 

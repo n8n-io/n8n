@@ -3,6 +3,29 @@ import { defineConfig } from 'oxlint';
 import { baseConfig } from './base.js';
 
 const require = createRequire(import.meta.url);
+const testingLibrary = {
+	name: 'testing-library',
+	specifier: require.resolve('eslint-plugin-testing-library'),
+};
+const localRulesPlugin = {
+	name: 'n8n-local-rules',
+	specifier: require.resolve('@n8n/eslint-config/plugin'),
+};
+
+/**
+ * The root entry point of `@n8n/tournament` holds the legacy function evaluator
+ * (`new Function`). Include this in `paths` in any frontend package config that
+ * sets `no-restricted-imports`, because an override replaces the rule options
+ * instead of merging them.
+ *
+ * The only exception is `packages/frontend/editor-ui/src/app/init/legacyExpressionEvaluator.ts`,
+ * configured in `packages/frontend/editor-ui/oxlint.config.mts`.
+ */
+export const tournamentRootImport = {
+	name: '@n8n/tournament',
+	message:
+		'The root entry point of @n8n/tournament holds the legacy function evaluator (new Function). Import helpers from @n8n/tournament/transform instead.',
+};
 
 export const frontendConfig = defineConfig({
 	extends: [baseConfig],
@@ -18,6 +41,7 @@ export const frontendConfig = defineConfig({
 		'@stylistic/member-delimiter-style': 'off',
 		'unicorn/filename-case': 'off',
 		'@n8n/design-system/no-direct-component-imports': 'error',
+		'@n8n/design-system/no-removed-components': 'error',
 		'typescript/no-deprecated': 'off',
 		// The base layer leaves this rule off, because its fixer can remove an
 		// import that `emitDecoratorMetadata` needs. No frontend package uses decorators.
@@ -25,6 +49,17 @@ export const frontendConfig = defineConfig({
 		// Oxlint reads `./X.vue?raw` as a second import of `./X.vue`. import-x
 		// resolves them to different modules, so a Vite query import is not a duplicate.
 		'import/no-duplicates': ['error', { considerQueryString: true }],
+		'no-restricted-imports': ['error', { paths: [tournamentRootImport] }],
+		// Expression.resolveWithoutWorkflow always runs the legacy evaluator.
+		// Omit `object` so aliased and namespace imports of `Expression` fail too.
+		'no-restricted-properties': [
+			'error',
+			{
+				property: 'resolveWithoutWorkflow',
+				message:
+					'Expression.resolveWithoutWorkflow always runs the legacy evaluator. Use Expression.withStandaloneResolver instead.',
+			},
+		],
 
 		// The script-side rules of `eslint-plugin-vue`. They also check
 		// `defineComponent` objects in `.ts` files, so they apply to every file.
@@ -63,8 +98,16 @@ export const frontendConfig = defineConfig({
 	},
 	overrides: [
 		{
+			files: ['**/*.test.ts', '**/*.spec.ts'],
+			jsPlugins: [testingLibrary],
+			rules: {
+				'testing-library/no-wait-for-side-effects': 'error',
+				'testing-library/no-wait-for-multiple-assertions': 'error',
+			},
+		},
+		{
 			files: ['**/*.test.ts', '**/test/**/*.ts', '**/__tests__/**/*.ts', '**/*.stories.ts'],
-			jsPlugins: ['@n8n/eslint-config/plugin'],
+			jsPlugins: [localRulesPlugin],
 			rules: {
 				// TODO: remove these
 				'n8n-local-rules/no-internal-package-import': 'warn',
@@ -74,7 +117,7 @@ export const frontendConfig = defineConfig({
 			files: ['**/*.vue'],
 			// An override that names a jsPlugin rule must re-declare the plugin.
 			jsPlugins: [
-				'@n8n/eslint-config/plugin',
+				localRulesPlugin,
 				{
 					name: '@n8n/design-system',
 					specifier: require.resolve('@n8n/eslint-plugin-design-system'),

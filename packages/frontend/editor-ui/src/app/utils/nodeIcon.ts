@@ -27,8 +27,6 @@ export type NodeIconSource = BaseNodeIconSource & {
 	badge?: BaseNodeIconSource & { tooltip?: string };
 };
 
-export type NodeIconType = 'file' | 'icon' | 'unknown';
-
 type IconNodeTypeDescription = Pick<
 	INodeTypeDescription,
 	'icon' | 'iconUrl' | 'iconColor' | 'defaults' | 'badgeIconUrl' | 'name'

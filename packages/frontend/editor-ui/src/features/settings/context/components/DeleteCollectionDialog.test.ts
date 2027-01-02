@@ -1,4 +1,4 @@
-import type { KnowledgeCollectionAgentDto, KnowledgeCollectionDto } from '@n8n/api-types';
+import type { KnowledgeCollectionAgentUsageDto, KnowledgeCollectionDto } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/vue';
@@ -7,7 +7,7 @@ import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { useCollectionsStore } from '@/features/settings/context/collections.store';
+import { useCollectionsStore } from '@/features/shared/knowledge/collections.store';
 
 import DeleteCollectionDialog from './DeleteCollectionDialog.vue';
 
@@ -16,6 +16,11 @@ const showMessage = vi.fn();
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showError, showMessage }),
+}));
+
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({ resolve: () => ({ href: '/agent' }) }),
 }));
 
 // N8nDialog teleports out of the tree (Reka UI's DialogPortal), so replace it with a
@@ -54,8 +59,13 @@ function collection(overrides: Partial<KnowledgeCollectionDto> = {}): KnowledgeC
 	};
 }
 
-function agentsNamed(names: string[]): KnowledgeCollectionAgentDto[] {
-	return names.map((name, index) => ({ id: `agent-${index + 1}`, name, projectId: 'team-1' }));
+function agentsNamed(names: string[]): KnowledgeCollectionAgentUsageDto[] {
+	return names.map((name, index) => ({
+		id: `agent-${index + 1}`,
+		name,
+		projectId: 'team-1',
+		usedBytes: 0,
+	}));
 }
 
 const renderDialog = createComponentRenderer(DeleteCollectionDialog);
@@ -69,7 +79,7 @@ describe('DeleteCollectionDialog', () => {
 		collectionsStore.deleteCollection.mockResolvedValue(undefined);
 		// The agent names stay pending unless a test resolves them.
 		collectionsStore.listCollectionAgents.mockReturnValue(
-			createDeferredPromise<KnowledgeCollectionAgentDto[]>().promise,
+			createDeferredPromise<KnowledgeCollectionAgentUsageDto[]>().promise,
 		);
 		showError.mockReset();
 		showMessage.mockReset();
@@ -80,9 +90,8 @@ describe('DeleteCollectionDialog', () => {
 		const dialog = getByTestId('collection-delete-dialog');
 
 		expect(dialog).toHaveTextContent('Delete Customer support?');
-		expect(dialog).toHaveTextContent(
-			'This deletes the collection and everything in it, for every project it is shared with.',
-		);
+		expect(dialog).toHaveTextContent('This deletes the collection and everything in it.');
+		expect(dialog).not.toHaveTextContent('for every project it is shared with.');
 		expect(getByTestId('collection-delete-cancel')).toHaveTextContent('Cancel');
 		expect(getByTestId('collection-delete-confirm')).toHaveTextContent('Delete collection');
 	});

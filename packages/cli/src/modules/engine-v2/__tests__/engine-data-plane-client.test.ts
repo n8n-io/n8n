@@ -259,6 +259,106 @@ describe('EngineDataPlaneClient', () => {
 		});
 	});
 
+	describe('getExecutionProgress', () => {
+		it('reads the progress of the execution', async () => {
+			const snapshot = { id: EXECUTION_ID, workflowId: 'wf-1', status: 'running', steps: [] };
+			respondWith(200, snapshot);
+
+			await expect(client.getExecutionProgress(EXECUTION_ID)).resolves.toEqual(snapshot);
+
+			expect(http.request).toHaveBeenCalledWith(
+				expect.objectContaining({
+					url: `/api/workflow-executions/${EXECUTION_ID}/progress`,
+					method: 'GET',
+					json: true,
+					returnFullResponse: true,
+					ignoreHttpStatusErrors: true,
+					disableFollowRedirect: true,
+				}),
+			);
+		});
+
+		it('returns undefined for an execution the engine does not have', async () => {
+			respondWith(404, { error: 'not_found' });
+
+			await expect(client.getExecutionProgress(EXECUTION_ID)).resolves.toBeUndefined();
+		});
+
+		it('throws on any other engine failure', async () => {
+			respondWith(500, { error: 'internal' });
+
+			await expect(client.getExecutionProgress(EXECUTION_ID)).rejects.toThrow(OperationalError);
+		});
+
+		it('throws on a redirect, which it does not follow', async () => {
+			respondWith(300, {});
+
+			await expect(client.getExecutionProgress(EXECUTION_ID)).rejects.toThrow(OperationalError);
+		});
+	});
+
+	describe('getStepJournal', () => {
+		const STEP_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfb';
+		const entries = [
+			{
+				id: 'entry-1',
+				stepId: STEP_ID,
+				attempt: 1,
+				round: 2,
+				payload: { call: 1 },
+				createdAt: '2026-12-18T10:00:00.000Z',
+			},
+		];
+
+		it('reads the entries of one attempt and round, with the numbers as query strings', async () => {
+			respondWith(200, { entries });
+
+			await expect(
+				client.getStepJournal(EXECUTION_ID, STEP_ID, { attempt: 1, round: 2 }),
+			).resolves.toEqual(entries);
+
+			expect(http.request).toHaveBeenCalledWith(
+				expect.objectContaining({
+					url: `/api/workflow-executions/${EXECUTION_ID}/steps/${STEP_ID}/journal`,
+					method: 'GET',
+					qs: { attempt: '1', round: '2' },
+					json: true,
+					returnFullResponse: true,
+					ignoreHttpStatusErrors: true,
+					disableFollowRedirect: true,
+				}),
+			);
+		});
+
+		it('asks for all rounds of the attempt when the filter has no round', async () => {
+			respondWith(200, { entries: [] });
+
+			await expect(client.getStepJournal(EXECUTION_ID, STEP_ID, { attempt: 3 })).resolves.toEqual(
+				[],
+			);
+
+			expect(http.request).toHaveBeenCalledWith(expect.objectContaining({ qs: { attempt: '3' } }));
+		});
+
+		it.each([400, 404, 501])(
+			'throws an operational error with the status code on a %i, not a rejected workflow',
+			async (statusCode) => {
+				respondWith(statusCode, { error: 'any' });
+
+				const error = await client
+					.getStepJournal(EXECUTION_ID, STEP_ID, { attempt: 1 })
+					.catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(OperationalError);
+				expect(error).not.toBeInstanceOf(EngineRejectedWorkflowError);
+				expect(error).toHaveProperty(
+					'message',
+					`Engine responded with ${statusCode} to a step journal read`,
+				);
+			},
+		);
+	});
+
 	describe('findLatestExecution', () => {
 		const filter = { workflowIds: ['wf-1'], status: ['completed' as const] };
 

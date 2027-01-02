@@ -1,7 +1,9 @@
 // `vi.hoisted` runs before the imports below, so `InstanceSettings` reads the
 // worker command name when the container first constructs it.
-vi.hoisted(() => {
+const { originalArgv } = vi.hoisted(() => {
+	const originalArgv = [...process.argv];
 	process.argv[2] = 'worker';
+	return { originalArgv };
 });
 
 import { ModuleRegistry } from '@n8n/backend-common';
@@ -51,6 +53,10 @@ mockInstance(Push);
 mockInstance(SystemTaskRunner);
 
 const command = setupTestCommand(Worker);
+
+afterAll(() => {
+	process.argv = originalArgv;
+});
 
 beforeEach(() => {
 	// Each test boots the full worker command (init + run). `DataDeduplicationService`

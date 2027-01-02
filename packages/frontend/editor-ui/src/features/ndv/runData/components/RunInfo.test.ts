@@ -70,11 +70,11 @@ describe('RunInfo', () => {
 		// Verify tooltip shows execution details on hover
 		await hoverTooltipTrigger(infoIcon);
 		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('Success');
-			expect(tooltip).toHaveTextContent('Start time');
-			expect(tooltip).toHaveTextContent('Execution time');
+			expect(getTooltip()).toHaveTextContent('Success');
 		});
+		const tooltip = getTooltip();
+		expect(tooltip).toHaveTextContent('Start time');
+		expect(tooltip).toHaveTextContent('Execution time');
 	});
 
 	it('should display cancelled status when execution status is canceled', async () => {
@@ -109,11 +109,11 @@ describe('RunInfo', () => {
 		// Verify tooltip shows canceled status on hover
 		await hoverTooltipTrigger(infoIcon);
 		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('Canceled');
-			expect(tooltip).toHaveTextContent('Start time');
-			expect(tooltip).toHaveTextContent('Execution time');
+			expect(getTooltip()).toHaveTextContent('Canceled');
 		});
+		const tooltip = getTooltip();
+		expect(tooltip).toHaveTextContent('Start time');
+		expect(tooltip).toHaveTextContent('Execution time');
 	});
 
 	it('should display error status when there is an error', async () => {
@@ -154,10 +154,10 @@ describe('RunInfo', () => {
 		// Verify tooltip shows failed status on hover
 		await hoverTooltipTrigger(infoIcon);
 		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('Failed');
-			expect(tooltip).toHaveTextContent('Start time');
-			expect(tooltip).toHaveTextContent('Execution time');
+			expect(getTooltip()).toHaveTextContent('Failed');
 		});
+		const tooltip = getTooltip();
+		expect(tooltip).toHaveTextContent('Start time');
+		expect(tooltip).toHaveTextContent('Execution time');
 	});
 });

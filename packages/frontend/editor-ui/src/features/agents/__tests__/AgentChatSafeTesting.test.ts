@@ -1,5 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
+import userEvent from '@testing-library/user-event';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
+import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
 	AGENT_SAFE_TESTING_FLAG,
@@ -14,12 +16,15 @@ import { mockedStore } from '@/__tests__/utils';
 import { convertDbMessages } from '@/features/ai/shared/agentsChat/messageMappers';
 import type { ToolCall } from '@/features/ai/shared/agentsChat/types';
 import AgentChatActivity from '@/features/agents/components/AgentChatActivity.vue';
+import AgentTestChatPage from '@/features/agents/components/AgentTestChatPage.vue';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
 import { TOOL_CALL_STATE } from '@/features/agents/constants';
 import {
+	clearTestChatMessages,
 	getAgentTestRunTools,
 	resetAgentTestRun,
 	getChatMessages,
+	getTestChatMessages,
 	getAgentChatQueue,
 } from '@/features/agents/composables/useAgentApi';
 
@@ -27,10 +32,24 @@ vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@/features/agents/composables/useAgentApi')>();
 	return {
 		...actual,
+		clearTestChatMessages: vi.fn(),
 		getAgentTestRunTools: vi.fn(),
 		resetAgentTestRun: vi.fn(),
 		getChatMessages: vi.fn(),
+		getTestChatMessages: vi.fn(),
 		getAgentChatQueue: vi.fn(),
+	};
+});
+
+const trackStartedNewTestRunMock = vi.fn();
+vi.mock('@/features/agents/composables/useAgentTelemetry', async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import('@/features/agents/composables/useAgentTelemetry')>();
+	return {
+		useAgentTelemetry: () => ({
+			...actual.useAgentTelemetry(),
+			trackStartedNewTestRun: trackStartedNewTestRunMock,
+		}),
 	};
 });
 
@@ -47,6 +66,43 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		});
 		vi.mocked(getAgentChatQueue).mockResolvedValue({ items: [], steerableExecutionId: null });
 		vi.mocked(resetAgentTestRun).mockResolvedValue({ reset: true });
+	});
+
+	it('shows the skill update once above the reply when the test chat reopens', async () => {
+		vi.mocked(getChatMessages).mockResolvedValue({
+			messages: [
+				{
+					id: 'exec-1:assistant',
+					role: 'assistant',
+					executionId: 'exec-1',
+					executionStatus: 'success',
+					content: [
+						{ type: 'host-event', name: 'skill-updated', key: 'word', payload: 'Word' },
+						{ type: 'text', text: 'CHEESE' },
+					],
+				},
+			],
+			openSuspensions: [],
+			activeExecutionId: null,
+		});
+		const pinia = createTestingPinia();
+		mockedStore(usePushConnectionStore).addEventListener.mockReturnValue(() => {});
+		const { findByText, getByText } = createComponentRenderer(AgentTestChatPage)({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				effectiveSessionId: 'session-1',
+				initialized: true,
+				agent: null,
+				localConfig: null,
+				connectedTriggers: [],
+			},
+			pinia,
+		});
+
+		const reply = await findByText('CHEESE');
+		const hint = getByText('Loaded updated skill “Word”');
+		expect(hint.compareDocumentPosition(reply)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 	});
 
 	it('keeps raw tool calls collapsed under the N tool calls toggle and shows how each ran after reload', () => {
@@ -115,6 +171,33 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		expect(routeRows[1]).toHaveAttribute('data-route', 'simulated_made_up');
 	});
 
+	// TRUST-1659: The provider's tool search has no chip in a test run.
+	it('counts only tool calls with a chip in the test run header', async () => {
+		const toolCalls: ToolCall[] = [
+			{ tool: 'anthropic.tool_search', toolCallId: 'call-search', state: TOOL_CALL_STATE.DONE },
+			{
+				tool: 'gmail_send',
+				toolCallId: 'call-email',
+				state: TOOL_CALL_STATE.DONE,
+				simulation: { route: 'simulated', reason: 'served_from_world', evidence: ['world_write'] },
+			},
+		];
+
+		const { getByRole, getByTestId, getAllByTestId, rerender } = renderToolSteps({
+			props: { toolCalls, testRun: true },
+			pinia: createTestingPinia(),
+		});
+
+		expect(getByTestId('agent-tool-call-route-row')).toHaveAttribute('data-route', 'simulated');
+		const toggle = getByRole('button', { name: /tool call/i });
+		expect(toggle).toHaveAccessibleName('1 tool call');
+		await userEvent.click(toggle);
+		expect(getAllByTestId('ai-activity-tool')).toHaveLength(2);
+
+		await rerender({ testRun: false });
+		expect(getByRole('button', { name: /tool call/i })).toHaveAccessibleName('2 tool calls');
+	});
+
 	it('collapses even a single simulated raw tool call under the tool calls toggle', () => {
 		const singleSimulatedCall: ToolCall = {
 			tool: 'gmail_send',
@@ -134,7 +217,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			pinia: createTestingPinia(),
 		});
 
-		const rawGroupToggle = getByRole('button', { name: /1 tool calls/i });
+		const rawGroupToggle = getByRole('button', { name: '1 tool call' });
 		expect(rawGroupToggle).toHaveAttribute('aria-expanded', 'false');
 	});
 
@@ -151,7 +234,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			props: { toolCalls: [localCall], testRun: true },
 			pinia: createTestingPinia(),
 		});
-		expect(testRun.getByRole('button', { name: /1 tool calls/i })).toHaveAttribute(
+		expect(testRun.getByRole('button', { name: '1 tool call' })).toHaveAttribute(
 			'aria-expanded',
 			'false',
 		);
@@ -161,7 +244,7 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			props: { toolCalls: [localCall] },
 			pinia: createTestingPinia(),
 		});
-		expect(liveRun.queryByRole('button', { name: /1 tool calls/i })).not.toBeInTheDocument();
+		expect(liveRun.queryByRole('button', { name: /tool call/i })).not.toBeInTheDocument();
 	});
 
 	it('does not show Fix with Assistant callout for a simulated blocked tool call', () => {
@@ -205,7 +288,9 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isFeatureEnabled.mockImplementation((flag) => flag === AGENT_SAFE_TESTING_FLAG);
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
+		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
 
@@ -230,16 +315,17 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			expect(getAgentTestRunTools).toHaveBeenCalledWith(expect.anything(), 'project-1', 'agent-1');
 		});
 
-		await waitFor(() => {
-			const notice = container.querySelector('[data-testid="agent-test-run-tools"]');
-			expect(notice).toBeInTheDocument();
-			expect(notice).toHaveTextContent('run_custom_code');
-			expect(notice).not.toHaveTextContent('gmail_send');
+		const notice = await waitFor(() => {
+			const tools = container.querySelector('[data-testid="agent-test-run-tools"]');
+			expect(tools).toHaveTextContent('run_custom_code');
+			return tools;
 		});
-
+		expect(notice).toBeInTheDocument();
+		expect(notice).not.toHaveTextContent('gmail_send');
+		// The changes note is gone from the default empty state too.
 		expect(
 			container.querySelector('[data-testid="agent-test-run-changes-note"]'),
-		).toBeInTheDocument();
+		).not.toBeInTheDocument();
 
 		const newTestRunBtn = container.querySelector('[data-testid="agent-new-test-run-button"]');
 		expect(newTestRunBtn).toBeInTheDocument();
@@ -254,9 +340,13 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 			);
 		});
 		expect(emitted('new-test-run')).toHaveLength(1);
+		expect(trackStartedNewTestRunMock).toHaveBeenCalledExactlyOnceWith({
+			agentId: 'agent-1',
+			hadMessages: false,
+		});
 	});
 
-	it('does not repeat the changes note under a custom empty state', async () => {
+	it('shows the tools notice under a custom empty state', async () => {
 		vi.mocked(getAgentTestRunTools).mockResolvedValue({
 			tools: [
 				{
@@ -270,7 +360,9 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isFeatureEnabled.mockImplementation((flag) => flag === AGENT_SAFE_TESTING_FLAG);
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
+		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
 
@@ -303,6 +395,51 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		).not.toBeInTheDocument();
 	});
 
+	it.each([
+		['the reported simulator', { tools: [], backend: 'gym' }, 'gym'],
+		['no simulator from a server without the field', { tools: [] }, 'unknown'],
+		['no simulator for an unknown value', { tools: [], backend: 'real' }, 'unknown'],
+	])('passes %s to a custom empty state', async (_, toolsResponse, expected) => {
+		// The `backend` field comes with n8n#46756, so the response type does not have it yet.
+		vi.mocked(getAgentTestRunTools).mockResolvedValue(toolsResponse);
+
+		const pinia = createTestingPinia();
+		const posthog = mockedStore(usePostHog);
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
+		);
+		const pushStore = mockedStore(usePushConnectionStore);
+		pushStore.addEventListener.mockReturnValue(() => {});
+
+		const { getByTestId } = renderChatPanel({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				continueSessionId: 'session-1',
+				agentConfig: {
+					name: 'Support Agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					instructions: 'Help users',
+				},
+				agentStatus: 'draft',
+				connectedTriggers: [],
+				visible: true,
+			},
+			slots: {
+				'empty-state': `<template #empty-state="{ simulationBackend }">
+					<div data-test-id="custom-empty-state">{{ simulationBackend ?? 'unknown' }}</div>
+				</template>`,
+			},
+			pinia,
+		});
+
+		await waitFor(() => {
+			expect(getAgentTestRunTools).toHaveBeenCalledWith(expect.anything(), 'project-1', 'agent-1');
+		});
+		await flushPromises();
+		expect(getByTestId('custom-empty-state').textContent?.trim()).toBe(expected);
+	});
+
 	it('does not start a new test run in a chat that the panel opened during the reset', async () => {
 		vi.mocked(getAgentTestRunTools).mockResolvedValue({
 			tools: [
@@ -323,7 +460,9 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isFeatureEnabled.mockImplementation((flag) => flag === AGENT_SAFE_TESTING_FLAG);
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
+		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
 
@@ -362,6 +501,69 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 		await new Promise((resolve) => setTimeout(resolve, 0));
 
 		expect(emitted('new-test-run')).toBeUndefined();
+		expect(trackStartedNewTestRunMock).not.toHaveBeenCalled();
+	});
+
+	it('tracks a new test run in a chat without a session only when the history clears', async () => {
+		vi.mocked(getAgentTestRunTools).mockResolvedValue({
+			tools: [
+				{
+					toolName: 'run_custom_code',
+					kind: 'custom',
+					testability: 'blocked',
+					reason: 'not_simulatable',
+				},
+			],
+		});
+		vi.mocked(getTestChatMessages).mockResolvedValue({
+			messages: [],
+			openSuspensions: [],
+			activeExecutionId: null,
+		});
+		vi.mocked(clearTestChatMessages).mockRejectedValueOnce(new Error('Request failed'));
+
+		const pinia = createTestingPinia();
+		const posthog = mockedStore(usePostHog);
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
+		);
+		const pushStore = mockedStore(usePushConnectionStore);
+		pushStore.addEventListener.mockReturnValue(() => {});
+
+		const { container } = renderChatPanel({
+			props: {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				agentConfig: {
+					name: 'Support Agent',
+					model: 'anthropic/claude-sonnet-5-5',
+					instructions: 'Help users',
+				},
+				agentStatus: 'draft',
+				connectedTriggers: [],
+				visible: true,
+			},
+			pinia,
+		});
+		const newTestRunButton = () =>
+			container.querySelector('[data-testid="agent-new-test-run-button"]');
+		// The button does nothing while the history loads.
+		await waitFor(() => expect(getTestChatMessages).toHaveBeenCalled());
+		await waitFor(() => expect(newTestRunButton()).toBeEnabled());
+
+		await fireEvent.click(newTestRunButton()!);
+		await waitFor(() => expect(clearTestChatMessages).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(newTestRunButton()).toBeEnabled());
+		expect(trackStartedNewTestRunMock).not.toHaveBeenCalled();
+
+		await fireEvent.click(newTestRunButton()!);
+		await waitFor(() =>
+			expect(trackStartedNewTestRunMock).toHaveBeenCalledExactlyOnceWith({
+				agentId: 'agent-1',
+				hadMessages: false,
+			}),
+		);
+		expect(clearTestChatMessages).toHaveBeenCalledTimes(2);
 	});
 
 	it('lets a chat opened during a reset start its own test run', async () => {
@@ -379,7 +581,9 @@ describe('Safe testing labels, previews, reload persistence, and fresh test runs
 
 		const pinia = createTestingPinia();
 		const posthog = mockedStore(usePostHog);
-		posthog.isFeatureEnabled.mockImplementation((flag) => flag === AGENT_SAFE_TESTING_FLAG);
+		posthog.getVariant.mockImplementation((flag) =>
+			flag === AGENT_SAFE_TESTING_FLAG ? 'test' : undefined,
+		);
 		const pushStore = mockedStore(usePushConnectionStore);
 		pushStore.addEventListener.mockReturnValue(() => {});
 

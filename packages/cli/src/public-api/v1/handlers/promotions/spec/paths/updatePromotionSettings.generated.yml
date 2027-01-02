@@ -1,14 +1,16 @@
 operationId: updatePromotionSettings
 tags:
   - Promotions
-summary: 'Beta: Update the promotion settings'
+summary: 'Beta: Update promotion settings'
 description: |-
-  **Beta** — breaking changes may still occur without major version bump.
+  **Beta** — Breaking changes can occur without a new major version.
 
-  Changes who can promote, approve, and apply in their own projects, and whether every promote needs a review. Send only the settings to change. A setting that you leave out keeps its value. Each who-can setting gives its scopes to the project admin and project editor roles. Custom project roles keep their own scopes. When requireApproval is alwaysRequired, every promote pushes a new branch. With a gitlab provider, it also opens a merge request. With a git provider, n8n cannot see the review and cannot stop direct pushes.
+  Send only the settings you want to change. Turning reviews off sends all promotions directly to the base branch. When reviews are on, GitLab opens a merge request if the instance or environment requires approval. Generic Git always pushes to the base branch.
 
-  Requires the `securitySettings:manage` API key scope.
-x-required-scope: securitySettings:manage
+  Delete all project environments before turning them off. Otherwise, n8n returns HTTP 409 and saves nothing.
+
+  Requires the `promotions:manageEnvironments` API key scope.
+x-required-scope: promotions:manageEnvironments
 requestBody:
   required: true
   content:
@@ -16,33 +18,18 @@ requestBody:
       schema:
         type: object
         properties:
-          whoCanPromote:
-            type: string
-            enum:
-              - instanceAdmins
-              - projectAdmins
-              - projectAdminsAndEditors
-            description: 'Who can promote a project and see its promotion reviews. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
-          whoCanApprove:
-            type: string
-            enum:
-              - instanceAdmins
-              - projectAdmins
-              - projectAdminsAndEditors
-            description: 'Who can see and approve the promotion reviews of a project. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
-          whoCanApply:
-            type: string
-            enum:
-              - instanceAdmins
-              - projectAdmins
-              - projectAdminsAndEditors
-            description: 'Who can apply changes into a project. `instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.'
+          reviewsEnabled:
+            type: boolean
+            description: Turn reviews on or off. If off, all promotions push to the base branch regardless of `requireApproval` or environment settings. Defaults to `true`.
           requireApproval:
             type: string
             enum:
               - whenConfigured
               - alwaysRequired
-            description: 'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote pushes a new branch. With a `gitlab` provider, it also opens a merge request. With a `git` provider, n8n cannot see the review and cannot stop direct pushes.'
+            description: For GitLab, `whenConfigured` uses each environment's review setting. `alwaysRequired` opens a merge request for every promotion when reviews are on. Generic Git always pushes to the base branch.
+          projectEnvironments:
+            type: boolean
+            description: Whether projects can use their own promotion environments.
         additionalProperties: false
 responses:
   '200':
@@ -57,6 +44,8 @@ responses:
     $ref: ../../../../shared/spec/responses/unauthorized.yml
   '403':
     $ref: ../../../../shared/spec/responses/forbidden.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
   '415':
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
   '429':

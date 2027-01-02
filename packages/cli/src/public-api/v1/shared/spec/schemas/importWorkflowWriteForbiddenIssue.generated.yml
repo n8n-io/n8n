@@ -1,0 +1,29 @@
+type: object
+properties:
+  type:
+    type: string
+    enum:
+      - workflow-write-forbidden
+  sourceWorkflowId:
+    type: string
+  existingWorkflowId:
+    type: string
+    description: Existing workflow for an `update`.
+  name:
+    type: string
+  projectId:
+    type: string
+    description: Destination project for the workflow.
+  action:
+    type: string
+    enum:
+      - create
+      - update
+    description: Creating a workflow requires `workflow:create`. Updating it requires `workflow:update`.
+required:
+  - type
+  - sourceWorkflowId
+  - name
+  - projectId
+  - action
+description: Your role in the destination project doesn't allow this workflow change.

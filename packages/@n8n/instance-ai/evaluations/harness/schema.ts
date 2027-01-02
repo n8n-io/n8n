@@ -32,7 +32,7 @@ export const conversationTurnTextSchema = z
 	// conversation it was never meant to have. Easy to do in the array form,
 	// where the closing bracket lands on a different line from the opening one.
 	.refine((t) => !t.includes('[') || t.includes(']'), {
-		message:
+		error:
 			'unbalanced stage direction — text opens `[` but never closes it, so the proxy would send it as dialogue instead of treating it as a direction',
 	});
 
@@ -83,7 +83,7 @@ const ExecutionScenarioSchema = z.object({
  *
  *  No `min(1)`: a fixture-only seed (a seeded project, no history) is legitimate, and
  *  the case-level refine is the single arbiter of a seed that carries nothing. A
- *  min here would also defeat the `.default([])` below — zod validates a substituted
+ *  min here would also defeat the `.prefault([])` below — zod validates a substituted
  *  default like any other value. */
 const inlineSeedMessagesSchema = z.preprocess(
 	(raw) => (Array.isArray(raw) ? normalizeSeedTimestamps(expandSeedMessageShorthand(raw)) : raw),
@@ -119,7 +119,7 @@ export const CaseSeedSchema = z.discriminatedUnion('mode', [
 	 *  "carries something" rule lives in the case-level refine below. */
 	ConversationSeedSchema.extend({
 		mode: z.literal('inline'),
-		messages: inlineSeedMessagesSchema.default([]),
+		messages: inlineSeedMessagesSchema.prefault([]),
 		/**
 		 * Workflows to RUN before the graded turn, creating real execution records the
 		 * agent can look up. `workflow` is the seed workflow's **id**, the same key
@@ -169,7 +169,7 @@ export const CaseSeedSchema = z.discriminatedUnion('mode', [
 			 *  US→EU migration). Omit ⇒ the eval's home (EU) tenant, so existing cases
 			 *  are unchanged. A US-sourced case carries the US host; the harness maps
 			 *  host→key via env (LANGSMITH_API_KEY_US). */
-			endpoint: z.string().url().optional(),
+			endpoint: z.url().optional(),
 			/** Pin which user turn is sent live (its LangSmith run id); everything before
 			 *  it is seeded. Omit ⇒ the thread's last user turn (default). */
 			liveTurnRunId: z.string().min(1).optional(),
@@ -211,7 +211,7 @@ const evalTestCaseObjectSchema = z
 		 */
 		buildExpectations: z
 			.never({
-				invalid_type_error:
+				error:
 					'`buildExpectations` is no longer supported — split it into `processExpectations` (about the build conversation) and `outcomeExpectations` (about the resulting workflow). See evaluations/README.md.',
 			})
 			.optional(),
@@ -229,7 +229,7 @@ const evalTestCaseObjectSchema = z
 						.string()
 						.min(1)
 						.refine((t) => SUPPORTED_CREDENTIAL_TYPES.has(t), {
-							message: `unknown credential type — add a template to evaluations/credentials/seeder.ts (supported: ${[...SUPPORTED_CREDENTIAL_TYPES].join(', ')})`,
+							error: `unknown credential type — add a template to evaluations/credentials/seeder.ts (supported: ${[...SUPPORTED_CREDENTIAL_TYPES].join(', ')})`,
 						}),
 					name: z.string().min(1).optional(),
 					description: credentialDescriptionSchema.optional(),
@@ -262,12 +262,19 @@ const evalTestCaseObjectSchema = z
 		 *  See `harness/agent-run-schema.ts`. */
 		agentRun: AgentRunSchema.optional(),
 		/**
+		 * The setup of the simulated services for this case: the user's accounts and, for each
+		 * scenario, what changes in them, what arrives and what fails. `pnpm eval:sim-setup`
+		 * writes it and a `--mocking sim` run reads it. Other runs ignore it.
+		 * See evaluations/sim/README.md.
+		 */
+		simSetup: z.record(z.string(), z.unknown()).optional(),
+		/**
 		 * Logical groupings this case belongs to (e.g. `['pr', 'full']`). Used by
 		 * the eval CLI's `--tier` flag and propagated to LangSmith as example
 		 * splits, so subsets can be evaluated and compared independently. Defaults
 		 * to `['full']` — cases without this field run in the full suite only.
 		 */
-		datasets: z.array(z.string()).min(1).default(DEFAULT_DATASETS),
+		datasets: z.array(z.string()).min(1).prefault(DEFAULT_DATASETS),
 	})
 	// `.strict()` so any key outside the schema (a legacy `buildExpectations`, a typo'd
 	// `outcomeExpectaiton`, etc.) fails at case-load instead of being silently stripped.
@@ -287,7 +294,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 	.refine(
 		(c) => c.seed?.mode === 'replay' || c.conversation !== undefined || c.agentRun !== undefined,
 		{
-			message:
+			error:
 				'a case needs a conversation, or a seed with mode: replay (which supplies the live turn from the trace) — or agentRun, which has none',
 		},
 	)
@@ -295,7 +302,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 	// would be silently ignored — fail at load instead.
 	.superRefine((c, ctx) => {
 		for (const issue of findAgentRunIssues(c)) {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, ...issue });
+			ctx.addIssue({ code: 'custom', ...issue });
 		}
 	})
 	// An inline seed that carries nothing restores nothing, and the case then grades
@@ -312,7 +319,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			c.seed.folders.length > 0 ||
 			c.seed.projects.length > 0,
 		{
-			message:
+			error:
 				'an inline seed must carry something — messages, workflows, dataTables, agents, folders, or projects',
 		},
 	)
@@ -322,18 +329,18 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 	.superRefine((c, ctx) => {
 		if (c.seed?.mode !== 'inline') return;
 		for (const message of findSeedFolderIssues(c.seed)) {
-			ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['seed', 'folders'], message });
+			ctx.addIssue({ code: 'custom', path: ['seed', 'folders'], message });
 		}
 	})
 	// Rejected rather than ignored on a later turn, so a misplaced one can't silently
 	// do nothing.
 	.refine((c) => (c.conversation ?? []).slice(1).every((turn) => turn.attach === undefined), {
-		message: 'only the first conversation turn may carry `attach` — an attachment is a hand-off',
+		error: 'only the first conversation turn may carry `attach` — an attachment is a hand-off',
 	})
 	// Grading an assistant turn that carries one would score a transcript that could
 	// not have happened.
 	.refine((c) => c.conversation?.[0]?.attach === undefined || c.conversation[0].role === 'user', {
-		message:
+		error:
 			'only a `user` turn may carry `attach` — the attachment is the hand-off that opens the conversation',
 	})
 	// A dangling attachment would hand the agent a reference to nothing, which reads
@@ -347,7 +354,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			return declared.some((workflow) => workflow.id === attached);
 		},
 		{
-			message:
+			error:
 				'`attach.workflow` must be the id of a workflow the inline seed declares — otherwise the attachment points at nothing',
 		},
 	)
@@ -360,7 +367,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			return declared.some((agent) => agent.id === attached);
 		},
 		{
-			message:
+			error:
 				'`attach.agent` must be the id of an Agent the inline seed declares — otherwise the attachment points at nothing',
 		},
 	)
@@ -376,7 +383,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			const openingMayAttach = index === 0 && !isReplay;
 			if (openingMayAttach && turn.attach !== undefined) return;
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				path: ['conversation', index, 'text'],
 				message: openingMayAttach
 					? 'an opening turn with empty text must carry `attach` — the chat API rejects a message that is empty with nothing attached'
@@ -397,7 +404,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 				for (const [index, run] of (c.seed[field] ?? []).entries()) {
 					if (!declared.has(run.workflow)) {
 						ctx.addIssue({
-							code: z.ZodIssueCode.custom,
+							code: 'custom',
 							path: ['seed', field, index, 'workflow'],
 							message: `${field} names workflow id "${run.workflow}", which this seed does not declare. Seeded workflow ids: ${[...declared].join(', ') || '(none)'}`,
 						});
@@ -414,7 +421,7 @@ export const EvalTestCaseSchema = evalTestCaseObjectSchema
 			(c.outcomeExpectations?.length ?? 0) === 0
 		) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message:
 					'a case needs at least one executionScenario, or a process/outcome expectation to grade it',
 			});
