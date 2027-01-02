@@ -225,6 +225,41 @@ describe('classifyNode', () => {
 	});
 });
 
+describe('a credential type that several services issue', () => {
+	const aws = (slug: string, hosts: string[], nodeTypes: string[]): SimService => ({
+		...service(slug, hosts, ['aws']),
+		nodeTypes,
+	});
+	const shared = buildCatalog([
+		aws('aws-transcribe', ['transcribe.us-east-1.amazonaws.com'], ['n8n-nodes-base.awsTranscribe']),
+		aws(
+			's3',
+			['s3.us-east-1.amazonaws.com', '*.s3.us-east-1.amazonaws.com'],
+			['n8n-nodes-base.awsS3'],
+		),
+	]);
+
+	it('goes to the service that names the node, then to a preferred service, then to the first one', () => {
+		expect(shared.credentialSource('aws', { nodeType: 'n8n-nodes-base.awsS3' })?.service.slug).toBe(
+			's3',
+		);
+		expect(shared.credentialSource('aws', { services: ['s3'] })?.service.slug).toBe('s3');
+		expect(shared.credentialSource('aws')?.service.slug).toBe('aws-transcribe');
+	});
+
+	it('classifies the node on its own service', () => {
+		const types = indexNodeTypes([
+			{ name: 'n8n-nodes-base.awsS3', group: ['output'], credentials: [{ name: 'aws' }] },
+		]);
+		const coverage = classifyNode(
+			{ name: 'List Bucket Files', type: 'n8n-nodes-base.awsS3', typeVersion: 1, parameters: {} },
+			types,
+			shared,
+		);
+		expect(coverage).toMatchObject({ kind: 'service', service: { slug: 's3' } });
+	});
+});
+
 describe('staticHost', () => {
 	it('reads a static host, also from an expression, and gives up on a computed one', () => {
 		const node = (url: string) => ({
