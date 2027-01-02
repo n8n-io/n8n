@@ -429,7 +429,11 @@ function changesClientCharset(query: string, pattern: RegExp) {
 		if (!/^\s*SET\b/i.test(statement[0])) return false;
 		const list = canReadNesting ? maskNestedCommas(statement[0]) : statement[0];
 		return [...list.matchAll(CLIENT_CHARSET_CLAUSE)].some((clause) => {
-			const nameStart = statement.index + clause.index + clause[0].length;
+			const clauseStart = statement.index + clause.index;
+			// After a comma, a parenthesis after the keyword is not a character set name, as in
+			// the call CHARSET(@x). Compare with the query, because this scan blanks a comment.
+			if (clause[0].startsWith(',') && query.startsWith(`${clause[0]}(`, clauseStart)) return false;
+			const nameStart = clauseStart + clause[0].length;
 			const name = /^['"]/.test(code[nameStart] ?? '')
 				? (/^(?:'[^']*'|"[^"]*")/.exec(query.slice(nameStart))?.[0] ?? '').slice(1, -1)
 				: (/^[\w$@.]*/.exec(code.slice(nameStart))?.[0] ?? '');
