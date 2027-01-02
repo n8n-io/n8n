@@ -3,11 +3,11 @@ import { requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import { folderRLC } from '../../descriptions';
+import { folderPermanentDelete, folderRLC } from '../../descriptions';
+import { executeDeletion } from '../../helpers/delete';
 import { decodeOutlookId } from '../../helpers/utils';
-import { microsoftApiRequest } from '../../transport';
 
-export const properties: INodeProperties[] = [folderRLC];
+export const properties: INodeProperties[] = [folderRLC, folderPermanentDelete];
 
 const displayOptions = {
 	show: {
@@ -25,7 +25,7 @@ export async function execute(this: IExecuteFunctions, index: number) {
 		}) as string,
 	);
 
-	await microsoftApiRequest.call(this, 'DELETE', requestPath`/mailFolders/${folderId}`, index);
+	await executeDeletion.call(this, index, requestPath`/mailFolders/${folderId}`);
 
 	const executionData = this.helpers.constructExecutionMetaData(
 		this.helpers.returnJsonArray({ success: true }),
