@@ -337,6 +337,16 @@ export class SharedWorkflowRepository extends BaseRepository<SharedWorkflow> {
 		return [...new Set(projectIds)];
 	}
 
+	/** The project of every owner row of the workflow, lowest id first. */
+	async findOwnerProjectIds(workflowId: string, ctx: OperationContext = {}): Promise<string[]> {
+		const rows = await this.managerFor(ctx).find(SharedWorkflow, {
+			select: { projectId: true },
+			where: { workflowId, role: 'workflow:owner' },
+			order: { projectId: 'ASC' },
+		});
+		return rows.map((row) => row.projectId);
+	}
+
 	/** Reads one column and no relation. Pass `ctx` inside a transaction. */
 	async getWorkflowOwningProjectId(workflowId: string, ctx: OperationContext = {}) {
 		const row = await this.managerFor(ctx).findOne(SharedWorkflow, {

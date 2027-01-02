@@ -336,6 +336,20 @@ export async function setActiveVersion(workflowId: string, versionId: string): P
 		.execute();
 }
 
+/** Writes the published mapping under the project of the lowest owner row, or null if there is none. */
+export async function setPublishedVersionAsOwner(
+	workflowId: string,
+	versionId: string,
+): Promise<void> {
+	const ownerProjectIds =
+		await Container.get(SharedWorkflowRepository).findOwnerProjectIds(workflowId);
+	await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
+		workflowId,
+		versionId,
+		ownerProjectIds[0] ?? null,
+	);
+}
+
 /**
  * Create an active workflow with trigger, history, and activeVersionId set to the current version.
  * This simulates a workflow that has been activated and is running.
@@ -355,10 +369,7 @@ export async function createActiveWorkflow(
 	await setActiveVersion(workflow.id, workflow.versionId);
 	// The publication service serves webhooks and sub-workflow calls from this
 	// mapping, so a "running" fixture needs it as well as `activeVersionId`.
-	await Container.get(WorkflowPublishedVersionRepository).setPublishedVersion(
-		workflow.id,
-		workflow.versionId,
-	);
+	await setPublishedVersionAsOwner(workflow.id, workflow.versionId);
 
 	workflow.activeVersionId = workflow.versionId;
 
