@@ -486,11 +486,10 @@ export async function execute(this: IExecuteFunctions): Promise<INodeExecutionDa
 
 				if (body.returnAsNumbers === true) {
 					const numericDataTypes = ['INTEGER', 'NUMERIC', 'FLOAT', 'BIGNUMERIC']; // https://cloud.google.com/bigquery/docs/schemas#standard_sql_data_types
-					const schema: IDataObject = queryResponse?.schema as IDataObject;
-					const schemaFields: IDataObject[] = schema.fields as IDataObject[];
-					const schemaDataTypes: string[] = schemaFields?.map(
-						(field: IDataObject) => field.type as string,
-					);
+					const schema = queryResponse?.schema as IDataObject | undefined;
+					const schemaFields = schema?.fields as IDataObject[] | undefined;
+					const schemaDataTypes: string[] =
+						schemaFields?.map((field: IDataObject) => field.type as string) ?? [];
 					const rows: IDataObject[] = queryResponse.rows as IDataObject[];
 
 					for (const row of rows) {
