@@ -7,6 +7,37 @@ import {
 } from '../../utils';
 
 describe('Test Summarize Node, aggregateAndSplitData', () => {
+	test('should sum repeated split values without concatenating growing groups', () => {
+		const inputItems = Array.from({ length: 100 }, (_, index) => ({
+			country: 0,
+			qty: 1,
+			_itemIndex: index,
+		}));
+		const concat = vi.spyOn(Array.prototype, 'concat');
+		try {
+			const result = aggregateAndSplitData({
+				splitKeys: ['country'],
+				inputItems,
+				fieldsToSummarize: [{ aggregation: 'sum', field: 'qty' }],
+				options: { continueIfFieldNotFound: false },
+				getValue: fieldValueGetter(),
+			});
+
+			const groupCopies = concat.mock.contexts.filter(
+				(group) => Array.isArray(group) && group[0] === inputItems[0],
+			);
+			expect(groupCopies).toHaveLength(0);
+			expect(flattenAggregationResultToArray(result)).toEqual([
+				{
+					returnData: { country: 0, sum_qty: 100 },
+					pairedItems: inputItems.map((i) => i._itemIndex),
+				},
+			]);
+		} finally {
+			concat.mockRestore();
+		}
+	});
+
 	test('should not convert strings to numbers', () => {
 		const data = [
 			{
