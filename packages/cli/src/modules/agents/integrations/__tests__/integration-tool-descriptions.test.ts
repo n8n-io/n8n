@@ -56,6 +56,9 @@ describe('buildChannelToolInstruction', () => {
 		const instruction = buildChannelToolInstruction(descriptors[1]);
 		expect(instruction).toContain('slack_2_context and slack_2_action');
 		expect(instruction).toContain('Search your tools');
+		expect(instruction).toContain(
+			'do not search for or call slack_2_action for a plain-text reply',
+		);
 		expect(instruction).toContain('section, button, select');
 		expect(instruction).toContain('supported destinations');
 	});

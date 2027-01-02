@@ -2,6 +2,7 @@ import { z } from 'zod/v3';
 
 import type { AgentRuntimeConfig } from '../../runtime/loop/agent-runtime';
 import { CALL_TOOL_TOOL_NAME, FIND_TOOLS_TOOL_NAME } from '../../runtime/tools/tool-catalog';
+import type { Workspace } from '../../workspace';
 import { Agent } from '../agent';
 import type { McpClient } from '../mcp-client';
 import { Tool } from '../tool';
@@ -119,6 +120,34 @@ describe('Agent tool deferral', () => {
 
 		expect(config.deferredToolGroups).toEqual({ query_db: 'analytics' });
 		expect(config.deferredToolGroupDescriptions).toEqual({ analytics: 'Analytics DB' });
+	});
+
+	it('defers workspace tools into the configured group when deferred is true', async () => {
+		const workspace = {
+			getTools: () => [makeTool('workspace_read_file'), makeTool('workspace_execute_command')],
+			getInstructions: () => 'Use the workspace.',
+			prewarm: () => {},
+		} as unknown as Workspace;
+		const agent = makeAgent().toolDeferral({ mode: 'tool-catalog' }).workspace(workspace, {
+			deferred: true,
+			group: 'workspace',
+			groupDescription: 'Workspace file and shell tools',
+		});
+
+		const config = await build(agent);
+
+		expect(config.tools).toBeUndefined();
+		expect(config.deferredTools?.map((tool) => tool.name)).toEqual([
+			'workspace_read_file',
+			'workspace_execute_command',
+		]);
+		expect(config.deferredToolGroups).toEqual({
+			workspace_read_file: 'workspace',
+			workspace_execute_command: 'workspace',
+		});
+		expect(config.deferredToolGroupDescriptions).toEqual({
+			workspace: 'Workspace file and shell tools',
+		});
 	});
 
 	it('includes deferredTools in agent.snapshot', () => {

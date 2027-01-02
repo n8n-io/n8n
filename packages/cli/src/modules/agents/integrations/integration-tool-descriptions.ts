@@ -7,10 +7,10 @@ export function buildChannelToolInstruction(
 	descriptor: IntegrationToolConnectionDescriptor,
 ): string {
 	return [
-		`You can use the ${descriptor.integration.type} channel through ${descriptor.contextToolName} and ${descriptor.actionToolName}. Search your tools for these names to read the available channel operations before you decide that an operation is unavailable.`,
+		`Your plain-text reply to the current ${descriptor.integration.type} conversation is sent automatically; do not search for or call ${descriptor.actionToolName} for a plain-text reply. Search your tools for ${descriptor.contextToolName} and ${descriptor.actionToolName} only when you need channel context, another destination, or channel operations.`,
 		...(descriptor.supportedComponents?.length
 			? [
-					`This channel supports rich messages with these card components: ${descriptor.supportedComponents.join(', ')}. Use message.card in the channel actions for rich content. Read ${descriptor.actionToolName} for the card format, supported destinations, and how interactive responses are handled.`,
+					`This channel supports rich messages with these card components: ${descriptor.supportedComponents.join(', ')}. Search for ${descriptor.actionToolName} only when sending a message.card to read the card format, supported destinations, and interactive response behavior.`,
 				]
 			: []),
 	].join('\n');
@@ -117,72 +117,45 @@ function captionGuidance(maxCaptionLength: number | undefined): string {
 function buildGenericCardGuidance(): string[] {
 	return [
 		'Generic card examples:',
-		[
-			'Radio choice card:',
-			'```json',
-			JSON.stringify(
-				{
-					action: 'respond',
-					input: {
-						message: {
-							text: 'Acme Executive Briefing — Next Steps',
-							card: {
-								title: 'Acme Corporation — Executive Briefing Next Steps',
-								components: [
-									{
-										type: 'section',
-										text: '30X Expansion Briefing ($3.75M) — Internal owner: Paul G | Briefing contact: Mike D\n\nWhat should happen next?',
-									},
-									{ type: 'divider' },
-									{
-										type: 'radio_select',
-										id: 'next_step_selection',
-										label: 'Next step',
-										options: [
-											{
-												label: 'Schedule exec briefing prep call with Paul G',
-												value: 'schedule_prep_call',
-											},
-											{
-												label: 'Draft briefing agenda doc for Mike D',
-												value: 'draft_briefing_doc',
-											},
-										],
-									},
+		`Radio choice card: ${JSON.stringify({
+			action: 'respond',
+			input: {
+				message: {
+					text: 'Choose next step',
+					card: {
+						title: 'Next Steps',
+						components: [
+							{ type: 'section', text: 'What should happen next?' },
+							{ type: 'divider' },
+							{
+								type: 'radio_select',
+								id: 'next_step',
+								label: 'Next step',
+								options: [
+									{ label: 'Schedule prep call', value: 'schedule_call' },
+									{ label: 'Draft agenda', value: 'draft_agenda' },
 								],
 							},
-						},
+						],
 					},
 				},
-				null,
-				2,
-			),
-			'```',
-		].join('\n'),
-		[
-			'Button card:',
-			'```json',
-			JSON.stringify(
-				{
-					action: 'respond',
-					input: {
-						message: {
-							text: 'Approve or revise the briefing draft',
-							card: {
-								components: [
-									{ type: 'section', text: 'Review the briefing draft.' },
-									{ type: 'button', label: 'Approve', value: 'approve', style: 'primary' },
-									{ type: 'button', label: 'Revise', value: 'revise', style: 'default' },
-								],
-							},
-						},
+			},
+		})}`,
+		`Button card: ${JSON.stringify({
+			action: 'respond',
+			input: {
+				message: {
+					text: 'Approve or revise the draft',
+					card: {
+						components: [
+							{ type: 'section', text: 'Review the draft.' },
+							{ type: 'button', label: 'Approve', value: 'approve', style: 'primary' },
+							{ type: 'button', label: 'Revise', value: 'revise', style: 'default' },
+						],
 					},
 				},
-				null,
-				2,
-			),
-			'```',
-		].join('\n'),
-		'Never send message.blocks, components of type actions, elements arrays, action_id, radio_buttons, or formatted text objects such as { type: "plain_text", text: "..." } or { type: "mrkdwn", text: "..." }.',
+			},
+		})}`,
+		'Never send message.blocks, components of type actions, elements arrays, action_id, radio_buttons, or formatted text objects ({ type: "plain_text"|"mrkdwn", text }).',
 	];
 }
