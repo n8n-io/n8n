@@ -236,4 +236,49 @@ describe('configured workflow tool inputs', () => {
 		expect(typeof merged.label).toBe('string');
 		expect(typeof merged.active).toBe('boolean');
 	});
+
+	it('rejects a model key that names a configured input', () => {
+		const schema = z.object({
+			sides: z.number().optional(),
+			label: z.string().optional(),
+		});
+		const inputs = { label: { mode: 'fixed' as const, value: 'configured' } };
+
+		const llmSchema = buildWorkflowToolInputSchema(schema, inputs);
+		const result = llmSchema.safeParse({ sides: 6, label: 'from the model' });
+
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.error.issues[0]?.code).toBe('unrecognized_keys');
+	});
+
+	it('rejects an unknown key when no inputs are configured', () => {
+		const schema = z.object({ sides: z.number().optional() });
+
+		const llmSchema = buildWorkflowToolInputSchema(schema, undefined);
+		const result = llmSchema.safeParse({ sides: 6, extra: true });
+
+		expect(result.success).toBe(false);
+		if (!result.success) expect(result.error.issues[0]?.code).toBe('unrecognized_keys');
+	});
+
+	it('merges configured values after the strict parse', () => {
+		const schema = z.object({
+			sides: z.number().optional(),
+			count: z.number().optional(),
+			label: z.string().optional(),
+		});
+		const inputs = {
+			count: { mode: 'expression' as const, value: '={{ 2 }}' },
+			label: { mode: 'fixed' as const, value: 'configured' },
+		};
+
+		const llmSchema = buildWorkflowToolInputSchema(schema, inputs);
+		const parsed = llmSchema.parse({ sides: 6 }) as Record<string, unknown>;
+
+		expect(mergeWorkflowToolInput(parsed, inputs, schema, { count: 2 })).toEqual({
+			sides: 6,
+			count: 2,
+			label: 'configured',
+		});
+	});
 });
