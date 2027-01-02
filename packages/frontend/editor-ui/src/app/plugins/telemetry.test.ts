@@ -1,5 +1,9 @@
 import { SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
-import { TelemetryService } from '@/app/plugins/telemetry';
+import {
+	RUDDERSTACK_PLUGINS_URL,
+	RUDDERSTACK_SDK_URL,
+	TelemetryService,
+} from '@/app/plugins/telemetry';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { defineTelemetryEvents } from '@n8n/telemetry';
 import merge from 'lodash/merge';
@@ -24,6 +28,36 @@ describe('telemetry', () => {
 	});
 
 	beforeEach(() => vitest.clearAllMocks());
+
+	describe('init', () => {
+		it('should load the RudderStack v3 SDK from the n8n CDN proxy', () => {
+			const scripts = Array.from(document.querySelectorAll('script')).map((s) => s.src);
+
+			expect(scripts).toContain(RUDDERSTACK_SDK_URL);
+			expect(scripts.some((src) => src.includes('/v1/ra.min.js'))).toBe(false);
+		});
+
+		it('should buffer a v3 load call that migrates v1.1 storage and loads plugins from the proxy', () => {
+			const loadCall = (window.rudderanalytics as unknown as unknown[][]).find(
+				(entry) => Array.isArray(entry) && entry[0] === 'load',
+			);
+
+			expect(loadCall).toEqual([
+				'load',
+				'',
+				'',
+				{
+					integrations: { All: false },
+					loadIntegration: false,
+					configUrl: '',
+					plugins: ['XhrQueue', 'StorageEncryption', 'StorageMigrator'],
+					pluginsSDKBaseURL: RUDDERSTACK_PLUGINS_URL,
+					polyfillIfRequired: false,
+					storage: { migrate: true },
+				},
+			]);
+		});
+	});
 
 	describe('identify', () => {
 		it('Rudderstack identify method should be called when proving userId ', () => {

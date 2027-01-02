@@ -6,6 +6,16 @@ import {
 import { sanitizeTelemetryProperties } from './sanitize';
 import type { RudderStack } from './types';
 
+// RudderStack JavaScript SDK v3, served through our CDN proxy. The SDK loads its
+// plugins lazily from the same origin, so the MCP host CSP needs no new domain.
+const RUDDERSTACK_CDN_URL = `${RUDDERSTACK_CDN_ORIGIN}/v3/modern`;
+export const RUDDERSTACK_SDK_URL = `${RUDDERSTACK_CDN_URL}/rsa.min.js`;
+export const RUDDERSTACK_PLUGINS_URL = `${RUDDERSTACK_CDN_URL}/plugins`;
+
+// The same plugins as the Editor. `StorageMigrator` reads the cookies the v1.1
+// SDK wrote, so the anonymous id carries over.
+const RUDDERSTACK_PLUGINS = ['XhrQueue', 'StorageEncryption', 'StorageMigrator'];
+
 function loadRudderStack(writeKey: string, dataPlaneUrl: string, options: object): void {
 	const stub = (window.rudderanalytics ?? []) as RudderStack;
 	window.rudderanalytics = stub;
@@ -37,7 +47,7 @@ function loadRudderStack(writeKey: string, dataPlaneUrl: string, options: object
 		const script = document.createElement('script');
 		script.type = 'text/javascript';
 		script.async = true;
-		script.src = `${RUDDERSTACK_CDN_ORIGIN}/v1/ra.min.js`;
+		script.src = RUDDERSTACK_SDK_URL;
 
 		const first = document.getElementsByTagName('script')[0];
 		if (first?.parentNode) {
@@ -70,6 +80,11 @@ export class McpAppTelemetry {
 				// eslint-disable-next-line @typescript-eslint/naming-convention
 				integrations: { All: false },
 				loadIntegration: false,
+				plugins: RUDDERSTACK_PLUGINS,
+				pluginsSDKBaseURL: RUDDERSTACK_PLUGINS_URL,
+				// We load the modern build only; never fetch a third-party polyfill.
+				polyfillIfRequired: false,
+				storage: { migrate: true },
 			});
 			this.config = config;
 			this.ready = true;

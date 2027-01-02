@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { McpAppTelemetry } from './index';
+import { McpAppTelemetry, RUDDERSTACK_PLUGINS_URL, RUDDERSTACK_SDK_URL } from './index';
 import type { McpAppTelemetryConfig } from '../telemetry-contract';
 
 const enabledConfig: McpAppTelemetryConfig = {
@@ -30,6 +30,17 @@ describe('McpAppTelemetry', () => {
 
 	afterEach(() => {
 		delete window.rudderanalytics;
+		document.querySelectorAll('script[src*="cdn-rs.n8n.io"]').forEach((script) => script.remove());
+	});
+
+	it('loads the v3 SDK script, not the v1.1 script', () => {
+		const telemetry = new McpAppTelemetry();
+		telemetry.init(enabledConfig);
+
+		const sources = Array.from(document.querySelectorAll('script')).map((script) => script.src);
+		expect(RUDDERSTACK_SDK_URL).toBe('https://cdn-rs.n8n.io/v3/modern/rsa.min.js');
+		expect(sources).toContain(RUDDERSTACK_SDK_URL);
+		expect(sources.some((src) => src.includes('/v1/ra.min.js'))).toBe(false);
 	});
 
 	it('loads RudderStack and dispatches enriched events when enabled', () => {
@@ -47,6 +58,10 @@ describe('McpAppTelemetry', () => {
 					// eslint-disable-next-line @typescript-eslint/naming-convention
 					integrations: { All: false },
 					loadIntegration: false,
+					plugins: ['XhrQueue', 'StorageEncryption', 'StorageMigrator'],
+					pluginsSDKBaseURL: RUDDERSTACK_PLUGINS_URL,
+					polyfillIfRequired: false,
+					storage: { migrate: true },
 				},
 			],
 		]);

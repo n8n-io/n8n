@@ -16,8 +16,9 @@ interface IUserNodesPanelSessionData {
 }
 
 /**
- * Simplified version of:
- * https://github.com/rudderlabs/rudder-sdk-js/blob/develop/packages/analytics-v1.1/types/index.d.ts
+ * Simplified version of the RudderStack JavaScript SDK v3 API, together with the
+ * buffering stub we install on `window.rudderanalytics` before the SDK loads:
+ * https://www.npmjs.com/package/@rudderstack/analytics-js
  */
 export interface RudderStack extends Array<unknown> {
 	[key: string]: unknown;
@@ -46,11 +47,11 @@ export interface RudderStack extends Array<unknown> {
 
 	group(group: string, traits?: object, options?: object): void;
 
-	getAnonymousId(): void;
+	getAnonymousId(): string | undefined;
 
 	setAnonymousId(id?: string): void;
 
-	reset(): void;
+	reset(resetAnonymousId?: boolean): void;
 }
 
 export {};

@@ -27,6 +27,16 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 
+// RudderStack JavaScript SDK v3, served through our CDN proxy so that both the
+// SDK and its lazily loaded plugins come from one first-party origin.
+const RUDDERSTACK_CDN_URL = 'https://cdn-rs.n8n.io/v3/modern';
+export const RUDDERSTACK_SDK_URL = `${RUDDERSTACK_CDN_URL}/rsa.min.js`;
+export const RUDDERSTACK_PLUGINS_URL = `${RUDDERSTACK_CDN_URL}/plugins`;
+
+// Only the plugins the Editor needs. `StorageMigrator` reads the cookies the
+// v1.1 SDK wrote (anonymous id, user id, traits), so identities carry over.
+const RUDDERSTACK_PLUGINS = ['XhrQueue', 'StorageEncryption', 'StorageMigrator'];
+
 const POSTHOG_BLACKLISTED_EVENT_NAMES = new Set(
 	POSTHOG_EVENTS_BLACKLIST.map((blacklisted) => blacklisted.name),
 );
@@ -74,6 +84,11 @@ export class TelemetryService implements Telemetry {
 			integrations: { All: false },
 			loadIntegration: false,
 			configUrl: sourceConfig,
+			plugins: RUDDERSTACK_PLUGINS,
+			pluginsSDKBaseURL: RUDDERSTACK_PLUGINS_URL,
+			// We load the modern build only; never fetch a third-party polyfill.
+			polyfillIfRequired: false,
+			storage: { migrate: true },
 		});
 
 		this.identify({ instanceId, userId, versionCli, projectId, userRole });
@@ -262,12 +277,14 @@ export class TelemetryService implements Telemetry {
 
 			script.type = 'text/javascript';
 			script.async = !0;
-			script.src = 'https://cdn-rs.n8n.io/v1/ra.min.js';
+			script.src = RUDDERSTACK_SDK_URL;
 
 			const element: Element = document.getElementsByTagName('script')[0];
 
-			if (element && element.parentNode) {
+			if (element?.parentNode) {
 				element.parentNode.insertBefore(script, element);
+			} else {
+				document.head.appendChild(script);
 			}
 		};
 
