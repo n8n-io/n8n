@@ -111,6 +111,19 @@ export const SELF_HEALING_TELEMETRY = defineTelemetryEvents({
 				.describe(
 					"Why the investigation ended. 'completed' for a saved result. Otherwise a short code, for example cancelled, errored, max-iterations, invalid_output, invalid_candidate, workflow_changed, save_failed, not_saved, crash_interrupted or not_started. Usage is unknown for crash_interrupted",
 				),
+			error_code: z
+				.enum([
+					'quota_exhausted',
+					'authentication_failed',
+					'permission_denied',
+					'rate_limited',
+					'timeout',
+					'dns_failed',
+					'network_error',
+					'unknown',
+				])
+				.optional()
+				.describe('Cause of an investigation error. Never an error message.'),
 			result_id: z.string().nullable(),
 			duration_seconds: z.number().nullable(),
 			turns: z.number().nullable().describe('Agent steps used'),
