@@ -181,6 +181,51 @@ describe('SplitOut', () => {
 		expect(inputData.left).toEqual([{ keep: true }]);
 	});
 
+	it('should keep included fields isolated between output items', async () => {
+		const inputData = {
+			data: [{ id: 1 }, { id: 2 }],
+			nested: { count: 1 },
+		};
+
+		const result = await execute('data', { inputData, include: 'allOtherFields' });
+
+		expect(result).toEqual([
+			[
+				{ json: { data: { id: 1 }, nested: { count: 1 } }, pairedItem: { item: 0 } },
+				{ json: { data: { id: 2 }, nested: { count: 1 } }, pairedItem: { item: 0 } },
+			],
+		]);
+
+		(result[0][0].json.nested as IDataObject).count = 99;
+		expect(result[0][1].json.nested).toEqual({ count: 1 });
+		expect(inputData.nested).toEqual({ count: 1 });
+	});
+
+	it('should not copy the split field once per output item', async () => {
+		let reads = 0;
+		const data = Array.from({ length: 50 }, (_, index) => {
+			const element: IDataObject = {};
+			Object.defineProperty(element, 'id', {
+				enumerable: true,
+				get() {
+					reads++;
+					return index;
+				},
+			});
+			return element;
+		});
+
+		const result = await execute('data', {
+			inputData: { data, nested: { count: 1 } },
+			include: 'allOtherFields',
+		});
+
+		expect(result[0]).toHaveLength(50);
+		// Copying the full item per output item reads every element
+		// getter once per output item (50 * 50 = 2500 reads).
+		expect(reads).toBeLessThanOrEqual(50);
+	});
+
 	it('should not mutate selected fields under the destination parent', async () => {
 		const inputData = {
 			items: [1],
