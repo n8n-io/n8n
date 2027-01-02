@@ -1,6 +1,10 @@
 import { GoogleGenerativeAIEmbeddings } from '@langchain/google-genai';
 import {
 	NodeConnectionTypes,
+	NodeOperationError,
+	requestPath,
+	type ILoadOptionsFunctions,
+	type INodePropertyOptions,
 	type INodeType,
 	type INodeTypeDescription,
 	type ISupplyDataFunctions,
@@ -10,6 +14,46 @@ import {
 import { logWrapper, getConnectionHintNoticeField, proxyFetch } from '@n8n/ai-utilities';
 
 import { getRequiredApiKey } from '@utils/helpers';
+
+import { apiRequest } from '../../vendors/GoogleGemini/transport';
+
+type GoogleModelPage = {
+	models?: Array<{ name: string; description?: string }>;
+	nextPageToken?: string;
+};
+
+async function listModels(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+	const maxPages = 50;
+	const options: INodePropertyOptions[] = [];
+	let pageToken: string | undefined;
+
+	for (let page = 0; page < maxPages; page++) {
+		const response: GoogleModelPage = await apiRequest.call(
+			this,
+			'GET',
+			requestPath`/v1beta/models`,
+			{
+				qs: pageToken ? { pageToken } : undefined,
+			},
+		);
+
+		for (const model of response.models ?? []) {
+			if (model.name.includes('embedding')) {
+				options.push({ name: model.name, value: model.name, description: model.description });
+			}
+		}
+
+		pageToken = response.nextPageToken;
+		if (!pageToken) {
+			return options.sort((a, b) => a.name.localeCompare(b.name));
+		}
+	}
+
+	throw new NodeOperationError(
+		this.getNode(),
+		`Google Gemini model list exceeded ${maxPages} pages`,
+	);
+}
 
 export class EmbeddingsGoogleGemini implements INodeType {
 	description: INodeTypeDescription = {
@@ -60,50 +104,16 @@ export class EmbeddingsGoogleGemini implements INodeType {
 				default: '',
 			},
 			{
+				// Keep the existing model label when changing how the options are loaded.
+				// eslint-disable-next-line n8n-nodes-base/node-param-display-name-wrong-for-dynamic-options
 				displayName: 'Model',
 				name: 'modelName',
 				type: 'options',
+				// eslint-disable-next-line n8n-nodes-base/node-param-description-wrong-for-dynamic-options
 				description:
 					'The model which will generate the embeddings. <a href="https://developers.generativeai.google/api/rest/generativelanguage/models/list">Learn more</a>.',
 				typeOptions: {
-					loadOptions: {
-						routing: {
-							request: {
-								method: 'GET',
-								url: '/v1beta/models',
-							},
-							output: {
-								postReceive: [
-									{
-										type: 'rootProperty',
-										properties: {
-											property: 'models',
-										},
-									},
-									{
-										type: 'filter',
-										properties: {
-											pass: "={{ $responseItem.name.includes('embedding') }}",
-										},
-									},
-									{
-										type: 'setKeyValue',
-										properties: {
-											name: '={{$responseItem.name}}',
-											value: '={{$responseItem.name}}',
-											description: '={{$responseItem.description}}',
-										},
-									},
-									{
-										type: 'sort',
-										properties: {
-											key: 'name',
-										},
-									},
-								],
-							},
-						},
-					},
+					loadOptionsMethod: 'listModels',
 				},
 				routing: {
 					send: {
@@ -114,6 +124,12 @@ export class EmbeddingsGoogleGemini implements INodeType {
 				default: 'models/gemini-embedding-001',
 			},
 		],
+	};
+
+	methods = {
+		loadOptions: {
+			listModels,
+		},
 	};
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
