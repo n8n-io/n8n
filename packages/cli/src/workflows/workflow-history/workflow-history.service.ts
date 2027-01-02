@@ -1,7 +1,7 @@
 import { UpdateWorkflowHistoryVersionDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
-import type { OperationContext, PublishHistoryScope, User } from '@n8n/db';
+import type { OperationContext, PublishHistoryScope, User, WorkflowEntity } from '@n8n/db';
 import {
 	accountFullName,
 	WorkflowHistory,
@@ -253,6 +253,21 @@ export class WorkflowHistoryService {
 				error,
 			});
 		}
+	}
+
+	/** Save each new draft in the same transaction as the imported workflows. */
+	async saveImportedVersions(
+		user: User,
+		workflows: WorkflowEntity[],
+		source: WorkflowActionSource,
+		ctx: OperationContext,
+	) {
+		const versions = workflows.map((workflow) => {
+			const { workflowId, versionId, authors, autosaved, isDisposable, settings } =
+				this.createVersionRecord({ user, workflow, workflowId: workflow.id, source });
+			return { workflowId, versionId, authors, autosaved, isDisposable, settings };
+		});
+		await this.workflowHistoryRepository.insertImportedVersions(versions, ctx);
 	}
 
 	private createVersionRecord({

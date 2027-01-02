@@ -1,12 +1,18 @@
 import { Logger } from '@n8n/backend-common';
 import type { ProjectType } from '@n8n/api-types';
-import type { WorkflowEntity } from '@n8n/db';
+import type { OperationContext, WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { UnexpectedError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 import { NodeApiError, NodeError, WorkflowActivationError } from 'n8n-workflow';
 import type { WorkflowSettings } from 'n8n-workflow';
 
 import type { OwnershipService } from '@/services/ownership.service';
+
+/** Commit the imported drafts before emitting workflow events. */
+export function assertWorkflowImportRoot(ctx: OperationContext): void {
+	if (ctx.trx) throw new UnexpectedError('Workflow imports must start outside a transaction');
+}
 
 type RedactionMode = 'manual' | 'nonManual';
 

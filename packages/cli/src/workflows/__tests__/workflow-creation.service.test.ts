@@ -8,6 +8,7 @@ import type {
 	ProjectRepository,
 	Role,
 	Transaction,
+	TransactionRunner,
 	User,
 	WorkflowRepository,
 } from '@n8n/db';
@@ -19,7 +20,7 @@ import type { MockProxy } from 'vitest-mock-extended';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsFinderService, EventService } from '@n8n/backend-services';
-import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { UninspectableSubworkflowSourceError } from '@/errors/uninspectable-subworkflow-source.error';
 import type { ExternalHooks, WorkflowLifecycleHookActor } from '@/external-hooks';
 import type { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
@@ -32,7 +33,10 @@ import type { FolderService } from '@/services/folder.service';
 import * as WorkflowHelpers from '@/workflow-helpers';
 import type { WorkflowHookContextService } from '@/workflow-hook-context.service';
 import { NodeGroupRulesFlagGate } from '@/workflows/node-group-rules-flag-gate';
-import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
+import {
+	type WorkflowCreateBatchContext,
+	WorkflowCreationService,
+} from '@/workflows/workflow-creation.service';
 import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
@@ -64,6 +68,7 @@ describe('WorkflowCreationService', () => {
 	let mcpSettingsService: MockProxy<McpSettingsService>;
 	let policyEnforcementServiceMock: MockProxy<PolicyEnforcementService>;
 	let workflowRepositoryMock: MockProxy<WorkflowRepository>;
+	let txRunner: MockProxy<TransactionRunner>;
 	let nodeGroupRulesFlagGateMock: MockProxy<NodeGroupRulesFlagGate>;
 	let loggerMock: MockProxy<Logger>;
 	let engineConfig: EngineConfig;
@@ -107,6 +112,7 @@ describe('WorkflowCreationService', () => {
 		policyEnforcementServiceMock.enforceWorkflowSave.mockResolvedValue(mock());
 
 		workflowRepositoryMock = mock<WorkflowRepository>();
+		txRunner = mock<TransactionRunner>();
 
 		// Default: the user is outside the rollout, so today's group rules apply.
 		nodeGroupRulesFlagGateMock = mock<NodeGroupRulesFlagGate>();
@@ -144,6 +150,8 @@ describe('WorkflowCreationService', () => {
 			new WorkflowEngineDefaults(engineConfig, moduleRegistry),
 			workflowsConfig,
 			mock(), // workflowCustomFields
+			mock(), // workflowIndexService
+			txRunner,
 		);
 	});
 
@@ -151,7 +159,7 @@ describe('WorkflowCreationService', () => {
 		it('resolves import-wide reads once and folders by unique id', async () => {
 			const user = mock<User>();
 			const project = { id: 'project-1' } as Project;
-			const folder = { id: 'folder-1', homeProject: project } as Folder;
+			const folder = { id: 'folder-1', homeProject: project, resourceType: 'workflow' } as Folder;
 			projectServiceMock.getProjectWithScope.mockResolvedValue(project);
 			folderServiceMock.getFoldersByIds.mockResolvedValue([folder]);
 			credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
@@ -171,7 +179,7 @@ describe('WorkflowCreationService', () => {
 			);
 
 			expect(projectServiceMock.getProjectWithScope).toHaveBeenCalledTimes(1);
-			expect(folderServiceMock.getFoldersByIds).toHaveBeenCalledWith(['folder-1']);
+			expect(folderServiceMock.getFoldersByIds).toHaveBeenCalledWith(['folder-1'], undefined);
 			expect(mcpSettingsService.getAutoExposeNewWorkflows).toHaveBeenCalledTimes(1);
 			expect(credentialsFinderServiceMock.findCredentialIdsWithScopeForUser).toHaveBeenCalledTimes(
 				1,
@@ -299,6 +307,7 @@ describe('WorkflowCreationService', () => {
 			async (ctx, fn) =>
 				await fn(transactionManager as unknown as EntityManager, { ...ctx, trx: transaction }),
 		);
+		txRunner.run.mockImplementation(async (ctx, fn) => await fn({ ...ctx, trx: transaction }));
 		workflowRepositoryMock.createContent.mockRejectedValue(new Error('Stopping for test'));
 
 		if (options.personalProjectId) {
@@ -319,6 +328,171 @@ describe('WorkflowCreationService', () => {
 		workflow.nodeGroups = [{ id: 'g1', name: 'Group 1', nodeIds: [] }];
 		return workflow;
 	}
+
+	describe('createWorkflowsFromImport()', () => {
+		function createBatchContext(): WorkflowCreateBatchContext {
+			return {
+				project: mock<Project>({ id: 'project-1' }),
+				allowedCredentialIds: new Set(),
+				checkedCredentialIds: new Set(),
+				missingCredentialIds: new Set(),
+				credentialResolutionCache: new Map(),
+				redactionFloor: 'off',
+				autoExposeNewWorkflows: true,
+			};
+		}
+
+		it('rejects a nested import before the create hook runs', async () => {
+			await expect(
+				workflowCreationService.createWorkflowsFromImport(
+					mock<User>(),
+					[{ workflow: makeWorkflow(), sourceWorkflowId: 'first' }],
+					createBatchContext(),
+					false,
+					{ trx: mock<Transaction>() },
+				),
+			).rejects.toThrow('Workflow imports must start outside a transaction');
+			expect(externalHooksMock.run).not.toHaveBeenCalled();
+		});
+
+		it('runs an after-create hook registered while the import commits', async () => {
+			const batch = createBatchContext();
+			const entries = ['first', 'second'].map((id) => ({
+				workflow: makeWorkflow({ id }),
+				sourceWorkflowId: id,
+			}));
+			projectServiceMock.getProjectWithScope.mockResolvedValue(batch.project);
+			folderServiceMock.getFoldersByIds.mockResolvedValue([]);
+			workflowFinderServiceMock.findNewWorkflowMetadataForUser.mockResolvedValue(
+				new Map(entries.map(({ workflow }) => [workflow.id, workflow])),
+			);
+			const created: string[] = [];
+			txRunner.run.mockImplementation(async (ctx, work) => {
+				const result = await work({ ...ctx, trx: mock<Transaction>() });
+				externalHooksMock.hasHook.mockImplementation((name) => name === 'workflow.afterCreate');
+				externalHooksMock.run.mockImplementation(async (name, args) => {
+					if (name === 'workflow.afterCreate' && args) created.push((args[0] as WorkflowEntity).id);
+				});
+				return result;
+			});
+
+			await workflowCreationService.createWorkflowsFromImport(mock<User>(), entries, batch, false);
+
+			expect(created).toEqual(['first', 'second']);
+		});
+
+		it('keeps the login and transaction for the project access check', async () => {
+			const { transaction } = setupTransactionMocks();
+			const user = mock<User>();
+			const security = mock<SecurityContext>({ subIdentityId: 'login-1' });
+			const entries = ['first', 'second'].map((sourceWorkflowId) => ({
+				workflow: makeWorkflow(),
+				sourceWorkflowId,
+			}));
+			projectServiceMock.getProjectWithScope.mockResolvedValue(null);
+
+			await expect(
+				workflowCreationService.createWorkflowsFromImport(
+					user,
+					entries,
+					createBatchContext(),
+					'other',
+					{ security },
+				),
+			).rejects.toThrow(ForbiddenError);
+			expect(projectServiceMock.getProjectWithScope).toHaveBeenCalledWith(
+				user,
+				'project-1',
+				['workflow:create'],
+				{ security, trx: transaction },
+			);
+			expect(workflowRepositoryMock.createManyWithOwner).not.toHaveBeenCalled();
+			expect(eventServiceMock.emit).not.toHaveBeenCalled();
+		});
+
+		it('rejects the batch if a folder changes projects while workflow settings are resolved', async () => {
+			setupTransactionMocks();
+			const batch = createBatchContext();
+			let homeProject = batch.project;
+			const entries = [
+				{
+					workflow: makeWorkflow({ id: 'first', settings: { redactionPolicy: 'all' } }),
+					sourceWorkflowId: 'first',
+				},
+				{
+					workflow: makeWorkflow({ id: 'second' }),
+					sourceWorkflowId: 'second',
+					parentFolderId: 'folder-1',
+				},
+			];
+			licenseStateMock.isDataRedactionLicensed.mockReturnValue(true);
+			projectServiceMock.getProjectWithScope.mockImplementation(async (_user, _id, scopes) => {
+				if (scopes.includes('workflow:enableRedaction')) {
+					homeProject = mock<Project>({ id: 'project-2' });
+				}
+				return batch.project;
+			});
+			folderServiceMock.getFoldersByIds.mockImplementation(async () => [
+				mock<Folder>({ id: 'folder-1', homeProject, resourceType: 'workflow' }),
+			]);
+			workflowFinderServiceMock.findNewWorkflowMetadataForUser.mockResolvedValue(
+				new Map(entries.map(({ workflow }) => [workflow.id, workflow])),
+			);
+
+			await expect(
+				workflowCreationService.createWorkflowsFromImport(mock<User>(), entries, batch, false),
+			).rejects.toThrow(ConflictError);
+			expect(workflowRepositoryMock.createManyWithOwner).not.toHaveBeenCalled();
+			expect(eventServiceMock.emit).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ allowed: true, expected: 'all' },
+			{ allowed: false, expected: undefined },
+		])(
+			'applies batch settings with redaction access set to $allowed',
+			async ({ allowed, expected }) => {
+				const batch = createBatchContext();
+				const trx = mock<Transaction>();
+				const entries = ['first', 'second'].map((id) => ({
+					workflow: makeWorkflow({ id, settings: { redactionPolicy: 'all' } }),
+					sourceWorkflowId: id,
+				}));
+				txRunner.run.mockImplementation(async (ctx, work) => {
+					const result = await work({ ...ctx, trx });
+					expect(eventServiceMock.emit).not.toHaveBeenCalled();
+					return result;
+				});
+				licenseStateMock.isDataRedactionLicensed.mockReturnValue(true);
+				projectServiceMock.getProjectWithScope.mockImplementation(
+					async (_user, _id, scopes, ctx) => {
+						if (scopes.includes('workflow:create')) return batch.project;
+						return allowed && scopes.includes('workflow:enableRedaction') && ctx?.trx === trx
+							? batch.project
+							: null;
+					},
+				);
+				folderServiceMock.getFoldersByIds.mockResolvedValue([]);
+				workflowFinderServiceMock.findNewWorkflowMetadataForUser.mockResolvedValue(
+					new Map(entries.map(({ workflow }) => [workflow.id, workflow])),
+				);
+
+				const saved = await workflowCreationService.createWorkflowsFromImport(
+					mock<User>(),
+					entries,
+					batch,
+					false,
+				);
+
+				expect(saved.map((workflow) => workflow.settings?.redactionPolicy)).toEqual([
+					expected,
+					expected,
+				]);
+				expect(saved.map((workflow) => workflow.settings?.availableInMCP)).toEqual([true, true]);
+				expect(eventServiceMock.emit).toHaveBeenCalledTimes(2);
+			},
+		);
+	});
 
 	describe('createWorkflow()', () => {
 		it.each([false, 'other'] as const)(

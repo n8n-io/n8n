@@ -55,13 +55,50 @@ const allowWrites = (finder = mock<WorkflowFinderService>()) => {
 };
 
 describe('WorkflowImporter.apply', () => {
+	it('bounds the input bytes for each insert and keeps the original order', async () => {
+		const creation = mock<WorkflowCreationService>();
+		creation.prepareBatchContext.mockResolvedValue(mock<WorkflowCreateBatchContext>());
+		creation.createWorkflowsFromImport.mockImplementation(async (_, entries) =>
+			entries.map(({ workflow }) => workflow),
+		);
+		const importer = new WorkflowImporter(
+			mock<WorkflowImportMatchService>(),
+			creation,
+			mock<WorkflowService>(),
+			mock<WorkflowFinderService>(),
+			projectService,
+		);
+		const items = ['a', 'b', 'c', 'd', 'e'].map((id) => ({
+			action: 'create' as const,
+			decidedId: id,
+			entity: makeWorkflow(id),
+			sourceWorkflowId: id,
+			sourceBytes: 4 * 1024 * 1024,
+			parentFolderId: null,
+			sourcePublished: false,
+			sourceArchived: false,
+			publishingAction: 'noop' as const,
+		}));
+
+		const { outcomes } = await importer.apply(
+			context,
+			{ ...mock<WorkflowImportPlan>(), items },
+			bindings,
+		);
+
+		expect(
+			creation.createWorkflowsFromImport.mock.calls.map(([, entries]) => entries.length),
+		).toEqual([4, 1]);
+		expect(outcomes.map(({ workflow }) => workflow.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+	});
+
 	it('prepares one batch context and passes it only to created workflows', async () => {
 		const prepareBatchContext = vi.fn<WorkflowCreationService['prepareBatchContext']>();
-		const createWorkflow = vi.fn<WorkflowCreationService['createWorkflow']>();
+		const createWorkflowsFromImport = vi.fn<WorkflowCreationService['createWorkflowsFromImport']>();
 		const updateWorkflow = vi.fn<WorkflowService['update']>();
 		const workflowCreationService = mock<WorkflowCreationService>({
 			prepareBatchContext,
-			createWorkflow,
+			createWorkflowsFromImport,
 		});
 		const workflowService = mock<WorkflowService>({ update: updateWorkflow });
 		const importer = new WorkflowImporter(
@@ -121,10 +158,15 @@ describe('WorkflowImporter.apply', () => {
 			writeForbidden: [],
 		};
 		prepareBatchContext.mockResolvedValue(batchContext);
-		createWorkflow.mockResolvedValue(created);
+		createWorkflowsFromImport.mockResolvedValue([created]);
 		updateWorkflow.mockResolvedValue(updated);
 
-		await importer.apply(context, plan, bindings);
+		const { outcomes } = await importer.apply(context, plan, bindings);
+		expect(outcomes.map(({ status, workflow }) => [status, workflow.id])).toEqual([
+			['created', 'created'],
+			['updated', 'updated'],
+			['skipped', 'existing-skip'],
+		]);
 
 		expect(prepareBatchContext).toHaveBeenCalledExactlyOnceWith(
 			user,
@@ -135,10 +177,17 @@ describe('WorkflowImporter.apply', () => {
 			// The import leaves no credential unresolved.
 			undefined,
 		);
-		expect(createWorkflow).toHaveBeenCalledWith(
+		expect(createWorkflowsFromImport).toHaveBeenCalledWith(
 			user,
-			expect.any(WorkflowEntity),
-			expect.objectContaining({ batchContext, publicApi: false }),
+			[
+				expect.objectContaining({
+					sourceWorkflowId: 'source-create',
+					parentFolderId: 'folder-1',
+					workflow: expect.objectContaining({ id: 'created-id' }),
+				}),
+			],
+			batchContext,
+			false,
 			ctx,
 		);
 		expect(updateWorkflow).toHaveBeenCalledWith(
@@ -198,11 +247,11 @@ describe('WorkflowImporter.apply', () => {
 
 	it('gives the credentials that the import leaves unresolved to each workflow write, and keeps their references', async () => {
 		const prepareBatchContext = vi.fn<WorkflowCreationService['prepareBatchContext']>();
-		const createWorkflow = vi.fn<WorkflowCreationService['createWorkflow']>();
+		const createWorkflowsFromImport = vi.fn<WorkflowCreationService['createWorkflowsFromImport']>();
 		const updateWorkflow = vi.fn<WorkflowService['update']>();
 		const importer = new WorkflowImporter(
 			mock<WorkflowImportMatchService>(),
-			mock<WorkflowCreationService>({ prepareBatchContext, createWorkflow }),
+			mock<WorkflowCreationService>({ prepareBatchContext, createWorkflowsFromImport }),
 			mock<WorkflowService>({ update: updateWorkflow }),
 			mock<WorkflowFinderService>(),
 			projectService,
@@ -260,8 +309,9 @@ describe('WorkflowImporter.apply', () => {
 		};
 		const unresolvedCredentials = new Map([['unresolved', 'Name on the source']]);
 		const unresolvedCredentialIds = new Set(['unresolved']);
+		prepareBatchContext.mockResolvedValue(mock<WorkflowCreateBatchContext>());
 		const credentials = new Map([['matched', 'target']]);
-		createWorkflow.mockResolvedValue(makeWorkflow('created'));
+		createWorkflowsFromImport.mockResolvedValue([makeWorkflow('created')]);
 		updateWorkflow.mockResolvedValue(existing);
 
 		await importer.apply({ ...context, unresolvedCredentials }, plan, {
@@ -280,7 +330,16 @@ describe('WorkflowImporter.apply', () => {
 		expect(updateWorkflow.mock.calls[0][3]).toMatchObject({
 			allowMissingCredentialIds: unresolvedCredentialIds,
 		});
-		for (const written of [createWorkflow.mock.calls[0][1], updateWorkflow.mock.calls[0][1]]) {
+		for (const { entity } of plan.items) {
+			expect(entity.nodes[0].credentials).toEqual({
+				httpHeaderAuth: { id: 'unresolved' },
+				httpBasicAuth: { id: 'matched' },
+			});
+		}
+		for (const written of [
+			createWorkflowsFromImport.mock.calls[0][1][0].workflow,
+			updateWorkflow.mock.calls[0][1],
+		]) {
 			// The reference keeps its id and takes the name of its requirement row.
 			expect(written.nodes[0].credentials).toEqual({
 				httpHeaderAuth: { id: 'unresolved', name: 'Name on the source' },
@@ -289,12 +348,12 @@ describe('WorkflowImporter.apply', () => {
 		}
 	});
 
-	it('applies credential bindings recursively to inline workflows', async () => {
+	it('rebinds inline credentials and workflow selectors without changing the plan', async () => {
 		const prepareBatchContext = vi.fn<WorkflowCreationService['prepareBatchContext']>();
-		const createWorkflow = vi.fn<WorkflowCreationService['createWorkflow']>();
+		const createWorkflowsFromImport = vi.fn<WorkflowCreationService['createWorkflowsFromImport']>();
 		const workflowCreationService = mock<WorkflowCreationService>({
 			prepareBatchContext,
-			createWorkflow,
+			createWorkflowsFromImport,
 		});
 		const importer = new WorkflowImporter(
 			mock<WorkflowImportMatchService>(),
@@ -335,6 +394,15 @@ describe('WorkflowImporter.apply', () => {
 				},
 			},
 		];
+		source.nodes.push({
+			id: 'selector',
+			name: 'Selector',
+			type: 'n8n-nodes-base.executeWorkflow',
+			typeVersion: 1,
+			position: [100, 0],
+			parameters: { workflowId: { __rl: true, mode: 'id', value: 'source' } },
+		});
+		const originalNodes = structuredClone(source.nodes);
 		const plan: WorkflowImportPlan = {
 			items: [
 				{
@@ -357,7 +425,7 @@ describe('WorkflowImporter.apply', () => {
 		};
 		const batchContext = mock<WorkflowCreateBatchContext>();
 		prepareBatchContext.mockResolvedValue(batchContext);
-		createWorkflow.mockResolvedValue(makeWorkflow('created'));
+		createWorkflowsFromImport.mockResolvedValue([makeWorkflow('created')]);
 
 		await importer.apply(context, plan, {
 			agents: new Map(),
@@ -365,7 +433,9 @@ describe('WorkflowImporter.apply', () => {
 			workflows: new Map(),
 		});
 
-		const persisted = createWorkflow.mock.calls[0][1];
+		const persisted = createWorkflowsFromImport.mock.calls[0][1][0].workflow;
+		expect(persisted.nodes[1].parameters.workflowId).toMatchObject({ value: 'created' });
+		expect(source.nodes).toEqual(originalNodes);
 		const outerWorkflow = jsonParse<{
 			nodes: Array<{ parameters: { workflowJson: string } }>;
 		}>(persisted.nodes[0].parameters.workflowJson as string);

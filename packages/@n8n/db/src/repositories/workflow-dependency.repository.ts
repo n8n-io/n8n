@@ -11,6 +11,7 @@ import {
 	Not,
 	type EntityManager,
 } from '@n8n/typeorm';
+import chunk from 'lodash/chunk';
 import { MESSAGE_AN_AGENT_NODE_TYPE, MESSAGE_AN_AGENT_TOOL_NODE_TYPE } from 'n8n-workflow';
 
 import { BaseRepository } from './base-repository';
@@ -332,6 +333,28 @@ export class WorkflowDependencyRepository {
 				.andWhere(`dependency.workflowId IN (${readable.getQuery()})`)
 				.setParameters(readable.getParameters())
 		);
+	}
+
+	/** Insert one row per use. Type usage counts depend on this format. */
+	async insertDraftDependencies(rows: WorkflowDependency[], ctx: OperationContext) {
+		const manager = this.table.managerFor(ctx);
+		const table = this.getTableName(manager, 'workflow_dependency');
+		// Bind one JSON array per batch. A workflow can have thousands of dependency rows.
+		const records =
+			this.databaseConfig.type === 'postgresdb'
+				? `SELECT * FROM json_to_recordset($1::json) AS r(
+						"workflowId" text, "workflowVersionId" int, "dependencyType" text,
+						"dependencyKey" text, "dependencyInfo" json, "indexVersionId" smallint)`
+				: `SELECT json_extract(value, '$.workflowId'), json_extract(value, '$.workflowVersionId'),
+						json_extract(value, '$.dependencyType'), json_extract(value, '$.dependencyKey'),
+						json_extract(value, '$.dependencyInfo'), json_extract(value, '$.indexVersionId')
+					FROM json_each(?)`;
+		const query = `INSERT INTO ${table} (
+			"workflowId", "workflowVersionId", "dependencyType", "dependencyKey", "dependencyInfo", "indexVersionId"
+		) ${records}`;
+		for (const batch of chunk(rows, 4_000)) {
+			await manager.query(query, [JSON.stringify(batch)]);
+		}
 	}
 
 	/**

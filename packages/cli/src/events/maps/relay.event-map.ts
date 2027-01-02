@@ -262,6 +262,8 @@ export type RelayEventMap = ModuleEventMap & {
 	'workflow-created': {
 		user: UserLike;
 		workflow: IWorkflowBase;
+		/** The create transaction already wrote the draft dependencies. */
+		draftIndexed?: boolean;
 		publicApi: PublicApiCaller;
 		projectId: string;
 		projectType: string;
@@ -372,6 +374,8 @@ export type RelayEventMap = ModuleEventMap & {
 	'workflow-saved': {
 		user: UserLike;
 		workflow: IWorkflowDb;
+		/** The update transaction already checked or replaced the draft dependencies. */
+		draftIndexed?: boolean;
 		publicApi: PublicApiCaller;
 		previousWorkflow?: IWorkflowDb;
 		aiBuilderAssisted?: boolean;

@@ -142,6 +142,17 @@ export class CredentialsRepository extends BaseRepository<CredentialsEntity> {
 		});
 	}
 
+	async findNamesAndTypesByIds(
+		ids: string[],
+	): Promise<Array<Pick<CredentialsEntity, 'id' | 'name' | 'type'>>> {
+		if (ids.length === 0) return [];
+
+		return await this.find({
+			where: { id: In(ids) },
+			select: ['id', 'type', 'name'],
+		});
+	}
+
 	/** The ids among `ids` that still have a row, regardless of usage scope. */
 	async findExistingIds(ids: string[]): Promise<string[]> {
 		if (ids.length === 0) return [];
