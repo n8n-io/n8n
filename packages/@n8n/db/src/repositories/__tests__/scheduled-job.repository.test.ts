@@ -98,6 +98,64 @@ describe('ScheduledJobRepository', () => {
 		});
 	});
 
+	describe('findByOwnerAndNameForUpdate', () => {
+		const selectQb = () => ({
+			where: vi.fn().mockReturnThis(),
+			andWhere: vi.fn().mockReturnThis(),
+			setLock: vi.fn().mockReturnThis(),
+			getOne: vi.fn(),
+		});
+
+		it('throws when not run inside a transaction', async () => {
+			const noTx = mock<EntityManager>({ queryRunner: undefined });
+
+			await expect(
+				repository.findByOwnerAndNameForUpdate(noTx, OWNER, 'wf:node:0'),
+			).rejects.toThrow(UnexpectedError);
+		});
+
+		it('matches a member-less owner with IS NULL and omits row locking on SQLite', async () => {
+			const row = mock<ScheduledJob>({ id: 7 });
+			const qb = selectQb();
+			qb.getOne.mockResolvedValueOnce(row);
+			entityManager.createQueryBuilder.mockReturnValue(qb as never);
+
+			const owner = {
+				ownerType: 'system-task',
+				ownerId: 'mcp-registry-refresh',
+				ownerMemberId: null,
+			};
+			const result = await repository.findByOwnerAndNameForUpdate(
+				entityManager,
+				owner,
+				'system:mcp-registry-refresh',
+			);
+
+			expect(result).toBe(row);
+			expect(qb.andWhere).toHaveBeenCalledWith('job.ownerMemberId IS NULL');
+			expect(qb.setLock).not.toHaveBeenCalled();
+		});
+
+		it('acquires a pessimistic write lock on Postgres', async () => {
+			const row = mock<ScheduledJob>({ id: 7 });
+			const qb = selectQb();
+			qb.getOne.mockResolvedValueOnce(row);
+			entityManager.createQueryBuilder.mockReturnValue(qb as never);
+
+			const result = await postgresRepository.findByOwnerAndNameForUpdate(
+				entityManager,
+				OWNER,
+				'wf:node:0',
+			);
+
+			expect(result).toBe(row);
+			expect(qb.andWhere).toHaveBeenCalledWith('job.ownerMemberId = :ownerMemberId', {
+				ownerMemberId: 'node',
+			});
+			expect(qb.setLock).toHaveBeenCalledWith('pessimistic_write');
+		});
+	});
+
 	describe('findPayloadsByOwnerIds', () => {
 		it('reads the owner id and payload of the jobs these owners hold', async () => {
 			const rows = [mock<ScheduledJob>({ ownerId: 'a', payload: { n8nVersion: '1.0.0' } })];

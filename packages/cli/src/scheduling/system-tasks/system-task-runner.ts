@@ -23,6 +23,9 @@ import { SystemTaskScheduledJobOwner } from './system-task-scheduled-job-owner';
 import { InMemorySystemTaskRunner } from './in-memory-system-task-runner';
 import { systemTaskType } from './system-task-type';
 
+/** Outcome of {@link SystemTaskRunner.enqueueOneOff}. */
+export type SystemTaskEnqueueResult = 'enqueued' | 'already_queued' | 'not_found' | 'unavailable';
+
 /**
  * Routes each registered system task to the durable scheduler, to the timers
  * the leader runs, or to the timers every eligible instance runs. Starts and
@@ -138,6 +141,33 @@ export class SystemTaskRunner {
 		this.isShuttingDown = true;
 		this.shutdownController.abort();
 		await Promise.all([this.leaderTaskRunner.stop(), this.instanceTaskRunner.stop()]);
+	}
+
+	/**
+	 * Enqueue one immediate run of a cluster-scoped system task without changing
+	 * its recurring schedule. On the durable scheduler any main can enqueue the
+	 * occurrence and the cluster runs it once; on the legacy leader timer only an
+	 * active leader can start it.
+	 */
+	async enqueueOneOff(taskName: string): Promise<SystemTaskEnqueueResult> {
+		if (!this.initialized || this.isShuttingDown) {
+			return 'unavailable';
+		}
+
+		if (this.durableTasks.some(({ task }) => task.name === taskName)) {
+			return await this.jobRegistrar.enqueueOneOff(taskName);
+		}
+
+		switch (this.leaderTaskRunner.trigger(taskName)) {
+			case 'triggered':
+				return 'enqueued';
+			case 'already_queued':
+				return 'already_queued';
+			case 'not_started':
+				return 'unavailable';
+			case 'not_found':
+				return 'not_found';
+		}
 	}
 
 	/**

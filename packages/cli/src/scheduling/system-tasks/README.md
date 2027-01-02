@@ -96,6 +96,14 @@ Example of a late occurrence, with an interval of 10 minutes and
 
 Load the class with `await import()` so a disabled feature costs nothing.
 
+## Run a task on demand
+
+Call `SystemTaskRunner.enqueueOneOff(name)` to queue one immediate run of a
+cluster-scoped task without changing its recurring schedule. With the durable
+scheduler active, any main can serve the request and the cluster runs the
+occurrence once. If a due one-off occurrence is already pending, the call
+coalesces instead of queueing a duplicate.
+
 ## Test it
 
 1. Unit: assert `target` and `schedule`, then call `run()` with mocks.

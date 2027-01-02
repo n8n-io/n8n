@@ -12,7 +12,7 @@ import { ErrorReporter } from 'n8n-core';
 import { UnexpectedError } from '@n8n/errors';
 
 import { DurableJobProvisioner } from '../durable-job-provisioner';
-import type { ProvisionRequest } from '../durable-job-provisioner';
+import type { EnqueueOneOffResult, ProvisionRequest } from '../durable-job-provisioner';
 import { emitSystemTaskMetric } from './emit-system-task-metric';
 import { SystemTaskScheduledJobOwner } from './system-task-scheduled-job-owner';
 import { systemTaskType } from './system-task-type';
@@ -128,6 +128,17 @@ export class SystemTaskJobRegistrar {
 				mode: 'durable',
 			});
 		}
+	}
+
+	/**
+	 * Enqueue one immediate durable occurrence of a system task without changing
+	 * its recurring schedule.
+	 */
+	async enqueueOneOff(taskName: string): Promise<EnqueueOneOffResult> {
+		return await this.durableJobProvisioner.enqueueOneOff(
+			this.systemTaskOwner.owner(taskName),
+			systemTaskType(taskName),
+		);
 	}
 
 	/**

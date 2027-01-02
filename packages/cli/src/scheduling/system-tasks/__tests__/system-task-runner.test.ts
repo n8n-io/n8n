@@ -1396,4 +1396,112 @@ describe('SystemTaskRunner', () => {
 			);
 		});
 	});
+
+	describe('enqueueOneOff', () => {
+		it('delegates a durable task to the job registrar on any main, including followers', async () => {
+			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
+			const { runner, metadata, jobRegistrar } = setup({
+				schedulerActive: true,
+				isLeader: false,
+				instanceRole: 'follower',
+			});
+			jobRegistrar.enqueueOneOff.mockResolvedValue('enqueued');
+			metadata.register(DummySystemTask);
+			await initRunner(runner);
+
+			const result = await runner.enqueueOneOff('dummy');
+
+			expect(result).toBe('enqueued');
+			expect(jobRegistrar.enqueueOneOff).toHaveBeenCalledExactlyOnceWith('dummy');
+			expect(dummy.runCount).toBe(0);
+		});
+
+		it('runs a cluster task immediately on the leader timer, queues one follow-up while running, and keeps the cadence', async () => {
+			const { runner, metadata } = setup({ isLeader: true, schedulerActive: false });
+			type Release = () => void;
+			const resolvers: Release[] = [];
+			dummy.onRun = async () =>
+				await new Promise<void>((resolve) => {
+					resolvers.push(resolve);
+				});
+			metadata.register(DummySystemTask);
+			await initRunner(runner);
+
+			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS / 2);
+			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
+			expect(dummy.runCount).toBe(1);
+
+			// A trigger while a run is in flight queues one follow-up; another coalesces.
+			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
+			expect(await runner.enqueueOneOff('dummy')).toBe('already_queued');
+			expect(dummy.runCount).toBe(1);
+
+			// Finishing the first run starts the queued follow-up immediately.
+			resolvers.shift()?.();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(dummy.runCount).toBe(2);
+
+			// Finishing the follow-up lets the recurring timer fire on its original 60s mark.
+			resolvers.shift()?.();
+			await vi.advanceTimersByTimeAsync(ONE_INTERVAL_MS / 2);
+			expect(dummy.runCount).toBe(3);
+		});
+
+		it('drops a queued follow-up on leader stepdown', async () => {
+			const { runner, metadata } = setup({ isLeader: true, schedulerActive: false });
+			let releaseRun = () => {};
+			dummy.onRun = async () =>
+				await new Promise<void>((resolve) => {
+					releaseRun = resolve;
+				});
+			metadata.register(DummySystemTask);
+			await initRunner(runner);
+
+			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
+			expect(await runner.enqueueOneOff('dummy')).toBe('enqueued');
+
+			const stopping = runner.stopLeaderTimers();
+			releaseRun();
+			await stopping;
+
+			expect(dummy.runCount).toBe(1);
+		});
+
+		it('returns unavailable on a follower when the durable scheduler is inactive', async () => {
+			const { runner, metadata } = setup({
+				isLeader: false,
+				instanceRole: 'follower',
+				schedulerActive: false,
+			});
+			metadata.register(DummySystemTask);
+			await initRunner(runner);
+
+			expect(await runner.enqueueOneOff('dummy')).toBe('unavailable');
+			expect(dummy.runCount).toBe(0);
+		});
+
+		it('returns unavailable before init and after shutdown', async () => {
+			dummy.target = { scope: 'cluster', scheduler: { retryOnFailure: true } };
+			const { runner, metadata, jobRegistrar } = setup({ schedulerActive: true });
+			metadata.register(DummySystemTask);
+
+			expect(await runner.enqueueOneOff('dummy')).toBe('unavailable');
+
+			await initRunner(runner);
+			await runner.shutdown();
+
+			expect(await runner.enqueueOneOff('dummy')).toBe('unavailable');
+			expect(jobRegistrar.enqueueOneOff).not.toHaveBeenCalled();
+		});
+
+		it('returns not_found for an unknown task or an instance-scoped task', async () => {
+			const { runner, metadata } = setup({ isLeader: true, schedulerActive: false });
+			metadata.register(PerInstanceDummySystemTask);
+			await initRunner(runner);
+
+			expect(await runner.enqueueOneOff('does-not-exist')).toBe('not_found');
+			expect(await runner.enqueueOneOff('per-instance-dummy')).toBe('not_found');
+			expect(perInstance.runCount).toBe(0);
+		});
+	});
 });

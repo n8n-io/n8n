@@ -958,6 +958,8 @@ export type {
 	McpRegistryDiscoveryFailureReason,
 	McpRegistryDiscoveryRequest,
 	McpRegistryDiscoveryResponse,
+	McpRegistryRefreshResponse,
+	McpRegistryRefreshStatus,
 	McpRegistryServerStatus,
 	McpRegistryServerIconResponse,
 	McpRegistryServerProviderResponse,

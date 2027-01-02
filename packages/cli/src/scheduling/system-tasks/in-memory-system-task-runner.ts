@@ -16,6 +16,8 @@ import { SystemTaskTimer } from './system-task-timer';
 
 export type InMemorySystemTaskMode = Exclude<SystemTaskMode, 'durable'>;
 
+export type InMemoryTriggerResult = 'triggered' | 'already_queued' | 'not_started' | 'not_found';
+
 /** Calls back into the owner of the runner. */
 export type InMemorySystemTaskHooks = {
 	reportFailure: (message: string, taskName: Pick<SystemTask, 'name'>, error: unknown) => void;
@@ -41,6 +43,7 @@ type Entry = InMemorySystemTaskOptions & {
 	task: SystemTask;
 	timer: SystemTaskTimer;
 	inFlightRun?: InFlightRun;
+	pendingTrigger?: boolean;
 	retryTimer?: NodeJS.Timeout;
 };
 
@@ -127,6 +130,32 @@ export class InMemorySystemTaskRunner {
 		}
 	}
 
+	/**
+	 * Start one immediate run of `taskName` without changing its timer cadence.
+	 * If a run is already in flight, queues one follow-up run to start when it
+	 * ends, and coalesces further calls into `'already_queued'`. Returns
+	 * `'not_started'` if this runner is stopped, or `'not_found'` if this runner
+	 * does not own the task.
+	 */
+	trigger(taskName: string): InMemoryTriggerResult {
+		const entry = this.entries.find(({ task }) => task.name === taskName);
+		if (entry === undefined) {
+			return 'not_found';
+		}
+		if (!this.started) {
+			return 'not_started';
+		}
+		if (entry.inFlightRun) {
+			if (entry.pendingTrigger) {
+				return 'already_queued';
+			}
+			entry.pendingTrigger = true;
+			return 'triggered';
+		}
+		void this.run(entry);
+		return 'triggered';
+	}
+
 	private startTimer(entry: Entry, from: Date): void {
 		entry.timer.start(from, entry.task.initialDelaySeconds);
 		if (entry.runOnStart) {
@@ -136,6 +165,7 @@ export class InMemorySystemTaskRunner {
 
 	private stopTimer(entry: Entry): void {
 		entry.timer.stop();
+		entry.pendingTrigger = false;
 		this.cancelRetry(entry);
 	}
 
@@ -191,6 +221,10 @@ export class InMemorySystemTaskRunner {
 				promise: this.runOnce(entry).finally(() => {
 					if (entry.inFlightRun === inFlightRun) {
 						entry.inFlightRun = undefined;
+						if (entry.pendingTrigger && this.started) {
+							entry.pendingTrigger = false;
+							void this.run(entry);
+						}
 					}
 				}),
 				skipWarned: false,

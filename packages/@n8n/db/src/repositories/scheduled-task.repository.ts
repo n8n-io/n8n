@@ -85,6 +85,9 @@ export interface NewOccurrence {
 	missedAfter?: Date | null;
 }
 
+/** Inputs to {@link ScheduledTaskRepository.insertOneOff}. */
+export type NewOneOffOccurrence = Omit<NewOccurrence, 'scheduledFor' | 'runAt' | 'missedAfter'>;
+
 /** A task that {@link ScheduledTaskRepository.retireMissedPending} set to `missed`. */
 export interface RetiredTask {
 	id: string;
@@ -236,6 +239,80 @@ export class ScheduledTaskRepository extends Repository<ScheduledTask> {
 				status: ScheduledTaskStatus.Pending,
 			});
 		}
+	}
+
+	/**
+	 * Whether this job already has a `pending` one-off occurrence (no `missedAfter`
+	 * deadline) due at or before DB clock time. Used to coalesce duplicate immediate
+	 * runs without coalescing into a recurring occurrence whose deadline could expire
+	 * before it is claimed.
+	 *
+	 * Uses clock time rather than transaction start time so a concurrent caller that
+	 * waited on the job row lock sees a one-off committed while it waited.
+	 */
+	async hasDuePendingOneOffForJob(manager: EntityManager, jobId: number): Promise<boolean> {
+		if (manager.queryRunner === undefined) {
+			throw new UnexpectedError('hasDuePendingOneOffForJob must run within a transaction');
+		}
+		// Clock time, so a row committed during a job-row lock wait is seen as due.
+		const now = dbClockNowLiteral(this.isPostgres);
+		return await manager
+			.createQueryBuilder(ScheduledTask, 't')
+			.where('t.jobId = :jobId', { jobId })
+			.andWhere('t.status = :status', { status: ScheduledTaskStatus.Pending })
+			.andWhere('t.missedAfter IS NULL')
+			.andWhere(`t.runAt <= ${now}`)
+			.getExists();
+	}
+
+	/**
+	 * Insert one immediate occurrence with no deadline (`missedAfter = null`), using
+	 * DB clock time for `runAt` and `scheduledFor`.
+	 *
+	 * Because `(jobId, scheduledFor)` is unique across all rows of a job, if another
+	 * row already occupies that millisecond (for example a recurring slot or a run
+	 * that finished in the same millisecond), falls back to 1ms past the job's latest
+	 * `scheduledFor` while keeping `runAt` at DB clock time.
+	 *
+	 * Caller must run inside a transaction holding the job row lock.
+	 */
+	async insertOneOff(manager: EntityManager, occurrence: NewOneOffOccurrence): Promise<void> {
+		if (manager.queryRunner === undefined) {
+			throw new UnexpectedError('insertOneOff must run within a transaction');
+		}
+		const now = await this.readDbClockTime(manager);
+		const { recorded } = await this.insertIgnoringDuplicates(manager, [
+			{ ...occurrence, scheduledFor: now, runAt: now, missedAfter: null },
+		]);
+		if (recorded > 0) {
+			return;
+		}
+
+		const row = await manager
+			.createQueryBuilder(ScheduledTask, 't')
+			.select('MAX(t.scheduledFor)', 'maxScheduledFor')
+			.where('t.jobId = :jobId', { jobId: occurrence.jobId })
+			.getRawOne<{ maxScheduledFor: Date | string | null }>();
+		const latestMs = row?.maxScheduledFor ? parseDbTime(row.maxScheduledFor).getTime() : 0;
+		const scheduledFor = new Date(Math.max(now.getTime(), latestMs) + 1);
+		await manager.insert(ScheduledTask, {
+			...occurrence,
+			scheduledFor,
+			runAt: now,
+			missedAfter: null,
+		} as QueryDeepPartialEntity<ScheduledTask>);
+	}
+
+	/**
+	 * Current time on the database clock, even after a row-lock wait inside a
+	 * transaction. Unlike {@link readDbTime}, this uses `clock_timestamp()` on
+	 * Postgres instead of transaction start time.
+	 */
+	private async readDbClockTime(manager: EntityManager): Promise<Date> {
+		const [row]: Array<{ dbNow: Date | string }> = await manager.query(
+			`SELECT ${dbClockNowLiteral(this.isPostgres)} AS "dbNow"`,
+		);
+		return parseDbTime(row.dbNow);
 	}
 
 	/**

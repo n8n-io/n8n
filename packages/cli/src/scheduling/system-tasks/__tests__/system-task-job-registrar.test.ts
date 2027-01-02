@@ -425,4 +425,19 @@ describe('SystemTaskJobRegistrar', () => {
 			expect(durableJobProvisioner.deprovisionUnchangedJob).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('enqueueOneOff', () => {
+		it('enqueues a one-off occurrence against the system task owner and job name', async () => {
+			const { registrar, durableJobProvisioner } = setup();
+			durableJobProvisioner.enqueueOneOff.mockResolvedValue('enqueued');
+
+			const result = await registrar.enqueueOneOff('mcp-registry-refresh');
+
+			expect(result).toBe('enqueued');
+			expect(durableJobProvisioner.enqueueOneOff).toHaveBeenCalledExactlyOnceWith(
+				{ ownerType: 'system-task', ownerId: 'mcp-registry-refresh', ownerMemberId: null },
+				'system:mcp-registry-refresh',
+			);
+		});
+	});
 });
