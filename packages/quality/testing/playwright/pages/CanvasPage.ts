@@ -364,8 +364,10 @@ export class CanvasPage extends BasePage {
 	async typeInTagInput(text: string): Promise<void> {
 		const input = this.page.getByTestId('workflow-tags-dropdown').locator('input').first();
 		await input.fill(text);
-		// Enter creates the tag only after the select highlights the create option
-		await expect(this.getTagDropdownItems().filter({ hasText: text })).toContainClass('hover');
+		// Enter creates the tag only after the combobox highlights the create option
+		await expect(this.getTagDropdownItems().filter({ hasText: text })).toHaveAttribute(
+			'data-highlighted',
+		);
 	}
 
 	async openTagManagerModal(): Promise<void> {
