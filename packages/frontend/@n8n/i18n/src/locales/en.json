@@ -3335,6 +3335,8 @@
 	"multipleParameter.moveDown": "Move down",
 	"multipleParameter.moveUp": "Move up",
 	"ndv.close.tooltip": "Data stored, safe to close",
+	"ndv.embeddedActions.openNdv": "Open...",
+	"ndv.embeddedActions.toggleExpand": "Toggle expand",
 	"ndv.execute.testNode": "Execute step",
 	"ndv.execute.testNode.description": "Runs the current node. Will also run previous nodes if they have not been run yet",
 	"ndv.execute.fetchEvent": "Fetch Test Event",
