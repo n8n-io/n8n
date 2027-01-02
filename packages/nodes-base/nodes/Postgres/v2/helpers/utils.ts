@@ -998,6 +998,10 @@ export const convertArraysToPostgresFormat = (
 
 			if (Array.isArray(columnValue)) {
 				const arrayEntries = columnValue.map((entry) => {
+					if (entry === null) {
+						return 'NULL';
+					}
+
 					if (typeof entry === 'number') {
 						return entry;
 					}
@@ -1011,7 +1015,7 @@ export const convertArraysToPostgresFormat = (
 					}
 
 					if (typeof entry === 'string') {
-						return `"${entry.replace(/"/g, '\\"')}"`; //escape double quotes
+						return `"${entry.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 					}
 
 					return entry;
