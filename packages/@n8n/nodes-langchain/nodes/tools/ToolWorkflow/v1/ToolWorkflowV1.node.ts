@@ -48,18 +48,17 @@ export class ToolWorkflowV1 implements INodeType {
 		const name = this.getNodeParameter('name', itemIndex) as string;
 		const description = this.getNodeParameter('description', itemIndex) as string;
 
-		let subExecutionId: string | undefined;
-		let subWorkflowId: string | undefined;
-
 		const useSchema = this.getNodeParameter('specifyInputSchema', itemIndex) as boolean;
 		let tool: DynamicTool | DynamicStructuredTool | undefined = undefined;
 
 		const runFunction = async (
+			metadata: ITaskMetadata,
 			query: string | IDataObject,
 			runManager?: CallbackManagerForToolRun,
 		): Promise<string> => {
 			const source = this.getNodeParameter('source', itemIndex) as string;
 			const workflowInfo: IExecuteWorkflowInfo = {};
+			let subWorkflowId: string | undefined;
 			if (source === 'database') {
 				// Read workflow from database
 				const nodeVersion = this.getNode().typeVersion;
@@ -132,7 +131,12 @@ export class ToolWorkflowV1 implements INodeType {
 					},
 					returnLastRunOnly: true, // The tool's answer is the sub-workflow's final-run output, not its internal multi-run computation.
 				});
-				subExecutionId = receivedData.executionId;
+				if (receivedData.executionId && subWorkflowId) {
+					metadata.subExecution = {
+						executionId: receivedData.executionId,
+						workflowId: subWorkflowId,
+					};
+				}
 			} catch (error) {
 				// Make sure a valid error gets returned that can by json-serialized else it will
 				// not show up in the frontend
@@ -166,8 +170,9 @@ export class ToolWorkflowV1 implements INodeType {
 
 			let response: string = '';
 			let executionError: ExecutionError | undefined;
+			const taskMetadata: ITaskMetadata = {};
 			try {
-				response = await runFunction(query, runManager);
+				response = await runFunction(taskMetadata, query, runManager);
 			} catch (error) {
 				// TODO: Do some more testing. Issues here should actually fail the workflow
 				// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
@@ -192,16 +197,7 @@ export class ToolWorkflowV1 implements INodeType {
 				response = `There was an error: "${executionError.message}"`;
 			}
 
-			let metadata: ITaskMetadata | undefined;
-			if (subExecutionId && subWorkflowId) {
-				metadata = {
-					subExecution: {
-						executionId: subExecutionId,
-						workflowId: subWorkflowId,
-					},
-				};
-			}
-
+			const metadata = taskMetadata.subExecution ? taskMetadata : undefined;
 			if (executionError) {
 				void this.addOutputData(NodeConnectionTypes.AiTool, index, executionError, metadata);
 			} else {

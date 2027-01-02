@@ -1,4 +1,5 @@
 import { DynamicTool } from '@langchain/classic/tools';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import {
 	type ExecuteWorkflowData,
 	type INode,
@@ -268,6 +269,45 @@ describe('ToolWorkflowV1', () => {
 		});
 		return { ctx, logAiEvent };
 	};
+
+	it.each(['together', 'in reverse order'])(
+		'links parallel calls that finish %s',
+		async (order) => {
+			const releaseFirst = createDeferredPromise();
+			const { ctx } = createContext();
+			vi.mocked(ctx.addInputData)
+				.mockReturnValueOnce({ index: 0 })
+				.mockReturnValueOnce({ index: 1 });
+			for (const index of [0, 1]) {
+				vi.mocked(ctx.executeWorkflow).mockImplementationOnce(async () => {
+					if (order === 'in reverse order' && index === 0) await releaseFirst.promise;
+					return { data: [[{ json: { index } }]], executionId: `child-${index}` };
+				});
+			}
+			const node = new ToolWorkflow().nodeVersions[1.3] as ToolWorkflowV1;
+			const { response } = await node.supplyData.call(ctx, 0);
+			const tool = response as DynamicTool;
+
+			const first = tool.invoke('A');
+			const second = tool.invoke('B');
+			if (order === 'in reverse order') await second;
+			releaseFirst.resolve();
+			await Promise.all([first, second]);
+			const completionOrder = order === 'in reverse order' ? [1, 0] : [0, 1];
+
+			for (const [position, index] of completionOrder.entries()) {
+				expect(ctx.addOutputData).toHaveBeenNthCalledWith(
+					position + 1,
+					'ai_tool',
+					index,
+					[[{ json: { index } }]],
+					{
+						subExecution: { workflowId: 'wf-id', executionId: `child-${index}` },
+					},
+				);
+			}
+		},
+	);
 
 	it('should emit ai-tool-called on successful invocation', async () => {
 		const { ctx, logAiEvent } = createContext();
