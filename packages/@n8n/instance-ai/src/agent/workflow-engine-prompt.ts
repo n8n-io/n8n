@@ -4,7 +4,7 @@ import type { InstanceAiEngineSetup } from '../types';
 import { newWorkflowEngine } from '../tools/workflows/target-engine';
 
 function v2PatternsWinOver(sources: string): string {
-	return `They win over ${sources} that recommends \`executeOnce\`, \`alwaysOutputData\`, \`retryOnFail\` or the error output.`;
+	return `They win over ${sources} that recommends \`executeOnce\`, \`alwaysOutputData\` or the error output.`;
 }
 
 const ENGINE_NARRATION_RULES = `### Talking to the user about engines

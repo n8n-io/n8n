@@ -85,16 +85,24 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'CONTINUE_ERROR_OUTPUT' },
 	},
 	{
-		name: 'a node has Retry On Fail on',
-		workflow: fromTrigger('Node', [{ ...noOp('Node'), retryOnFail: true }]),
-		engineError: 'Retry On Fail',
-		check: { code: 'RETRY_ON_FAIL' },
+		name: 'a node has Retry On Fail and continues on failure',
+		workflow: fromTrigger('Node', [
+			{ ...noOp('Node'), retryOnFail: true, onError: 'continueRegularOutput' },
+		]),
+		engineError: 'Retry On Fail with On Error set to continue',
+		check: { code: 'RETRY_ON_FAIL_WITH_CONTINUE' },
 	},
 	{
 		name: 'a Split In Batches node has Execute Once on',
 		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), executeOnce: true }]),
 		engineError: 'Split In Batches node with Execute Once',
 		check: { code: 'SPLIT_IN_BATCHES_EXECUTE_ONCE' },
+	},
+	{
+		name: 'a Split In Batches node has Retry On Fail on',
+		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), retryOnFail: true }]),
+		engineError: 'Split In Batches node with Retry On Fail',
+		check: { code: 'SPLIT_IN_BATCHES_RETRY_ON_FAIL' },
 	},
 	{
 		name: 'a Merge node uses mode chooseBranch',

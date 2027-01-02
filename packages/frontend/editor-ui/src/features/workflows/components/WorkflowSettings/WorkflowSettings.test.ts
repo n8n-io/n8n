@@ -923,7 +923,7 @@ describe('WorkflowSettingsVue', () => {
 			};
 			// Two reasons on one node and one on the workflow: two issues.
 			const reasons = [
-				nodeReason('RETRY_ON_FAIL'),
+				nodeReason('MERGE_CHOOSE_BRANCH'),
 				nodeReason('CONTINUE_ERROR_OUTPUT'),
 				workflowReason,
 			];

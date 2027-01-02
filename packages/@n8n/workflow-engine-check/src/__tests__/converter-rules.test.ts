@@ -74,9 +74,9 @@ describe('converter rules', () => {
 			kind: 'temporary',
 		},
 		{
-			shape: 'a node with Retry On Fail',
-			target: node({ retryOnFail: true }),
-			code: 'RETRY_ON_FAIL',
+			shape: 'a node with Retry On Fail and On Error "Continue"',
+			target: node({ retryOnFail: true, onError: 'continueRegularOutput' }),
+			code: 'RETRY_ON_FAIL_WITH_CONTINUE',
 			kind: 'temporary',
 		},
 		{
@@ -119,6 +119,12 @@ describe('converter rules', () => {
 			shape: 'a Split In Batches node with Execute Once',
 			target: { ...splitInBatches({ batchSize: 10 }), executeOnce: true },
 			code: 'SPLIT_IN_BATCHES_EXECUTE_ONCE',
+			kind: 'temporary',
+		},
+		{
+			shape: 'a Split In Batches node with Retry On Fail',
+			target: { ...splitInBatches({ batchSize: 10 }), retryOnFail: true },
+			code: 'SPLIT_IN_BATCHES_RETRY_ON_FAIL',
 			kind: 'temporary',
 		},
 		{
@@ -208,6 +214,7 @@ describe('converter rules', () => {
 		},
 		{ shape: 'a node with Always Output Data', target: node({ alwaysOutputData: true }) },
 		{ shape: 'a node with Execute Once', target: node({ executeOnce: true }) },
+		{ shape: 'a node with Retry On Fail', target: node({ retryOnFail: true }) },
 		{
 			shape: 'a disabled node with Retry On Fail',
 			target: node({ retryOnFail: true, disabled: true }),
