@@ -86,29 +86,29 @@ export async function quickbaseApiRequestAllItems(
 
 	body: any = {},
 	query: IDataObject = {},
+	pagingIn: 'body' | 'query' = 'body',
 ): Promise<any> {
 	const returnData: IDataObject[] = [];
 
 	let responseData = [];
 
-	if (method === 'POST') {
-		body.options = {
-			skip: 0,
-			top: 100,
-		};
-	} else {
-		query.skip = 0;
-		query.top = 100;
-	}
-
+	const top = 100;
+	let skip = 0;
 	let metadata;
 
 	do {
+		const paging = { skip, top };
 		const {
 			data,
 			fields,
 			metadata: meta,
-		} = await quickbaseApiRequest.call(this, method, resource, body, query);
+		} = await quickbaseApiRequest.call(
+			this,
+			method,
+			resource,
+			pagingIn === 'body' ? { ...body, options: paging } : body,
+			pagingIn === 'query' ? { ...query, ...paging } : query,
+		);
 
 		metadata = meta;
 
@@ -126,14 +126,18 @@ export async function quickbaseApiRequestAllItems(
 			responseData.push(recordData);
 		}
 
-		if (method === 'POST') {
-			body.options.skip += body.options.top;
-		} else {
-			//@ts-ignore
-			query.skip += query.top;
-		}
 		returnData.push.apply(returnData, responseData);
 		responseData = [];
+
+		if (data.length === 0 && returnData.length < metadata.totalRecords) {
+			throw new NodeOperationError(
+				this.getNode(),
+				`Quick Base returned an empty page after ${returnData.length} of ${metadata.totalRecords} records`,
+			);
+		}
+
+		// Quick Base can return fewer records than requested
+		skip += data.length;
 	} while (returnData.length < metadata.totalRecords);
 
 	return returnData;

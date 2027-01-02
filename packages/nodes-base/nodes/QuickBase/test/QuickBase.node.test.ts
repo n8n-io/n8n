@@ -174,4 +174,93 @@ describe('QuickBase', () => {
 			expect(request).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('returnAll paging', () => {
+		const records = Array.from({ length: 150 }, (_, id) => ({ 3: { value: id } }));
+		const allIds = records.map((_, id) => ({ json: { 'Record ID': id } }));
+
+		const page = ({ skip = 0, top = 100 }: { skip?: number; top?: number } = {}) => ({
+			data: records.slice(skip, skip + top),
+			fields: [{ id: 3, label: 'Record ID' }],
+			metadata: { totalRecords: records.length },
+		});
+
+		it('should send skip and top as query parameters when running a report', async () => {
+			const { ctx, request } = setup({
+				resource: 'report',
+				operation: 'run',
+				tableId: 'bck7gp3q2',
+				reportId: '5',
+				returnAll: true,
+			});
+			request.mockImplementation(async ({ qs }: IDataObject) => page(qs as IDataObject));
+
+			const [result] = await node.execute.call(ctx);
+
+			expect(result).toEqual(allIds);
+			expect(request.mock.calls.map(([options]) => options as IDataObject)).toEqual([
+				expect.objectContaining({ qs: { tableId: 'bck7gp3q2', skip: 0, top: 100 } }),
+				expect.objectContaining({ qs: { tableId: 'bck7gp3q2', skip: 100, top: 100 } }),
+			]);
+			for (const [options] of request.mock.calls) expect(options).not.toHaveProperty('body');
+		});
+
+		it('should continue after the last received record when a page is short', async () => {
+			const { ctx, request } = setup({
+				resource: 'report',
+				operation: 'run',
+				tableId: 'bck7gp3q2',
+				reportId: '5',
+				returnAll: true,
+			});
+			request
+				.mockImplementationOnce(async () => page({ skip: 0, top: 60 }))
+				.mockImplementationOnce(async ({ qs }: IDataObject) => page(qs as IDataObject));
+
+			const [result] = await node.execute.call(ctx);
+
+			expect(result).toEqual(allIds);
+			expect(request.mock.calls.map(([options]) => (options as IDataObject).qs)).toEqual([
+				{ tableId: 'bck7gp3q2', skip: 0, top: 100 },
+				{ tableId: 'bck7gp3q2', skip: 60, top: 100 },
+			]);
+		});
+
+		it('should throw when a page is empty while records are missing', async () => {
+			const { ctx, request } = setup({
+				resource: 'report',
+				operation: 'run',
+				tableId: 'bck7gp3q2',
+				reportId: '5',
+				returnAll: true,
+			});
+			request
+				.mockImplementationOnce(async () => page({ skip: 0, top: 60 }))
+				.mockImplementationOnce(async () => page({ skip: 0, top: 0 }));
+
+			await expect(node.execute.call(ctx)).rejects.toThrow(
+				'Quick Base returned an empty page after 60 of 150 records',
+			);
+			expect(request).toHaveBeenCalledTimes(2);
+		});
+
+		it('should send skip and top in the body when getting many records', async () => {
+			const { ctx, request } = setup({
+				resource: 'record',
+				operation: 'getAll',
+				tableId: 'bck7gp3q2',
+				returnAll: true,
+				options: {},
+			});
+			request.mockImplementation(async ({ body }: IDataObject) =>
+				page((body as IDataObject).options as IDataObject),
+			);
+
+			const [result] = await node.execute.call(ctx);
+
+			expect(result).toEqual(allIds);
+			expect(request).toHaveBeenCalledTimes(2);
+			for (const [options] of request.mock.calls) expect(options).not.toHaveProperty('qs');
+		});
+	});
 });
