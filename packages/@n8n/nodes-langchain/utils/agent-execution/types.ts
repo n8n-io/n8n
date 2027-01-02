@@ -104,6 +104,16 @@ export type GeminiThoughtSignatureBlock = {
 };
 
 /**
+ * Content block of an Anthropic turn. A tool call has only its ID here, because the
+ * engine request holds the rest.
+ */
+export type AnthropicTurnBlock =
+	| ThinkingContentBlock
+	| RedactedThinkingContentBlock
+	| TextContentBlock
+	| Pick<ToolUseContentBlock, 'type' | 'id'>;
+
+/**
  * Union type for all supported content blocks
  */
 export type ContentBlock =
@@ -130,6 +140,11 @@ export type AnthropicThinkingMetadata = {
 	thinkingType?: 'thinking' | 'redacted_thinking';
 	/** Cryptographic signature for thinking blocks */
 	thinkingSignature?: string;
+	/**
+	 * The thinking, text and tool_use blocks of the turn, in the order that the model wrote them.
+	 * A turn can have several thinking blocks. The fields above hold only the last one.
+	 */
+	turnBlocks?: AnthropicTurnBlock[];
 };
 
 /**
@@ -261,6 +276,35 @@ export function isRedactedThinkingBlock(block: unknown): block is RedactedThinki
 		block.type === 'redacted_thinking' &&
 		'data' in block &&
 		typeof block.data === 'string'
+	);
+}
+
+/**
+ * Type guard to check if a block is a text content block
+ */
+export function isTextBlock(block: unknown): block is TextContentBlock {
+	return (
+		typeof block === 'object' &&
+		block !== null &&
+		'type' in block &&
+		block.type === 'text' &&
+		'text' in block &&
+		typeof block.text === 'string'
+	);
+}
+
+/**
+ * Type guard to check if a block is an Anthropic tool use block.
+ * A streamed block can have a string `input`, so this checks only the type and the ID.
+ */
+export function isToolUseBlock(block: unknown): block is Pick<ToolUseContentBlock, 'type' | 'id'> {
+	return (
+		typeof block === 'object' &&
+		block !== null &&
+		'type' in block &&
+		block.type === 'tool_use' &&
+		'id' in block &&
+		typeof block.id === 'string'
 	);
 }
 
