@@ -1,6 +1,8 @@
 import {
 	testDb,
 	createActiveWorkflow,
+	createWorkflowHistory,
+	setActiveVersion,
 	createWorkflow,
 	createTeamProject,
 	linkUserToProject,
@@ -527,7 +529,12 @@ describe('WorkflowDependencyRepository', () => {
 
 		it('should ignore published rows of a version that is not the current published version', async () => {
 			const workflow = await createActiveWorkflow({ name: 'Stale', nodes: [] }, project);
-			await addAgentCalls(workflow.id, 'old-version', ['agent-1']);
+			await addAgentCalls(workflow.id, workflow.activeVersionId, ['agent-1']);
+			// Seed a stale row directly because the indexer rejects old versions.
+			await rawRepository.update(
+				{ workflowId: workflow.id, publishedVersionId: workflow.versionId },
+				{ publishedVersionId: 'old-version' },
+			);
 
 			expect(
 				await workflowDependencyRepository.findWorkflowsCallingAgent('agent-1', project.id, {}),
@@ -614,6 +621,8 @@ describe('WorkflowDependencyRepository', () => {
 					{},
 				);
 			};
+			await add('draft-child', null);
+			await add('child', currentVersion);
 			// The write accepts only rows of the active version, so seed rows of an older one directly.
 			await rawRepository.insert({
 				workflowId: workflow.id,
@@ -624,8 +633,6 @@ describe('WorkflowDependencyRepository', () => {
 				dependencyInfo: null,
 				indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION,
 			});
-			await add('draft-child', null);
-			await add('child', currentVersion);
 
 			expect(await workflowDependencyRepository.isCalledBy('child', [currentVersion], {})).toBe(
 				true,
@@ -1064,7 +1071,9 @@ describe('WorkflowDependencyRepository node usage', () => {
 			const workflow = await seedWorkflow(project, [ANTHROPIC]);
 			// A published snapshot of the same workflow, which must not double-count or override
 			// what the draft says the workflow currently contains.
-			const published = new WorkflowDependencies(workflow.id, 2, 'published-version-id');
+			await createWorkflowHistory(workflow);
+			await setActiveVersion(workflow.id, workflow.versionId);
+			const published = new WorkflowDependencies(workflow.id, 2, workflow.versionId);
 			published.add({ dependencyType: 'nodeType', dependencyKey: OPENAI, dependencyInfo: null });
 			await repository.updateDependenciesForWorkflow(workflow.id, published, {});
 

@@ -10,6 +10,7 @@ import { LICENSE_FEATURES } from '@n8n/constants';
 import {
 	WorkflowDependencies,
 	WorkflowDependencyRepository,
+	WorkflowRepository,
 	type Project,
 	type User,
 } from '@n8n/db';
@@ -207,8 +208,9 @@ describe('GET /credential-type-policies/usage', () => {
 
 	test('ignores the published rows of a workflow that is no longer active', async () => {
 		const bitly = await credential('bitlyApi');
-		const inactive = await createWorkflow({}, projectA);
-		await indexVersion(inactive, 'unpublished-version-id', 'credentialId', [bitly.id]);
+		const workflow = await createActiveWorkflow({ nodes: [] }, projectA);
+		await indexVersion(workflow, workflow.activeVersionId, 'credentialId', [bitly.id]);
+		await Container.get(WorkflowRepository).updateActiveState(workflow.id, false);
 
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);
 

@@ -373,11 +373,14 @@ export class WorkflowDependencyRepository {
 		// Published index writes run after the publish transaction. Reject a write for a
 		// version that is no longer active: a delayed write for a replaced version must not
 		// remove the rows of the live version.
-		if (
-			dependencies.publishedVersionId !== null &&
-			workflow?.activeVersionId !== dependencies.publishedVersionId
-		) {
-			return false;
+		if (dependencies.publishedVersionId !== null) {
+			if (workflow?.activeVersionId !== dependencies.publishedVersionId) return false;
+
+			// Publishing can change the active version without increasing the draft counter.
+			await tx.delete(WorkflowDependency, {
+				workflowId,
+				publishedVersionId: Not(dependencies.publishedVersionId),
+			});
 		}
 
 		// Replace rows from an older workflow version, and rows an older indexer

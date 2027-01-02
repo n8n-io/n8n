@@ -11,6 +11,7 @@ import { LICENSE_FEATURES } from '@n8n/constants';
 import {
 	WorkflowDependencies,
 	WorkflowDependencyRepository,
+	WorkflowRepository,
 	type Project,
 	type User,
 } from '@n8n/db';
@@ -166,8 +167,9 @@ describe('GET /node-type-policies/usage', () => {
 	});
 
 	test('ignores the published rows of a workflow that is no longer active', async () => {
-		const inactive = await createWorkflow({ nodes: [] }, projectA);
-		await indexVersion(inactive, 'unpublished-version-id', 'nodeType', [NOTION]);
+		const workflow = await createActiveWorkflow({ nodes: [] }, projectA);
+		await indexVersion(workflow, workflow.activeVersionId, 'nodeType', [NOTION]);
+		await Container.get(WorkflowRepository).updateActiveState(workflow.id, false);
 
 		const response = await testServer.authAgentFor(owner).get(INSTANCE_USAGE).expect(200);
 
