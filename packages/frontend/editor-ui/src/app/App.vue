@@ -26,6 +26,7 @@ import WorkflowErrorNudge from '@/features/ai/instanceAi/workflowErrorNudge/comp
 // Experiment cleanup (169_clarify_publishing)
 import ClarifyPublishingToastNudge from '@/experiments/clarifyPublishing/components/ClarifyPublishingToastNudge.vue';
 // EOF Experiment cleanup
+import ManualWorkflowToastAction from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowToastAction.vue'; // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 import { CODEMIRROR_TOOLTIP_CONTAINER_ELEMENT_ID, HIRING_BANNER } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -169,6 +170,9 @@ useExposeCssVar('--ask-assistant--floating-button--margin-bottom', askAiFloating
 				<WorkflowErrorNudge />
 				<!-- Experiment cleanup (169_clarify_publishing) -->
 				<ClarifyPublishingToastNudge />
+				<!-- EOF Experiment cleanup -->
+				<!-- Experiment cleanup (P-GROX-1970 manual workflow runs on its own) -->
+				<ManualWorkflowToastAction />
 				<!-- EOF Experiment cleanup -->
 			</template>
 			<template #aside>

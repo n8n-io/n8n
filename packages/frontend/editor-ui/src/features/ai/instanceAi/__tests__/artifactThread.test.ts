@@ -148,8 +148,10 @@ describe('useArtifactThread', () => {
 		finish({ workflowId: 'wf-1', executionId: 'exec-1', status: 'error' });
 		finish({ workflowId: 'wf-2', executionId: 'exec-2', status: 'success' });
 		finish({ workflowId: 'wf-1', executionId: 'exec-3', status: 'success' });
+		finish({ workflowId: 'wf-1', executionId: 'exec-4', status: 'success', source: 'instance_ai' });
 
 		expect(reportWorkflowFailures).toHaveBeenCalledExactlyOnceWith('exec-1', 'wf-1');
-		expect(reportWorkflowSuccess).toHaveBeenCalledExactlyOnceWith('wf-1');
+		expect(reportWorkflowSuccess).toHaveBeenNthCalledWith(1, 'wf-1', true);
+		expect(reportWorkflowSuccess).toHaveBeenNthCalledWith(2, 'wf-1', false);
 	});
 });

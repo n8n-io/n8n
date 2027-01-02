@@ -213,6 +213,12 @@ import {
 	provideAssistantSessionFiles,
 	useAssistantSessionFiles,
 } from '@/features/ai/instanceAi/composables/useAssistantSessionFiles';
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+import ManualWorkflowScheduleOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowScheduleOffer.vue';
+import { useManualWorkflowScheduleOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowScheduleOffer';
+import ManualWorkflowPublishOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowPublishOffer.vue';
+import { useManualWorkflowPublishOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowPublishOffer';
+// EOF Experiment cleanup
 
 const props = defineProps<{ threadId: string; projectId: string }>();
 
@@ -645,6 +651,32 @@ provideAssistantSessionFiles(
 		isStreaming: () => panel.value?.isStreaming ?? false,
 	}),
 );
+
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+const {
+	offer: manualScheduleOffer,
+	onWorkflowSucceeded: onManualWorkflowSucceeded,
+	onWorkflowFailed: onManualWorkflowFailed,
+	accept: acceptManualScheduleOffer,
+	dismiss: dismissManualScheduleOffer,
+} = useManualWorkflowScheduleOffer(thread, {
+	// Sent past the composer, so the user's draft and staged files stay.
+	send: async (text, { authorship, handoffContext }) => {
+		if (!panel.value) return false;
+		messageTelemetry.expectHostSend({ text, authorship });
+		const result = await panel.value.sendHostMessage(
+			text,
+			handoffContext ? { context: handoffContext } : undefined,
+		);
+		return result === 'sent';
+	},
+});
+const {
+	offer: manualPublishOffer,
+	isPublishing: isPublishingManualWorkflow,
+	publish: publishManualWorkflow,
+} = useManualWorkflowPublishOffer(thread);
+// EOF Experiment cleanup
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -921,10 +953,12 @@ const activeFixWithAiOffer = computed(() => {
 
 function handleWorkflowFailures(report: WorkflowFailuresReport): void {
 	failedRun.value = report;
+	onManualWorkflowFailed(report.workflowId); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 }
 
-function handleWorkflowSucceeded(workflowId: string): void {
+function handleWorkflowSucceeded(workflowId: string, byUser: boolean): void {
 	if (failedRun.value?.workflowId === workflowId) failedRun.value = null;
+	void onManualWorkflowSucceeded(workflowId, byUser); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 }
 
 function dismissFixWithAiOffer(): void {
@@ -1440,7 +1474,15 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
-						<template v-if="activeFixWithAiOffer || activeGatewayActionsOffer" #inline-offers>
+						<template
+							v-if="
+								activeFixWithAiOffer ||
+								activeGatewayActionsOffer ||
+								manualScheduleOffer ||
+								manualPublishOffer
+							"
+							#inline-offers
+						>
 							<InstanceAiFixWithAiPanel
 								v-if="activeFixWithAiOffer"
 								:node-name="activeFixWithAiOffer.errors[0].nodeName"
@@ -1457,6 +1499,23 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 								@dismiss="dismissGatewayActionsOffer"
 								@more-tools="openGatewayActionsMenu"
 							/>
+							<!-- Experiment cleanup (P-GROX-1970 manual workflow runs on its own) -->
+							<Transition name="confirmation-slide">
+								<ManualWorkflowScheduleOffer
+									v-if="manualScheduleOffer"
+									:workflow-name="manualScheduleOffer.name"
+									@schedule="acceptManualScheduleOffer"
+									@dismiss="dismissManualScheduleOffer"
+								/>
+							</Transition>
+							<Transition name="confirmation-slide">
+								<ManualWorkflowPublishOffer
+									v-if="manualPublishOffer"
+									:publishing="isPublishingManualWorkflow"
+									@publish="publishManualWorkflow"
+								/>
+							</Transition>
+							<!-- EOF Experiment cleanup -->
 						</template>
 						<template v-if="activePostPublishWorkflowId" #composer-replacement>
 							<InstanceAiPostPublishPanel

@@ -111,6 +111,12 @@ import { useAgentEvalsStore } from '@/features/agents/agentEvals.store';
 import { useIsAgentWorking } from './composables/useIsAgentWorking';
 import { useAgentReturnContextStore } from '@/features/agents/agentReturnContext.store';
 import { useTestAgentPreviewFlag } from '@/features/agents/composables/useTestAgentPreviewFlag';
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+import ManualWorkflowScheduleOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowScheduleOffer.vue';
+import { useManualWorkflowScheduleOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowScheduleOffer';
+import ManualWorkflowPublishOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowPublishOffer.vue';
+import { useManualWorkflowPublishOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowPublishOffer';
+// EOF Experiment cleanup
 
 const props = defineProps<{ threadId: string }>();
 
@@ -153,6 +159,21 @@ function onThreadMissing() {
 function onAgentAttachmentRestored(attachment: InstanceAiAgentAttachment) {
 	preview.openAgentPreview(attachment.id, attachment.projectId);
 }
+
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+const {
+	offer: manualScheduleOffer,
+	onWorkflowSucceeded: onManualWorkflowSucceeded,
+	onWorkflowFailed: onManualWorkflowFailed,
+	accept: acceptManualScheduleOffer,
+	dismiss: dismissManualScheduleOffer,
+} = useManualWorkflowScheduleOffer(thread);
+const {
+	offer: manualPublishOffer,
+	isPublishing: isPublishingManualWorkflow,
+	publish: publishManualWorkflow,
+} = useManualWorkflowPublishOffer(thread);
+// EOF Experiment cleanup
 
 // --- Fix-with-AI offer (failure data emitted by the artifact host) ---
 const failedRun = ref<WorkflowFailuresReport | null>(null);
@@ -800,6 +821,13 @@ function dismissFixWithAiOffer() {
 
 function handleWorkflowFailures(report: WorkflowFailuresReport) {
 	failedRun.value = report;
+	onManualWorkflowFailed(report.workflowId); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+}
+
+/** A passing run replaces an older failure of the same workflow, so "Fix with AI" goes away. */
+function handleWorkflowSucceeded(workflowId: string, byUser: boolean) {
+	if (failedRun.value?.workflowId === workflowId) failedRun.value = null;
+	void onManualWorkflowSucceeded(workflowId, byUser); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 }
 
 function handleAgentPreviewAssistantHandoff(params: AgentTestHandoffParams) {
@@ -1082,6 +1110,23 @@ function handleNewThreadClick() {
 						/>
 					</template>
 					<template #inline-offers>
+						<!-- Experiment cleanup (P-GROX-1970 manual workflow runs on its own) -->
+						<Transition name="confirmation-slide">
+							<ManualWorkflowScheduleOffer
+								v-if="manualScheduleOffer"
+								:workflow-name="manualScheduleOffer.name"
+								@schedule="acceptManualScheduleOffer"
+								@dismiss="dismissManualScheduleOffer"
+							/>
+						</Transition>
+						<Transition name="confirmation-slide">
+							<ManualWorkflowPublishOffer
+								v-if="manualPublishOffer"
+								:publishing="isPublishingManualWorkflow"
+								@publish="publishManualWorkflow"
+							/>
+						</Transition>
+						<!-- EOF Experiment cleanup -->
 						<Transition name="confirmation-slide">
 							<InstanceAiFixWithAiPanel
 								v-if="activeFixWithAiOffer"
@@ -1215,6 +1260,7 @@ function handleNewThreadClick() {
 								:execution-result="preview.activeWorkflowExecutionResult.value"
 								@initial-node-id-consumed="consumeAgentReturnNodeId"
 								@workflow-failures="handleWorkflowFailures"
+								@workflow-succeeded="handleWorkflowSucceeded"
 								@workflow-loaded="handleSavedWorkflowLoaded"
 							/>
 							<InstanceAiWorkflowDraftPreview

@@ -35,6 +35,7 @@ import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/
 import { useLogsStore } from '@/app/stores/logs.store';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
+import { useManualWorkflowRunsOnItsOwnStore } from '@/experiments/manualWorkflowRunsOnItsOwn/stores/manualWorkflowRunsOnItsOwn.store'; // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 import {
 	getGatewayCreditsBackupNodes,
 	useGatewayCreditsBackupRunToast,
@@ -621,25 +622,35 @@ function handleExecutionFinishedSuccessfully(
 	// Experiment cleanup (169_clarify_publishing)
 	canCarryPublishNudge = false,
 	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	isFullWorkflowRun = false,
+	// EOF Experiment cleanup
 ) {
 	const toast = useToast();
 
 	useDocumentTitle().setDocumentTitle(workflowName, 'IDLE');
 	useWorkflowExecutionStateStore(documentId).setActiveExecutionId(undefined);
-	if (!suppressToasts) {
-		toast.showMessage({
-			title: message,
-			type: 'success',
-			// Experiment cleanup (169_clarify_publishing)
-			// Marks the toast. The experiment decides later whether it gets a "Publish workflow" button.
-			// A toast that carries the button stays until the user closes it.
-			...clarifyPublishingToastOptions(
-				canCarryPublishNudge,
-				useWorkflowDocumentStore(documentId).workflowId,
-			),
-			// EOF Experiment cleanup
-		});
+	if (suppressToasts) return;
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own): remove this condition.
+	if (
+		isFullWorkflowRun &&
+		useManualWorkflowRunsOnItsOwnStore().showSuccessToastWithOffer(documentId, message)
+	) {
+		return;
 	}
+	// EOF Experiment cleanup
+	toast.showMessage({
+		title: message,
+		type: 'success',
+		// Experiment cleanup (169_clarify_publishing)
+		// Marks the toast. The experiment decides later whether it gets a "Publish workflow" button.
+		// A toast that carries the button stays until the user closes it.
+		...clarifyPublishingToastOptions(
+			canCarryPublishNudge,
+			useWorkflowDocumentStore(documentId).workflowId,
+		),
+		// EOF Experiment cleanup
+	});
 }
 
 /**
@@ -711,6 +722,7 @@ export function handleExecutionFinishedWithSuccessOrOther(
 			// Experiment cleanup (169_clarify_publishing)
 			isUserStartedRun,
 			// EOF Experiment cleanup
+			true, // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 		);
 	}
 
