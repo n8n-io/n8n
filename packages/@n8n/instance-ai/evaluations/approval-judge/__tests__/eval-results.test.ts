@@ -3,6 +3,7 @@ import { jsonParse } from 'n8n-workflow';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
+import { evalResultsSchema } from '../../eval-results/schema';
 import type { ApprovalJudgeCase } from '../cases';
 import { writeApprovalJudgeEvalResults } from '../eval-results';
 import type { ApprovalJudgeTrial } from '../grade';
@@ -70,7 +71,9 @@ describe('writeApprovalJudgeEvalResults', () => {
 			trials.length,
 			1234,
 		);
-		return jsonParse<{ testCases: StoredCase[] }>(readFileSync(file, 'utf8')).testCases[0];
+		const report = jsonParse<{ testCases: StoredCase[] }>(readFileSync(file, 'utf8'));
+		evalResultsSchema.parse(report);
+		return report.testCases[0];
 	}
 
 	it('reports the trials of one case as the run count, not the sum over the cases', () => {

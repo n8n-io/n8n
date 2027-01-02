@@ -11,11 +11,9 @@
 // trial approved. The verdict of each trial stays as the trial decided.
 // ---------------------------------------------------------------------------
 
-import { mkdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
-
 import { expectationText, type ApprovalJudgeCase } from './cases';
 import { isCorrect, type ApprovalJudgeCaseResult, type ApprovalJudgeTrial } from './grade';
+import { writeEvalResultsFile } from '../eval-results/write';
 import { passAtK, passHatK } from '../run/aggregator';
 import type { BuildExpectationResult } from '../types';
 
@@ -91,14 +89,10 @@ export function writeApprovalJudgeEvalResults(
 	totalRuns: number,
 	duration: number,
 ): string {
-	mkdirSync(outputDir, { recursive: true });
-	const jsonPath = join(outputDir, 'eval-results.json');
-	const report = {
+	return writeEvalResultsFile(outputDir, {
 		timestamp: new Date().toISOString(),
 		duration,
 		totalRuns,
 		testCases: results.map(toTestCase),
-	};
-	writeFileSync(jsonPath, JSON.stringify(report, null, 2));
-	return jsonPath;
+	});
 }

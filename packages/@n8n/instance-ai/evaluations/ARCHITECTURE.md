@@ -125,7 +125,12 @@ the cursor instead.
 
 - **`eval-results.json`** is ingested by the LangTracer dispatcher, which runs
   this CLI keyless per case. The exact field set is pinned by
-  `__tests__/eval-results-dispatcher-contract.test.ts`.
+  `__tests__/eval-results-dispatcher-contract.test.ts`, and
+  `eval-results/schema.ts` gives the types and says when to raise
+  `schemaVersion`. LangTracer tests its reader with the files in
+  `eval-results/examples/`: update them with
+  `pnpm test evaluations/eval-results -u`, do not edit them by hand.
+  `n8nCommit` is the commit of the checkout that ran the harness, or `null`.
 
   **The CLI is per case; the n8n instance is not.** The dispatcher never starts
   n8n — it targets a long-lived container per slot, `restart: unless-stopped`,

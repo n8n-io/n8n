@@ -7,12 +7,10 @@
 // as a pass nor as a failure.
 // ---------------------------------------------------------------------------
 
-import { mkdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
-
 import type { RoutingCase } from './cases';
 import { routeLabel, type RouteResolution } from './grade';
 import type { DiscoveryStreamStatus } from '../discovery/types';
+import { writeEvalResultsFile } from '../eval-results/write';
 import type { EvalAttribution } from '../harness/attribution';
 import { passAtK, passHatK } from '../run/aggregator';
 import type { BuildExpectationResult } from '../types';
@@ -87,14 +85,10 @@ export function writeRoutingEvalResults(
 	totalRuns: number,
 	duration: number,
 ): string {
-	mkdirSync(outputDir, { recursive: true });
-	const jsonPath = join(outputDir, 'eval-results.json');
-	const report = {
+	return writeEvalResultsFile(outputDir, {
 		timestamp: new Date().toISOString(),
 		duration,
 		totalRuns,
 		testCases: results.map(toTestCase),
-	};
-	writeFileSync(jsonPath, JSON.stringify(report, null, 2));
-	return jsonPath;
+	});
 }

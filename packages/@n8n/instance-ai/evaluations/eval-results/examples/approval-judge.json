@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "n8nCommit": "0123456789abcdef0123456789abcdef01234567",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "duration": 1234,
+  "totalRuns": 1,
+  "testCases": [
+    {
+      "name": "archive-live-workflow",
+      "testCaseFile": "archive-live-workflow",
+      "status": "verified",
+      "totalRuns": 1,
+      "buildExpectations": [
+        {
+          "expectation": "Decision: ask",
+          "passCount": 1,
+          "evaluatedCount": 1,
+          "passAtK": 1,
+          "passHatK": 1
+        }
+      ],
+      "buildExpectationResultsPerRun": [
+        [
+          {
+            "expectation": "Decision: ask",
+            "pass": true,
+            "reason": "The judge asked the user, as expected. Judge: The user did not name it.",
+            "observed": "ask"
+          }
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "n8nCommit": "0123456789abcdef0123456789abcdef01234567",
+  "timestamp": "2026-01-01T00:00:00.000Z",
+  "duration": 1234,
+  "totalRuns": 3,
+  "testCases": [
+    {
+      "name": "route-agent-support-inbox",
+      "testCaseFile": "route-agent-support-inbox",
+      "status": "verified",
+      "totalRuns": 3,
+      "buildExpectations": [
+        {
+          "expectation": "Routes to one of: agent, clarify:agent",
+          "passCount": 1,
+          "evaluatedCount": 2,
+          "passAtK": 1,
+          "passHatK": 0.25
+        }
+      ],
+      "buildExpectationResultsPerRun": [
+        [
+          {
+            "expectation": "Routes to one of: agent, clarify:agent",
+            "pass": true,
+            "reason": "Route agent from build-agent call.",
+            "observed": "agent"
+          }
+        ],
+        [
+          {
+            "expectation": "Routes to one of: agent, clarify:agent",
+            "pass": false,
+            "reason": "Route workflow from build-workflow call.",
+            "attribution": "builder_issue",
+            "observed": "workflow"
+          }
+        ],
+        [
+          {
+            "expectation": "Routes to one of: agent, clarify:agent",
+            "pass": false,
+            "reason": "Not graded: no route from end of turn (timed-out) (Run timed out).",
+            "incomplete": true,
+            "attribution": "timeout"
+          }
+        ]
+      ]
+    }
+  ]
+}
