@@ -256,8 +256,8 @@ export class Grist implements INodeType {
 						body.records.push({ fields: parseDefinedFields(properties) });
 					}
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/records`;
 
 					responseData = await gristApiRequest.call(this, 'POST', endpoint, body);
@@ -272,8 +272,8 @@ export class Grist implements INodeType {
 
 					// https://support.getgrist.com/api/#tag/data/paths/~1docs~1{docId}~1tables~1{tableId}~1data~1delete/post
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/data/delete`;
 
 					const rawRowIds = (this.getNodeParameter('rowId', i) as string).toString();
@@ -309,8 +309,8 @@ export class Grist implements INodeType {
 						body.records.push({ id: Number(rowId), fields });
 					}
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/records`;
 
 					await gristApiRequest.call(this, 'PATCH', endpoint, body);
@@ -325,8 +325,8 @@ export class Grist implements INodeType {
 
 					// https://support.getgrist.com/api/#tag/records
 
-					const docId = this.getNodeParameter('docId', 0) as string;
-					const tableId = this.getNodeParameter('tableId', 0) as string;
+					const docId = this.getNodeParameter('docId', i) as string;
+					const tableId = this.getNodeParameter('tableId', i) as string;
 					const endpoint = requestPath`/docs/${docId}/tables/${tableId}/records`;
 
 					const qs: IDataObject = {};
