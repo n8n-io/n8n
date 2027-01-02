@@ -1274,6 +1274,7 @@ describe('EnterpriseWorkflowService', () => {
 		const version = (versionId: string, nodes: INode[]) => ({ versionId, nodes });
 
 		beforeEach(() => {
+			credentialsRepository.findExistingIds.mockResolvedValue(['foreign-cred']);
 			workflowRepository.get.mockResolvedValue({
 				nodes: [httpNode('own-cred')],
 			} as unknown as WorkflowEntity);
@@ -1281,6 +1282,45 @@ describe('EnterpriseWorkflowService', () => {
 				mock({ id: 'own-cred' }),
 			]);
 		});
+
+		// IAM-2222
+		it('keeps parameter and note edits after the node credential is deleted', async () => {
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			credentialsRepository.findExistingIds.mockResolvedValue([]);
+			const edited = { ...httpNode('own-cred', 'https://v2.test'), notes: 'Updated endpoint' };
+
+			const result = await service.preventTampering({ nodes: [edited] }, 'w1', user);
+
+			expect(result.nodes[0]).toMatchObject({
+				parameters: { url: 'https://v2.test' },
+				notes: 'Updated endpoint',
+			});
+		});
+
+		it('keeps edits to the first stored node when another node has the same ID', async () => {
+			workflowRepository.get.mockResolvedValue({
+				nodes: [httpNode('deleted'), { ...httpNode('foreign-cred'), name: 'Other' }],
+			} as WorkflowEntity);
+			const edited = httpNode('deleted', 'https://v2.test');
+
+			const result = await service.preventTampering({ nodes: [edited] }, 'w1', user);
+
+			expect(result.nodes).toEqual([edited]);
+		});
+
+		it.each(['node-2', 'node-1'])(
+			'rejects a second node (%s) with a deleted credential',
+			async (id) => {
+				credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+				credentialsRepository.findExistingIds.mockResolvedValue([]);
+				workflowHistoryRepository.findNewestVersionNodes.mockResolvedValue([]);
+				const added = { ...httpNode('own-cred'), id, name: 'Added' };
+
+				await expect(
+					service.preventTampering({ nodes: [httpNode('own-cred'), added] }, 'w1', user),
+				).rejects.toThrow(BadRequestError);
+			},
+		);
 
 		describe('with credentials that a package import leaves unresolved', () => {
 			beforeEach(() => {

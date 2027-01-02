@@ -20,6 +20,7 @@ import {
 	summarizeSubWorkflowRedaction,
 	validateWorkflowGroups,
 	type IDataObject,
+	type INode,
 	type INodeCredentialsDetails,
 	type INodeTypes,
 	type IRun,
@@ -271,7 +272,7 @@ function credentialCacheKey(parts: readonly string[]): string {
 }
 
 // Checking if credentials of old format are in use and run a DB check if they might exist uniquely
-export async function replaceInvalidCredentials<T extends IWorkflowBase>(
+export async function replaceInvalidCredentials<T extends Pick<IWorkflowBase, 'nodes'>>(
 	workflow: T,
 	projectId: string,
 	cache: ReplaceInvalidCredentialsCache = new Map(),
@@ -280,6 +281,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 	 * it is when no credential has the id: a credential with the same name is another credential.
 	 */
 	unresolvedIds: ReadonlySet<string> = new Set(),
+	update?: { storedNodesById: ReadonlyMap<string, INode>; usableIds: ReadonlySet<string> },
 ): Promise<T> {
 	const { nodes } = workflow;
 	if (!nodes) return workflow;
@@ -349,18 +351,25 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 				continue;
 			}
 
-			// Node has credentials with an ID
-
+			const keepIfMissing = unresolvedIds.has(nodeCredentials.id);
 			const idCacheKey = credentialCacheKey(['id', nodeCredentialType, nodeCredentials.id]);
 			const idAndNameCacheKey = credentialCacheKey([
-				'idAndName',
+				keepIfMissing ? 'keepIfMissing' : 'idAndName',
 				nodeCredentialType,
 				nodeCredentials.id,
 				nodeCredentials.name,
 			]);
+
+			// Cache the project match, not the decision for this node.
+			const fallbackForNode = (match: INodeCredentialsDetails) => {
+				if (!update || !node.id || !nodeCredentials.id) return match;
+				if (match.id && update.usableIds.has(match.id)) return match;
+				const stored = update.storedNodesById.get(node.id)?.credentials?.[nodeCredentialType];
+				return stored?.id === nodeCredentials.id ? nodeCredentials : match;
+			};
 			const cachedFallback = cache.get(idAndNameCacheKey);
 			if (cachedFallback !== undefined) {
-				node.credentials[nodeCredentialType] = keepBackup(cachedFallback);
+				node.credentials[nodeCredentialType] = keepBackup(fallbackForNode(cachedFallback));
 				continue;
 			}
 
@@ -381,7 +390,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 					node.credentials[nodeCredentialType] = keepBackup(resolvedCredential);
 					continue;
 				}
-				if (unresolvedIds.has(nodeCredentials.id)) {
+				if (keepIfMissing) {
 					cache.set(idAndNameCacheKey, { ...nodeCredentials });
 					continue;
 				}
@@ -403,7 +412,7 @@ export async function replaceInvalidCredentials<T extends IWorkflowBase>(
 						credentialCacheKey(['id', nodeCredentialType, credsByName[0].id]),
 						resolvedCredential,
 					);
-					node.credentials[nodeCredentialType] = keepBackup(resolvedCredential);
+					node.credentials[nodeCredentialType] = keepBackup(fallbackForNode(resolvedCredential));
 					continue;
 				}
 

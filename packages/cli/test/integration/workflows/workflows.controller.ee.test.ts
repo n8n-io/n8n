@@ -1544,6 +1544,70 @@ describe('PATCH /workflows/:workflowId', () => {
 		const saveHttpHeaderCredential = async (user: User) =>
 			await saveCredential({ ...randomCredentialPayload(), type: 'httpHeaderAuth' }, { user });
 
+		test('saves a new version with node edits after credential deletion', async () => {
+			const credential = await saveHttpHeaderCredential(member);
+			const workflow = await createWorkflow({ nodes: [nodeWith(credential)] }, member);
+			await Container.get(CredentialsRepository).delete(credential.id);
+			const edited = { ...nodeWith(credential, 'https://v2.test'), notes: 'Updated endpoint' };
+
+			const response = await authMemberAgent
+				.patch(`/workflows/${workflow.id}`)
+				.send({ versionId: workflow.versionId, nodes: [edited] })
+				.expect(200);
+
+			expect(response.body.data.versionId).not.toBe(workflow.versionId);
+			const reloaded = await authMemberAgent.get(`/workflows/${workflow.id}`).expect(200);
+			expect(reloaded.body.data.nodes).toEqual([edited]);
+			expect(reloaded.body.data.usedCredentials).toEqual([]);
+		});
+
+		test('relinks a deleted credential by name when the user can use its replacement', async () => {
+			const credential = await saveHttpHeaderCredential(member);
+			const workflow = await createWorkflow({ nodes: [nodeWith(credential)] }, member);
+			await Container.get(CredentialsRepository).delete(credential.id);
+			const replacement = await saveCredential(
+				{ ...randomCredentialPayload(), type: 'httpHeaderAuth', name: credential.name },
+				{ user: member },
+			);
+
+			await authMemberAgent
+				.patch(`/workflows/${workflow.id}`)
+				.send({ versionId: workflow.versionId, nodes: [nodeWith(credential, 'https://v2.test')] })
+				.expect(200);
+
+			const saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(saved.nodes).toEqual([nodeWith(replacement, 'https://v2.test')]);
+		});
+
+		test('saves edits to another node when the owner reuses a deleted credential name', async () => {
+			const credential = await saveHttpHeaderCredential(owner);
+			const call = nodeWith(credential);
+			const trigger: INode = {
+				id: 'trigger',
+				name: 'Start',
+				type: 'n8n-nodes-base.manualTrigger',
+				typeVersion: 1,
+				position: [-200, 0],
+				parameters: {},
+			};
+			const workflow = await createWorkflow({ nodes: [trigger, call] }, owner);
+			await shareWorkflowWithUsers(workflow, [member]);
+			await Container.get(CredentialsRepository).delete(credential.id);
+			await saveCredential(
+				{ ...randomCredentialPayload(), type: 'httpHeaderAuth', name: credential.name },
+				{ user: owner },
+			);
+
+			const edited = { ...trigger, notes: 'Start here' };
+			await authMemberAgent
+				.patch(`/workflows/${workflow.id}`)
+				.send({ versionId: workflow.versionId, nodes: [edited, call] })
+				.expect(200);
+
+			const saved = await workflowRepository.findOneByOrFail({ id: workflow.id });
+			expect(saved.nodes).toEqual([edited, call]);
+		});
+
 		/**
 		 * A member's workflow whose earlier version used the owner's credential. The
 		 * current version no longer has that node, and the member cannot use it.
