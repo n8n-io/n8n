@@ -177,7 +177,7 @@ it('stops unfinished executions through the existing execution service before de
 	workflows.findUnfinishedExecutionIds.mockResolvedValue(['waiting']);
 	await service.cleanup('temporary');
 	expect(executionService.stop).toHaveBeenCalledWith('waiting', ['temporary']);
-	expect(workflows.deleteTemporary).toHaveBeenCalledWith('temporary');
+	expect(workflows.deleteTemporary).toHaveBeenCalledWith('temporary', {});
 	expect(executionService.stop.mock.invocationCallOrder[0]).toBeLessThan(
 		executions.hardDeleteByWorkflowId.mock.invocationCallOrder[0],
 	);
@@ -188,8 +188,8 @@ it('retries abandoned workflows only after the recovery window', async () => {
 	vi.spyOn(Date, 'now').mockReturnValue(now.getTime());
 	workflows.findAbandonedIds.mockResolvedValue(['abandoned']);
 	await service.cleanupAbandoned();
-	expect(workflows.findAbandonedIds).toHaveBeenCalledWith(new Date('2026-10-12T12:00:00Z'));
-	expect(workflows.deleteTemporary).toHaveBeenCalledWith('abandoned');
+	expect(workflows.findAbandonedIds).toHaveBeenCalledWith(new Date('2026-10-12T12:00:00Z'), {});
+	expect(workflows.deleteTemporary).toHaveBeenCalledWith('abandoned', {});
 	vi.restoreAllMocks();
 });
 
