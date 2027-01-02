@@ -63,8 +63,17 @@ variable "DEBIAN_IMAGE" {
 variable "PYTHON_IMAGE" {
   default = "python:3.15.3-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b"
 }
+<<<<<<< HEAD
 # Debian 13, the release of the distroless runtime. That image runs the glibc
 # of this Python image.
+=======
+# As ALPINE_UPGRADES, for the packages that the Alpine runners image inherits from
+# PYTHON_IMAGE. sec-base-image-refresh.yml writes this list (see docker/AGENTS.md).
+variable "PYTHON_ALPINE_UPGRADES" {
+  default = "busybox>=1.38.0-r13 busybox-binsh>=1.38.0-r13 sqlite-libs>=3.54.1-r2 ssl_client>=1.38.0-r13"
+}
+# Match Debian 13 in distroless. The runtime keeps the distroless loader and libc.
+>>>>>>> a92b57529 (build: Upgrade the OS packages of n8nio/runners that have a fix (#49104))
 variable "DEBIAN_PYTHON_IMAGE" {
   default = "python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a"
 }
