@@ -326,6 +326,7 @@ export async function loadMemory(
  * Saves a conversation turn (user input + agent output) to memory.
  * Uses LangChain-native message types (AIMessage with tool_calls, ToolMessage)
  * when tools are involved, preserving semantic structure for LLMs.
+ * A turn without output is saved only if it has tool calls.
  *
  * @param input - The user input/prompt
  * @param output - The agent's output/response
@@ -348,12 +349,13 @@ export async function saveToMemory(
 	memory?: BaseChatMemory,
 	steps?: ToolCallData[],
 ): Promise<void> {
-	if (!output || !memory) {
+	if (!memory) {
 		return;
 	}
 
 	// No tool calls: use simple saveContext (backwards compatible)
 	if (!steps || steps.length === 0) {
+		if (!output) return;
 		await memory.saveContext({ input }, { output });
 		return;
 	}
@@ -380,8 +382,11 @@ export async function saveToMemory(
 	const toolMessages = buildMessagesFromSteps(steps);
 	messages.push.apply(messages, toolMessages);
 
-	// 3. Final AI response (no tool_calls)
-	messages.push(new AIMessage(output));
+	// 3. Final AI response (no tool_calls). A model can end a turn without text after a tool call.
+	// Skip the empty message, because loadMemory drops every turn that contains one.
+	if (output.trim() !== '') {
+		messages.push(new AIMessage(output));
+	}
 
 	// 4. Save all messages in bulk
 	await memory.chatHistory.addMessages(messages);

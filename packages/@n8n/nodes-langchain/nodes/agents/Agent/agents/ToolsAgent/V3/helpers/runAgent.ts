@@ -138,7 +138,7 @@ export async function runAgent(
 			};
 		}
 		// Save conversation to memory including any tool call context
-		if (memory && input && result?.output) {
+		if (memory && input && (result.output || steps.length > 0)) {
 			await saveToMemory(input, result.output, memory, steps);
 			if (memoryHits) {
 				memoryHits.saves++;
@@ -170,8 +170,8 @@ export async function runAgent(
 				modelResponse.returnValues.output = finalizeOutput(modelResponse.returnValues.output);
 			}
 			// Save conversation to memory including any tool call context
-			if (memory && input && modelResponse.returnValues.output) {
-				await saveToMemory(input, modelResponse.returnValues.output, memory, steps);
+			if (memory && input && (modelResponse.returnValues.output || steps.length > 0)) {
+				await saveToMemory(input, modelResponse.returnValues.output ?? '', memory, steps);
 				if (memoryHits) {
 					memoryHits.saves++;
 				}
