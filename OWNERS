@@ -497,8 +497,19 @@ packages/frontend/editor-ui/src/app/composables/usePolicyViolationToast.ts @n8n-
 .github/                                       					@n8n-io/qa-dx
 .github/workflows/                                      @n8n-io/qa-dx required
 .github/workflows/community-pr-close-stale.yml          @n8n-io/community-engineering
+.github/workflows/sec-base-image-refresh.yml            @n8n-io/security required
+.github/workflows/sec-base-image-refresh-automerge.yml  @n8n-io/security required
 .github/scripts/                                        @n8n-io/qa-dx required
 .github/scripts/link-check/                             @n8n-io/blocks
+.github/scripts/docker/base-image-alerts.mjs            @n8n-io/security required
+.github/scripts/docker/base-image-automerge.mjs         @n8n-io/security required
+.github/scripts/docker/base-image-candidates.mjs        @n8n-io/security required
+.github/scripts/docker/base-image-chain-pr.mjs          @n8n-io/security required
+.github/scripts/docker/base-image-pin-pr.mjs            @n8n-io/security required
+.github/scripts/docker/base-image-publisher.mjs         @n8n-io/security required
+.github/scripts/docker/base-image-rebuild.mjs           @n8n-io/security required
+.github/scripts/docker/base-image-report.mjs            @n8n-io/security required
+.github/scripts/docker/base-image-upgrades.mjs          @n8n-io/security required
 .github/actions/                                        @n8n-io/qa-dx required
 .github/poutine-rules/                                  @n8n-io/qa-dx required
 docker/                                                 @n8n-io/qa-dx
