@@ -75,6 +75,9 @@ const BASE_POSTGRES_COMMAND = [
 	'full_page_writes=off',
 	'-c',
 	'max_connections=200',
+	// Migration tests drop all tables of several databases at the same time.
+	'-c',
+	'max_locks_per_transaction=256',
 	'-c',
 	'shared_preload_libraries=pg_stat_statements',
 	'-c',

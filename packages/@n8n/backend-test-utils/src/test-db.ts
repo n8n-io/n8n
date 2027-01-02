@@ -30,7 +30,7 @@ export const getBootstrapDBOptions = (): DataSourceOptions => {
 };
 
 /** Path of the SQLite database file for the current config. Mirrors `DbConnectionOptions`. */
-function getSqliteDatabasePath() {
+export function getSqliteDatabasePath() {
 	const { n8nFolder } = Container.get(InstanceSettingsConfig);
 	return path.resolve(n8nFolder, Container.get(GlobalConfig).database.sqlite.database);
 }
