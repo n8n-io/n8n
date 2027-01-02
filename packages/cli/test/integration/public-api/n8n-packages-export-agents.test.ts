@@ -135,7 +135,7 @@ async function download(body: Partial<ExportPackageRequestDto>, user = owner) {
 	};
 }
 
-it('downloads an Agent with its skills, tools, tasks, and dependencies', async () => {
+it('downloads an Agent with its dependencies included or referenced', async () => {
 	const fixture = looseAgentsFixture();
 	const { config, tasks, ...content } = serializedAgentSchema.parse(
 		fixture.files['agents/support/agent.json'],
@@ -161,6 +161,11 @@ it('downloads an Agent with its skills, tools, tasks, and dependencies', async (
 		Object.entries(tasks).map(([id, task]) => ({ id, agentId: agent.id, ...task })),
 	);
 	await addReferences();
+	const external = await download({ agentIds: [agent.id], dependencyPolicy: 'reference-only' });
+	expect(external.counts).toMatchObject({ agents: 1, workflows: 0 });
+	expect(external.manifest.requirements?.agents?.map(({ id }) => id)).toEqual([dependency.id]);
+	expect(external.manifest.requirements?.workflows?.map(({ id }) => id)).toEqual([workflow.id]);
+
 	const caller = await createOwnerWithApiKey({ scopes: ['agent:export'] });
 	const emit = vi.spyOn(Container.get(EventService), 'emit');
 	const { reader, manifest, counts } = await download(
@@ -221,21 +226,11 @@ it.each(['mixed', 'project'] as const)('downloads a %s selection', async (select
 	expect(counts).toMatchObject({ agents: 2, workflows: 1 });
 });
 
-it('records external Agent and workflow requirements with reference-only', async () => {
-	await addReferences();
-	const { manifest, counts } = await download({
-		agentIds: [agent.id],
-		dependencyPolicy: 'reference-only',
-	});
-	expect(counts).toMatchObject({ agents: 1, workflows: 0 });
-	expect(manifest.requirements?.agents?.[0].id).toBe(dependency.id);
-	expect(manifest.requirements?.workflows?.[0].id).toBe(workflow.id);
-});
-
 it.each(['agent', 'workflow'] as const)(
 	'defaults to fail for a missing %s dependency',
 	async (kind) => {
 		await addReferences();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		const selection =
 			kind === 'agent'
 				? { agentIds: [agent.id], workflowIds: [workflow.id] }
@@ -246,6 +241,10 @@ it.each(['agent', 'workflow'] as const)(
 			.send(selection);
 		expect(response.statusCode).toBe(400);
 		expect(response.headers['x-n8n-export-counts']).toBeUndefined();
+		expect(emit).toHaveBeenCalledWith(
+			'n8n-package-export-failed',
+			expect.objectContaining({ reason: 'blocked', ...selection }),
+		);
 	},
 );
 

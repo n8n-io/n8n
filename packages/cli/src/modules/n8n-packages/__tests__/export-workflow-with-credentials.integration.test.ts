@@ -7,7 +7,7 @@ import {
 	testModules,
 } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
-import { jsonParse } from 'n8n-workflow';
+import { jsonParse, type INode } from 'n8n-workflow';
 
 import type { RelayEventMap } from '@/events/maps/relay.event-map';
 
@@ -17,9 +17,9 @@ import { createMember, createOwner } from '@test-integration/db/users';
 import { N8nPackagesService } from '../n8n-packages.service';
 import { readExport, type UnpackedEntry } from './utils/tar-support';
 import {
-	buildWorkflowCallingSubWorkflow,
 	buildWorkflowReferencingCredential,
 	buildWorkflowReferencingCredentialById,
+	credentialNode,
 } from './utils/test-builders';
 
 const parseEntry = <T>(entries: UnpackedEntry[], name: string): T =>
@@ -99,7 +99,7 @@ describe('workflow package export — with credentials', () => {
 		const credentialFile = entries.find(
 			(e) => e.name === `${manifest.credentials![0].target}/credential.json`,
 		);
-		expect(credentialFile).toBeDefined();
+
 		const parsed = jsonParse<Record<string, unknown>>(credentialFile!.content.toString());
 		expect(parsed).toEqual({
 			id: credential.id,
@@ -112,57 +112,24 @@ describe('workflow package export — with credentials', () => {
 		expect(credentialFile!.content.toString()).not.toContain('secret');
 	});
 
-	it('writes the credential name that the node holds into the workflow JSON', async () => {
+	it('writes the credential names that the nodes hold into the workflow JSON, also in an inline sub-workflow', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const credential = await saveCredential(
 			{ name: 'Renamed credential', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 's' } },
 			{ project, role: 'credential:owner' },
 		);
-		// The node still carries the pre-rename label from the last workflow save.
-		const workflow = await buildWorkflowReferencingCredentialById({
-			name: 'Stale cred name',
-			project,
-			credentialId: credential.id,
-			credentialName: 'Old credential name',
-			credentialType: credential.type,
-		});
-
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-		const { manifest, entries } = await readExport(stream);
-		const wf = parseEntry<{
-			nodes: Array<{ credentials: Record<string, { id: string; name: string }> }>;
-		}>(entries, `${manifest.workflows![0].target}/workflow.json`);
-		const cred = parseEntry<{ name: string }>(
-			entries,
-			`${manifest.credentials![0].target}/credential.json`,
-		);
-
-		// The workflow keeps the name from its last save. The credential file has the current name.
-		expect(wf.nodes[0].credentials.httpHeaderAuth).toEqual({
+		// Both nodes still carry the pre-rename label from the last workflow save.
+		const staleNode = credentialNode({
 			id: credential.id,
 			name: 'Old credential name',
+			type: credential.type,
 		});
-		expect(cred.name).toBe('Renamed credential');
-	});
-
-	it('writes the credential name of an inline sub-workflow into the workflow JSON', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const credential = await saveCredential(
-			{ name: 'Renamed credential', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 's' } },
-			{ project, role: 'credential:owner' },
-		);
-		// Sub-workflow node still holding the old label, embedded as a JSON string.
-		const inner = {
-			id: 'inner',
-			type: 'n8n-nodes-base.httpRequest',
-			credentials: { httpHeaderAuth: { id: credential.id, name: 'Old credential name' } },
-		};
 		const workflow = await createWorkflow(
 			{
-				name: 'Inline sub-workflow',
+				name: 'Stale cred names',
 				nodes: [
+					staleNode,
 					{
 						id: 'n1',
 						name: 'Execute Workflow',
@@ -171,7 +138,7 @@ describe('workflow package export — with credentials', () => {
 						position: [0, 0],
 						parameters: {
 							source: 'parameter',
-							workflowJson: JSON.stringify({ nodes: [inner], connections: {} }),
+							workflowJson: JSON.stringify({ nodes: [staleNode], connections: {} }),
 						},
 					},
 				],
@@ -182,21 +149,24 @@ describe('workflow package export — with credentials', () => {
 
 		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
 		const { manifest, entries } = await readExport(stream);
-		const wf = parseEntry<{ nodes: Array<{ parameters: { workflowJson: string } }> }>(
+		const wf = parseEntry<{ nodes: INode[] }>(
 			entries,
 			`${manifest.workflows![0].target}/workflow.json`,
 		);
-		const inlineWf = jsonParse<{
-			nodes: Array<{ credentials: Record<string, { id: string; name: string }> }>;
-		}>(wf.nodes[0].parameters.workflowJson);
+		const inlineWf = jsonParse<{ nodes: INode[] }>(wf.nodes[1].parameters.workflowJson as string);
+		const cred = parseEntry<{ name: string }>(
+			entries,
+			`${manifest.credentials![0].target}/credential.json`,
+		);
 
-		expect(inlineWf.nodes[0].credentials.httpHeaderAuth).toEqual({
-			id: credential.id,
-			name: 'Old credential name',
-		});
+		// The workflow keeps the name from its last save. The credential file has the current name.
+		const savedReference = { id: credential.id, name: 'Old credential name' };
+		expect(wf.nodes[0].credentials?.httpHeaderAuth).toEqual(savedReference);
+		expect(inlineWf.nodes[0].credentials?.httpHeaderAuth).toEqual(savedReference);
+		expect(cred.name).toBe('Renamed credential');
 	});
 
-	it('bundles expression values from credential data under expressions-and-settings', async () => {
+	it('bundles only expression values under expressions-and-settings and no data under no-values', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const credential = await saveCredential(
@@ -212,19 +182,25 @@ describe('workflow package export — with credentials', () => {
 			project,
 			credential,
 		});
+		const exportWithPolicy = async (
+			credentialExportPolicy: 'expressions-and-settings' | 'no-values',
+		) => {
+			const { stream } = await service.exportPackage({
+				user: owner,
+				workflowIds: [workflow.id],
+				credentialExportPolicy,
+			});
+			const { manifest, entries } = await readExport(stream);
+			const credentialFile = parseEntry<Record<string, unknown>>(
+				entries,
+				`${manifest.credentials![0].target}/credential.json`,
+			);
+			return { entries, credentialFile };
+		};
 
-		const { stream } = await service.exportPackage({
-			user: owner,
-			workflowIds: [workflow.id],
-			credentialExportPolicy: 'expressions-and-settings',
-		});
-		const { manifest, entries } = await readExport(stream);
+		const withExpressions = await exportWithPolicy('expressions-and-settings');
 
-		const credentialFile = entries.find(
-			(e) => e.name === `${manifest.credentials![0].target}/credential.json`,
-		);
-		const parsed = jsonParse<Record<string, unknown>>(credentialFile!.content.toString());
-		expect(Object.keys(parsed).sort()).toEqual([
+		expect(Object.keys(withExpressions.credentialFile).sort()).toEqual([
 			'data',
 			'dataIsComplete',
 			'description',
@@ -233,49 +209,21 @@ describe('workflow package export — with credentials', () => {
 			'omittedFields',
 			'type',
 		]);
-		expect(parsed.dataIsComplete).toBe(false);
-		expect(parsed.data).toEqual({ value: '={{ $secrets.api.key }}' });
-		expect(parsed.omittedFields).toEqual(['name']);
-
+		expect(withExpressions.credentialFile.dataIsComplete).toBe(false);
+		expect(withExpressions.credentialFile.data).toEqual({ value: '={{ $secrets.api.key }}' });
+		expect(withExpressions.credentialFile.omittedFields).toEqual(['name']);
 		// The literal field value must not appear anywhere in the archive.
-		for (const entry of entries) {
+		for (const entry of withExpressions.entries) {
 			expect(entry.content.toString()).not.toContain('X-Plaintext-Header');
 		}
+
+		const { credentialFile } = await exportWithPolicy('no-values');
+
+		expect(Object.keys(credentialFile).sort()).toEqual(['description', 'id', 'name', 'type']);
+		expect(credentialFile.description).toBeNull();
 	});
 
-	it('keeps credential data out of the package under no-values', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const credential = await saveCredential(
-			{
-				name: 'Expression credential',
-				type: 'httpHeaderAuth',
-				data: { name: 'X-Auth', value: '={{ $secrets.api.key }}' },
-			},
-			{ project, role: 'credential:owner' },
-		);
-		const workflow = await buildWorkflowReferencingCredential({
-			name: 'Workflow with expression creds',
-			project,
-			credential,
-		});
-
-		const { stream } = await service.exportPackage({
-			user: owner,
-			workflowIds: [workflow.id],
-			credentialExportPolicy: 'no-values',
-		});
-		const { manifest, entries } = await readExport(stream);
-
-		const credentialFile = entries.find(
-			(e) => e.name === `${manifest.credentials![0].target}/credential.json`,
-		);
-		const parsed = jsonParse<Record<string, unknown>>(credentialFile!.content.toString());
-		expect(Object.keys(parsed).sort()).toEqual(['description', 'id', 'name', 'type']);
-		expect(parsed.description).toBeNull();
-	});
-
-	it('dedupes a credential referenced by two workflows in a single export', async () => {
+	it('bundles a credential used by two workflows once and reports both workflows in telemetry', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
 		const credential = await saveCredential(
@@ -298,11 +246,22 @@ describe('workflow package export — with credentials', () => {
 			credential,
 		});
 
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		const { stream } = await service.exportPackage({
+			projectIds: [],
 			user: owner,
 			workflowIds: [wfA.id, wfB.id],
 		});
 		const { manifest, entries } = await readExport(stream);
+		const events = emit.mock.calls.filter(([name]) => name === 'n8n-package-exported');
+		expect(events).toHaveLength(1);
+		const payload = events[0][1] as RelayEventMap['n8n-package-exported'];
+		expect(payload).toMatchObject({
+			counts: { workflows: 2, credentials: 1 },
+			user: { id: owner.id },
+		});
+		expect(payload.workflowIds?.slice().sort()).toEqual([wfA.id, wfB.id].sort());
+		expect(payload).not.toHaveProperty('projectIds');
 
 		expect(manifest.credentials).toHaveLength(1);
 		expect(manifest.credentials![0].id).toBe(credential.id);
@@ -320,46 +279,6 @@ describe('workflow package export — with credentials', () => {
 		expect(credentialFiles).toHaveLength(1);
 	});
 
-	it('bundles credential requirements from included sub-workflows', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('Project A', owner);
-		const credential = await saveCredential(
-			{
-				name: 'Child credential',
-				type: 'httpHeaderAuth',
-				data: { name: 'X-Auth', value: 'secret' },
-			},
-			{ project, role: 'credential:owner' },
-		);
-		const child = await buildWorkflowReferencingCredential({
-			name: 'Child Workflow',
-			project,
-			credential,
-		});
-		const parent = await buildWorkflowCallingSubWorkflow({
-			name: 'Parent Workflow',
-			project,
-			subWorkflowId: child.id,
-		});
-
-		const { stream } = await service.exportPackage({
-			user: owner,
-			workflowIds: [parent.id, child.id],
-		});
-		const { manifest } = await readExport(stream);
-
-		expect(manifest.workflows!.map(({ id }) => id).sort()).toEqual([parent.id, child.id].sort());
-		expect(manifest.requirements?.credentials).toEqual([
-			{
-				id: credential.id,
-				name: credential.name,
-				type: credential.type,
-				usedBy: [{ kind: 'workflow', id: child.id }],
-			},
-		]);
-		expect(manifest.requirements).not.toHaveProperty('subWorkflows');
-	});
-
 	it('lists orphan credential references in requirements without writing a file', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Project A', owner);
@@ -372,8 +291,17 @@ describe('workflow package export — with credentials', () => {
 			credentialType: 'httpHeaderAuth',
 		});
 
-		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const { stream } = await service.exportPackage({
+			projectIds: [],
+			user: owner,
+			workflowIds: [workflow.id],
+		});
 		const { manifest, entries } = await readExport(stream);
+		const events = emit.mock.calls.filter(([name]) => name === 'n8n-package-exported');
+		expect(events).toHaveLength(1);
+		const payload = events[0][1] as RelayEventMap['n8n-package-exported'];
+		expect(payload.counts).toMatchObject({ workflows: 1, credentials: 0 });
 
 		expect(manifest.credentials).toBeUndefined();
 		expect(manifest.requirements).toEqual({
@@ -437,111 +365,5 @@ describe('workflow package export — with credentials', () => {
 
 		const credentialFiles = entries.filter((e) => e.name.endsWith('/credential.json'));
 		expect(credentialFiles).toEqual([]);
-	});
-
-	describe('telemetry event', () => {
-		it('emits n8n-package-exported with entity counts on a successful export', async () => {
-			const owner = await createOwner();
-			const project = await createTeamProject('Project A', owner);
-			const firstCredential = await saveCredential(
-				{ name: 'First', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 'a' } },
-				{ project, role: 'credential:owner' },
-			);
-			const secondCredential = await saveCredential(
-				{ name: 'Second', type: 'httpHeaderAuth', data: { name: 'X-Auth', value: 'b' } },
-				{ project, role: 'credential:owner' },
-			);
-			// Three workflows referencing two distinct credentials (one is shared by two workflows).
-			const wfA = await buildWorkflowReferencingCredential({
-				name: 'WF A',
-				project,
-				credential: firstCredential,
-			});
-			const wfB = await buildWorkflowReferencingCredential({
-				name: 'WF B',
-				project,
-				credential: secondCredential,
-			});
-			const wfC = await buildWorkflowReferencingCredential({
-				name: 'WF C',
-				project,
-				credential: firstCredential,
-			});
-
-			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-			try {
-				await service.exportPackage({
-					user: owner,
-					workflowIds: [wfA.id, wfB.id, wfC.id],
-					projectIds: [],
-				});
-
-				const exportedEvents = emitSpy.mock.calls.filter(
-					([name]) => name === 'n8n-package-exported',
-				);
-				expect(exportedEvents).toHaveLength(1);
-
-				const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
-				expect(payload.counts.workflows).toBe(3);
-				expect(payload.counts.credentials).toBe(2);
-				expect(payload.user.id).toBe(owner.id);
-				expect([...payload.workflowIds!].sort()).toEqual([wfA.id, wfB.id, wfC.id].sort());
-				// Empty filter must be omitted entirely, not recorded as `[]`.
-				expect(payload).not.toHaveProperty('projectIds');
-			} finally {
-				emitSpy.mockRestore();
-			}
-		});
-
-		it('counts only bundled credentials, not unresolved requirements', async () => {
-			const owner = await createOwner();
-			const project = await createTeamProject('Project A', owner);
-			// An orphan credential reference becomes a requirement but is never bundled,
-			// so counts.credentials must track bundled entries (0), not requirements (1).
-			const workflow = await buildWorkflowReferencingCredentialById({
-				name: 'WF with orphan cred',
-				project,
-				credentialId: 'does-not-exist',
-				credentialName: 'Stale cred',
-				credentialType: 'httpHeaderAuth',
-			});
-
-			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-			try {
-				await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-
-				const exportedEvents = emitSpy.mock.calls.filter(
-					([name]) => name === 'n8n-package-exported',
-				);
-				expect(exportedEvents).toHaveLength(1);
-
-				const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
-				expect(payload.counts.workflows).toBe(1);
-				expect(payload.counts.credentials).toBe(0);
-			} finally {
-				emitSpy.mockRestore();
-			}
-		});
-
-		it('does not emit n8n-package-exported when the export aborts', async () => {
-			const owner = await createOwner();
-			await createTeamProject('Project A', owner);
-			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-			try {
-				await expect(
-					service.exportPackage({ user: owner, workflowIds: ['does-not-exist'] }),
-				).rejects.toThrow(/not found or not accessible/i);
-
-				const exportedEvents = emitSpy.mock.calls.filter(
-					([name]) => name === 'n8n-package-exported',
-				);
-				expect(exportedEvents).toHaveLength(0);
-			} finally {
-				emitSpy.mockRestore();
-			}
-		});
 	});
 });

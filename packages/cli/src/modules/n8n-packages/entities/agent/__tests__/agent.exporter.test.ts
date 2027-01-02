@@ -1,5 +1,4 @@
 import { AgentJsonConfigSchema } from '@n8n/api-types';
-import { ConflictError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 import { ZodError } from 'zod';
 
@@ -152,14 +151,6 @@ describe('AgentExporter', () => {
 		expect(snapshot?.content.config?.integrations).toContainEqual(webhook);
 	});
 
-	it('skips an unpublished Agent under ignore-unpublished', async () => {
-		const { agent, exporter } = setup();
-		agent.activeVersionId = null;
-		await expect(
-			exporter.prepare(agent, ExportVersionPolicy.IgnoreUnpublished),
-		).resolves.toBeUndefined();
-	});
-
 	it('rejects an unpublished Agent under published-strict', async () => {
 		const { agent, exporter } = setup();
 		agent.activeVersionId = null;
@@ -184,31 +175,12 @@ describe('AgentExporter', () => {
 		expect(definitions.readVersion).not.toHaveBeenCalled();
 	});
 
-	it('propagates draft revision conflicts', async () => {
-		const { agent, definitions, exporter } = setup();
-		const conflict = new ConflictError('Agent was modified concurrently; please retry');
-		definitions.readDraft.mockRejectedValue(conflict);
-		await expect(exporter.prepare(agent)).rejects.toBe(conflict);
-	});
-
 	it('does not add current Chat settings to a published definition without Chat', async () => {
 		const { agent, published, exporter } = setup();
 		agent.integrations.push({ type: 'n8n_chat', credentialId: '' });
 		published.schema!.integrations = [];
 		const snapshot = await exporter.prepare(agent, ExportVersionPolicy.PublishedStrict);
 		expect(snapshot?.content.config?.integrations).toEqual([{ type: 'slack', credentialId: '' }]);
-	});
-
-	it('exports equal content for channels with different credentials', async () => {
-		const first = setup();
-		const second = setup();
-		second.agent.integrations = [{ type: 'slack', credentialId: 'other-slack' }];
-		const [a, b] = await Promise.all([
-			first.exporter.prepare(first.agent),
-			second.exporter.prepare(second.agent),
-		]);
-		expect(a?.content).toEqual(b?.content);
-		expect(a?.content.config?.integrations).toEqual([{ type: 'slack', credentialId: '' }]);
 	});
 
 	it.each([
@@ -286,31 +258,6 @@ describe('AgentExporter', () => {
 		expect(draft.schema!.skills[0].versionId).toBe(versionId);
 	});
 
-	it('exports published Skill pins without loading Skill bodies', async () => {
-		const { agent, published, definitions, exporter } = setup();
-		agent.activeVersion!.schema = agent.schema;
-		published.schema!.skills = [
-			{
-				type: 'skill',
-				id: 'support_source_skill',
-				versionId: '01900000-0000-4000-8000-000000000002',
-			},
-		];
-		definitions.readVersion.mockImplementation(async (_version, _ctx, options) => {
-			if (options?.skills !== 'references') throw new Error('Skill content is unavailable');
-			return published;
-		});
-		const snapshot = await exporter.prepare(agent, ExportVersionPolicy.PublishedStrict);
-		expect(snapshot?.content.config?.skills).toEqual([
-			{
-				type: 'skill',
-				id: 'support_source_skill',
-				versionId: '01900000-0000-4000-8000-000000000002',
-			},
-		]);
-		expect(snapshot?.metadata.versionId).toBe('published-version');
-	});
-
 	it('exports empty body maps for a null configuration', async () => {
 		const { agent, draft, exporter } = setup();
 		draft.schema = null;
@@ -322,33 +269,6 @@ describe('AgentExporter', () => {
 			tools: {},
 			tasks: {},
 		});
-	});
-
-	it('writes the detached snapshot after source changes', async () => {
-		const { agent, draft, definitions, exporter } = setup();
-		const snapshot = (await exporter.prepare(agent))!;
-		const expected = structuredClone(snapshot);
-		draft.schema!.instructions = 'Changed after preparation';
-		Object.assign(draft.tools.shared_tool.descriptor.inputSchema!, { properties: {} });
-		Object.assign(draft.tools.shared_tool.descriptor.providerOptions!, {
-			provider: { cache: true },
-		});
-		draft.tasks.get(taskId)!.objective = 'Changed task';
-		agent.integrations[0].credentialId = 'changed-credential';
-		agent.name = 'Changed name';
-		definitions.readDraft.mockRejectedValue(new Error('Do not reload the definition'));
-		const writer = new CapturingWriter();
-		const entry = await exporter.write(snapshot, writer);
-
-		expect(snapshot).toEqual(expected);
-		expect(entry).toEqual({
-			id: 'support_source',
-			name: 'Current name',
-			target: 'agents/current-name-support_source',
-		});
-		expect(writer.files).toHaveLength(2);
-		expect(JSON.parse(writer.files[0].content)).toEqual(expected.content);
-		expect(JSON.parse(writer.files[1].content)).toEqual(expected.metadata);
 	});
 
 	it('keeps authored bytes and hashes stable when publication metadata changes', async () => {

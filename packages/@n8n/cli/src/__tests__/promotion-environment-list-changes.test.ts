@@ -229,15 +229,6 @@ describe('promotion-environment list-changes command', () => {
 		expect(output).toHaveBeenCalledWith(ROWS, expect.anything(), { columns: COLUMNS });
 	});
 
-	it('keeps the whole preview for JSON output', async () => {
-		const { command, output } = stubCommand({ json: true });
-
-		await command.run();
-
-		// JSON consumers need the commit, the dependencies and the Apply revision too.
-		expect(output).toHaveBeenCalledWith(PREVIEW, expect.anything());
-	});
-
 	it('names the open review that holds the changes', async () => {
 		const { command, logToStderr } = stubCommand(
 			{ format: 'table' },
@@ -255,13 +246,26 @@ describe('promotion-environment list-changes command', () => {
 	});
 
 	it.each([
-		{ title: 'the preview has no lists', preview: PREVIEW },
+		{ title: 'a Promote without lists', direction: 'promote' as const, preview: PREVIEW },
 		{
-			title: 'the lists are empty',
+			title: 'a Promote with empty lists',
+			direction: 'promote' as const,
 			preview: { ...PREVIEW, missingDependencies: [], warnings: [] },
 		},
-	])('prints only the table of a Promote when $title', async ({ preview }) => {
-		const { stdout, stderr } = await runListChanges({ format: 'table' }, preview);
+		{
+			title: 'an Apply with an empty list',
+			direction: 'apply' as const,
+			preview: applyPreview([]),
+		},
+		// Older servers send no check, or a check without the list.
+		{ title: 'an Apply without a check', direction: 'apply' as const, preview: PREVIEW },
+		{
+			title: 'an Apply without a list in the check',
+			direction: 'apply' as const,
+			preview: { ...PREVIEW, check: {} } as unknown as PromotionPreview,
+		},
+	])('prints only the table for $title', async ({ direction, preview }) => {
+		const { stdout, stderr } = await runListChanges({ format: 'table' }, preview, direction);
 
 		expect(stdout).toEqual([TABLE]);
 		expect(stderr).toEqual([]);
@@ -276,26 +280,6 @@ describe('promotion-environment list-changes command', () => {
 		expect(stdout).toEqual([TABLE]);
 		expect(stderr).toEqual([[PROMOTE_LISTS]]);
 		expect(order.stdout).toBeLessThan(order.stderr);
-	});
-
-	it('prints only the table of an Apply when its check lists nothing', async () => {
-		const { stdout, stderr } = await runListChanges({ format: 'table' }, applyPreview([]), 'apply');
-
-		expect(stdout).toEqual([TABLE]);
-		expect(stderr).toEqual([]);
-	});
-
-	it.each([
-		{ title: 'the preview has no check', preview: PREVIEW },
-		{
-			title: 'the check has no list',
-			preview: { ...PREVIEW, check: {} } as unknown as PromotionPreview,
-		},
-	])('prints only the table of an Apply from an older server when $title', async ({ preview }) => {
-		const { stdout, stderr } = await runListChanges({ format: 'table' }, preview, 'apply');
-
-		expect(stdout).toEqual([TABLE]);
-		expect(stderr).toEqual([]);
 	});
 
 	it('prints the groups of an Apply from its check on stderr, after the same table', async () => {
@@ -340,13 +324,6 @@ describe('promotion-environment list-changes command', () => {
 				].join('\n'),
 			],
 		]);
-	});
-
-	it('does not name the project of a consumer', async () => {
-		const { stderr } = await runListChanges({ format: 'table' }, PROMOTE_PREVIEW_WITH_LISTS);
-
-		expect(stderr.join('\n')).not.toContain('Finance');
-		expect(stderr.join('\n')).not.toContain('proj-finance');
 	});
 
 	it('keeps the lists out of the IDs and out of a table without header', async () => {

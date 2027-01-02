@@ -422,12 +422,9 @@ describe('missingWorkflowDependencies: a workflow that the Apply deletes', () =>
 		consumers: [consumer(ALPHA, 'caller')],
 	});
 
-	it('lists it as not on this instance, although this instance holds it before the Apply', () => {
+	it('lists it as not on this instance, in the group of the project that held it', () => {
+		// This instance holds it before the Apply.
 		expect(check([caller], { instanceWorkflows: deleted(ALPHA.id).instanceWorkflows })).toEqual([]);
-		expect(check([caller], deleted(ALPHA.id))).toEqual([entry(true)]);
-	});
-
-	it('gives the group by the project that held it', () => {
 		// A workflow of the project that held it uses it.
 		expect(check([caller], deleted(ALPHA.id))).toEqual([entry(true)]);
 		expect(check([caller], deleted(BETA.id))).toEqual([entry(false)]);
@@ -479,39 +476,21 @@ describe('missingWorkflowDependencies: the preview of a project, before the sele
 			...facts,
 		});
 
-	describe('a sub-workflow that the branch adds', () => {
+	it('lists a sub-workflow that the branch adds for a selection without it', () => {
 		const workflows = [workflow('caller', ALPHA.id, { calls: ['sub'] }), workflow('sub', ALPHA.id)];
 
-		it('lists it for a selection without it', () => {
-			expect(preview(workflows)).toEqual([
-				entry('sub', 'not-on-instance', 'target-not-selected', 'caller'),
-			]);
-		});
-
-		it('gives the result of each selection without a condition', () => {
-			expect(check(workflows, { applied: ['caller'] })).toEqual([
-				entry('sub', 'not-on-instance', undefined, 'caller'),
-			]);
-			expect(check(workflows, { applied: ['caller', 'sub'] })).toEqual([]);
-		});
+		expect(preview(workflows)).toEqual([
+			entry('sub', 'not-on-instance', 'target-not-selected', 'caller'),
+		]);
 	});
 
-	describe('a sub-workflow that the branch lacks and this instance holds in the project', () => {
+	it('lists a sub-workflow that the branch lacks and this instance holds in the project for a selection that deletes it', () => {
 		const workflows = [workflow('caller', ALPHA.id, { calls: ['sub'] })];
 		const instanceWorkflows = new Map([['sub', onInstance(ALPHA.id)]]);
 
-		it('lists it for a selection that deletes it', () => {
-			expect(preview(workflows, { instanceWorkflows, removed: ['sub'] })).toEqual([
-				entry('sub', 'not-on-instance', 'target-selected', 'caller'),
-			]);
-		});
-
-		it('gives the result of each selection without a condition', () => {
-			expect(check(workflows, { instanceWorkflows })).toEqual([]);
-			expect(check(workflows, { instanceWorkflows, removedWorkflowIds: new Set(['sub']) })).toEqual(
-				[entry('sub', 'not-on-instance', undefined, 'caller')],
-			);
-		});
+		expect(preview(workflows, { instanceWorkflows, removed: ['sub'] })).toEqual([
+			entry('sub', 'not-on-instance', 'target-selected', 'caller'),
+		]);
 	});
 
 	it('gives no condition to an entry with the same reason for every selection', () => {

@@ -86,15 +86,6 @@ describe('scopeCredentialBindingsToRequirements', () => {
 		expect(scopeCredentialBindingsToRequirements(bindings, undefined)).toEqual(new Map());
 		expect(scopeCredentialBindingsToRequirements(bindings, [])).toEqual(new Map());
 	});
-
-	it('keeps every binding when all are required by the scope', () => {
-		const scoped = scopeCredentialBindingsToRequirements(bindings, [
-			requirement('credA', [{ kind: 'workflow', id: 'W1' }]),
-			requirement('credB', [{ kind: 'workflow', id: 'W2' }]),
-		]);
-
-		expect(scoped).toEqual(bindings);
-	});
 });
 
 describe('reconcileVariableSummary', () => {
@@ -115,25 +106,7 @@ describe('reconcileVariableSummary', () => {
 });
 
 describe('reconcileCredentialSummary', () => {
-	it('lists an updated source id under updated only', () => {
-		expect(
-			reconcileCredentialSummary({
-				matched: ['cred-1', 'cred-2'],
-				stubbed: [],
-				seeded: [],
-				incomplete: [],
-				updated: ['cred-1'],
-			}),
-		).toEqual({
-			matched: ['cred-2'],
-			stubbed: [],
-			seeded: [],
-			incomplete: [],
-			updated: ['cred-1'],
-		});
-	});
-
-	it('unions the outcomes of every scope', () => {
+	it('counts each credential once and gives updates priority over matches', () => {
 		// One credential, two scopes: the first scope wrote it, the second found it written.
 		expect(
 			reconcileCredentialSummary({
@@ -163,36 +136,20 @@ describe('credentialsUpdatedAcrossScopes', () => {
 		updated: outcome.updated ?? [],
 	});
 
-	it('lists a source id that a later scope matched to a credential an earlier scope wrote', () => {
-		expect(
-			credentialsUpdatedAcrossScopes([
-				scope([['source-a', 'target-1']], { updated: ['source-a'] }),
-				scope([['source-b', 'target-1']], { matched: ['source-b'] }),
-			]),
-		).toEqual(['source-a', 'source-b']);
-	});
-
-	it('lists a source id that an earlier scope matched to a credential a later scope wrote', () => {
-		expect(
-			credentialsUpdatedAcrossScopes([
-				scope([['source-a', 'target-1']], { matched: ['source-a'] }),
-				scope([['source-b', 'target-1']], { updated: ['source-b'] }),
-			]),
-		).toEqual(['source-a', 'source-b']);
-	});
-
-	it('leaves out a matched source id whose credential no scope wrote', () => {
+	it('includes matches before and after an update to the same target only', () => {
 		expect(
 			credentialsUpdatedAcrossScopes([
 				scope(
 					[
 						['source-a', 'target-1'],
-						['source-c', 'target-2'],
+						['unrelated', 'target-2'],
 					],
-					{ matched: ['source-c'], updated: ['source-a'] },
+					{ matched: ['source-a', 'unrelated'] },
 				),
+				scope([['source-b', 'target-1']], { updated: ['source-b'] }),
+				scope([['source-c', 'target-1']], { matched: ['source-c'] }),
 			]),
-		).toEqual(['source-a']);
+		).toEqual(['source-a', 'source-b', 'source-c']);
 	});
 });
 

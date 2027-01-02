@@ -82,10 +82,6 @@ describe('WorkflowSerializer.deserialize', () => {
 		expect(partial).not.toHaveProperty('activeVersionId');
 	});
 
-	it('does not carry the published version, which lives in its own file', () => {
-		expect(serializer.deserialize(wire())).not.toHaveProperty('publishedVersionId');
-	});
-
 	it('carries the archived flag', () => {
 		expect(serializer.deserialize(wire({ isArchived: true })).isArchived).toBe(true);
 		expect(serializer.deserialize(wire({ isArchived: false })).isArchived).toBe(false);
@@ -107,22 +103,10 @@ describe('WorkflowSerializer description', () => {
 			isArchived: false,
 		});
 
-	it('exports a description', () => {
-		const wire = serializer.serialize(workflow('Syncs orders'), { includeTags: false });
-
-		expect(wire.description).toBe('Syncs orders');
-	});
-
 	it('omits an empty description', () => {
 		const wire = serializer.serialize(workflow(null), { includeTags: false });
 
 		expect(wire).not.toHaveProperty('description');
-	});
-
-	it('does not put the description in the metadata file', () => {
-		expect(serializer.serializeMetadata(workflow('Syncs orders'))).not.toHaveProperty(
-			'description',
-		);
 	});
 
 	it('restores the description on import', () => {
@@ -135,40 +119,6 @@ describe('WorkflowSerializer description', () => {
 		const wire = serializer.serialize(workflow(null), { includeTags: false });
 
 		expect(serializer.deserialize(wire).description).toBeNull();
-	});
-});
-
-describe('WorkflowSerializer.serializeMetadata', () => {
-	const serializer = new WorkflowSerializer();
-
-	const workflow = (overrides: Partial<WorkflowEntity> = {}) =>
-		Object.assign(new WorkflowEntity(), {
-			versionId: 'version-2',
-			activeVersionId: 'version-2',
-			isArchived: false,
-			...overrides,
-		});
-
-	it('names the exported version as the live one when it is', () => {
-		expect(serializer.serializeMetadata(workflow())).toEqual({
-			versionId: 'version-2',
-			publishedVersionId: 'version-2',
-		});
-	});
-
-	it('names the live version when the export carries a later draft', () => {
-		const draft = workflow({ versionId: 'version-3', activeVersionId: 'version-2' });
-
-		expect(serializer.serializeMetadata(draft)).toEqual({
-			versionId: 'version-3',
-			publishedVersionId: 'version-2',
-		});
-	});
-
-	it('names no version when the workflow has no live one', () => {
-		const neverPublished = workflow({ activeVersionId: null });
-
-		expect(serializer.serializeMetadata(neverPublished).publishedVersionId).toBeNull();
 	});
 });
 

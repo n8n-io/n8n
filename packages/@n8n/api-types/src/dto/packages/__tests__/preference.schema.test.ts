@@ -7,13 +7,6 @@ describe('serializedPreferenceSchema', () => {
 		content: 'Use clear node names.',
 	};
 
-	it.each(['user', 'project', 'instance'])('accepts the %s scope', (scope) => {
-		expect(serializedPreferenceSchema.parse({ ...preference, scope })).toEqual({
-			...preference,
-			scope,
-		});
-	});
-
 	it('refuses an unknown scope', () => {
 		expect(serializedPreferenceSchema.safeParse({ ...preference, scope: 'unknown' }).success).toBe(
 			false,

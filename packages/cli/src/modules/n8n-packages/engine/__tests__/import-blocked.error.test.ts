@@ -125,32 +125,20 @@ describe('toImportBlockedError', () => {
 		},
 	);
 
-	it('still maps credential-only blocks to 422', () => {
-		const error = toImportBlockedError([credentialUnresolved]);
-		expect(error).toBeInstanceOf(UnprocessableRequestError);
-	});
-
-	it('maps a credential-policy-violation to 422', () => {
-		const error = toImportBlockedError([credentialPolicyViolation]);
-		expect(error).toBeInstanceOf(UnprocessableRequestError);
-	});
-
-	it('maps a credential-update-forbidden to 422', () => {
-		const error = toImportBlockedError([
-			{
-				type: 'credential-update-forbidden',
-				targetId: 'c1',
-				sourceIds: ['s1'],
-				name: 'GitHub',
-				usedBy: [{ kind: 'workflow', id: 'w1' }],
-			},
-		]);
-		expect(error).toBeInstanceOf(UnprocessableRequestError);
-	});
-
-	it('maps variable-only blocks to 422', () => {
-		const error = toImportBlockedError([variableUnresolved]);
-		expect(error).toBeInstanceOf(UnprocessableRequestError);
+	it.each([
+		credentialUnresolved,
+		credentialPolicyViolation,
+		{
+			type: 'credential-update-forbidden',
+			targetId: 'c1',
+			sourceIds: ['s1'],
+			name: 'GitHub',
+			usedBy: [{ kind: 'workflow', id: 'w1' }],
+		},
+		variableUnresolved,
+		tagUnresolved('invalid-name'),
+	] satisfies BlockingIssue[])('maps $type to 422', (issue) => {
+		expect(toImportBlockedError([issue])).toBeInstanceOf(UnprocessableRequestError);
 	});
 
 	it('prefers 409 when a folder-conflict is mixed with credential issues', () => {
@@ -162,19 +150,13 @@ describe('toImportBlockedError', () => {
 		expect(toImportBlockedError([tagUnresolved(kind)])).toBeInstanceOf(ConflictError);
 	});
 
-	it('maps an invalid tag name to 422', () => {
-		expect(toImportBlockedError([tagUnresolved('invalid-name')])).toBeInstanceOf(
-			UnprocessableRequestError,
-		);
-	});
+	it.each(['conflict', 'forbidden', 'invalid', 'unavailable'] as const)(
+		'classifies a Preference %s block',
+		(kind) => {
+			const issue: BlockingIssue = { type: 'preference-conflict', kind, message: 'Blocked' };
+			expect(toImportBlockedError([issue])).toBeInstanceOf(
+				kind === 'conflict' ? ConflictError : UnprocessableRequestError,
+			);
+		},
+	);
 });
-
-it.each(['conflict', 'forbidden', 'invalid', 'unavailable'] as const)(
-	'classifies a Preference %s block',
-	(kind) => {
-		const issue: BlockingIssue = { type: 'preference-conflict', kind, message: 'Blocked' };
-		expect(toImportBlockedError([issue])).toBeInstanceOf(
-			kind === 'conflict' ? ConflictError : UnprocessableRequestError,
-		);
-	},
-);

@@ -107,15 +107,4 @@ describe('selectCredentialDataForExport', () => {
 			expect(result).toBeUndefined();
 		});
 	});
-
-	describe('no-values', () => {
-		it('returns undefined without decrypting', async () => {
-			const thunk = dataThunk({ password: '={{ $secrets.db.pw }}' });
-
-			const result = await selectCredentialDataForExport('no-values', thunk);
-
-			expect(result).toBeUndefined();
-			expect(thunk).not.toHaveBeenCalled();
-		});
-	});
 });

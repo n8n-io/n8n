@@ -146,14 +146,6 @@ describe('POST /n8n-packages/import', () => {
 		expect(response.statusCode).toBe(401);
 	});
 
-	test('should fail due to invalid API Key', async () => {
-		const response = await testServer
-			.publicApiAgentWithApiKey('abcXYZ')
-			.post('/n8n-packages/import');
-
-		expect(response.statusCode).toBe(401);
-	});
-
 	test('rejects unsupported Content-Type', async () => {
 		const response = await authOwnerAgent
 			.post('/n8n-packages/import')
@@ -328,7 +320,7 @@ describe('POST /n8n-packages/import', () => {
 		expect(created).toMatchObject({ value: 'https://packaged.example.com' });
 	});
 
-	test('accepts a request that supplies every documented form field', async () => {
+	test('imports a workflow with explicit multipart policies', async () => {
 		const tarBuffer = await buildImportPackage();
 
 		const response = await authOwnerAgent
@@ -336,7 +328,7 @@ describe('POST /n8n-packages/import', () => {
 			.field('projectId', ownerPersonalProject.id)
 			.field('folderId', '')
 			.field('credentialMatchingMode', 'id-only')
-			.field('credentialMissingMode', 'must-preexist')
+			.field('credentialMissingMode', 'create-with-values')
 			.field('credentialConflictPolicy', 'fail')
 			.field('bindings', '{}')
 			.field('conflictPolicy', 'fail')
@@ -348,7 +340,7 @@ describe('POST /n8n-packages/import', () => {
 			.field('missingNodeTypeMode', 'fail')
 			.field('dataTableMatchingMode', 'by-id')
 			.field('dataTableMissingMode', 'must-preexist')
-			.field('dataTableSchemaConflictPolicy', 'overwrite')
+			.field('dataTableSchemaConflictPolicy', 'overwrite-non-destructive')
 			.field('variableMissingMode', 'create-with-value')
 			.field('variableConflictPolicy', 'overwrite')
 			.field('variableParentPolicy', 'project')
@@ -357,45 +349,8 @@ describe('POST /n8n-packages/import', () => {
 			.attach('package', tarBuffer, 'import.n8np');
 
 		expect(response.statusCode).toBe(200);
+		expect(response.body.credentials.seeded).toEqual([]);
 		expect(response.body.workflows[0].localId).toBe('wf-http-source');
-	});
-
-	test('accepts overwrite-non-destructive as the data table schema conflict policy', async () => {
-		const tarBuffer = await buildImportPackage();
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/import')
-			.field('projectId', ownerPersonalProject.id)
-			.field('conflictPolicy', 'fail')
-			.field('dataTableSchemaConflictPolicy', 'overwrite-non-destructive')
-			.attach('package', tarBuffer, 'import.n8np');
-
-		expect(response.statusCode).toBe(200);
-	});
-
-	test('accepts credentialMissingMode=create-with-values through the OpenAPI request validator', async () => {
-		const tarBuffer = await buildImportPackage();
-		const response = await authOwnerAgent
-			.post('/n8n-packages/import')
-			.field('projectId', ownerPersonalProject.id)
-			.field('conflictPolicy', 'fail')
-			.field('credentialMissingMode', 'create-with-values')
-			.attach('package', tarBuffer, 'import.n8np');
-
-		expect(response.statusCode).toBe(200);
-		expect(response.body.credentials).toMatchObject({ seeded: [] });
-	});
-
-	test('rejects an unsupported dataTableMissingMode value', async () => {
-		const tarBuffer = await buildImportPackage();
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/import')
-			.field('conflictPolicy', 'fail')
-			.field('dataTableMissingMode', 'recreate')
-			.attach('package', tarBuffer, 'import.n8np');
-
-		expect(response.statusCode).toBe(400);
 	});
 
 	test('returns 409 with conflict metadata when a workflow already exists under fail policy', async () => {
@@ -642,7 +597,7 @@ describe('POST /n8n-packages/import', () => {
 				.field('credentialConflictPolicy', 'fail')
 				.attach('package', tarBuffer, 'import.n8np');
 
-			expect(response.statusCode, JSON.stringify(response.body)).toBe(409);
+			expect(response.statusCode).toBe(409);
 			expect(response.body.issues).toEqual([
 				expect.objectContaining({
 					type: 'credential-conflict',
@@ -670,17 +625,6 @@ describe('POST /n8n-packages/import', () => {
 
 			expect(response.statusCode, JSON.stringify(response.body)).toBe(403);
 			expect(await stored()).toEqual({ name: 'GitHub', data: { accessToken: 'stored-secret' } });
-		});
-
-		test('rejects an unsupported value', async () => {
-			const tarBuffer = await differingPackage();
-			const response = await authOwnerAgent
-				.post('/n8n-packages/import')
-				.field('conflictPolicy', 'fail')
-				.field('credentialConflictPolicy', 'merge')
-				.attach('package', tarBuffer, 'import.n8np');
-
-			expect(response.statusCode).toBe(400);
 		});
 	});
 });

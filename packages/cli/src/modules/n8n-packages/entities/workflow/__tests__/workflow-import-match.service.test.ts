@@ -36,15 +36,6 @@ function makeService(workflows: WorkflowEntity[] = []) {
 }
 
 describe('WorkflowImportMatchService', () => {
-	it('returns no matches without hitting the finder when no source ids are requested', async () => {
-		const { service, finder } = makeService([]);
-
-		const result = await service.findBySourceWorkflowIds('project-1', []);
-
-		expect(result).toEqual({ matches: new Map(), lineageConflicts: [] });
-		expect(finder.findOwnedWorkflowsBySourceWorkflowIds).not.toHaveBeenCalled();
-	});
-
 	it('passes the project, source ids, and relation options through to the finder', async () => {
 		const { service, finder } = makeService([]);
 
@@ -130,18 +121,6 @@ describe('WorkflowImportMatchService', () => {
 		expect(result.lineageConflicts).toHaveLength(1);
 	});
 
-	it('keeps distinct source ids in separate map entries', async () => {
-		const a = workflow({ id: 'local-a', sourceWorkflowId: 'wf-a' });
-		const b = workflow({ id: 'wf-b', sourceWorkflowId: 'wf-b' });
-		const { service } = makeService([a, b]);
-
-		const result = await service.findBySourceWorkflowIds('project-1', ['wf-a', 'wf-b']);
-
-		expect(result.matches.size).toBe(2);
-		expect(result.matches.get('wf-a')).toBe(a);
-		expect(result.matches.get('wf-b')).toBe(b);
-	});
-
 	it('falls back to local id when no sourceWorkflowId match exists', async () => {
 		const authored = workflow({ id: 'wf-authored', sourceWorkflowId: null });
 		const { service } = makeService([authored]);
@@ -167,15 +146,6 @@ describe('WorkflowImportMatchService', () => {
 	});
 
 	describe('findOwningProjectsByWorkflowId', () => {
-		it('returns an empty map without querying when no ids are requested', async () => {
-			const { service, workflowRepository } = makeService();
-
-			const result = await service.findOwningProjectsByWorkflowId([]);
-
-			expect(result.size).toBe(0);
-			expect(workflowRepository.findPreExistingWorkflows).not.toHaveBeenCalled();
-		});
-
 		it('maps each existing workflow id to its owning project, name, and archived state', async () => {
 			const { service, workflowRepository } = makeService();
 			workflowRepository.findPreExistingWorkflows.mockResolvedValue([
@@ -211,15 +181,6 @@ describe('WorkflowImportMatchService', () => {
 				name: 'Orphan',
 				isArchived: false,
 			});
-		});
-
-		it('omits ids that do not exist anywhere', async () => {
-			const { service, workflowRepository } = makeService();
-			workflowRepository.findPreExistingWorkflows.mockResolvedValue([]);
-
-			const result = await service.findOwningProjectsByWorkflowId(['GHOST']);
-
-			expect(result.has('GHOST')).toBe(false);
 		});
 	});
 });

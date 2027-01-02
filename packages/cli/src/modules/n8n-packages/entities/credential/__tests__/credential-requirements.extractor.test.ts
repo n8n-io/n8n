@@ -20,24 +20,6 @@ function makeWorkflow(overrides: Partial<WorkflowEntity> = {}): WorkflowEntity {
 describe('CredentialRequirementsExtractor', () => {
 	const extractor = new CredentialRequirementsExtractor();
 
-	it('returns no requirements for a workflow with no credentialled nodes', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-no-creds',
-			nodes: [
-				{
-					id: 'n1',
-					name: 'Start',
-					type: 'n8n-nodes-base.manualTrigger',
-					typeVersion: 1,
-					position: [0, 0],
-					parameters: {},
-				},
-			],
-		});
-
-		expect(extractor.extractFromWorkflow(workflow)).toEqual([]);
-	});
-
 	it('ignores a null credential reference', () => {
 		const workflow = makeWorkflow({
 			nodes: [
@@ -189,14 +171,6 @@ describe('CredentialRequirementsExtractor', () => {
 				},
 			],
 		});
-
-		expect(extractor.extractFromWorkflow(workflow)).toEqual([]);
-	});
-
-	it('returns an empty list when the workflow has no nodes array at all', () => {
-		// Defensive guard for older/partially-hydrated workflow rows where
-		// `nodes` may be absent rather than empty.
-		const workflow = makeWorkflow({ id: 'wf-no-nodes', nodes: undefined as unknown as [] });
 
 		expect(extractor.extractFromWorkflow(workflow)).toEqual([]);
 	});

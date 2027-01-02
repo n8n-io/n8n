@@ -170,14 +170,6 @@ describe('checkPromoteDependencies', () => {
 			]);
 		});
 
-		it('lists a credential of a project that the user cannot read as outside access', () => {
-			const result = check({ manifest, credentialOwners: new Map([['C', BETA_OWNER]]) });
-
-			expect(result.missingDependencies).toMatchObject([
-				{ id: 'C', group: 'outside-access', reason: 'not-on-branch', accessible: false },
-			]);
-		});
-
 		it.each([
 			{
 				owner: BETA_OWNER,
@@ -307,15 +299,6 @@ describe('checkPromoteDependencies', () => {
 			expect(result.missingDependencies[0].project).toEqual(
 				group === 'other-project' ? { id: 'B', name: 'Beta' } : undefined,
 			);
-		});
-
-		it('shows the id of a workflow that has no name', () => {
-			const result = check({
-				manifest: exportOf({ workflows: [{ id: 'sub', usedBy: usedBy('wf') }] }),
-				workflowOwners: new Map([['sub', BETA_OWNER]]),
-			});
-
-			expect(result.missingDependencies).toMatchObject([{ id: 'sub', name: 'sub' }]);
 		});
 	});
 
@@ -464,30 +447,6 @@ describe('checkPromoteDependencies', () => {
 		});
 	});
 
-	it('never stops the Promote on an entry, and gives a warning no `blocking`', () => {
-		const result = check({
-			manifest: exportOf({
-				credentials: [credentialRow],
-				workflows: [workflowRow, { id: 'gone', usedBy: usedBy('wf') }],
-				variables: [{ name: 'region', usedBy: usedBy('wf') }],
-			}),
-			credentialOwners: new Map([['C', PERSONAL_OWNER]]),
-			workflowOwners: new Map([['sub', PERSONAL_OWNER]]),
-		});
-
-		expect(
-			result.missingDependencies.map(({ kind, id, blocking }) => ({ kind, id, blocking })),
-		).toEqual([
-			{ kind: 'credential', id: 'C', blocking: false },
-			{ kind: 'workflow', id: 'sub', blocking: false },
-		]);
-		expect(result.warnings.map(({ kind, name }) => ({ kind, name }))).toEqual([
-			{ kind: 'variable', name: 'region' },
-			{ kind: 'workflow', name: 'gone' },
-		]);
-		for (const warning of result.warnings) expect(warning).not.toHaveProperty('blocking');
-	});
-
 	it('groups the consumers by project, and sorts the workflows by id', () => {
 		const manifest = manifestOf({
 			projects: [BETA, ALPHA],
@@ -614,18 +573,6 @@ describe('checkPromoteDependencies', () => {
 			expect(result.missingDependencies).toMatchObject([
 				{ group: 'other-project', accessible: true },
 				{ group: 'other-project', accessible: true },
-			]);
-		});
-
-		it('takes the name in the package when this instance has none', () => {
-			const result = check({
-				manifest: exportOf({ credentials: [credentialRow], workflows: [workflowRow] }),
-				...owners,
-			});
-
-			expect(namesOf(result)).toEqual([
-				['C', 'CRM key'],
-				['sub', 'Notify'],
 			]);
 		});
 

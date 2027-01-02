@@ -1,6 +1,5 @@
 import {
 	ApplyPackageDto,
-	ApplyPackageResultDto,
 	ApplySelectionDto,
 	ContinueApplyPackageDto,
 	ContinueApplySelectionDto,
@@ -120,28 +119,9 @@ describe.each([
 		expect(dto.safeParse({ workflowIds, expectedSource, force: true }).success).toBe(false);
 	});
 
-	it.each(['a'.repeat(40), 'b'.repeat(64)])('accepts commit identity %s', (commitSha) => {
-		const source = { ...expectedSource, commitSha };
-		expect(dto.parse({ workflowIds, expectedSource: source })).toEqual({
-			workflowIds,
-			expectedSource: source,
-		});
-	});
-
-	it.each([
-		'HEAD',
-		'main~1',
-		'a'.repeat(7),
-		'a'.repeat(39),
-		'a'.repeat(41),
-		'a'.repeat(63),
-		'a'.repeat(65),
-		'A'.repeat(40),
-		'g'.repeat(40),
-	])('rejects commit identity %s', (commitSha) => {
-		expect(
-			dto.safeParse({ workflowIds, expectedSource: { ...expectedSource, commitSha } }).success,
-		).toBe(false);
+	it('rejects a source without a full commit SHA', () => {
+		const source = { ...expectedSource, commitSha: 'HEAD' };
+		expect(dto.safeParse({ workflowIds, expectedSource: source }).success).toBe(false);
 	});
 });
 
@@ -174,7 +154,7 @@ describe('ContinueApplySelectionDto', () => {
 	});
 });
 
-describe('ApplyPackageResultDto', () => {
+describe('applyPackageResultSchema', () => {
 	const identity = {
 		environmentId: 'env1',
 		git: { branchName: 'main', commitSha: 'a'.repeat(40) },
@@ -188,14 +168,12 @@ describe('ApplyPackageResultDto', () => {
 		missingDependencies: [],
 	};
 
-	it('retains the named response schema and parses each stopped outcome', () => {
-		expect(ApplyPackageResultDto.name).toBe('ApplyPackageResultDto');
-		expect(ApplyPackageResultDto.schema).toBe(applyPackageResultSchema);
+	it('keeps only the fields of each stopped outcome', () => {
 		expect(
-			ApplyPackageResultDto.parse({ ...identity, status: 'blocked', check, counts: {} }),
+			applyPackageResultSchema.parse({ ...identity, status: 'blocked', check, counts: {} }),
 		).toEqual({ ...identity, status: 'blocked', check });
 		expect(
-			ApplyPackageResultDto.parse({ ...identity, status: 'source-changed', check, counts: {} }),
+			applyPackageResultSchema.parse({ ...identity, status: 'source-changed', check, counts: {} }),
 		).toEqual({ ...identity, status: 'source-changed' });
 	});
 

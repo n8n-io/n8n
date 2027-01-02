@@ -3,13 +3,11 @@ import type { SharedCredentials } from '@n8n/db';
 import {
 	credentialConflicts,
 	credentialDiffers,
-	credentialUpdateScope,
 	divergentCredentials,
 	differingCredentials,
 	forbiddenCredentialUpdates,
 	isUpdateCandidate,
 	plannedCredentialUpdates,
-	resolveCredentialConflictPolicy,
 	type UpdatableCredential,
 } from '../credential-conflict-policy';
 import type {
@@ -26,13 +24,9 @@ const owned = (projectId: string): SharedCredentials[] => [
 	{ role: 'credential:user', projectId: 'project-shared' } as SharedCredentials,
 ];
 
-// `isGlobal` is not read, so a test can show that it does not change the scope.
-type StoredCredential = UpdatableCredential & { isGlobal: boolean };
-
-const credential = (overrides: Partial<StoredCredential> = {}): StoredCredential => ({
+const credential = (overrides: Partial<UpdatableCredential> = {}): UpdatableCredential => ({
 	isManaged: false,
 	isResolvable: false,
-	isGlobal: false,
 	usageScope: 'project',
 	shared: owned('project-a'),
 	...overrides,
@@ -54,19 +48,6 @@ const candidate = (
 	...overrides,
 });
 
-describe('resolveCredentialConflictPolicy', () => {
-	it('defaults to keep-existing', () => {
-		expect(resolveCredentialConflictPolicy(undefined)).toBe('keep-existing');
-		expect(resolveCredentialConflictPolicy('fail')).toBe('fail');
-	});
-});
-
-describe('credentialUpdateScope', () => {
-	it('includes every destination project', () => {
-		expect(credentialUpdateScope(['project-a', 'project-b'])).toEqual(scope);
-	});
-});
-
 describe('isUpdateCandidate', () => {
 	it('accepts a credential owned by a project of the import', () => {
 		expect(isUpdateCandidate(credential(), scope)).toBe(true);
@@ -85,21 +66,10 @@ describe('isUpdateCandidate', () => {
 		expect(isUpdateCandidate(sharedOnly, scope)).toBe(false);
 	});
 
-	it('rejects a global credential owned outside the import', () => {
-		const global = credential({ isGlobal: true, shared: owned('personal-project-of-someone') });
-
-		expect(isUpdateCandidate(global, scope)).toBe(false);
-	});
-
-	it('accepts a global credential owned by a project of the import', () => {
-		expect(isUpdateCandidate(credential({ isGlobal: true }), scope)).toBe(true);
-	});
-
-	it.each<[string, Partial<StoredCredential>]>([
+	it.each<[string, Partial<UpdatableCredential>]>([
 		['managed', { isManaged: true }],
 		['resolvable', { isResolvable: true }],
 		['instance-scoped', { usageScope: 'instance', shared: [] }],
-		['managed and global', { isManaged: true, isGlobal: true }],
 	])('rejects a %s credential', (_label, overrides) => {
 		expect(isUpdateCandidate(credential(overrides), scope)).toBe(false);
 	});
@@ -172,6 +142,28 @@ describe('credentialDiffers', () => {
 
 		expect(credentialDiffers(stored, { name: 'Same' })).toBe(false);
 		expect(credentialDiffers(stored, { name: 'Other' })).toBe(true);
+	});
+
+	describe('description', () => {
+		const stored = { name: 'Same', data: {}, description: 'Old' };
+
+		it('detects a changed description', () => {
+			expect(credentialDiffers(stored, { name: 'Same', description: 'New' })).toBe(true);
+		});
+
+		it('detects a description that the package clears', () => {
+			expect(credentialDiffers(stored, { name: 'Same', description: null })).toBe(true);
+		});
+
+		it('treats a missing stored description as null', () => {
+			expect(
+				credentialDiffers({ name: 'Same', data: {} }, { name: 'Same', description: null }),
+			).toBe(false);
+		});
+
+		it('ignores the description when the package does not decide it', () => {
+			expect(credentialDiffers(stored, { name: 'Same' })).toBe(false);
+		});
 	});
 });
 
@@ -272,18 +264,6 @@ describe('divergentCredentials', () => {
 		).toEqual([]);
 	});
 
-	it('counts a candidate that equals the destination', () => {
-		// source-1 equals the destination and is not an update; writing source-2 would drop it.
-		expect(
-			divergentCredentials([
-				candidate(),
-				candidate({ sourceId: 'source-2', data: { token: OTHER_EXPRESSION } }),
-			]),
-		).toEqual([
-			expect.objectContaining({ kind: 'divergent', sourceIds: ['source-1', 'source-2'] }),
-		]);
-	});
-
 	it('does not compare candidates of different destinations', () => {
 		expect(
 			divergentCredentials([
@@ -368,10 +348,6 @@ describe('forbiddenCredentialUpdates', () => {
 			},
 		]);
 	});
-
-	it('reports nothing without forbidden matches', () => {
-		expect(forbiddenCredentialUpdates([{ forbidden: [] }])).toEqual([]);
-	});
 });
 
 describe('plannedCredentialUpdates', () => {
@@ -427,26 +403,4 @@ describe('plannedCredentialUpdates', () => {
 			expect(saves).toEqual(new Map([['target-1', [selected]]]));
 		},
 	);
-
-	describe('description', () => {
-		const stored = { name: 'Same', data: {}, description: 'Old' };
-
-		it('detects a changed description', () => {
-			expect(credentialDiffers(stored, { name: 'Same', description: 'New' })).toBe(true);
-		});
-
-		it('detects a description that the package clears', () => {
-			expect(credentialDiffers(stored, { name: 'Same', description: null })).toBe(true);
-		});
-
-		it('treats a missing stored description as null', () => {
-			expect(
-				credentialDiffers({ name: 'Same', data: {} }, { name: 'Same', description: null }),
-			).toBe(false);
-		});
-
-		it('ignores the description when the package does not decide it', () => {
-			expect(credentialDiffers(stored, { name: 'Same' })).toBe(false);
-		});
-	});
 });

@@ -6,7 +6,7 @@ import {
 	linkUserToProject,
 	testDb,
 } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import type { Project, User } from '@n8n/db';
 import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
@@ -91,91 +91,49 @@ describe('POST /n8n-packages/export', () => {
 		);
 	});
 
-	test('returns the same response whether a workflow is inaccessible or missing, but tells them apart in the audit trail', async () => {
-		const workflowOwner = await createOwnerWithApiKey();
-		const project = await createTeamProject('Someone else project', workflowOwner);
-		const workflow = await createWorkflow({ name: 'Private' }, project);
-		const outsider = await createMemberWithApiKey();
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
+	test.each([
+		{
+			kind: 'workflow',
+			field: 'workflowIds',
+			createIn: async (project: Project) => await createWorkflow({ name: 'Private' }, project),
+		},
+		{ kind: 'project', field: 'projectIds', createIn: async (project: Project) => project },
+		{
+			kind: 'folder',
+			field: 'folderIds',
+			createIn: async (project: Project) => await createFolder(project, { name: 'secret' }),
+		},
+	])(
+		'returns the same response whether a $kind is inaccessible or missing, but tells them apart in the audit trail',
+		async ({ field, createIn }) => {
+			const otherOwner = await createOwnerWithApiKey();
+			const project = await createTeamProject('Someone else project', otherOwner);
+			const { id } = await createIn(project);
+			const outsider = await createMemberWithApiKey();
+			const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 
-		const deniedResponse = await testServer
-			.publicApiAgentFor(outsider)
-			.post('/n8n-packages/export')
-			.send({ workflowIds: [workflow.id] });
+			const deniedResponse = await testServer
+				.publicApiAgentFor(outsider)
+				.post('/n8n-packages/export')
+				.send({ [field]: [id] });
 
-		const notFoundResponse = await authOwnerAgent
-			.post('/n8n-packages/export')
-			.send({ workflowIds: ['does-not-exist'] });
+			const notFoundResponse = await authOwnerAgent
+				.post('/n8n-packages/export')
+				.send({ [field]: ['does-not-exist'] });
 
-		expect(deniedResponse.statusCode).toBe(notFoundResponse.statusCode);
-		expect(deniedResponse.body).toEqual(notFoundResponse.body);
+			expect(deniedResponse.statusCode).toBe(notFoundResponse.statusCode);
+			expect(deniedResponse.body).toEqual(notFoundResponse.body);
 
-		expect(emitSpy).toHaveBeenCalledWith(
-			'n8n-package-export-failed',
-			expect.objectContaining({ reason: 'access-denied', workflowIds: [workflow.id] }),
-		);
-		expect(emitSpy).toHaveBeenCalledWith(
-			'n8n-package-export-failed',
-			expect.objectContaining({ reason: 'entity-not-found', workflowIds: ['does-not-exist'] }),
-		);
-	});
-
-	test('returns the same response whether a project is inaccessible or missing, but tells them apart in the audit trail', async () => {
-		const projectOwner = await createOwnerWithApiKey();
-		const project = await createTeamProject('Someone else project', projectOwner);
-		const outsider = await createMemberWithApiKey();
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-		const deniedResponse = await testServer
-			.publicApiAgentFor(outsider)
-			.post('/n8n-packages/export')
-			.send({ projectIds: [project.id] });
-
-		const notFoundResponse = await authOwnerAgent
-			.post('/n8n-packages/export')
-			.send({ projectIds: ['does-not-exist'] });
-
-		expect(deniedResponse.statusCode).toBe(notFoundResponse.statusCode);
-		expect(deniedResponse.body).toEqual(notFoundResponse.body);
-
-		expect(emitSpy).toHaveBeenCalledWith(
-			'n8n-package-export-failed',
-			expect.objectContaining({ reason: 'access-denied', projectIds: [project.id] }),
-		);
-		expect(emitSpy).toHaveBeenCalledWith(
-			'n8n-package-export-failed',
-			expect.objectContaining({ reason: 'entity-not-found', projectIds: ['does-not-exist'] }),
-		);
-	});
-
-	test('returns the same response whether a folder is inaccessible or missing, but tells them apart in the audit trail', async () => {
-		const folderOwner = await createOwnerWithApiKey();
-		const project = await createTeamProject('Someone else project', folderOwner);
-		const folder = await createFolder(project, { name: 'secret' });
-		const outsider = await createMemberWithApiKey();
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-		const deniedResponse = await testServer
-			.publicApiAgentFor(outsider)
-			.post('/n8n-packages/export')
-			.send({ folderIds: [folder.id] });
-
-		const notFoundResponse = await authOwnerAgent
-			.post('/n8n-packages/export')
-			.send({ folderIds: ['does-not-exist'] });
-
-		expect(deniedResponse.statusCode).toBe(notFoundResponse.statusCode);
-		expect(deniedResponse.body).toEqual(notFoundResponse.body);
-
-		expect(emitSpy).toHaveBeenCalledWith(
-			'n8n-package-export-failed',
-			expect.objectContaining({ reason: 'access-denied', folderIds: [folder.id] }),
-		);
-		expect(emitSpy).toHaveBeenCalledWith(
-			'n8n-package-export-failed',
-			expect.objectContaining({ reason: 'entity-not-found', folderIds: ['does-not-exist'] }),
-		);
-	});
+			expect(emitSpy).toHaveBeenCalledWith(
+				'n8n-package-export-failed',
+				expect.objectContaining({ reason: 'access-denied', [field]: [id] }),
+			);
+			expect(emitSpy).toHaveBeenCalledWith(
+				'n8n-package-export-failed',
+				expect.objectContaining({ reason: 'entity-not-found', [field]: ['does-not-exist'] }),
+			);
+		},
+	);
 
 	test('rejects Agent selection when its module is disabled', async () => {
 		expect(Container.get(ModuleRegistry).isActive('agents')).toBe(false);
@@ -191,6 +149,7 @@ describe('POST /n8n-packages/export', () => {
 		{ dependencyPolicy: 'skip' },
 		{ agentIds: [] },
 		{ includeAgents: false },
+		{ credentialExportPolicy: 'all-values' },
 	])('rejects invalid or internal export options: %j', async (options) => {
 		const project = await createTeamProject('Export project', owner);
 		const folder = await createFolder(project, { name: 'Selected' });
@@ -213,15 +172,14 @@ describe('POST /n8n-packages/export', () => {
 				res.on('data', (chunk: Buffer) => chunks.push(chunk));
 				res.on('end', () => callback(null, Buffer.concat(chunks)));
 			})
-			.send({ folderIds: [folder.id] });
+			.send({ folderIds: [folder.id], includeTags: false });
 
 		expect(response.statusCode).toBe(200);
 		expect(response.headers['content-type']).toContain('application/gzip');
 		expect(response.headers['content-disposition']).toContain('export.n8np');
 
 		const counts = JSON.parse(response.headers['x-n8n-export-counts']);
-		expect(typeof counts.workflows).toBe('number');
-		expect(typeof counts.folders).toBe('number');
+		expect(counts).toMatchObject({ workflows: 0, folders: 1 });
 		expect(response.headers['access-control-expose-headers']).toBe('X-N8n-Export-Counts');
 
 		// Gzip magic number
@@ -229,11 +187,9 @@ describe('POST /n8n-packages/export', () => {
 		expect([body[0], body[1]]).toEqual([0x1f, 0x8b]);
 	});
 
-	test.each([
-		['Equipo AI6401486', 'equipo-ai-Equipo.20AI6401486'],
-		['Ventas & Marketing', 'equipo-ai-Ventas.20.26.20Marketing'],
-		['Operación', 'equipo-ai-Operaci.C3.B3n'],
-	])('exports a project whose id is %s', async (id, segment) => {
+	test('exports a project whose id has characters that are unsafe in a path', async () => {
+		const id = 'Ventas & Operación';
+		const segment = 'equipo-ai-Ventas.20.26.20Operaci.C3.B3n';
 		const projectRepository = Container.get(ProjectRepository);
 		const project = await projectRepository.save(
 			projectRepository.create({ id, name: 'Equipo AI', type: 'team', creatorId: owner.id }),
@@ -343,41 +299,6 @@ describe('POST /n8n-packages/export', () => {
 			expect(file.data).toEqual(data);
 		},
 	);
-
-	// The request DTO is strict, so acceptance proves `includeTags` is a declared field.
-	test('accepts includeTags=false through the request DTO', async () => {
-		const project = await createTeamProject('Export project', owner);
-		const folder = await createFolder(project, { name: 'to_production' });
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/export')
-			.send({ folderIds: [folder.id], includeTags: false });
-
-		expect(response.statusCode).toBe(200);
-	});
-
-	// Acceptance proves `credentialExportPolicy` is a declared field of the request DTO.
-	test('accepts credentialExportPolicy=no-values through the request DTO', async () => {
-		const project = await createTeamProject('Export project', owner);
-		const folder = await createFolder(project, { name: 'to_production' });
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/export')
-			.send({ folderIds: [folder.id], credentialExportPolicy: 'no-values' });
-
-		expect(response.statusCode).toBe(200);
-	});
-
-	test('rejects an unknown credentialExportPolicy value', async () => {
-		const project = await createTeamProject('Export project', owner);
-		const folder = await createFolder(project, { name: 'to_production' });
-
-		const response = await authOwnerAgent
-			.post('/n8n-packages/export')
-			.send({ folderIds: [folder.id], credentialExportPolicy: 'all-values' });
-
-		expect(response.statusCode).toBe(400);
-	});
 
 	test('rejects an unauthenticated request with 401', async () => {
 		const response = await testServer

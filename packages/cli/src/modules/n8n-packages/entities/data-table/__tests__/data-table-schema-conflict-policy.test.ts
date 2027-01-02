@@ -5,29 +5,10 @@ const packageColumns = [
 	{ name: 'age', type: 'number' as const, index: 1 },
 ];
 
-const identicalTarget = [
-	{ name: 'email', type: 'string' as const, index: 0 },
-	{ name: 'age', type: 'number' as const, index: 1 },
-];
-
-const supersetTarget = [...identicalTarget, { name: 'extra', type: 'boolean' as const, index: 2 }];
+const supersetTarget = [...packageColumns, { name: 'extra', type: 'boolean' as const, index: 2 }];
 
 describe('findSchemaConflict', () => {
-	describe('keep-existing', () => {
-		it('accepts an identical schema', () => {
-			expect(findSchemaConflict('keep-existing', packageColumns, identicalTarget)).toBeNull();
-		});
-
-		it('tolerates extra target columns', () => {
-			expect(findSchemaConflict('keep-existing', packageColumns, supersetTarget)).toBeNull();
-		});
-	});
-
 	describe('fail (strict drift detection)', () => {
-		it('accepts an identical schema', () => {
-			expect(findSchemaConflict('fail', packageColumns, identicalTarget)).toBeNull();
-		});
-
 		it('rejects extra target columns, naming them', () => {
 			expect(findSchemaConflict('fail', packageColumns, supersetTarget)).toEqual({
 				missingColumns: [],

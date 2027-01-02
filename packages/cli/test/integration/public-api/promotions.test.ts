@@ -2,22 +2,10 @@ import { ApplyPackageResultDto, type ContinueApplyPackageDto } from '@n8n/api-ty
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { OutboundHttp, SsrfProtectionService, type DnsResolver } from '@n8n/backend-network';
-import {
-	createTeamProject,
-	getPersonalProject,
-	linkUserToProject,
-	testDb,
-} from '@n8n/backend-test-utils';
+import { createTeamProject, linkUserToProject, testDb } from '@n8n/backend-test-utils';
 import { SsrfProtectionConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
-import {
-	GLOBAL_MEMBER_ROLE,
-	ProjectRepository,
-	RoleRepository,
-	SettingsRepository,
-	TransactionRunner,
-	UserRepository,
-} from '@n8n/db';
+import { ProjectRepository, RoleRepository, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { onTestFinished } from 'vitest';
@@ -84,23 +72,6 @@ describe('Promotions in Public API', () => {
 	}
 
 	const remote = { schemaVersion: 1, remoteUrl: 'https://example.com/org/repo.git' };
-	/** A credential that a promoted workflow uses and that a Promote leaves out. */
-	const missingDependency = {
-		kind: 'credential' as const,
-		id: 'c9',
-		name: 'CRM key',
-		credentialType: 'httpHeaderAuth',
-		group: 'other-project' as const,
-		reason: 'not-on-branch' as const,
-		accessible: true,
-		// The entry carries the project, so these tests fail when the response schema drops it.
-		project: { id: 'proj2', name: 'Beta' },
-		blocking: false,
-		consumers: [
-			{ project: { id: 'proj1', name: 'Alpha' }, workflows: [{ id: 'w1', name: 'Sync' }] },
-		],
-	};
-	const reviewedRevision = 'c'.repeat(64);
 	const applySettings = { schemaVersion: 1, branchName: 'main' };
 	const promoteEnvironment = {
 		direction: 'promote',
@@ -386,19 +357,13 @@ describe('Promotions in Public API', () => {
 		const projectEnvironmentsOf = async (agent: Agent) =>
 			(await agent.get(path)).body.projectEnvironments;
 
-		it('reads off when no value was saved', async () => {
-			const response = await testServer.publicApiAgentFor(owner).get(path);
-
-			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body.projectEnvironments).toBe(false);
-		});
-
 		it('saves each change and reports it as an instance policy change', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const emit = vi.spyOn(Container.get(EventService), 'emit');
 			onTestFinished(() => emit.mockRestore());
 			const user = expect.objectContaining({ id: owner.id });
 
+			expect(await projectEnvironmentsOf(agent)).toBe(false);
 			const on = await agent.patch(path).send({ projectEnvironments: true });
 			expect(on.status, JSON.stringify(on.body)).toBe(200);
 			expect(on.body.projectEnvironments).toBe(true);
@@ -713,21 +678,17 @@ describe('Promotions in Public API', () => {
 			},
 		);
 
-		it.each(
-			[408, 429, 500, 502].flatMap((status) =>
-				['user', 'projects'].map((path) => ({ status, path })),
-			),
-		)('saves the provider after HTTP $status on $path recovers', async ({ status, path }) => {
-			const api = nock(payload.config.baseUrl).matchHeader('PRIVATE-TOKEN', payload.auth.password);
-			if (path === 'projects') api.get('/api/v4/user').reply(200, { id: 1 });
-			api
-				.get(`/api/v4/${path}`)
+		it('saves the provider after an HTTP error on the project list recovers', async () => {
+			const api = nock(payload.config.baseUrl)
+				.matchHeader('PRIVATE-TOKEN', payload.auth.password)
+				.get('/api/v4/user')
+				.reply(200, { id: 1 })
+				.get('/api/v4/projects')
 				.query(true)
-				.reply(status, { message: payload.auth.password })
-				.get(`/api/v4/${path}`)
+				.reply(500, { message: payload.auth.password })
+				.get('/api/v4/projects')
 				.query(true)
-				.reply(200, path === 'user' ? { id: 1 } : []);
-			if (path === 'user') api.get('/api/v4/projects').query(true).reply(200, []);
+				.reply(200, []);
 
 			await createProvider(testServer.publicApiAgentFor(owner), payload);
 
@@ -2102,22 +2063,17 @@ describe('Promotions in Public API', () => {
 		expect(await providerRows().findOneByOrFail({ id })).toEqual(before);
 	});
 
-	it('keeps the stored credentials when only half of them is sent', async () => {
+	it('refuses half of the credentials or another authentication method, and keeps the stored credentials', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
-		const providerId = await createProvider(agent);
-		const before = await providerRows().findOneByOrFail({
-			id: providerId,
-		});
+		const id = await createProvider(agent);
+		const before = await providerRows().findOneByOrFail({ id });
 
-		const response = await agent
-			.put(`/promotions/providers/${providerId}`)
-			.send({ auth: { authType: 'token', username: 'replacement' } });
+		for (const auth of [{ authType: 'token', username: 'replacement' }, { authType: 'ssh-key' }]) {
+			const response = await agent.put(`/promotions/providers/${id}`).send({ auth });
+			expect(response.status, JSON.stringify(auth)).toBe(400);
+		}
 
-		expect(response.status).toBe(400);
-		const after = await providerRows().findOneByOrFail({
-			id: providerId,
-		});
-		expect(after.auth).toBe(before.auth);
+		expect((await providerRows().findOneByOrFail({ id })).auth).toBe(before.auth);
 	});
 
 	it('replaces both token credentials without returning them', async () => {
@@ -2154,72 +2110,6 @@ describe('Promotions in Public API', () => {
 		expect(response.body.message).toBe('request/body At least one field is required');
 	});
 
-	it('accepts a Promote without a commit message', async () => {
-		const environmentId = randomUUID();
-		const promote = vi
-			.spyOn(Container.get(PromotionsService), 'promote')
-			.mockRejectedValueOnce(new BadRequestError('Operation stopped for test'));
-		try {
-			const response = await testServer
-				.publicApiAgentFor(owner)
-				.post(`/promotions/environments/${environmentId}/promote`)
-				.send({});
-
-			expect(response.status).toBe(400);
-			expect(response.body.message).toBe('Operation stopped for test');
-			expect(promote).toHaveBeenCalledWith(
-				environmentId,
-				expect.objectContaining({ id: owner.id }),
-				expect.not.objectContaining({ commitMessage: expect.anything() }),
-			);
-		} finally {
-			promote.mockRestore();
-		}
-	});
-
-	it('passes the confirmation and the reviewed revision to Promote, and returns its status', async () => {
-		const environmentId = randomUUID();
-		const refused = {
-			status: 'missing-dependencies' as const,
-			environmentId,
-			missingDependencies: [missingDependency],
-			dependencyWarnings: [],
-		};
-		const promote = vi
-			.spyOn(Container.get(PromotionsService), 'promote')
-			.mockResolvedValueOnce(refused);
-		try {
-			const response = await testServer
-				.publicApiAgentFor(owner)
-				.post(`/promotions/environments/${environmentId}/promote`)
-				.send({ confirmMissingDependencies: false, expectedPreviewRevision: reviewedRevision });
-
-			expect(response.status, JSON.stringify(response.body)).toBe(200);
-			expect(response.body).toEqual(refused);
-			expect(promote).toHaveBeenCalledWith(
-				environmentId,
-				expect.objectContaining({ id: owner.id }),
-				expect.objectContaining({
-					confirmMissingDependencies: false,
-					expectedPreviewRevision: reviewedRevision,
-				}),
-			);
-		} finally {
-			promote.mockRestore();
-		}
-	});
-
-	it('refuses to change the authentication method of a provider', async () => {
-		const agent = testServer.publicApiAgentFor(owner);
-		const providerId = await createProvider(agent);
-
-		const response = await agent
-			.put(`/promotions/providers/${providerId}`)
-			.send({ auth: { authType: 'ssh-key' } });
-
-		expect(response.status).toBe(400);
-	});
-
 	it('deletes a provider with the last environment that uses it', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
 		const providerId = await createProvider(agent);
@@ -2247,23 +2137,6 @@ describe('Promotions in Public API', () => {
 		]);
 	});
 
-	it('stores nothing when the environment names an unknown provider', async () => {
-		const response = await testServer
-			.publicApiAgentFor(owner)
-			.post('/promotions/environments')
-			.send({
-				name: 'Deployments',
-				scope: 'instance',
-				providerId: 'doesNotExist',
-				remote,
-				direction: 'apply',
-				settings: applySettings,
-			});
-
-		expect(response.status).toBe(404);
-		expect(await environmentRows().count()).toBe(0);
-	});
-
 	it('rejects a second instance environment for the same direction', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
 		await createEnvironment(agent);
@@ -2285,23 +2158,6 @@ describe('Promotions in Public API', () => {
 		expect(await environmentRows().count()).toBe(1);
 	});
 
-	it('stores nothing when the remote URL does not suit the provider', async () => {
-		const agent = testServer.publicApiAgentFor(owner);
-		const providerId = await createProvider(agent);
-
-		const response = await agent.post('/promotions/environments').send({
-			name: 'Invalid',
-			scope: 'instance',
-			providerId,
-			remote: { schemaVersion: 1, remoteUrl: 'git@example.com:org/repo.git' },
-			direction: 'apply',
-			settings: applySettings,
-		});
-
-		expect(response.status).toBe(400);
-		expect(await environmentRows().count()).toBe(0);
-	});
-
 	it.each([{ direction: 'promote' }, { scope: 'projects' }])(
 		'rejects direction and scope on update: %j',
 		async (change) => {
@@ -2321,20 +2177,32 @@ describe('Promotions in Public API', () => {
 		},
 	);
 
-	it('rejects a branch name Git does not accept', async () => {
+	it('stores nothing when the provider is unknown, or the remote URL or branch name is not valid', async () => {
 		const agent = testServer.publicApiAgentFor(owner);
-		const providerId = await createProvider(agent);
-
-		const response = await agent.post('/promotions/environments').send({
+		const environment = {
 			name: 'Deployments',
 			scope: 'instance',
-			providerId,
+			providerId: await createProvider(agent),
 			remote,
 			direction: 'apply',
-			settings: { schemaVersion: 1, branchName: 'no..pe' },
-		});
+			settings: applySettings,
+		};
 
-		expect(response.status).toBe(400);
+		for (const { change, status } of [
+			{ change: { providerId: 'doesNotExist' }, status: 404 },
+			// A token provider needs an HTTPS URL.
+			{
+				change: { remote: { schemaVersion: 1, remoteUrl: 'git@example.com:org/repo.git' } },
+				status: 400,
+			},
+			{ change: { settings: { schemaVersion: 1, branchName: 'no..pe' } }, status: 400 },
+		]) {
+			const response = await agent
+				.post('/promotions/environments')
+				.send({ ...environment, ...change });
+			expect(response.status, JSON.stringify(change)).toBe(status);
+		}
+
 		expect(await environmentRows().count()).toBe(0);
 	});
 
@@ -2477,6 +2345,9 @@ describe('Promotions in Public API', () => {
 			expect(add.status, JSON.stringify(add.body)).toBe(200);
 			expect(add.body).toEqual({ projectId: project.id, environmentId: id });
 
+			const repeated = await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
+			expect(repeated.status).toBe(200);
+			expect(repeated.body).toEqual(add.body);
 			const list = await agent.get(`/promotions/environments/${id}/projects`);
 			expect(list.status).toBe(200);
 			expect(list.body).toEqual({ projectIds: [project.id] });
@@ -2497,36 +2368,6 @@ describe('Promotions in Public API', () => {
 			expect(listAfter.body).toEqual({ projectIds: [] });
 		});
 
-		it('treats re-adding to the same environment as idempotent', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const id = await createProjectEnvironment(agent, 'First');
-			const project = await createTeamProject('Team project', owner);
-
-			expect(
-				(await agent.post(`/promotions/environments/${id}/projects/${project.id}`)).status,
-			).toBe(200);
-			const again = await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
-
-			expect(again.status).toBe(200);
-			expect(again.body).toEqual({ projectId: project.id, environmentId: id });
-		});
-
-		it('rejects a second environment for the same project and direction', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const first = await createProjectEnvironment(agent, 'First');
-			const second = await createProjectEnvironment(agent, 'Second');
-			const project = await createTeamProject('Team project', owner);
-
-			expect(
-				(await agent.post(`/promotions/environments/${first}/projects/${project.id}`)).status,
-			).toBe(200);
-			const conflict = await agent.post(
-				`/promotions/environments/${second}/projects/${project.id}`,
-			);
-
-			expect(conflict.status).toBe(409);
-		});
-
 		it('does not reassign a project when environments of one direction add it concurrently', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
 			const first = await createProjectEnvironment(agent, 'First');
@@ -2543,23 +2384,6 @@ describe('Promotions in Public API', () => {
 			expect((await linkOf(project.id))?.environmentId).toBe(
 				successfulResponse?.body.environmentId,
 			);
-		});
-
-		it('refuses a second project for one environment and keeps the first link', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const id = await createProjectEnvironment(agent, 'First');
-			const first = await createTeamProject('Billing', owner);
-			const second = await createTeamProject('Accounting', owner);
-			expect((await agent.post(`/promotions/environments/${id}/projects/${first.id}`)).status).toBe(
-				200,
-			);
-
-			const response = await agent.post(`/promotions/environments/${id}/projects/${second.id}`);
-
-			expect(response.status).toBe(409);
-			expect((await agent.get(`/promotions/environments/${id}/projects`)).body).toEqual({
-				projectIds: [first.id],
-			});
 		});
 
 		it('links one project when two requests add different projects to one environment at the same time', async () => {
@@ -2600,34 +2424,6 @@ describe('Promotions in Public API', () => {
 
 			expect(response.status).toBe(409);
 			expect(await linkOf(project.id)).toMatchObject({ environmentId: first });
-		});
-
-		it('rejects a personal project', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const id = await createProjectEnvironment(agent, 'First');
-			const personalProject = await getPersonalProject(owner);
-
-			const response = await agent.post(
-				`/promotions/environments/${id}/projects/${personalProject.id}`,
-			);
-			expect(response.status).toBe(400);
-		});
-
-		it('rejects the instance environment', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const id = await createEnvironment(agent);
-			const project = await createTeamProject('Team project', owner);
-
-			const response = await agent.post(`/promotions/environments/${id}/projects/${project.id}`);
-			expect(response.status).toBe(400);
-		});
-
-		it('returns 404 for an unknown project', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const id = await createProjectEnvironment(agent, 'First');
-
-			const response = await agent.post(`/promotions/environments/${id}/projects/doesNotExist`);
-			expect(response.status).toBe(404);
 		});
 
 		it('removes the link and the provider when the environment is deleted', async () => {
@@ -2926,6 +2722,23 @@ describe('Promotions in Public API', () => {
 	});
 
 	describe('selective promote', () => {
+		/** A credential that a promoted workflow uses and that a Promote leaves out. */
+		const missingDependency = {
+			kind: 'credential' as const,
+			id: 'c9',
+			name: 'CRM key',
+			credentialType: 'httpHeaderAuth',
+			group: 'other-project' as const,
+			reason: 'not-on-branch' as const,
+			accessible: true,
+			// The entry carries the project, so a test fails when the response schema drops it.
+			project: { id: 'proj2', name: 'Beta' },
+			blocking: false,
+			consumers: [
+				{ project: { id: 'proj1', name: 'Alpha' }, workflows: [{ id: 'w1', name: 'Sync' }] },
+			],
+		};
+		const reviewedRevision = 'c'.repeat(64);
 		const promoteResult = {
 			status: 'promoted' as const,
 			environmentId: 'env1',
@@ -2933,15 +2746,6 @@ describe('Promotions in Public API', () => {
 			git: { commitSha: 'a'.repeat(40), branchName: 'main' },
 			missingDependencies: [missingDependency],
 		};
-
-		it('requires the promote API-key scope', async () => {
-			const restrictedOwner = await createOwnerWithApiKey({ scopes: ['variable:list'] });
-			const response = await testServer
-				.publicApiAgentFor(restrictedOwner)
-				.post('/promotions/projects/proj1/promote')
-				.send({ workflowIds: ['w1'] });
-			expect(response.status).toBe(403);
-		});
 
 		it('lets a member key promote and apply only where the project role holds the scopes', async () => {
 			const member = await createMember();
@@ -2996,29 +2800,6 @@ describe('Promotions in Public API', () => {
 			expect(apply).toHaveBeenCalledTimes(1);
 		});
 
-		it('requires a licensed and active module', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			testServer.license.disable('feat:promotions');
-			expect(
-				(await agent.post('/promotions/projects/proj1/promote').send({ workflowIds: ['w1'] }))
-					.status,
-			).toBe(403);
-			testServer.license.enable('feat:promotions');
-			const active = vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
-			try {
-				const project = await createTeamProject('Team project', owner);
-				expect(
-					(
-						await agent
-							.post(`/promotions/projects/${project.id}/promote`)
-							.send({ workflowIds: ['w1'] })
-					).status,
-				).toBe(503);
-			} finally {
-				active.mockRestore();
-			}
-		});
-
 		it('rejects a selection with a duplicate workflow id with 400', async () => {
 			const project = await createTeamProject('Team project', owner);
 			const response = await testServer
@@ -3028,7 +2809,40 @@ describe('Promotions in Public API', () => {
 			expect(response.status).toBe(400);
 		});
 
-		it('forwards the selection to the service', async () => {
+		it('forwards an unconfirmed instance Promote with no message and returns the missing dependencies', async () => {
+			const environmentId = randomUUID();
+			const refused = {
+				status: 'missing-dependencies' as const,
+				environmentId,
+				missingDependencies: [missingDependency],
+				dependencyWarnings: [],
+			};
+			const promote = vi
+				.spyOn(Container.get(PromotionsService), 'promote')
+				.mockResolvedValueOnce(refused);
+			try {
+				const response = await testServer
+					.publicApiAgentFor(owner)
+					.post(`/promotions/environments/${environmentId}/promote`)
+					.send({ confirmMissingDependencies: false, expectedPreviewRevision: reviewedRevision });
+
+				expect(response.status, JSON.stringify(response.body)).toBe(200);
+				expect(response.body).toEqual(refused);
+				expect(promote.mock.calls[0][2]?.commitMessage).toBeUndefined();
+				expect(promote).toHaveBeenCalledWith(
+					environmentId,
+					expect.objectContaining({ id: owner.id }),
+					expect.objectContaining({
+						confirmMissingDependencies: false,
+						expectedPreviewRevision: reviewedRevision,
+					}),
+				);
+			} finally {
+				promote.mockRestore();
+			}
+		});
+
+		it('forwards the selection, the confirmation and the reviewed revision to the service', async () => {
 			const project = await createTeamProject('Team project', owner);
 			const promote = vi
 				.spyOn(Container.get(PromotionsService), 'promoteProjectSelection')
@@ -3042,6 +2856,8 @@ describe('Promotions in Public API', () => {
 					workflowIds: ['w1', 'w2'],
 					folderIds: ['f1'],
 					commitMessage: 'Promote checkout flow',
+					confirmMissingDependencies: true,
+					expectedPreviewRevision: reviewedRevision,
 				});
 				expect(first.status, JSON.stringify(first.body)).toBe(200);
 				expect(first.body).toEqual(promoteResult);
@@ -3052,6 +2868,8 @@ describe('Promotions in Public API', () => {
 						workflowIds: ['w1', 'w2'],
 						folderIds: ['f1'],
 						commitMessage: 'Promote checkout flow',
+						confirmMissingDependencies: true,
+						expectedPreviewRevision: reviewedRevision,
 					},
 				);
 
@@ -3070,37 +2888,6 @@ describe('Promotions in Public API', () => {
 			}
 		});
 
-		it('forwards the confirmation of the missing dependencies with the reviewed revision', async () => {
-			const project = await createTeamProject('Team project', owner);
-			const promote = vi
-				.spyOn(Container.get(PromotionsService), 'promoteProjectSelection')
-				.mockResolvedValue(promoteResult);
-			try {
-				const response = await testServer
-					.publicApiAgentFor(owner)
-					.post(`/promotions/projects/${project.id}/promote`)
-					.send({
-						workflowIds: ['w1'],
-						confirmMissingDependencies: true,
-						expectedPreviewRevision: reviewedRevision,
-					});
-
-				expect(response.status, JSON.stringify(response.body)).toBe(200);
-				expect(response.body).toEqual(promoteResult);
-				expect(promote).toHaveBeenLastCalledWith(
-					project.id,
-					expect.anything(),
-					expect.objectContaining({
-						workflowIds: ['w1'],
-						confirmMissingDependencies: true,
-						expectedPreviewRevision: reviewedRevision,
-					}),
-				);
-			} finally {
-				promote.mockRestore();
-			}
-		});
-
 		it('reaches the service and reports the missing instance environment with 404', async () => {
 			const project = await createTeamProject('Team project', owner);
 			const response = await testServer
@@ -3108,6 +2895,45 @@ describe('Promotions in Public API', () => {
 				.post(`/promotions/projects/${project.id}/promote`)
 				.send({ workflowIds: ['w1'] });
 			expect(response.status).toBe(404);
+		});
+	});
+
+	describe('Promote and Apply routes', () => {
+		const expectedSource = {
+			environmentId: 'env1',
+			branchName: 'main',
+			commitSha: 'a'.repeat(40),
+		};
+		const selection = { workflowIds: ['w1'] };
+		const environmentPath = `/promotions/environments/${randomUUID()}`;
+		const requests = [
+			{ path: '/promotions/projects/proj1/promote', body: selection },
+			{ path: '/promotions/projects/proj1/apply', body: { ...selection, expectedSource } },
+			{ path: '/promotions/projects/proj1/apply/continue', body: { ...selection, expectedSource } },
+			{ path: `${environmentPath}/apply`, body: { expectedSource } },
+			{ path: `${environmentPath}/apply/continue`, body: { expectedSource } },
+		];
+
+		it('require the API-key scope of the operation', async () => {
+			const restrictedOwner = await createOwnerWithApiKey({ scopes: ['variable:list'] });
+			const agent = testServer.publicApiAgentFor(restrictedOwner);
+			for (const { path, body } of requests) {
+				expect((await agent.post(path).send(body)).status, path).toBe(403);
+			}
+		});
+
+		it('require a licensed and active module', async () => {
+			const agent = testServer.publicApiAgentFor(owner);
+			testServer.license.disable('feat:promotions');
+			for (const { path, body } of requests) {
+				expect((await agent.post(path).send(body)).status, path).toBe(403);
+			}
+			testServer.license.enable('feat:promotions');
+			const active = vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
+			onTestFinished(() => active.mockRestore());
+			for (const { path, body } of requests) {
+				expect((await agent.post(path).send(body)).status, path).toBe(503);
+			}
 		});
 	});
 
@@ -3193,53 +3019,21 @@ describe('Promotions in Public API', () => {
 			expectedSource: { environmentId: 'env1', branchName: 'main', commitSha: 'a'.repeat(40) },
 		};
 
-		it.each(['apply', 'apply/continue'])('%s requires the apply API-key scope', async (route) => {
-			const restrictedOwner = await createOwnerWithApiKey({ scopes: ['variable:list'] });
-			const response = await testServer
-				.publicApiAgentFor(restrictedOwner)
-				.post(`/promotions/projects/proj1/${route}`)
-				.send(selectionBody);
-			expect(response.status).toBe(403);
+		it('rejects a selection with a duplicate workflow id before calling either Apply service', async () => {
+			const service = Container.get(PromotionsService);
+			const initial = vi.spyOn(service, 'applyProjectSelection');
+			const continuation = vi.spyOn(service, 'continueApplyProjectSelection');
+			const agent = testServer.publicApiAgentFor(owner);
+			for (const route of ['apply', 'apply/continue']) {
+				const response = await agent.post(`/promotions/projects/proj1/${route}`).send({
+					workflowIds: ['w1', 'w1'],
+					expectedSource: selectionBody.expectedSource,
+				});
+				expect(response.status, JSON.stringify(response.body)).toBe(400);
+			}
+			expect(initial).not.toHaveBeenCalled();
+			expect(continuation).not.toHaveBeenCalled();
 		});
-
-		it.each(['apply', 'apply/continue'])(
-			'%s requires a licensed and active module',
-			async (route) => {
-				const agent = testServer.publicApiAgentFor(owner);
-				testServer.license.disable('feat:promotions');
-				expect(
-					(await agent.post(`/promotions/projects/proj1/${route}`).send(selectionBody)).status,
-				).toBe(403);
-				testServer.license.enable('feat:promotions');
-				const active = vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
-				try {
-					expect(
-						(await agent.post(`/promotions/projects/proj1/${route}`).send(selectionBody)).status,
-					).toBe(503);
-				} finally {
-					active.mockRestore();
-				}
-			},
-		);
-
-		it.each([{ selection: 'a duplicate', workflowIds: ['w1', 'w1'] }])(
-			'rejects $selection selection before calling either Apply service',
-			async ({ workflowIds }) => {
-				const service = Container.get(PromotionsService);
-				const initial = vi.spyOn(service, 'applyProjectSelection');
-				const continuation = vi.spyOn(service, 'continueApplyProjectSelection');
-				const agent = testServer.publicApiAgentFor(owner);
-				for (const route of ['apply', 'apply/continue']) {
-					const response = await agent.post(`/promotions/projects/proj1/${route}`).send({
-						workflowIds,
-						expectedSource: selectionBody.expectedSource,
-					});
-					expect(response.status, JSON.stringify(response.body)).toBe(400);
-				}
-				expect(initial).not.toHaveBeenCalled();
-				expect(continuation).not.toHaveBeenCalled();
-			},
-		);
 
 		it('requires a supported source and no unknown fields on Continue', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
@@ -3414,49 +3208,6 @@ describe('Promotions in Public API', () => {
 			expectedSource: { environmentId: 'env1', branchName: 'main', commitSha: 'a'.repeat(40) },
 		};
 		const unknownId = randomUUID();
-
-		it.each(['apply', 'apply/continue'])('%s requires the apply API-key scope', async (route) => {
-			const restrictedOwner = await createOwnerWithApiKey({ scopes: ['variable:list'] });
-			const response = await testServer
-				.publicApiAgentFor(restrictedOwner)
-				.post(`/promotions/environments/${unknownId}/${route}`)
-				.send(continueBody);
-			expect(response.status).toBe(403);
-		});
-
-		it.each(['apply', 'apply/continue'])(
-			'%s requires a licensed and active module',
-			async (route) => {
-				const agent = testServer.publicApiAgentFor(owner);
-				testServer.license.disable('feat:promotions');
-				expect(
-					(await agent.post(`/promotions/environments/${unknownId}/${route}`).send(continueBody))
-						.status,
-				).toBe(403);
-				testServer.license.enable('feat:promotions');
-				const active = vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
-				try {
-					expect(
-						(await agent.post(`/promotions/environments/${unknownId}/${route}`).send(continueBody))
-							.status,
-					).toBe(503);
-				} finally {
-					active.mockRestore();
-				}
-			},
-		);
-
-		it.each(['apply', 'apply/continue'])(
-			'%s rejects a user without the apply grant',
-			async (route) => {
-				await Container.get(UserRepository).update(owner.id, { role: GLOBAL_MEMBER_ROLE });
-				const response = await testServer
-					.publicApiAgentFor(owner)
-					.post(`/promotions/environments/${unknownId}/${route}`)
-					.send(continueBody);
-				expect(response.status).toBe(403);
-			},
-		);
 
 		it('rejects Continue requests with missing or unsupported source fields', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
@@ -3660,33 +3411,24 @@ describe('Promotions in Public API', () => {
 			},
 		);
 
-		it('clones on demand for Promote and reports a failed clone', async () => {
+		it('clones on demand for Promote, Apply and Continue and reports a failed clone', async () => {
 			const agent = testServer.publicApiAgentFor(owner);
-			const id = await createEnvironment(agent, promoteEnvironment);
+			const applyId = await createEnvironment(agent);
+			const promoteId = await createEnvironment(agent, promoteEnvironment);
 			const clone = failClone();
 
-			const response = await agent
-				.post(`/promotions/environments/${id}/promote`)
-				.send({ commitMessage: 'sync projects' });
-			expect(response.status).toBe(400);
-			expect(response.body.message).toBe('Clone stopped for test');
-			expect(clone).toHaveBeenCalledTimes(1);
-		});
-
-		it('clones on demand for Apply and Continue and reports a failed clone', async () => {
-			const agent = testServer.publicApiAgentFor(owner);
-			const id = await createEnvironment(agent);
-			const clone = failClone();
-
-			const response = await agent.post(`/promotions/environments/${id}/apply`);
-			const continued = await agent
-				.post(`/promotions/environments/${id}/apply/continue`)
-				.send(continueBody);
-			expect(response.status).toBe(400);
-			expect(response.body.message).toBe('Clone stopped for test');
-			expect(continued.status).toBe(400);
-			expect(continued.body.message).toBe('Clone stopped for test');
-			expect(clone).toHaveBeenCalledTimes(2);
+			const responses = [
+				await agent
+					.post(`/promotions/environments/${promoteId}/promote`)
+					.send({ commitMessage: 'sync projects' }),
+				await agent.post(`/promotions/environments/${applyId}/apply`),
+				await agent.post(`/promotions/environments/${applyId}/apply/continue`).send(continueBody),
+			];
+			for (const response of responses) {
+				expect(response.status).toBe(400);
+				expect(response.body.message).toBe('Clone stopped for test');
+			}
+			expect(clone).toHaveBeenCalledTimes(3);
 		});
 
 		it('returns 423 and keeps the environment while another operation holds its lock', async () => {

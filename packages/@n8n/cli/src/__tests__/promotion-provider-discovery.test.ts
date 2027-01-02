@@ -40,12 +40,13 @@ function stubRepositories(flags: Record<string, unknown>, result: Promise<unknow
 	const lines: string[] = [];
 
 	vi.spyOn(internals, 'parse').mockResolvedValue({ args: { id: 'prov-1' }, flags });
+	const listPromotionProviderRepositories = vi.fn().mockReturnValue(result);
 	vi.spyOn(internals, 'getClient').mockReturnValue({
-		listPromotionProviderRepositories: vi.fn().mockReturnValue(result),
+		listPromotionProviderRepositories,
 	} as unknown as N8nClient);
 	vi.spyOn(internals, 'log').mockImplementation((line: string) => lines.push(line));
 
-	return { command, lines };
+	return { command, listPromotionProviderRepositories, lines };
 }
 
 function stubBranches(flags: Record<string, unknown>) {
@@ -57,12 +58,13 @@ function stubBranches(flags: Record<string, unknown>) {
 		args: { id: 'prov-1', repository: 'acme/flows' },
 		flags,
 	});
+	const listPromotionProviderBranches = vi.fn().mockResolvedValue(BRANCHES);
 	vi.spyOn(internals, 'getClient').mockReturnValue({
-		listPromotionProviderBranches: vi.fn().mockResolvedValue(BRANCHES),
+		listPromotionProviderBranches,
 	} as unknown as N8nClient);
 	vi.spyOn(internals, 'log').mockImplementation((line: string) => lines.push(line));
 
-	return { command, lines };
+	return { command, listPromotionProviderBranches, lines };
 }
 
 describe('promotion-provider discovery commands', () => {
@@ -71,14 +73,15 @@ describe('promotion-provider discovery commands', () => {
 	});
 
 	describe('list-repositories', () => {
-		it('prints every field of the repository row as a table column', async () => {
-			const { command, lines } = stubRepositories(
-				{ format: 'table' },
+		it('searches the provider and prints every field of the repository row as a table column', async () => {
+			const { command, listPromotionProviderRepositories, lines } = stubRepositories(
+				{ format: 'table', search: 'flows', limit: 10 },
 				Promise.resolve(REPOSITORIES),
 			);
 
 			await command.run();
 
+			expect(listPromotionProviderRepositories).toHaveBeenCalledWith('prov-1', 'flows', 10);
 			const [header, , first, second] = lines.join('\n').split('\n');
 			expect(header.trim().split(/\s+/)).toEqual([
 				'ID',
@@ -122,11 +125,16 @@ describe('promotion-provider discovery commands', () => {
 	});
 
 	describe('list-branches', () => {
-		it('marks the default branch in the table', async () => {
-			const { command, lines } = stubBranches({ format: 'table' });
+		it('searches the repository and marks the default branch in the table', async () => {
+			const { command, listPromotionProviderBranches, lines } = stubBranches({
+				format: 'table',
+				search: 'rel',
+				limit: 10,
+			});
 
 			await command.run();
 
+			expect(listPromotionProviderBranches).toHaveBeenCalledWith('prov-1', 'acme/flows', 'rel', 10);
 			const [header, , main, release] = lines.join('\n').split('\n');
 			expect(header.trim().split(/\s+/)).toEqual(['NAME', 'ISDEFAULT']);
 			expect(main.trim().split(/\s+/)).toEqual(['main', 'true']);

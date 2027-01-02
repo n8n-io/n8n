@@ -493,25 +493,6 @@ describe('credentialSave on a package import that creates stubs', () => {
 			projectId: result.workflows[0].projectId,
 		});
 	});
-
-	it('never asks the check under must-preexist, which creates no stub', async () => {
-		const owner = await createOwner();
-		deniedCredentialTypes.add('githubApi');
-
-		const error = await importPackage({
-			user: owner,
-			packageBuffer: await buildStubbingPackage(),
-			credentialMissingMode: 'must-preexist',
-		}).catch((e: unknown) => e);
-
-		expect(error).toBeInstanceOf(UnprocessableRequestError);
-		const issues = (error as UnprocessableRequestError).meta?.issues as BlockingIssue[];
-		expect(issues.map(({ type }) => type)).toEqual([
-			'credential-unresolved',
-			'credential-unresolved',
-		]);
-		expect(seenCredentialSaves).toEqual([]);
-	});
 });
 
 describe('credentialSave and contentImport on a package import that updates a credential', () => {

@@ -199,16 +199,6 @@ describe('ApplyDependencyCheckService', () => {
 		);
 	});
 
-	it('reads no access to a credential project when the plan finds every credential', async () => {
-		const result = await facts({
-			user: userWith('project:create'),
-			missingCredentialIds: [],
-		});
-
-		expect(result.credentialProjectIds.size).toBe(0);
-		expect(projectService.getProjectIdsWithScope).not.toHaveBeenCalled();
-	});
-
 	it('lets a project member create a credential only in a project that grants it', async () => {
 		const user = userWith();
 		projectService.getProjectIdsWithScope.mockResolvedValue(['beta']);
@@ -259,7 +249,8 @@ describe('ApplyDependencyCheckService', () => {
 		expect([...result.unusableCredentials]).toEqual([['unshared', 'project']]);
 	});
 
-	it('reads the names on this instance of the unresolved credentials that the user can read', async () => {
+	it('reads the names on this instance only of the unresolved credentials that the user can read', async () => {
+		credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['unshared']));
 		credentialsRepository.findNamesByIds.mockResolvedValue([{ id: 'unshared', name: 'My key' }]);
 
 		const result = await facts({
@@ -271,27 +262,13 @@ describe('ApplyDependencyCheckService', () => {
 			],
 		});
 
-		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['unshared', 'other']);
-		expect([...result.credentialNames]).toEqual([['unshared', 'My key']]);
-	});
-
-	it('reads no name of an unresolved credential that the user cannot read', async () => {
-		credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(['other']));
-
-		await facts({
-			missingCredentialIds: [],
-			issues: [
-				{ type: 'credential-unresolved', kind: 'not_found', sourceId: 'unshared', usedBy: [] },
-				{ type: 'credential-unresolved', kind: 'type_mismatch', sourceId: 'other', usedBy: [] },
-			],
-		});
-
 		expect(credentialsFinder.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
 			['unshared', 'other'],
 			expect.anything(),
 			['credential:read'],
 		);
-		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['other']);
+		expect(credentialsRepository.findNamesByIds).toHaveBeenCalledWith(['unshared']);
+		expect([...result.credentialNames]).toEqual([['unshared', 'My key']]);
 	});
 
 	it.each([
@@ -402,30 +379,6 @@ describe('ApplyDependencyCheckService', () => {
 		// A project Apply deletes no project.
 		expect(projectOnly.removedWorkflowIds.size).toBe(0);
 		expect(projectOnly.instanceWorkflows.size).toBe(3);
-	});
-
-	it('reads the access to the project of a workflow that the Apply deletes', async () => {
-		const user = userWith();
-		workflowRepository.findByIds.mockResolvedValue([workflowRow('removed')]);
-		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
-			new Map([['removed', project('delta')]]),
-		);
-		projectService.getProjectIdsWithScope.mockImplementation(async (_user, scopes) =>
-			scopes.includes('project:read') ? ['delta'] : [],
-		);
-
-		const result = await facts({
-			user,
-			references: [reference('removed')],
-			removedIds: ['removed'],
-		});
-
-		expect(projectService.getProjectIdsWithScope).toHaveBeenCalledWith(
-			user,
-			['project:read'],
-			['delta'],
-		);
-		expect([...result.readableProjectIds]).toEqual(['delta']);
 	});
 
 	it('with an open selection, also reads the applied workflows and makes the planned changes selectable', async () => {

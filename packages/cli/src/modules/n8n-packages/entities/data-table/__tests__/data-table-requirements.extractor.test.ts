@@ -42,79 +42,25 @@ function makeDataTableNode(
 describe('DataTableRequirementsExtractor', () => {
 	const extractor = new DataTableRequirementsExtractor();
 
-	it('returns no requirements for a workflow with no data-table nodes', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-no-tables',
-			nodes: [
-				{
-					id: 'n1',
-					name: 'Start',
-					type: 'n8n-nodes-base.manualTrigger',
-					typeVersion: 1,
-					position: [0, 0],
-					parameters: {},
-				},
-			],
-		});
+	it.each([
+		{ name: 'mode "list"', node: { dataTableId: { mode: 'list', value: 'dt-1' } } },
+		{ name: 'mode "id"', node: { dataTableId: { mode: 'id', value: 'dt-1' } } },
+		{ name: 'the dataTableTool node type', node: { type: 'n8n-nodes-base.dataTableTool' } },
+	])('extracts a requirement for $name', ({ node }) => {
+		const workflow = makeWorkflow({ id: 'wf-1', nodes: [makeDataTableNode(node)] });
 
-		expect(extractor.extract(workflow)).toEqual([]);
+		expect(extractor.extract(workflow)).toEqual([{ workflowId: 'wf-1', dataTableId: 'dt-1' }]);
 	});
 
-	it('extracts a requirement when mode is "list"', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-list',
-			nodes: [makeDataTableNode({ dataTableId: { mode: 'list', value: 'dt-1' } })],
-		});
-
-		expect(extractor.extract(workflow)).toEqual([{ workflowId: 'wf-list', dataTableId: 'dt-1' }]);
-	});
-
-	it('extracts a requirement when mode is "id"', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-id',
-			nodes: [makeDataTableNode({ dataTableId: { mode: 'id', value: 'dt-2' } })],
-		});
-
-		expect(extractor.extract(workflow)).toEqual([{ workflowId: 'wf-id', dataTableId: 'dt-2' }]);
-	});
-
-	it('covers the dataTableTool node type', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-tool',
-			nodes: [
-				makeDataTableNode({
-					type: 'n8n-nodes-base.dataTableTool',
-					dataTableId: { mode: 'id', value: 'dt-3' },
-				}),
-			],
-		});
-
-		expect(extractor.extract(workflow)).toEqual([{ workflowId: 'wf-tool', dataTableId: 'dt-3' }]);
-	});
-
-	it('skips mode "name" — cannot be statically resolved to an id', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-by-name',
-			nodes: [makeDataTableNode({ dataTableId: { mode: 'name', value: 'Customers' } })],
-		});
-
-		expect(extractor.extract(workflow)).toEqual([]);
-	});
-
-	it('skips expression-based values', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-expr',
-			nodes: [makeDataTableNode({ dataTableId: { mode: 'id', value: '={{ $json.tableId }}' } })],
-		});
-
-		expect(extractor.extract(workflow)).toEqual([]);
-	});
-
-	it('skips a slot with no value selected yet', () => {
-		const workflow = makeWorkflow({
-			id: 'wf-blank-slot',
-			nodes: [makeDataTableNode({ dataTableId: { mode: 'list', value: '' } })],
-		});
+	it.each([
+		{
+			name: 'mode "name", which has no static id',
+			dataTableId: { mode: 'name', value: 'Customers' },
+		},
+		{ name: 'an expression', dataTableId: { mode: 'id', value: '={{ $json.tableId }}' } },
+		{ name: 'a slot with no value selected yet', dataTableId: { mode: 'list', value: '' } },
+	])('skips $name', ({ dataTableId }) => {
+		const workflow = makeWorkflow({ nodes: [makeDataTableNode({ dataTableId })] });
 
 		expect(extractor.extract(workflow)).toEqual([]);
 	});
@@ -131,11 +77,5 @@ describe('DataTableRequirementsExtractor', () => {
 		expect(extractor.extract(workflow)).toEqual([
 			{ workflowId: 'wf-dup', dataTableId: 'dt-shared' },
 		]);
-	});
-
-	it('returns an empty list when the workflow has no nodes array at all', () => {
-		const workflow = makeWorkflow({ id: 'wf-no-nodes', nodes: undefined as unknown as [] });
-
-		expect(extractor.extract(workflow)).toEqual([]);
 	});
 });

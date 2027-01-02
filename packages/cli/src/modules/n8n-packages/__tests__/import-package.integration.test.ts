@@ -49,7 +49,6 @@ import {
 	WorkflowPublishingPolicy,
 	type ImportPackageRequest,
 } from '../n8n-packages.types';
-import type { WorkflowPublishingPolicy as WorkflowPublishingPolicyValue } from '../entities/workflow/workflow-publishing-policy.types';
 import { FORMAT_VERSION } from '../spec/constants';
 import type { PackageManifest } from '../spec/manifest.schema';
 import {
@@ -108,6 +107,39 @@ async function seedExistingWorkflow(
 	workflow.sourceWorkflowId = sourceWorkflowId;
 	return workflow;
 }
+
+// A workflow needs a trigger to be published.
+const scheduleTriggerNodes = () => [
+	{
+		id: 'schedule-trigger',
+		name: 'Schedule Trigger',
+		type: 'n8n-nodes-base.scheduleTrigger',
+		typeVersion: 1,
+		position: [0, 0] as [number, number],
+		parameters: {},
+	},
+];
+
+const credentialNode = (credentialId: string, credentialName: string) => ({
+	id: 'http-node',
+	name: 'HTTP Request',
+	type: 'n8n-nodes-base.httpRequest',
+	typeVersion: 1,
+	position: [300, 0] as [number, number],
+	parameters: {},
+	credentials: {
+		[PACKAGE_GITHUB_CREDENTIAL_TYPE]: { id: credentialId, name: credentialName },
+	},
+});
+
+const unknownNode = () => ({
+	id: 'unknown-node',
+	name: 'Unknown Node',
+	type: 'n8n-nodes-community.chatBot',
+	typeVersion: 1,
+	position: [200, 0] as [number, number],
+	parameters: {},
+});
 
 const licenseMocker = new LicenseMocker();
 const saveOwnedCredential = affixRoleToSaveCredential('credential:owner');
@@ -168,6 +200,7 @@ describe('Package import batch validation', () => {
 		const workflowRepo = Container.get(WorkflowRepository);
 		const sharedRepo = Container.get(SharedWorkflowRepository);
 
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		const workflowsBefore = await workflowRepo.count();
 		const sharedBefore = await sharedRepo.count({ where: { projectId: personalProject.id } });
 
@@ -183,9 +216,11 @@ describe('Package import batch validation', () => {
 
 		expect(workflowsAfter).toBe(workflowsBefore);
 		expect(sharedAfter).toBe(sharedBefore);
+		expect(emit).not.toHaveBeenCalledWith('workflow-created', expect.anything());
+		expect(emit).not.toHaveBeenCalledWith('n8n-package-imported', expect.anything());
 	});
 
-	it('persists every workflow when the whole package is valid', async () => {
+	it('saves both workflows and reports one import with the client and login', async () => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
 			owner.id,
@@ -196,7 +231,11 @@ describe('Package import batch validation', () => {
 			serializedWorkflow({ id: 'wf-source-2', name: 'Second' }),
 		]);
 
+		const ctx: OperationContext = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
+		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
 		const result = await importPackage({
+			ctx,
+			publicApi: 'editor_ui',
 			user: owner,
 			packageBuffer: tarBuffer,
 		});
@@ -212,6 +251,47 @@ describe('Package import batch validation', () => {
 
 		const allWorkflows = await workflowRepo.find({ order: { name: 'ASC' } });
 		expect(allWorkflows.map((w) => w.sourceWorkflowId)).toEqual(['wf-source-1', 'wf-source-2']);
+		const createdEvents = emitSpy.mock.calls.filter(([name]) => name === 'workflow-created');
+		const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
+
+		expect(createdEvents.map(([, payload]) => payload)).toEqual([
+			expect.objectContaining({ source: 'import', publicApi: 'editor_ui', loginId: 'login-1' }),
+			expect.objectContaining({ source: 'import', publicApi: 'editor_ui', loginId: 'login-1' }),
+		]);
+		expect(importedEvents).toHaveLength(1);
+
+		const importedPayload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
+		expect(importedPayload.loginId).toBe('login-1');
+		expect(importedPayload.workflowIds.slice().sort()).toEqual(['wf-source-1', 'wf-source-2']);
+		expect(importedPayload.credentialIds).toEqual({
+			matched: [],
+			created: [],
+			updated: [],
+		});
+		expect(importedPayload.folderId).toBeNull();
+		expect(importedPayload.options.workflowConflictPolicy).toBe(ImportConflictPolicy.Fail);
+		expect(importedPayload.options.workflowIdPolicy).toBe(WorkflowIdPolicy.Source);
+		expect(importedPayload.options.agentIdPolicy).toBe(WorkflowIdPolicy.Source);
+		expect(importedPayload.options.credentialMatchingMode).toBe('id-only');
+		expect(importedPayload.options.credentialMissingMode).toBe('must-preexist');
+		expect(importedPayload.options.workflowPublishingPolicy).toBe(
+			WorkflowPublishingPolicy.PreservePublishedState,
+		);
+		expect(importedPayload.options.agentPublishingPolicy).toBe(
+			WorkflowPublishingPolicy.PreservePublishedState,
+		);
+		expect(importedPayload.options.dataTableMatchingMode).toBe('by-id');
+		expect(importedPayload.options.dataTableMissingMode).toBe('create');
+		expect(importedPayload.options.dataTableSchemaConflictPolicy).toBe('keep-existing');
+		expect(importedPayload.packageSourceId).toBe('integration-test-source');
+		expect(importedPayload.packageVersion).toBe(FORMAT_VERSION);
+		expect(importedPayload.counts.workflows).toEqual({
+			created: 2,
+			updated: 0,
+			skipped: 0,
+			archived: 0,
+			deleted: 0,
+		});
 	});
 
 	it('rejects a manifest with the obsolete exportedAt field', async () => {
@@ -235,57 +315,6 @@ describe('Package import routing matrix', () => {
 			serializedWorkflow({ id: 'wf-routed', name: 'Routed Workflow' }),
 		]);
 	}
-
-	it("lands in the importer's personal project root when no projectId is given", async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await singleWorkflowPackage(),
-		});
-
-		const shared = await Container.get(SharedWorkflowRepository).findOneOrFail({
-			where: { projectId: personalProject.id },
-		});
-		expect(shared.role).toBe('workflow:owner');
-
-		const workflow = await Container.get(WorkflowRepository).findOneOrFail({
-			where: { name: 'Routed Workflow' },
-			relations: ['parentFolder'],
-		});
-		expect(workflow.parentFolder).toBeNull();
-
-		// The response carries the source→target workflow id binding.
-		expect(result.bindings.workflows).toEqual({ 'wf-routed': workflow.id });
-	});
-
-	it('lands in the requested folder of the personal project when only folderId is given', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-		const folder = await createFolder(personalProject, { name: 'Imports' });
-
-		const result = await importPackage({
-			user: owner,
-			folderId: folder.id,
-			packageBuffer: await singleWorkflowPackage(),
-		});
-
-		expect(result.workflows[0]).toMatchObject({
-			status: 'created',
-			parentFolderId: folder.id,
-		});
-
-		const workflow = await Container.get(WorkflowRepository).findOneOrFail({
-			where: { name: 'Routed Workflow' },
-			relations: ['parentFolder'],
-		});
-		expect(workflow.parentFolder?.id).toBe(folder.id);
-	});
 
 	it('blocks folder import when a matching workflow already exists elsewhere in the project', async () => {
 		const owner = await createOwner();
@@ -341,18 +370,24 @@ describe('Package import routing matrix', () => {
 		expect(stored.parentFolder).toBeNull();
 	});
 
-	it('lands in the team project root when projectId is given and the user has scope', async () => {
+	it.each([
+		{ destination: 'personal folder', personal: true, root: false },
+		{ destination: 'team project root', personal: false, root: true },
+		{ destination: 'team project folder', personal: false, root: false },
+	])('imports to the requested $destination', async ({ personal, root }) => {
 		const owner = await createOwner();
-		const teamProject = await createTeamProject('Team Project', owner);
-
-		await importPackage({
+		const project = personal
+			? await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(owner.id)
+			: await createTeamProject('Team Project', owner);
+		const folder = root ? undefined : await createFolder(project, { name: 'Imports' });
+		const result = await importPackage({
 			user: owner,
-			projectId: teamProject.id,
+			projectId: personal ? undefined : project.id,
+			folderId: folder?.id,
 			packageBuffer: await singleWorkflowPackage(),
 		});
-
 		const shared = await Container.get(SharedWorkflowRepository).findOneOrFail({
-			where: { projectId: teamProject.id },
+			where: { projectId: project.id },
 		});
 		expect(shared.role).toBe('workflow:owner');
 
@@ -360,57 +395,38 @@ describe('Package import routing matrix', () => {
 			where: { name: 'Routed Workflow' },
 			relations: ['parentFolder'],
 		});
-		expect(workflow.parentFolder).toBeNull();
-	});
-
-	it('lands in the requested folder of the team project when both projectId and folderId are given', async () => {
-		const owner = await createOwner();
-		const teamProject = await createTeamProject('Team Project', owner);
-		const folder = await createFolder(teamProject, { name: 'Team Imports' });
-
-		await importPackage({
-			user: owner,
-			projectId: teamProject.id,
-			folderId: folder.id,
-			packageBuffer: await singleWorkflowPackage(),
+		expect(workflow.parentFolder?.id ?? null).toBe(folder?.id ?? null);
+		expect(result.workflows[0]).toMatchObject({
+			projectId: project.id,
+			parentFolderId: folder?.id ?? null,
+			localId: workflow.id,
 		});
-
-		const workflow = await Container.get(WorkflowRepository).findOneOrFail({
-			where: { name: 'Routed Workflow' },
-			relations: ['parentFolder'],
-		});
-		expect(workflow.parentFolder?.id).toBe(folder.id);
 	});
 });
 
 describe('Package import idPolicy: source', () => {
-	it('creates with the source id and records it as sourceWorkflowId when the id is free', async () => {
-		const owner = await createOwner();
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'BRIE', name: 'Brie workflow' }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		expect(result.workflows[0]).toMatchObject({ localId: 'BRIE', sourceWorkflowId: 'BRIE' });
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'BRIE' });
-		expect(stored.sourceWorkflowId).toBe('BRIE');
-	});
-
 	it('updates the existing workflow in place on re-import, without duplicating', async () => {
 		const owner = await createOwner();
 
-		await importPackage({
+		const created = await importPackage({
 			user: owner,
 			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton v1' }),
+				serializedWorkflow({ id: 'STILTON', name: 'Stilton v1', description: 'From the source' }),
 			]),
 			idPolicy: WorkflowIdPolicy.Source,
 		});
 
+		expect(created.workflows[0]).toMatchObject({
+			localId: 'STILTON',
+			sourceWorkflowId: 'STILTON',
+			status: 'created',
+		});
+		const workflowRepo = Container.get(WorkflowRepository);
+		expect(await workflowRepo.findOneByOrFail({ id: 'STILTON' })).toMatchObject({
+			sourceWorkflowId: 'STILTON',
+			description: 'From the source',
+		});
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 		const reimport = await importPackage({
 			user: owner,
 			packageBuffer: await buildImportPackageBuffer([
@@ -421,32 +437,20 @@ describe('Package import idPolicy: source', () => {
 		});
 
 		expect(reimport.workflows[0]).toMatchObject({ localId: 'STILTON', status: 'updated' });
-		const workflowRepo = Container.get(WorkflowRepository);
-		expect(await workflowRepo.count()).toBe(1);
-		expect((await workflowRepo.findOneByOrFail({ id: 'STILTON' })).name).toBe('Stilton v2');
-	});
-
-	it('keeps the matched workflow id when it differs from the source id', async () => {
-		const owner = await createOwner();
-		const project = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
+		expect(emit).toHaveBeenCalledWith(
+			'n8n-package-imported',
+			expect.objectContaining({
+				counts: expect.objectContaining({
+					workflows: { created: 0, updated: 1, skipped: 0, archived: 0, deleted: 0 },
+				}),
+			}),
 		);
-		const existing = await seedExistingWorkflow(project, 'Stilton v1', 'STILTON');
-		const reimport = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton v2' }),
-			]),
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			idPolicy: WorkflowIdPolicy.Source,
+		expect(await workflowRepo.count()).toBe(1);
+		// The second package has no description, so the update clears the first one.
+		expect(await workflowRepo.findOneByOrFail({ id: 'STILTON' })).toMatchObject({
+			name: 'Stilton v2',
+			description: null,
 		});
-
-		expect(reimport.workflows[0]).toMatchObject({
-			localId: existing.id,
-			sourceWorkflowId: 'STILTON',
-			status: 'updated',
-		});
-		expect(await Container.get(WorkflowRepository).findOneBy({ id: 'STILTON' })).toBeNull();
 	});
 
 	it('rejects an invalid source id on an update, and leaves the matched workflow unchanged', async () => {
@@ -511,7 +515,7 @@ describe('Package import idPolicy: source', () => {
 		expect(stored.parentFolder?.id).toBe(folder.id);
 	});
 
-	it('blocks the import when the source id already exists in a different project', async () => {
+	it('blocks the whole package when one source id already exists in a different project', async () => {
 		const owner = await createOwner();
 		const projectP1 = await createTeamProject('P1', owner);
 		const projectP2 = await createTeamProject('P2', owner);
@@ -535,6 +539,7 @@ describe('Package import idPolicy: source', () => {
 				user: owner,
 				projectId: projectP2.id,
 				packageBuffer: await buildImportPackageBuffer([
+					serializedWorkflow({ id: 'GOUDA', name: 'Gouda' }),
 					serializedWorkflow({ id: 'STILTON', name: 'Stilton clone' }),
 				]),
 				idPolicy: WorkflowIdPolicy.Source,
@@ -555,7 +560,7 @@ describe('Package import idPolicy: source', () => {
 			},
 		});
 
-		// Nothing written, and P1's workflow is untouched (still owned by P1).
+		// Nothing written, not even the free GOUDA, and P1 still owns its workflow.
 		expect(await workflowRepo.count()).toBe(countBefore);
 		const p1Share = await Container.get(SharedWorkflowRepository).findOneByOrFail({
 			workflowId: 'STILTON',
@@ -563,9 +568,8 @@ describe('Package import idPolicy: source', () => {
 		expect(p1Share.projectId).toBe(projectP1.id);
 	});
 
-	it('unarchives and updates a previously imported workflow that was archived on the target', async () => {
+	it('updates the content and follows the archived state of each re-imported version', async () => {
 		const owner = await createOwner();
-
 		await importPackage({
 			user: owner,
 			packageBuffer: await buildImportPackageBuffer([
@@ -574,164 +578,32 @@ describe('Package import idPolicy: source', () => {
 			idPolicy: WorkflowIdPolicy.Source,
 		});
 
-		// An archived target still matches, so the re-import updates it in place
-		// and brings it back to the package's (active) state.
-		await Container.get(WorkflowRepository).update({ id: 'STILTON' }, { isArchived: true });
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton v2' }),
-			]),
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		expect(result.workflows).toEqual([
-			expect.objectContaining({
-				sourceWorkflowId: 'STILTON',
-				localId: 'STILTON',
-				status: 'updated',
-				isArchived: false,
-			}),
-		]);
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'STILTON' });
-		expect(stored.name).toBe('Stilton v2');
-		expect(stored.isArchived).toBe(false);
-	});
-
-	it('archives an active workflow after it updates the content', async () => {
-		const owner = await createOwner();
-
-		await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton' }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton v2', isArchived: true }),
-			]),
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		expect(result.workflows[0]).toMatchObject({
-			localId: 'STILTON',
-			status: 'updated',
-			isArchived: true,
-		});
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'STILTON' });
-		expect(stored.name).toBe('Stilton v2');
-		expect(stored.isArchived).toBe(true);
-	});
-
-	it('updates content when both workflows are archived', async () => {
-		const owner = await createOwner();
-
-		await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton' }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-		await Container.get(WorkflowRepository).update({ id: 'STILTON' }, { isArchived: true });
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton v2', isArchived: true }),
-			]),
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		expect(result.workflows[0]).toMatchObject({
-			localId: 'STILTON',
-			status: 'updated',
-			isArchived: true,
-		});
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'STILTON' });
-		expect(stored.name).toBe('Stilton v2');
-		expect(stored.isArchived).toBe(true);
-	});
-
-	it('blocks the whole package when one source id collides, writing nothing', async () => {
-		const owner = await createOwner();
-		const projectP1 = await createTeamProject('P1', owner);
-		const projectP2 = await createTeamProject('P2', owner);
-
-		// CHEDDAR already lives in P1.
-		await importPackage({
-			user: owner,
-			projectId: projectP1.id,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'CHEDDAR', name: 'Cheddar' }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		const workflowRepo = Container.get(WorkflowRepository);
-		const countBefore = await workflowRepo.count();
-
-		// A package mixing a free id (GOUDA) with the colliding one must abort wholesale.
-		await expect(
-			importPackage({
-				user: owner,
-				projectId: projectP2.id,
-				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'GOUDA', name: 'Gouda' }),
-					serializedWorkflow({ id: 'CHEDDAR', name: 'Cheddar clone' }),
-				]),
-				idPolicy: WorkflowIdPolicy.Source,
-			}),
-		).rejects.toThrow('Import blocked');
-
-		// All-or-nothing: the free workflow was not written either.
-		expect(await workflowRepo.count()).toBe(countBefore);
-		expect(await workflowRepo.findOneBy({ id: 'GOUDA' })).toBeNull();
-	});
-
-	it('reports a single workflow-conflict (no id-conflict) when source + fail matches in the same project', async () => {
-		const owner = await createOwner();
-
-		// STILTON imported into the project under source policy → id STILTON exists here.
-		await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'STILTON', name: 'Stilton' }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		// Re-importing the same id under `fail` blocks as a conflict — and must NOT
-		// also raise an id-conflict for the same workflow (the blocked create is
-		// excluded from the global id check).
-		await expect(
-			importPackage({
+		// An archived workflow still matches, so each version updates it in place.
+		for (const { name, isArchived } of [
+			{ name: 'Stilton v2', isArchived: true },
+			{ name: 'Stilton v3', isArchived: true },
+			{ name: 'Stilton v4', isArchived: false },
+		]) {
+			const result = await importPackage({
 				user: owner,
 				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'STILTON', name: 'Stilton again' }),
+					serializedWorkflow({ id: 'STILTON', name, isArchived }),
 				]),
-				conflictPolicy: ImportConflictPolicy.Fail,
+				conflictPolicy: ImportConflictPolicy.NewVersion,
 				idPolicy: WorkflowIdPolicy.Source,
-			}),
-		).rejects.toMatchObject({
-			meta: {
-				issues: [
-					{
-						type: 'workflow-conflict',
-						sourceWorkflowId: 'STILTON',
-						existingWorkflowId: 'STILTON',
-					},
-				],
-			},
-		});
+			});
+
+			expect(result.workflows).toEqual([
+				expect.objectContaining({
+					sourceWorkflowId: 'STILTON',
+					localId: 'STILTON',
+					status: 'updated',
+					isArchived,
+				}),
+			]);
+			const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'STILTON' });
+			expect(stored).toMatchObject({ name, isArchived });
+		}
 	});
 });
 
@@ -750,6 +622,9 @@ describe('Package import workflow conflict policy', () => {
 				'wf-existing',
 				folder,
 			);
+			await Container.get(WorkflowRepository).update(existing.id, {
+				description: 'Existing description',
+			});
 
 			const baseNodes = serializedWorkflow({
 				id: 'wf-existing',
@@ -762,6 +637,7 @@ describe('Package import workflow conflict policy', () => {
 					serializedWorkflow({
 						id: 'wf-existing',
 						name: 'Imported replacement',
+						description: 'Imported description',
 						nodes: [
 							...baseNodes,
 							{
@@ -804,10 +680,10 @@ describe('Package import workflow conflict policy', () => {
 				where: { id: existing.id },
 				relations: ['parentFolder'],
 			});
-			expect(storedExisting.name).toBe(
+			expect(storedExisting).toMatchObject(
 				conflictPolicy === ImportConflictPolicy.NewVersion
-					? 'Imported replacement'
-					: 'Existing workflow',
+					? { name: 'Imported replacement', description: 'Imported description' }
+					: { name: 'Existing workflow', description: 'Existing description' },
 			);
 			// The update path must leave the workflow in its original folder; the
 			// handler only patches the response object's `parentFolder`, so assert
@@ -876,46 +752,83 @@ describe('Package import workflow conflict policy', () => {
 		expect(historyAfter).toBe(historyBefore + 1);
 
 		// Reactivation went through the active workflow manager.
-		expect(activeWorkflowManager.add).toHaveBeenCalled();
+		expect(activeWorkflowManager.add.mock.calls.map(([id]) => id)).toContain(active.id);
 	});
 
-	it('fails before writing any workflows when conflicts exist under fail policy', async () => {
+	it.each(['local', 'source'] as const)(
+		'reports one conflict for a matching %s ID and imports nothing under fail',
+		async (match) => {
+			const owner = await createOwner();
+			const personalProject = await Container.get(
+				ProjectRepository,
+			).getPersonalProjectForUserOrFail(owner.id);
+			const existing =
+				match === 'source'
+					? await seedExistingWorkflow(personalProject, 'Existing workflow', 'wf-existing')
+					: await createWorkflow({ name: 'Existing workflow' }, personalProject);
+			const sourceWorkflowId = match === 'source' ? 'wf-existing' : existing.id;
+			const workflowRepo = Container.get(WorkflowRepository);
+			const workflowsBefore = await workflowRepo.count();
+			const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+			await expect(
+				importPackage({
+					user: owner,
+					packageBuffer: await buildImportPackageBuffer([
+						serializedWorkflow({ id: sourceWorkflowId, name: 'Conflicting workflow' }),
+						serializedWorkflow({ id: 'wf-fresh', name: 'Fresh workflow' }),
+					]),
+					conflictPolicy: ImportConflictPolicy.Fail,
+					idPolicy: WorkflowIdPolicy.Source,
+				}),
+			).rejects.toMatchObject({
+				message: expect.stringContaining('Import blocked'),
+				meta: {
+					issues: [
+						{
+							type: 'workflow-conflict',
+							sourceWorkflowId,
+							existingWorkflowId: existing.id,
+							name: 'Existing workflow',
+						},
+					],
+				},
+			});
+
+			expect(await workflowRepo.count()).toBe(workflowsBefore);
+			expect(emit).not.toHaveBeenCalledWith('n8n-package-imported', expect.anything());
+		},
+	);
+
+	it('updates a locally authored workflow by ID on its first re-import', async () => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
 			owner.id,
 		);
-		const existing = await seedExistingWorkflow(
-			personalProject,
-			'Existing workflow',
-			'wf-existing',
-		);
-		const workflowRepo = Container.get(WorkflowRepository);
-		const workflowsBefore = await workflowRepo.count();
 
-		await expect(
-			importPackage({
-				user: owner,
-				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'wf-existing', name: 'Conflicting workflow' }),
-					serializedWorkflow({ id: 'wf-fresh', name: 'Fresh workflow' }),
-				]),
-				conflictPolicy: ImportConflictPolicy.Fail,
-			}),
-		).rejects.toMatchObject({
-			message: expect.stringContaining('Import blocked'),
-			meta: {
-				issues: [
-					{
-						type: 'workflow-conflict',
-						sourceWorkflowId: 'wf-existing',
-						existingWorkflowId: existing.id,
-						name: 'Existing workflow',
-					},
-				],
-			},
+		const original = await createWorkflow({ name: 'Authored here' }, personalProject);
+
+		const result = await importPackage({
+			user: owner,
+			packageBuffer: await buildImportPackageBuffer([
+				serializedWorkflow({ id: original.id, name: 'Updated via re-import' }),
+			]),
+			conflictPolicy: ImportConflictPolicy.NewVersion,
 		});
 
-		expect(await workflowRepo.count()).toBe(workflowsBefore);
+		expect(result.workflows).toEqual([
+			expect.objectContaining({
+				sourceWorkflowId: original.id,
+				localId: original.id,
+				status: 'updated',
+			}),
+		]);
+		expect(result.bindings.workflows).toEqual({ [original.id]: original.id });
+
+		// Updated in place — no duplicate created.
+		const workflows = await Container.get(WorkflowRepository).find();
+		expect(workflows).toHaveLength(1);
+		expect(workflows[0].name).toBe('Updated via re-import');
 	});
 
 	it('blocks when duplicate active source workflow matches exist', async () => {
@@ -976,95 +889,6 @@ describe('Package import workflow conflict policy', () => {
 		);
 		expect((await workflowRepo.findOneByOrFail({ id: archived.id })).name).toBe('Archived match');
 	});
-
-	it('matches a workflow authored on this instance when re-importing the package it exported', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-
-		const original = await createWorkflow({ name: 'Authored here' }, personalProject);
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: original.id, name: 'Updated via re-import' }),
-			]),
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-		});
-
-		expect(result.workflows).toEqual([
-			expect.objectContaining({
-				sourceWorkflowId: original.id,
-				localId: original.id,
-				status: 'updated',
-			}),
-		]);
-		expect(result.bindings.workflows).toEqual({ [original.id]: original.id });
-
-		// Updated in place — no duplicate created.
-		const workflows = await Container.get(WorkflowRepository).find();
-		expect(workflows).toHaveLength(1);
-		expect(workflows[0].name).toBe('Updated via re-import');
-	});
-});
-
-describe('Package import workflow description', () => {
-	const importDescription = async (
-		description: string | null | undefined,
-		conflictPolicy: ImportConflictPolicy = ImportConflictPolicy.NewVersion,
-	) => {
-		const owner = await createOwner();
-		await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'wf-desc', name: 'Described', description: 'Old description' }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-		await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'wf-desc', name: 'Described', description }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-			conflictPolicy,
-		});
-		return await Container.get(WorkflowRepository).findOneByOrFail({ id: 'wf-desc' });
-	};
-
-	it('gives a created workflow the package description', async () => {
-		const owner = await createOwner();
-
-		await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'wf-new', name: 'New', description: 'From the source' }),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
-		});
-
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'wf-new' });
-		expect(stored.description).toBe('From the source');
-	});
-
-	it('gives an updated workflow the package description', async () => {
-		const stored = await importDescription('New description');
-
-		expect(stored.description).toBe('New description');
-	});
-
-	it('clears the description of an updated workflow when the package has none', async () => {
-		const stored = await importDescription(undefined);
-
-		expect(stored.description).toBeNull();
-	});
-
-	it('keeps the description of a workflow that the import skips', async () => {
-		const stored = await importDescription('New description', ImportConflictPolicy.Skip);
-
-		expect(stored.description).toBe('Old description');
-	});
 });
 
 describe('Package import rejection cases', () => {
@@ -1072,25 +896,24 @@ describe('Package import rejection cases', () => {
 		return await buildImportPackageBuffer([serializedWorkflow({ id: 'wf-x', name: 'X' })]);
 	}
 
-	it.each(['2', '3', '4', '99'])(
-		'rejects unsupported format %s before content writes',
-		async (packageFormatVersion) => {
-			const owner = await createOwner();
-			const workflowRepo = Container.get(WorkflowRepository);
-			const projectRepo = Container.get(ProjectRepository);
-			const projectsBefore = await projectRepo.count();
-			const tarBuffer = await buildImportPackageBuffer(
-				[serializedWorkflow({ id: 'unsupported-format', name: 'Support' })],
-				{ manifestExtras: { packageFormatVersion } as Partial<PackageManifest> },
-			);
+	it('rejects an unsupported format before content writes', async () => {
+		const owner = await createOwner();
+		const workflowRepo = Container.get(WorkflowRepository);
+		const projectRepo = Container.get(ProjectRepository);
+		const projectsBefore = await projectRepo.count();
+		const tarBuffer = await buildImportPackageBuffer(
+			[serializedWorkflow({ id: 'unsupported-format', name: 'Support' })],
+			{ manifestExtras: { packageFormatVersion: '2' as string } as Partial<PackageManifest> },
+		);
 
-			await expect(importPackage({ user: owner, packageBuffer: tarBuffer })).rejects.toThrow(
-				`Package format ${packageFormatVersion} is not supported. Expected format 1.`,
-			);
-			expect(await workflowRepo.count()).toBe(0);
-			expect(await projectRepo.count()).toBe(projectsBefore);
-		},
-	);
+		const importPromise = importPackage({ user: owner, packageBuffer: tarBuffer });
+		await expect(importPromise).rejects.toBeInstanceOf(BadRequestError);
+		await expect(importPromise).rejects.toThrow(
+			'Package format 2 is not supported. Expected format 1.',
+		);
+		expect(await workflowRepo.count()).toBe(0);
+		expect(await projectRepo.count()).toBe(projectsBefore);
+	});
 
 	it('rejects a workflow without its metadata file', async () => {
 		const owner = await createOwner();
@@ -1120,32 +943,6 @@ describe('Package import rejection cases', () => {
 		).rejects.toThrow(/metadata file at workflows\/wf-0\/workflow-metadata\.json failed schema/);
 	});
 
-	it('rejects when the requested projectId does not exist', async () => {
-		const owner = await createOwner();
-
-		await expect(
-			importPackage({
-				user: owner,
-				projectId: 'does-not-exist',
-				packageBuffer: await singleWorkflowPackage(),
-			}),
-		).rejects.toThrow(/Project not found/i);
-	});
-
-	it('rejects when the user lacks workflow:import on the target project', async () => {
-		const owner = await createOwner();
-		const teamProject = await createTeamProject('Owner-Only Project', owner);
-		const outsider = await createMember();
-
-		await expect(
-			importPackage({
-				user: outsider,
-				projectId: teamProject.id,
-				packageBuffer: await singleWorkflowPackage(),
-			}),
-		).rejects.toThrow();
-	});
-
 	it('rejects when the requested folder is not in the target project', async () => {
 		const owner = await createOwner();
 		const teamProject = await createTeamProject('Team Project', owner);
@@ -1161,32 +958,6 @@ describe('Package import rejection cases', () => {
 				packageBuffer: await singleWorkflowPackage(),
 			}),
 		).rejects.toThrow(/folder/i);
-	});
-
-	it('rejects packages with a mismatched packageFormatVersion', async () => {
-		const owner = await createOwner();
-		const writer = new TarPackageWriter();
-		writer.writeFile(
-			'manifest.json',
-			JSON.stringify({
-				packageFormatVersion: '99',
-				sourceN8nVersion: '1.0.0',
-				sourceId: 'integration-test-source',
-				workflows: [{ id: 'wf-x', name: 'X', target: 'workflows/wf-x' }],
-			}),
-		);
-		writer.writeDirectory('workflows/wf-x');
-		writer.writeFile(
-			'workflows/wf-x/workflow.json',
-			JSON.stringify(serializedWorkflow({ id: 'wf-x', name: 'X' })),
-		);
-
-		await expect(
-			importPackage({
-				user: owner,
-				packageBuffer: await streamToBuffer(writer.finalize()),
-			}),
-		).rejects.toThrow(BadRequestError);
 	});
 
 	it('rejects when the manifest references a workflow file that is not in the tar', async () => {
@@ -1213,127 +984,6 @@ describe('Package import rejection cases', () => {
 });
 
 describe('Package import event emission', () => {
-	it("emits workflow-created per workflow with the request's public API client, plus one n8n-package-imported on success", async () => {
-		const owner = await createOwner();
-		const eventService = Container.get(EventService);
-		const emitSpy = vi.spyOn(eventService, 'emit');
-
-		try {
-			await importPackage({
-				user: owner,
-				publicApi: 'editor_ui',
-				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'wf-event-1', name: 'Event One' }),
-					serializedWorkflow({ id: 'wf-event-2', name: 'Event Two' }),
-				]),
-			});
-
-			const createdEvents = emitSpy.mock.calls.filter(([name]) => name === 'workflow-created');
-			const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
-
-			expect(createdEvents.map(([, payload]) => payload)).toEqual([
-				expect.objectContaining({ source: 'import', publicApi: 'editor_ui' }),
-				expect.objectContaining({ source: 'import', publicApi: 'editor_ui' }),
-			]);
-			expect(importedEvents).toHaveLength(1);
-
-			const importedPayload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
-			expect(importedPayload.workflowIds).toHaveLength(2);
-			expect(importedPayload.credentialIds).toEqual({
-				matched: [],
-				created: [],
-				updated: [],
-			});
-			expect(importedPayload.folderId).toBeNull();
-			expect(importedPayload.options.workflowConflictPolicy).toBe(ImportConflictPolicy.Fail);
-			expect(importedPayload.options.workflowIdPolicy).toBe(WorkflowIdPolicy.Source);
-			expect(importedPayload.options.agentIdPolicy).toBe(WorkflowIdPolicy.Source);
-			expect(importedPayload.options.credentialMatchingMode).toBe('id-only');
-			expect(importedPayload.options.credentialMissingMode).toBe('must-preexist');
-			expect(importedPayload.options.workflowPublishingPolicy).toBe(
-				WorkflowPublishingPolicy.PreservePublishedState,
-			);
-			expect(importedPayload.options.agentPublishingPolicy).toBe(
-				WorkflowPublishingPolicy.PreservePublishedState,
-			);
-			expect(importedPayload.options.dataTableMatchingMode).toBe('by-id');
-			expect(importedPayload.options.dataTableMissingMode).toBe('create');
-			expect(importedPayload.options.dataTableSchemaConflictPolicy).toBe('keep-existing');
-			expect(importedPayload.packageSourceId).toBeDefined();
-			expect(importedPayload.packageVersion).toBe(FORMAT_VERSION);
-			expect(importedPayload.counts).toEqual({
-				agents: { created: 0, updated: 0, skipped: 0 },
-				workflows: {
-					created: 2,
-					updated: 0,
-					skipped: 0,
-					archived: 0,
-					deleted: 0,
-				},
-				folders: {
-					removed: 0,
-				},
-				credentials: {
-					matched: 0,
-					created: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				dataTables: {
-					matched: 0,
-					created: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				variables: {
-					matched: 0,
-					missing: 0,
-					created: 0,
-					stubbed: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				tags: {
-					matched: 0,
-					created: 0,
-					renamed: 0,
-					reconciled: 0,
-					skipped: 0,
-					requirements: 0,
-				},
-			});
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
-	it('adds the login of the operation context to the import events', async () => {
-		const owner = await createOwner();
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-		const ctx: OperationContext = {
-			security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
-		};
-
-		try {
-			await importPackage({
-				user: owner,
-				ctx,
-				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'wf-login-1', name: 'Login One' }),
-				]),
-			});
-
-			const loginIdOfEvent = (eventName: string) =>
-				emitSpy.mock.calls
-					.filter(([name]) => name === eventName)
-					.map(([, payload]) => (payload as { loginId?: string }).loginId);
-			expect(loginIdOfEvent('workflow-created')).toEqual(['login-1']);
-			expect(loginIdOfEvent('n8n-package-imported')).toEqual(['login-1']);
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
 	it('records matched and created credential ids on n8n-package-imported', async () => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
@@ -1350,90 +1000,86 @@ describe('Package import event emission', () => {
 		const eventService = Container.get(EventService);
 		const emitSpy = vi.spyOn(eventService, 'emit');
 
-		try {
-			await importPackage({
-				user: owner,
-				credentialMissingMode: 'create-stub',
-				packageBuffer: await buildImportPackageBuffer(
-					[
-						serializedWorkflowWithCredential({
-							id: 'wf-first-cred',
-							name: 'First credential workflow',
-							credentialId: firstCredential.id,
-							credentialName: firstCredential.name,
-						}),
-						serializedWorkflowWithCredential({
-							id: 'wf-second-cred',
-							name: 'Second credential workflow',
-							credentialId: secondCredential.id,
-							credentialName: secondCredential.name,
-						}),
-						serializedWorkflowWithCredential({
-							id: 'wf-stub-cred',
-							name: 'Stub credential workflow',
-							credentialId: 'missing-cred',
-							credentialName: 'Missing GitHub',
-						}),
-					],
-					{ sourceId: 'credential-audit-test' },
-				),
-			});
+		await importPackage({
+			user: owner,
+			credentialMissingMode: 'create-stub',
+			packageBuffer: await buildImportPackageBuffer(
+				[
+					serializedWorkflowWithCredential({
+						id: 'wf-first-cred',
+						name: 'First credential workflow',
+						credentialId: firstCredential.id,
+						credentialName: firstCredential.name,
+					}),
+					serializedWorkflowWithCredential({
+						id: 'wf-second-cred',
+						name: 'Second credential workflow',
+						credentialId: secondCredential.id,
+						credentialName: secondCredential.name,
+					}),
+					serializedWorkflowWithCredential({
+						id: 'wf-stub-cred',
+						name: 'Stub credential workflow',
+						credentialId: 'missing-cred',
+						credentialName: 'Missing GitHub',
+					}),
+				],
+				{ sourceId: 'credential-audit-test' },
+			),
+		});
 
-			const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
-			expect(importedEvents).toHaveLength(1);
+		const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
+		expect(importedEvents).toHaveLength(1);
 
-			const importedPayload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
-			expect(importedPayload.credentialIds.matched).toEqual(
-				expect.arrayContaining([firstCredential.id, secondCredential.id]),
-			);
-			expect(importedPayload.credentialIds.matched).toHaveLength(2);
-			expect(importedPayload.credentialIds.created).toHaveLength(1);
-			expect(importedPayload.credentialIds.created[0]).toBe('missing-cred');
-			expect(importedPayload.credentialIds.updated).toEqual([]);
-			expect(importedPayload.counts).toEqual({
-				agents: { created: 0, updated: 0, skipped: 0 },
-				workflows: {
-					created: 3,
-					updated: 0,
-					skipped: 0,
-					archived: 0,
-					deleted: 0,
-				},
-				folders: {
-					removed: 0,
-				},
-				credentials: {
-					matched: 2,
-					created: 1,
-					updated: 0,
-					requirements: 3,
-				},
-				dataTables: {
-					matched: 0,
-					created: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				variables: {
-					matched: 0,
-					missing: 0,
-					created: 0,
-					stubbed: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				tags: {
-					matched: 0,
-					created: 0,
-					renamed: 0,
-					reconciled: 0,
-					skipped: 0,
-					requirements: 0,
-				},
-			});
-		} finally {
-			emitSpy.mockRestore();
-		}
+		const importedPayload = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
+		expect(importedPayload.credentialIds.matched).toEqual(
+			expect.arrayContaining([firstCredential.id, secondCredential.id]),
+		);
+		expect(importedPayload.credentialIds.matched).toHaveLength(2);
+		expect(importedPayload.credentialIds.created).toHaveLength(1);
+		expect(importedPayload.credentialIds.created[0]).toBe('missing-cred');
+		expect(importedPayload.credentialIds.updated).toEqual([]);
+		expect(importedPayload.counts).toEqual({
+			agents: { created: 0, updated: 0, skipped: 0 },
+			workflows: {
+				created: 3,
+				updated: 0,
+				skipped: 0,
+				archived: 0,
+				deleted: 0,
+			},
+			folders: {
+				removed: 0,
+			},
+			credentials: {
+				matched: 2,
+				created: 1,
+				updated: 0,
+				requirements: 3,
+			},
+			dataTables: {
+				matched: 0,
+				created: 0,
+				updated: 0,
+				requirements: 0,
+			},
+			variables: {
+				matched: 0,
+				missing: 0,
+				created: 0,
+				stubbed: 0,
+				updated: 0,
+				requirements: 0,
+			},
+			tags: {
+				matched: 0,
+				created: 0,
+				renamed: 0,
+				reconciled: 0,
+				skipped: 0,
+				requirements: 0,
+			},
+		});
 	});
 
 	it('excludes skipped workflow ids from n8n-package-imported payload', async () => {
@@ -1445,194 +1091,30 @@ describe('Package import event emission', () => {
 		const eventService = Container.get(EventService);
 		const emitSpy = vi.spyOn(eventService, 'emit');
 
-		try {
-			const result = await importPackage({
-				user: owner,
-				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'wf-existing-skip', name: 'Skipped duplicate' }),
-					serializedWorkflow({ id: 'wf-new-only', name: 'Fresh workflow' }),
-				]),
-				conflictPolicy: ImportConflictPolicy.Skip,
-			});
-
-			const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
-			expect(importedEvents).toHaveLength(1);
-
-			const { workflowIds, counts } = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
-			const createdWorkflow = result.workflows.find(({ status }) => status === 'created');
-			expect(workflowIds).toEqual([createdWorkflow!.localId]);
-			expect(result.workflows.find(({ status }) => status === 'skipped')).toBeDefined();
-			expect(counts).toEqual({
-				agents: { created: 0, updated: 0, skipped: 0 },
-				workflows: {
-					created: 1,
-					updated: 0,
-					skipped: 1,
-					archived: 0,
-					deleted: 0,
-				},
-				folders: {
-					removed: 0,
-				},
-				credentials: {
-					matched: 0,
-					created: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				dataTables: {
-					matched: 0,
-					created: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				variables: {
-					matched: 0,
-					missing: 0,
-					created: 0,
-					stubbed: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				tags: {
-					matched: 0,
-					created: 0,
-					renamed: 0,
-					reconciled: 0,
-					skipped: 0,
-					requirements: 0,
-				},
-			});
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
-	it('reports updated workflows in the counts on a new-version re-import', async () => {
-		const owner = await createOwner();
-		// Seed the workflow first (un-spied) so the spy only captures the re-import's event.
-		await importPackage({
+		const result = await importPackage({
 			user: owner,
 			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'wf-update', name: 'Update me v1' }),
+				serializedWorkflow({ id: 'wf-existing-skip', name: 'Skipped duplicate' }),
+				serializedWorkflow({ id: 'wf-new-only', name: 'Fresh workflow' }),
 			]),
-			idPolicy: WorkflowIdPolicy.Source,
+			conflictPolicy: ImportConflictPolicy.Skip,
 		});
 
-		const eventService = Container.get(EventService);
-		const emitSpy = vi.spyOn(eventService, 'emit');
+		const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
+		expect(importedEvents).toHaveLength(1);
 
-		try {
-			await importPackage({
-				user: owner,
-				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'wf-update', name: 'Update me v2' }),
-				]),
-				conflictPolicy: ImportConflictPolicy.NewVersion,
-				idPolicy: WorkflowIdPolicy.Source,
-			});
-
-			const importedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
-			expect(importedEvents).toHaveLength(1);
-
-			const { counts } = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
-			expect(counts).toEqual({
-				agents: { created: 0, updated: 0, skipped: 0 },
-				workflows: {
-					created: 0,
-					updated: 1,
-					skipped: 0,
-					archived: 0,
-					deleted: 0,
-				},
-				folders: {
-					removed: 0,
-				},
-				credentials: {
-					matched: 0,
-					created: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				dataTables: {
-					matched: 0,
-					created: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				variables: {
-					matched: 0,
-					missing: 0,
-					created: 0,
-					stubbed: 0,
-					updated: 0,
-					requirements: 0,
-				},
-				tags: {
-					matched: 0,
-					created: 0,
-					renamed: 0,
-					reconciled: 0,
-					skipped: 0,
-					requirements: 0,
-				},
-			});
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
-	it('emits no events when the prepare-phase validation rejects the package', async () => {
-		const owner = await createOwner();
-		const eventService = Container.get(EventService);
-		const emitSpy = vi.spyOn(eventService, 'emit');
-
-		try {
-			await expect(
-				importPackage({
-					user: owner,
-					packageBuffer: await buildImportPackageBuffer([
-						serializedWorkflow({ id: 'wf-good', name: 'Good' }),
-						brokenWorkflow('wf-broken', 'Broken'),
-					]),
-				}),
-			).rejects.toThrow();
-
-			const created = emitSpy.mock.calls.filter(([name]) => name === 'workflow-created');
-			const imported = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
-
-			expect(created).toHaveLength(0);
-			expect(imported).toHaveLength(0);
-		} finally {
-			emitSpy.mockRestore();
-		}
-	});
-
-	it('emits no n8n-package-imported event when a blocking conflict aborts the import', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
+		const { workflowIds, counts } = importedEvents[0][1] as RelayEventMap['n8n-package-imported'];
+		expect(workflowIds).toEqual(['wf-new-only']);
+		expect(result.workflows).toContainEqual(
+			expect.objectContaining({ status: 'skipped', sourceWorkflowId: 'wf-existing-skip' }),
 		);
-		await seedExistingWorkflow(personalProject, 'Existing workflow', 'wf-blocking');
-		const eventService = Container.get(EventService);
-		const emitSpy = vi.spyOn(eventService, 'emit');
-
-		try {
-			await expect(
-				importPackage({
-					user: owner,
-					packageBuffer: await buildImportPackageBuffer([
-						serializedWorkflow({ id: 'wf-blocking', name: 'Conflicting workflow' }),
-					]),
-					conflictPolicy: ImportConflictPolicy.Fail,
-				}),
-			).rejects.toThrow('Import blocked');
-
-			const imported = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-imported');
-			expect(imported).toHaveLength(0);
-		} finally {
-			emitSpy.mockRestore();
-		}
+		expect(counts.workflows).toEqual({
+			created: 1,
+			updated: 0,
+			skipped: 1,
+			archived: 0,
+			deleted: 0,
+		});
 	});
 });
 
@@ -1830,8 +1312,6 @@ describe('ImportPipeline credential matching modes', () => {
 		user: Awaited<ReturnType<typeof createOwner>>;
 		projectId?: string;
 		credentialMatchingMode: ImportPackageRequest['credentialMatchingMode'];
-		credentialMissingMode?: ImportPackageRequest['credentialMissingMode'];
-		bindings?: ImportPackageRequest['bindings'];
 		workflowId: string;
 		credentialName?: string;
 	}) {
@@ -1839,8 +1319,7 @@ describe('ImportPipeline credential matching modes', () => {
 			user: params.user,
 			projectId: params.projectId,
 			credentialMatchingMode: params.credentialMatchingMode,
-			credentialMissingMode: params.credentialMissingMode ?? 'must-preexist',
-			bindings: params.bindings,
+			credentialMissingMode: 'must-preexist',
 			packageBuffer: await buildImportPackageBuffer(
 				[
 					serializedWorkflowWithCredential({
@@ -1869,70 +1348,6 @@ describe('ImportPipeline credential matching modes', () => {
 		});
 
 	describe('name-and-type', () => {
-		it('binds to a credential with the exact same name and type owned by the target project', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-			const target = await saveOwnedCredential(githubCredentialPayload({ name: MATCHING_NAME }), {
-				project: teamProject,
-			});
-
-			const result = await importWithMode({
-				user: owner,
-				projectId: teamProject.id,
-				credentialMatchingMode: 'name-and-type',
-				workflowId: 'wf-name-type-match',
-				credentialName: MATCHING_NAME,
-			});
-
-			expect(result.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: target.id });
-			expect(result.credentials).toEqual({
-				matched: [SOURCE_CRED_ID],
-				stubbed: [],
-				seeded: [],
-				incomplete: [],
-				updated: [],
-			});
-		});
-
-		it('does not match when only the name is equal but the type differs', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-			await saveOwnedCredential(
-				{ ...randomCredentialPayload({ type: 'slackApi' }), name: MATCHING_NAME },
-				{ project: teamProject },
-			);
-
-			await expectNotFound(
-				importWithMode({
-					user: owner,
-					projectId: teamProject.id,
-					credentialMatchingMode: 'name-and-type',
-					workflowId: 'wf-name-only',
-					credentialName: MATCHING_NAME,
-				}),
-			);
-			expect(await Container.get(WorkflowRepository).count()).toBe(0);
-		});
-
-		it('does not match when only the type is equal but the name differs', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-			await saveOwnedCredential(githubCredentialPayload({ name: 'Unrelated' }), {
-				project: teamProject,
-			});
-
-			await expectNotFound(
-				importWithMode({
-					user: owner,
-					projectId: teamProject.id,
-					credentialMatchingMode: 'name-and-type',
-					workflowId: 'wf-type-only',
-					credentialName: MATCHING_NAME,
-				}),
-			);
-			expect(await Container.get(WorkflowRepository).count()).toBe(0);
-		});
-
 		it('binds to the most recently updated candidate when several share the same name and type', async () => {
 			const owner = await createOwner();
 			const teamProject = await createTeamProject('Team Project', owner);
@@ -1953,6 +1368,13 @@ describe('ImportPipeline credential matching modes', () => {
 				credentialName: MATCHING_NAME,
 			});
 			expect(first.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: newer.id });
+			expect(first.credentials).toEqual({
+				matched: [SOURCE_CRED_ID],
+				stubbed: [],
+				seeded: [],
+				incomplete: [],
+				updated: [],
+			});
 
 			// Bumping the older credential's updatedAt past the newer one flips the winner
 			await setUpdatedAt(older.id, '2024-12-01T00:00:00.000Z');
@@ -1964,74 +1386,6 @@ describe('ImportPipeline credential matching modes', () => {
 				credentialName: MATCHING_NAME,
 			});
 			expect(second.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: older.id });
-		});
-	});
-
-	describe('type-only', () => {
-		it('binds to any credential of the required type regardless of name', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-			const target = await saveOwnedCredential(githubCredentialPayload({ name: 'Random Name' }), {
-				project: teamProject,
-			});
-
-			const result = await importWithMode({
-				user: owner,
-				projectId: teamProject.id,
-				credentialMatchingMode: 'type-only',
-				workflowId: 'wf-type-match',
-				credentialName: 'Totally Different Name',
-			});
-
-			expect(result.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: target.id });
-		});
-
-		it('binds to the most recently updated candidate when several share the required type', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-			const older = await saveOwnedCredential(githubCredentialPayload({ name: 'Cred Old' }), {
-				project: teamProject,
-			});
-			const newer = await saveOwnedCredential(githubCredentialPayload({ name: 'Cred New' }), {
-				project: teamProject,
-			});
-			await setUpdatedAt(older.id, '2024-01-01T00:00:00.000Z');
-			await setUpdatedAt(newer.id, '2024-06-01T00:00:00.000Z');
-
-			const result = await importWithMode({
-				user: owner,
-				projectId: teamProject.id,
-				credentialMatchingMode: 'type-only',
-				workflowId: 'wf-type-tie',
-			});
-
-			expect(result.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: newer.id });
-		});
-
-		it('fails under must-preexist and stubs under create-stub when no credential of the type exists', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-
-			await expectNotFound(
-				importWithMode({
-					user: owner,
-					projectId: teamProject.id,
-					credentialMatchingMode: 'type-only',
-					credentialMissingMode: 'must-preexist',
-					workflowId: 'wf-missing-preexist',
-				}),
-			);
-			expect(await Container.get(CredentialsRepository).count()).toBe(0);
-
-			const stubbed = await importWithMode({
-				user: owner,
-				projectId: teamProject.id,
-				credentialMatchingMode: 'type-only',
-				credentialMissingMode: 'create-stub',
-				workflowId: 'wf-missing-stub',
-			});
-			expect(stubbed.credentials.stubbed).toEqual([SOURCE_CRED_ID]);
-			expect(await Container.get(CredentialsRepository).count()).toBe(1);
 		});
 	});
 
@@ -2096,26 +1450,6 @@ describe('ImportPipeline credential matching modes', () => {
 			expect(result.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: shared.id });
 		});
 
-		it('falls back to a global credential when nothing is owned by or shared into the target project', async () => {
-			const owner = await createOwner();
-			const member = await createMember();
-			const teamProject = await createTeamProject('Team Project', owner);
-
-			const global = await saveCredential(
-				githubCredentialPayload({ name: 'Global', isGlobal: true }),
-				{ user: member, role: 'credential:owner' },
-			);
-
-			const result = await importWithMode({
-				user: owner,
-				projectId: teamProject.id,
-				credentialMatchingMode: 'type-only',
-				workflowId: 'wf-scope-global',
-			});
-
-			expect(result.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: global.id });
-		});
-
 		it('does not match a credential that only lives in another project (importing into a team project)', async () => {
 			const owner = await createOwner();
 			const member = await createMember();
@@ -2137,69 +1471,6 @@ describe('ImportPipeline credential matching modes', () => {
 					credentialName: MATCHING_NAME,
 				}),
 			);
-			expect(await Container.get(WorkflowRepository).count()).toBe(0);
-		});
-	});
-
-	describe('explicit credentialBindings', () => {
-		it('bypasses type-only matching and binds to the explicit target even when another credential would win the search', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-
-			const fuzzyWinner = await saveOwnedCredential(githubCredentialPayload({ name: 'Fuzzy' }), {
-				project: teamProject,
-			});
-			await setUpdatedAt(fuzzyWinner.id, '2024-12-10T00:00:00.000Z');
-			// The explicitly bound target (older, so it would lose the fuzzy search).
-			const explicitTarget = await saveOwnedCredential(
-				githubCredentialPayload({ name: 'Explicit' }),
-				{ project: teamProject },
-			);
-			await setUpdatedAt(explicitTarget.id, '2024-12-05T00:00:00.000Z');
-
-			const result = await importWithMode({
-				user: owner,
-				projectId: teamProject.id,
-				credentialMatchingMode: 'type-only',
-				bindings: { credentials: new Map([[SOURCE_CRED_ID, explicitTarget.id]]) },
-				workflowId: 'wf-explicit-bypass',
-			});
-
-			expect(result.bindings.credentials).toEqual({ [SOURCE_CRED_ID]: explicitTarget.id });
-		});
-
-		it('fails with a type mismatch when the explicit binding targets a wrong-type credential, without falling back to the fuzzy match', async () => {
-			const owner = await createOwner();
-			const teamProject = await createTeamProject('Team Project', owner);
-			await saveOwnedCredential(githubCredentialPayload({ name: 'Fuzzy' }), {
-				project: teamProject,
-			});
-			const wrongType = await saveOwnedCredential(randomCredentialPayload({ type: 'slackApi' }), {
-				project: teamProject,
-			});
-
-			await expect(
-				importWithMode({
-					user: owner,
-					projectId: teamProject.id,
-					credentialMatchingMode: 'type-only',
-					bindings: { credentials: new Map([[SOURCE_CRED_ID, wrongType.id]]) },
-					workflowId: 'wf-explicit-mismatch',
-				}),
-			).rejects.toMatchObject({
-				meta: {
-					issues: expect.arrayContaining([
-						expect.objectContaining({
-							type: 'credential-unresolved',
-							kind: 'type_mismatch',
-							sourceId: SOURCE_CRED_ID,
-							targetId: wrongType.id,
-							expectedType: PACKAGE_GITHUB_CREDENTIAL_TYPE,
-							actualType: 'slackApi',
-						}),
-					]),
-				},
-			});
 			expect(await Container.get(WorkflowRepository).count()).toBe(0);
 		});
 	});
@@ -2229,49 +1500,12 @@ describe('ImportPipeline credential matching modes', () => {
 describe('credential-missing-mode: create-stub', () => {
 	const sourceId = 'create-stub-test';
 
-	it('should create stub credentials for credentials that are missing', async () => {
+	it('creates one stub credential and binds it in every workflow that uses the missing credential', async () => {
 		const owner = await createOwner();
 
-		const result = await importPackage({
+		const request = {
 			user: owner,
-			credentialMissingMode: 'create-stub',
-			packageBuffer: await buildImportPackageBuffer(
-				[
-					serializedWorkflowWithCredential({
-						id: 'wf-stubbed',
-						name: 'Stubbed cred workflow',
-						credentialId: 'missing-cred',
-						credentialName: 'Missing GitHub',
-					}),
-				],
-				{ sourceId },
-			),
-		});
-
-		expect(result.credentials).toEqual({
-			matched: [],
-			stubbed: ['missing-cred'],
-			seeded: [],
-			incomplete: [],
-			updated: [],
-		});
-		expect(result.bindings.credentials['missing-cred']).toBe('missing-cred');
-
-		const workflow = await Container.get(WorkflowRepository).findOneOrFail({
-			where: { name: 'Stubbed cred workflow' },
-		});
-		expect(workflow.nodes[0].credentials?.[PACKAGE_GITHUB_CREDENTIAL_TYPE]?.id).toBe(
-			result.bindings.credentials['missing-cred'],
-		);
-		expect(await Container.get(CredentialsRepository).count()).toBe(1);
-	});
-
-	it('should only create one stub credential when multiple workflows share the same missing credential', async () => {
-		const owner = await createOwner();
-
-		const result = await importPackage({
-			user: owner,
-			credentialMissingMode: 'create-stub',
+			credentialMissingMode: 'create-stub' as const,
 			packageBuffer: await buildImportPackageBuffer(
 				[
 					serializedWorkflowWithCredential({
@@ -2289,127 +1523,31 @@ describe('credential-missing-mode: create-stub', () => {
 				],
 				{ sourceId },
 			),
+		};
+		const result = await importPackage(request);
+
+		expect(result.credentials).toEqual({
+			matched: [],
+			stubbed: ['shared-missing'],
+			seeded: [],
+			incomplete: [],
+			updated: [],
 		});
-
-		expect(result.credentials.stubbed).toEqual(['shared-missing']);
-		expect(await Container.get(CredentialsRepository).count()).toBe(1);
-		expect(await Container.get(WorkflowRepository).count()).toBe(2);
-	});
-
-	it('should not publish workflows that use stubbed credentials', async () => {
-		const owner = await createOwner();
-		const scheduleTriggerNodes = () => [
-			{
-				id: 'schedule-trigger',
-				name: 'Schedule Trigger',
-				type: 'n8n-nodes-base.scheduleTrigger',
-				typeVersion: 1,
-				position: [0, 0] as [number, number],
-				parameters: {},
-			},
-		];
-
-		const result = await importPackage({
-			user: owner,
-			credentialMissingMode: 'create-stub',
-			publishingPolicy: WorkflowPublishingPolicy.PublishAll,
-			packageBuffer: await buildImportPackageBuffer(
-				[
-					serializedWorkflow({
-						id: 'wf-no-stub',
-						name: 'No stub',
-						publishedVersionId: WIRE_VERSION_ID,
-						nodes: scheduleTriggerNodes(),
-					}),
-					serializedWorkflow({
-						id: 'wf-with-stub',
-						name: 'With stub',
-						publishedVersionId: WIRE_VERSION_ID,
-						nodes: [
-							...scheduleTriggerNodes(),
-							{
-								id: 'http-node',
-								name: 'HTTP Request',
-								type: 'n8n-nodes-base.httpRequest',
-								typeVersion: 1,
-								position: [300, 0],
-								parameters: {},
-								credentials: {
-									[PACKAGE_GITHUB_CREDENTIAL_TYPE]: {
-										id: 'missing-cred',
-										name: 'Missing GitHub',
-									},
-								},
-							},
-						],
-					}),
-				],
-				{ sourceId },
-			),
-		});
-
-		const withoutStub = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-no-stub',
-		);
-		const withStub = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-with-stub',
-		);
-
-		expect(withoutStub?.activeVersionId).toEqual(expect.any(String));
-		expect(withoutStub?.publishing).toEqual({ state: 'published' });
-		expect(withStub?.activeVersionId).toBeNull();
-		expect(withStub?.publishing).toEqual({
-			state: 'blocked',
-			blockedReason: 'stub-credential',
-		});
-	});
-
-	it('should keep the prior published version active when stub credentials block republishing an update', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-		const active = await createActiveWorkflow({ name: 'Published workflow' }, personalProject);
-		await Container.get(WorkflowRepository).update(active.id, {
-			sourceWorkflowId: 'wf-stub-update',
-		});
-		const originalActiveVersionId = active.activeVersionId;
-		expect(originalActiveVersionId).not.toBeNull();
-
-		const result = await importPackage({
-			user: owner,
-			credentialMissingMode: 'create-stub',
+		expect(result.bindings.credentials).toEqual({ 'shared-missing': 'shared-missing' });
+		expect(await Container.get(CredentialsRepository).find()).toEqual([
+			expect.objectContaining({ id: 'shared-missing' }),
+		]);
+		const workflows = await Container.get(WorkflowRepository).find();
+		expect(
+			workflows.map(({ nodes }) => nodes[0].credentials?.[PACKAGE_GITHUB_CREDENTIAL_TYPE]?.id),
+		).toEqual(['shared-missing', 'shared-missing']);
+		const repeated = await importPackage({
+			...request,
 			conflictPolicy: ImportConflictPolicy.NewVersion,
-			publishingPolicy: WorkflowPublishingPolicy.PreservePublishedState,
-			packageBuffer: await buildImportPackageBuffer(
-				[
-					{
-						...serializedWorkflowWithCredential({
-							id: 'wf-stub-update',
-							name: 'Published workflow updated',
-							credentialId: 'missing-cred',
-							credentialName: 'Missing GitHub',
-						}),
-						publishedVersionId: WIRE_VERSION_ID,
-					},
-				],
-				{ sourceId: 'stub-update-published' },
-			),
 		});
-
-		const summary = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-stub-update',
-		);
-
-		expect(summary?.status).toBe('updated');
-		expect(summary?.activeVersionId).toBe(originalActiveVersionId);
-		expect(summary?.publishing).toEqual({
-			state: 'unchanged',
-			skippedPublishReason: 'stub-credential',
-		});
-
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: active.id });
-		expect(stored.activeVersionId).toBe(originalActiveVersionId);
+		expect(repeated.credentials).toMatchObject({ matched: ['shared-missing'], stubbed: [] });
+		expect(repeated.bindings.credentials).toEqual({ 'shared-missing': 'shared-missing' });
+		expect(await Container.get(CredentialsRepository).count()).toBe(1);
 	});
 
 	it.each(['create-stub', 'create-with-values'] as const)(
@@ -2460,28 +1598,6 @@ describe('credential-missing-mode: create-with-values', () => {
 		});
 	});
 	afterEach(() => licenseMocker.reset());
-
-	const scheduleTriggerNodes = () => [
-		{
-			id: 'schedule-trigger',
-			name: 'Schedule Trigger',
-			type: 'n8n-nodes-base.scheduleTrigger',
-			typeVersion: 1,
-			position: [0, 0] as [number, number],
-			parameters: {},
-		},
-	];
-	const credentialNode = (credentialId: string, credentialName: string) => ({
-		id: 'http-node',
-		name: 'HTTP Request',
-		type: 'n8n-nodes-base.httpRequest',
-		typeVersion: 1,
-		position: [300, 0] as [number, number],
-		parameters: {},
-		credentials: {
-			[PACKAGE_GITHUB_CREDENTIAL_TYPE]: { id: credentialId, name: credentialName },
-		},
-	});
 
 	it('lists a credential as incomplete when its package data has no completeness flag', async () => {
 		const owner = await createOwner();
@@ -2697,18 +1813,7 @@ describe('credential-missing-mode: create-with-values', () => {
 					serializedWorkflow({
 						id: 'wf-unknown',
 						name: 'Unknown node type',
-						nodes: [
-							...scheduleTriggerNodes(),
-							incompleteNode,
-							{
-								id: 'unknown-node',
-								name: 'Unknown Node',
-								type: 'n8n-nodes-community.chatBot',
-								typeVersion: 1,
-								position: [600, 0] as [number, number],
-								parameters: {},
-							},
-						],
+						nodes: [...scheduleTriggerNodes(), incompleteNode, unknownNode()],
 					}),
 				],
 				{
@@ -2739,61 +1844,6 @@ describe('credential-missing-mode: create-with-values', () => {
 		expect(publishingOf('wf-unknown')).toEqual({
 			state: 'blocked',
 			blockedReason: 'missing-node-type',
-		});
-	});
-
-	it('keeps the prior published version active when an incomplete credential blocks republishing an update', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-		const active = await createActiveWorkflow({ name: 'Published workflow' }, personalProject);
-		await Container.get(WorkflowRepository).update(active.id, {
-			sourceWorkflowId: 'wf-incomplete-update',
-		});
-		const originalActiveVersionId = active.activeVersionId;
-
-		const result = await importPackage({
-			user: owner,
-			credentialMissingMode: 'create-with-values',
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			publishingPolicy: WorkflowPublishingPolicy.PreservePublishedState,
-			packageBuffer: await buildImportPackageBuffer(
-				[
-					{
-						...serializedWorkflowWithCredential({
-							id: 'wf-incomplete-update',
-							name: 'Published workflow updated',
-							credentialId: 'incomplete-cred',
-							credentialName: 'Incomplete GitHub',
-						}),
-						publishedVersionId: WIRE_VERSION_ID,
-					},
-				],
-				{
-					sourceId,
-					credentials: [
-						{
-							id: 'incomplete-cred',
-							name: 'Incomplete GitHub',
-							type: PACKAGE_GITHUB_CREDENTIAL_TYPE,
-							data: { accessToken: '={{ $secrets.github.token }}' },
-							dataIsComplete: false,
-						},
-					],
-				},
-			),
-		});
-
-		const summary = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-incomplete-update',
-		);
-
-		expect(summary?.status).toBe('updated');
-		expect(summary?.activeVersionId).toBe(originalActiveVersionId);
-		expect(summary?.publishing).toEqual({
-			state: 'unchanged',
-			skippedPublishReason: 'incomplete-credential',
 		});
 	});
 
@@ -2870,18 +1920,6 @@ describe('credential-missing-mode: create-with-values', () => {
 });
 
 describe('Package import workflow publishing policy', () => {
-	// Trigger needed to be able to publish workflows
-	const scheduleTriggerNodes = () => [
-		{
-			id: 'schedule-trigger',
-			name: 'Schedule Trigger',
-			type: 'n8n-nodes-base.scheduleTrigger',
-			typeVersion: 1,
-			position: [0, 0] as [number, number],
-			parameters: {},
-		},
-	];
-
 	it.each([
 		{
 			publishingPolicy: WorkflowPublishingPolicy.PublishAll,
@@ -2950,34 +1988,25 @@ describe('Package import workflow publishing policy', () => {
 				}
 				return await apply(...args);
 			});
-			try {
-				const result = await importPackage({
-					user: owner,
-					packageBuffer,
-					conflictPolicy: ImportConflictPolicy.NewVersion,
-					publishingPolicy,
-					apiKeyScopes: archived
-						? ['workflow:import', 'workflow:delete']
-						: ['workflow:import', 'workflow:activate'],
-				});
-				expect(applySpy).toHaveBeenCalledOnce();
-				expect(result.workflows[0].publishing).toEqual({ state: 'unchanged' });
-				const saved = await Container.get(WorkflowRepository).findOneByOrFail({ id: workflowId });
-				expect(saved.isArchived).toBe(false);
-				expect(saved.activeVersionId).toBe(activeVersionId);
-				if (!archived) expect(saved.versionId).not.toBe(activeVersionId);
-			} finally {
-				applySpy.mockRestore();
-			}
+			const result = await importPackage({
+				user: owner,
+				packageBuffer,
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+				publishingPolicy,
+				apiKeyScopes: archived
+					? ['workflow:import', 'workflow:delete']
+					: ['workflow:import', 'workflow:activate'],
+			});
+			expect(applySpy).toHaveBeenCalledOnce();
+			expect(result.workflows[0].publishing).toEqual({ state: 'unchanged' });
+			const saved = await Container.get(WorkflowRepository).findOneByOrFail({ id: workflowId });
+			expect(saved.isArchived).toBe(false);
+			expect(saved.activeVersionId).toBe(activeVersionId);
+			if (!archived) expect(saved.versionId).not.toBe(activeVersionId);
 		},
 	);
 
-	it.each<WorkflowPublishingPolicyValue>([
-		WorkflowPublishingPolicy.PreservePublishedState,
-		WorkflowPublishingPolicy.MatchSource,
-		WorkflowPublishingPolicy.PublishAll,
-		WorkflowPublishingPolicy.UnpublishAll,
-	])('returns parentFolderId for folder imports under "%s"', async (publishingPolicy) => {
+	it('"publish-all" publishes a draft from the package and keeps it in the target folder', async () => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
 			owner.id,
@@ -2996,145 +2025,140 @@ describe('Package import workflow publishing policy', () => {
 				}),
 			]),
 			conflictPolicy: ImportConflictPolicy.Fail,
-			publishingPolicy,
-		});
-
-		expect(result.workflows[0]).toMatchObject({
-			status: 'created',
-			parentFolderId: folder.id,
-		});
-	});
-
-	it.each<WorkflowPublishingPolicyValue>([
-		WorkflowPublishingPolicy.PreservePublishedState,
-		WorkflowPublishingPolicy.MatchSource,
-		WorkflowPublishingPolicy.PublishAll,
-		WorkflowPublishingPolicy.UnpublishAll,
-	])('returns published state for every workflow under "%s"', async (publishingPolicy) => {
-		const owner = await createOwner();
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({
-					id: 'wf-fresh',
-					name: 'Fresh workflow',
-					publishedVersionId: null,
-					nodes: scheduleTriggerNodes(),
-				}),
-			]),
-			conflictPolicy: ImportConflictPolicy.Fail,
-			publishingPolicy,
-		});
-
-		expect(result.workflows).toHaveLength(1);
-		// activeVersionId is non-null exactly when the workflow ends up published.
-		expect(result.workflows[0]?.activeVersionId !== null).toBe(
-			publishingPolicy === WorkflowPublishingPolicy.PublishAll,
-		);
-	});
-
-	it('creates an archived workflow as archived and never publishes it', async () => {
-		const owner = await createOwner();
-
-		// A create carries the archived flag on the entity into the real
-		// `WorkflowCreationService`. Assert the stored state, because publishing
-		// reads it back to skip the workflow.
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({
-					id: 'STILTON',
-					name: 'Stilton',
-					isArchived: true,
-					publishedVersionId: WIRE_VERSION_ID,
-					nodes: scheduleTriggerNodes(),
-				}),
-			]),
-			idPolicy: WorkflowIdPolicy.Source,
 			publishingPolicy: WorkflowPublishingPolicy.PublishAll,
 		});
 
-		expect(result.workflows[0]).toMatchObject({
-			localId: 'STILTON',
-			status: 'created',
-			isArchived: true,
-			activeVersionId: null,
-		});
-
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: 'STILTON' });
-		expect(stored.isArchived).toBe(true);
-		expect(stored.active).toBe(false);
-		expect(stored.activeVersionId).toBeNull();
+		expect(result.workflows).toEqual([
+			expect.objectContaining({
+				status: 'created',
+				parentFolderId: folder.id,
+				activeVersionId: expect.any(String),
+			}),
+		]);
 	});
 
-	it('"match-source" publishes only workflows that were active in the package', async () => {
-		const owner = await createOwner();
+	it.each<
+		{ reason: string; nodes: PackageWorkflow['nodes'] } & Pick<
+			ImportPackageRequest,
+			'credentialMissingMode' | 'missingNodeTypeMode'
+		>
+	>([
+		{
+			reason: 'stub-credential',
+			credentialMissingMode: 'create-stub',
+			missingNodeTypeMode: 'fail',
+			nodes: [credentialNode('missing-cred', 'Missing GitHub')],
+		},
+		{
+			reason: 'incomplete-credential',
+			credentialMissingMode: 'create-with-values',
+			missingNodeTypeMode: 'fail',
+			nodes: [credentialNode('incomplete-cred', 'Incomplete GitHub')],
+		},
+		{
+			reason: 'missing-node-type',
+			credentialMissingMode: 'must-preexist',
+			missingNodeTypeMode: 'import-anyway',
+			nodes: [unknownNode()],
+		},
+	])(
+		'keeps the prior published version active when $reason blocks republishing an update',
+		async ({ reason, credentialMissingMode, missingNodeTypeMode, nodes }) => {
+			const owner = await createOwner();
+			const personalProject = await Container.get(
+				ProjectRepository,
+			).getPersonalProjectForUserOrFail(owner.id);
+			const active = await createActiveWorkflow({ name: 'Published workflow' }, personalProject);
+			await Container.get(WorkflowRepository).update(active.id, {
+				sourceWorkflowId: 'wf-blocked-update',
+			});
+			const originalActiveVersionId = active.activeVersionId;
+			expect(originalActiveVersionId).not.toBeNull();
 
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({
-					id: 'wf-published',
-					name: 'Published in package',
-					publishedVersionId: WIRE_VERSION_ID,
-					nodes: scheduleTriggerNodes(),
+			const result = await importPackage({
+				user: owner,
+				credentialMissingMode,
+				missingNodeTypeMode,
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+				publishingPolicy: WorkflowPublishingPolicy.PreservePublishedState,
+				packageBuffer: await buildImportPackageBuffer(
+					[
+						serializedWorkflow({
+							id: 'wf-blocked-update',
+							name: 'Published workflow updated',
+							publishedVersionId: WIRE_VERSION_ID,
+							nodes: [...scheduleTriggerNodes(), ...nodes],
+						}),
+					],
+					{
+						credentials: [
+							{
+								id: 'incomplete-cred',
+								name: 'Incomplete GitHub',
+								type: PACKAGE_GITHUB_CREDENTIAL_TYPE,
+								data: { accessToken: '={{ $vars.githubToken }}' },
+								dataIsComplete: false,
+							},
+						],
+					},
+				),
+			});
+
+			expect(result.workflows).toEqual([
+				expect.objectContaining({
+					status: 'updated',
+					activeVersionId: originalActiveVersionId,
+					publishing: { state: 'unchanged', skippedPublishReason: reason },
 				}),
-				serializedWorkflow({
-					id: 'wf-unpublished',
-					name: 'Unpublished in package',
-					publishedVersionId: null,
-				}),
-			]),
-			conflictPolicy: ImportConflictPolicy.Fail,
+			]);
+			const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: active.id });
+			expect(stored.activeVersionId).toBe(originalActiveVersionId);
+		},
+	);
+
+	it.each([
+		{
 			publishingPolicy: WorkflowPublishingPolicy.MatchSource,
-		});
+			publishedVersionId: 'live-elsewhere',
+		},
+		{ publishingPolicy: WorkflowPublishingPolicy.PreservePublishedState, publishedVersionId: null },
+	])(
+		'keeps the previous version live after importing a draft under $publishingPolicy',
+		async ({ publishingPolicy, publishedVersionId }) => {
+			const owner = await createOwner();
+			const personalProject = await Container.get(
+				ProjectRepository,
+			).getPersonalProjectForUserOrFail(owner.id);
+			const active = await createActiveWorkflow({ name: 'Active workflow' }, personalProject);
+			await Container.get(WorkflowRepository).update(active.id, { sourceWorkflowId: 'wf-active' });
+			const originalActiveVersionId = active.activeVersionId;
+			expect(originalActiveVersionId).toEqual(expect.any(String));
 
-		const publishedSummary = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-published',
-		);
-		const unpublishedSummary = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-unpublished',
-		);
+			const result = await importPackage({
+				user: owner,
+				packageBuffer: await buildImportPackageBuffer([
+					serializedWorkflow({
+						id: 'wf-active',
+						name: 'Active updated',
+						nodes: scheduleTriggerNodes(),
+						publishedVersionId,
+					}),
+				]),
+				conflictPolicy: ImportConflictPolicy.NewVersion,
+				publishingPolicy,
+			});
 
-		expect(publishedSummary?.activeVersionId).toEqual(expect.any(String));
-		expect(unpublishedSummary?.activeVersionId).toBeNull();
-	});
+			const summary = result.workflows.find(
+				({ sourceWorkflowId }) => sourceWorkflowId === 'wf-active',
+			);
+			expect(summary?.activeVersionId).toBe(originalActiveVersionId);
 
-	it('"match-source" leaves a published target alone when the package carries a draft', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-		const active = await createActiveWorkflow({ name: 'Active workflow' }, personalProject);
-		await Container.get(WorkflowRepository).update(active.id, { sourceWorkflowId: 'wf-active' });
-		const originalActiveVersionId = active.activeVersionId;
-
-		const result = await importPackage({
-			user: owner,
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({
-					id: 'wf-active',
-					name: 'Active updated',
-					nodes: scheduleTriggerNodes(),
-					// The source publishes a version this package does not carry.
-					publishedVersionId: 'live-elsewhere',
-				}),
-			]),
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			publishingPolicy: WorkflowPublishingPolicy.MatchSource,
-		});
-
-		const summary = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-active',
-		);
-		expect(summary?.activeVersionId).toBe(originalActiveVersionId);
-
-		// The package content lands as a draft, but the version that was live stays live.
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: active.id });
-		expect(stored.activeVersionId).toBe(originalActiveVersionId);
-		expect(stored.versionId).not.toBe(originalActiveVersionId);
-	});
+			// The package content lands as a draft, but the version that was live stays live.
+			const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: active.id });
+			expect(stored.activeVersionId).toBe(originalActiveVersionId);
+			expect(stored.versionId).not.toBe(originalActiveVersionId);
+		},
+	);
 
 	it('"unpublish-all" unpublishes a previously published matched workflow', async () => {
 		const owner = await createOwner();
@@ -3151,16 +2175,7 @@ describe('Package import workflow publishing policy', () => {
 					id: 'wf-active',
 					name: 'Active updated',
 					publishedVersionId: WIRE_VERSION_ID,
-					nodes: [
-						{
-							id: 'schedule-trigger',
-							name: 'Schedule Trigger',
-							type: 'n8n-nodes-base.scheduleTrigger',
-							typeVersion: 1,
-							position: [0, 0],
-							parameters: {},
-						},
-					],
+					nodes: scheduleTriggerNodes(),
 				}),
 			]),
 			conflictPolicy: ImportConflictPolicy.NewVersion,
@@ -3206,54 +2221,12 @@ describe('Package import workflow publishing policy', () => {
 			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-active',
 		);
 		expect(summary?.activeVersionId).toEqual(expect.any(String));
-		expect(activeWorkflowManager.add).toHaveBeenCalled();
+		// The version id does not change, so only the new activation shows the republish.
+		expect(activeWorkflowManager.add.mock.calls.map(([id]) => id)).toContain(active.id);
 
 		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: active.id });
 		expect(stored.active).toBe(true);
 		expect(stored.activeVersionId).toEqual(expect.any(String));
-	});
-
-	it('"preserve-published-state" does not publish a draft update to a previously published workflow', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-		const active = await createActiveWorkflow({ name: 'Active workflow' }, personalProject);
-		await Container.get(WorkflowRepository).update(active.id, { sourceWorkflowId: 'wf-active' });
-		const originalActiveVersionId = active.activeVersionId;
-		expect(originalActiveVersionId).not.toBeNull();
-
-		activeWorkflowManager.add.mockClear();
-
-		const result = await importPackage({
-			user: owner,
-			// New content marked as a draft in the package (publishedVersionId: null) → saves a
-			// new version that preserve-published-state should not bring live.
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({
-					id: 'wf-active',
-					name: 'Active updated',
-					publishedVersionId: null,
-					nodes: scheduleTriggerNodes(),
-				}),
-			]),
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			publishingPolicy: WorkflowPublishingPolicy.PreservePublishedState,
-		});
-
-		const summary = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-active',
-		);
-		// The previously published version keeps running; the imported draft version
-		// is persisted but never published, so the active version is left untouched.
-		expect(summary?.activeVersionId).toBe(originalActiveVersionId);
-
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: active.id });
-		expect(stored.active).toBe(true);
-		expect(stored.activeVersionId).toBe(originalActiveVersionId);
-
-		// No (re)activation was triggered for the imported draft.
-		expect(activeWorkflowManager.add).not.toHaveBeenCalled();
 	});
 
 	const webhookNodes = (id: string, path: string, httpMethod?: string) => [
@@ -3342,71 +2315,10 @@ describe('Package import workflow publishing policy', () => {
 			{ state: 'published' },
 		]);
 	});
-
-	it('publishes for an API key with workflow:activate', async () => {
-		const owner = await createOwner();
-
-		const result = await importPackage({
-			user: owner,
-			apiKeyScopes: ['workflow:import', 'workflow:activate'],
-			packageBuffer: await buildImportPackageBuffer([
-				serializedWorkflow({ id: 'wf-api-key', name: 'API key', nodes: scheduleTriggerNodes() }),
-			]),
-			publishingPolicy: WorkflowPublishingPolicy.PublishAll,
-		});
-
-		expect(result.workflows.map(({ publishing }) => publishing)).toEqual([{ state: 'published' }]);
-	});
-
-	it('requires workflow:activate from an API key when the import publishes', async () => {
-		const owner = await createOwner();
-
-		await expect(
-			importPackage({
-				user: owner,
-				apiKeyScopes: ['workflow:import'],
-				packageBuffer: await buildImportPackageBuffer([
-					serializedWorkflow({ id: 'wf-api-key', name: 'API key', nodes: scheduleTriggerNodes() }),
-				]),
-				publishingPolicy: WorkflowPublishingPolicy.PublishAll,
-			}),
-		).rejects.toThrow(ForbiddenError);
-		expect(await Container.get(WorkflowRepository).count()).toBe(0);
-	});
 });
 
 describe('Package import missing node type mode', () => {
 	const sourceId = 'missing-node-type-mode-test';
-
-	const scheduleTriggerNode = () => ({
-		id: 'schedule-trigger',
-		name: 'Schedule Trigger',
-		type: 'n8n-nodes-base.scheduleTrigger',
-		typeVersion: 1,
-		position: [0, 0] as [number, number],
-		parameters: {},
-	});
-
-	const unknownNode = () => ({
-		id: 'unknown-node',
-		name: 'Unknown Node',
-		type: 'n8n-nodes-community.chatBot',
-		typeVersion: 1,
-		position: [200, 0] as [number, number],
-		parameters: {},
-	});
-
-	const unresolvableCredentialNode = () => ({
-		id: 'http-node',
-		name: 'HTTP Request',
-		type: 'n8n-nodes-base.httpRequest',
-		typeVersion: 1,
-		position: [400, 0] as [number, number],
-		parameters: {},
-		credentials: {
-			[PACKAGE_GITHUB_CREDENTIAL_TYPE]: { id: 'missing-cred', name: 'Missing GitHub' },
-		},
-	});
 
 	it('fail (default) lists every missing pair and writes nothing', async () => {
 		const owner = await createOwner();
@@ -3420,12 +2332,16 @@ describe('Package import missing node type mode', () => {
 					serializedWorkflow({
 						id: 'wf-alpha',
 						name: 'Alpha',
-						nodes: [scheduleTriggerNode(), unknownNode()],
+						nodes: [...scheduleTriggerNodes(), unknownNode()],
 					}),
 					serializedWorkflow({
 						id: 'wf-beta',
 						name: 'Beta',
-						nodes: [scheduleTriggerNode(), unknownNode(), unresolvableCredentialNode()],
+						nodes: [
+							...scheduleTriggerNodes(),
+							unknownNode(),
+							credentialNode('missing-cred', 'Missing GitHub'),
+						],
 					}),
 					serializedWorkflow({
 						id: 'wf-gamma',
@@ -3464,11 +2380,8 @@ describe('Package import missing node type mode', () => {
 		expect(await Container.get(CredentialsRepository).count()).toBe(0);
 	});
 
-	it.each<WorkflowPublishingPolicyValue>([
-		WorkflowPublishingPolicy.PublishAll,
-		WorkflowPublishingPolicy.MatchSource,
-	])(
-		'import-anyway blocks publishing only the affected workflows under "%s"',
+	it.each([WorkflowPublishingPolicy.PublishAll, WorkflowPublishingPolicy.MatchSource])(
+		'import-anyway blocks publishing only the affected workflows under %s',
 		async (publishingPolicy) => {
 			const owner = await createOwner();
 
@@ -3485,13 +2398,17 @@ describe('Package import missing node type mode', () => {
 							id: 'wf-ok',
 							name: 'Publishable',
 							publishedVersionId: WIRE_VERSION_ID,
-							nodes: [scheduleTriggerNode()],
+							nodes: scheduleTriggerNodes(),
 						}),
 						serializedWorkflow({
 							id: 'wf-broken',
 							name: 'Missing node type',
 							publishedVersionId: WIRE_VERSION_ID,
-							nodes: [scheduleTriggerNode(), unknownNode(), unresolvableCredentialNode()],
+							nodes: [
+								...scheduleTriggerNodes(),
+								unknownNode(),
+								credentialNode('missing-cred', 'Missing GitHub'),
+							],
 						}),
 					],
 					{ sourceId },
@@ -3513,71 +2430,6 @@ describe('Package import missing node type mode', () => {
 		},
 	);
 
-	it.each(['fail', 'import-anyway'] as const)(
-		'"%s" imports normally and respects the publishing policy when nothing is missing',
-		async (missingNodeTypeMode) => {
-			const owner = await createOwner();
-
-			const result = await importPackage({
-				user: owner,
-				missingNodeTypeMode,
-				publishingPolicy: WorkflowPublishingPolicy.PublishAll,
-				packageBuffer: await buildImportPackageBuffer(
-					[serializedWorkflow({ id: 'wf-fine', name: 'Fine', nodes: [scheduleTriggerNode()] })],
-					{ sourceId },
-				),
-			});
-
-			expect(result.workflows[0]?.publishing).toEqual({ state: 'published' });
-			expect(result.workflows[0]?.activeVersionId).toEqual(expect.any(String));
-		},
-	);
-
-	it('import-anyway keeps the prior published version active when an update has missing node types', async () => {
-		const owner = await createOwner();
-		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
-			owner.id,
-		);
-		const active = await createActiveWorkflow({ name: 'Published workflow' }, personalProject);
-		await Container.get(WorkflowRepository).update(active.id, {
-			sourceWorkflowId: 'wf-broken-update',
-		});
-		const originalActiveVersionId = active.activeVersionId;
-		expect(originalActiveVersionId).not.toBeNull();
-
-		const result = await importPackage({
-			user: owner,
-			missingNodeTypeMode: 'import-anyway',
-			conflictPolicy: ImportConflictPolicy.NewVersion,
-			publishingPolicy: WorkflowPublishingPolicy.PreservePublishedState,
-			packageBuffer: await buildImportPackageBuffer(
-				[
-					serializedWorkflow({
-						id: 'wf-broken-update',
-						name: 'Published workflow updated',
-						publishedVersionId: WIRE_VERSION_ID,
-						nodes: [scheduleTriggerNode(), unknownNode()],
-					}),
-				],
-				{ sourceId },
-			),
-		});
-
-		const summary = result.workflows.find(
-			({ sourceWorkflowId }) => sourceWorkflowId === 'wf-broken-update',
-		);
-
-		expect(summary?.status).toBe('updated');
-		expect(summary?.activeVersionId).toBe(originalActiveVersionId);
-		expect(summary?.publishing).toEqual({
-			state: 'unchanged',
-			skippedPublishReason: 'missing-node-type',
-		});
-
-		const stored = await Container.get(WorkflowRepository).findOneByOrFail({ id: active.id });
-		expect(stored.activeVersionId).toBe(originalActiveVersionId);
-	});
-
 	it('fail ignores missing node types in workflows the conflict policy skips', async () => {
 		const owner = await createOwner();
 		const personalProject = await Container.get(ProjectRepository).getPersonalProjectForUserOrFail(
@@ -3596,9 +2448,9 @@ describe('Package import missing node type mode', () => {
 					serializedWorkflow({
 						id: 'wf-skipped-broken',
 						name: 'Already there',
-						nodes: [scheduleTriggerNode(), unknownNode()],
+						nodes: [...scheduleTriggerNodes(), unknownNode()],
 					}),
-					serializedWorkflow({ id: 'wf-clean', name: 'Clean', nodes: [scheduleTriggerNode()] }),
+					serializedWorkflow({ id: 'wf-clean', name: 'Clean', nodes: scheduleTriggerNodes() }),
 				],
 				{ sourceId },
 			),

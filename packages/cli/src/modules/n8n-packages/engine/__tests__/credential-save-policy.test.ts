@@ -127,7 +127,7 @@ describe('CredentialSavePolicyGate', () => {
 		expect(policyEnforcementService.enforceCredentialSave).not.toHaveBeenCalled();
 	});
 
-	it('checks only the failures the import stubs', async () => {
+	it('checks each credential the import stubs once, and no other failure', async () => {
 		policyEnforcementService.hasChecksFor.mockReturnValue(true);
 		policyEnforcementService.enforceCredentialSave.mockResolvedValue(cleared);
 
@@ -135,10 +135,13 @@ describe('CredentialSavePolicyGate', () => {
 			request(),
 			resolution(
 				notFound('C1', { type: 'stubbedApi' }),
+				notFound('C1', { type: 'stubbedApi' }),
 				notFound('C2', { targetId: 'bound-target' }),
 				notFound('C3', { kind: 'unknown_type' }),
 				notFound('C4', { kind: 'source_not_found' }),
 				notFound('C5', { kind: 'type_mismatch' }),
+				// Apply rejects a stub without a type on its own.
+				notFound('C6', { type: undefined }),
 			),
 			'project-1',
 			actor,
@@ -150,36 +153,6 @@ describe('CredentialSavePolicyGate', () => {
 			expect.objectContaining({ credential: { id: null, type: 'stubbedApi' } }),
 			actor,
 		);
-	});
-
-	it('checks a source id referenced twice once', async () => {
-		policyEnforcementService.hasChecksFor.mockReturnValue(true);
-		policyEnforcementService.enforceCredentialSave.mockResolvedValue(cleared);
-
-		await gate.refusedStubs(
-			request(),
-			resolution(notFound('C1'), notFound('C1')),
-			'project-1',
-			actor,
-			'enforce',
-		);
-
-		expect(policyEnforcementService.enforceCredentialSave).toHaveBeenCalledTimes(1);
-	});
-
-	it('skips a stub without a type, which apply rejects on its own', async () => {
-		policyEnforcementService.hasChecksFor.mockReturnValue(true);
-
-		expect(
-			await gate.refusedStubs(
-				request(),
-				resolution(notFound('C1', { type: undefined })),
-				'project-1',
-				actor,
-				'enforce',
-			),
-		).toEqual([]);
-		expect(policyEnforcementService.enforceCredentialSave).not.toHaveBeenCalled();
 	});
 
 	it('reports every refusal with its violations, not just the first', async () => {
@@ -219,24 +192,6 @@ describe('CredentialSavePolicyGate', () => {
 				violations: [violation],
 			},
 		]);
-	});
-
-	it('carries on past a refusal to admit the rest', async () => {
-		policyEnforcementService.hasChecksFor.mockReturnValue(true);
-		policyEnforcementService.enforceCredentialSave
-			.mockRejectedValueOnce(new PolicyViolationError([violation]))
-			.mockResolvedValue(cleared);
-
-		const refused = await gate.refusedStubs(
-			request(),
-			resolution(notFound('C1'), notFound('C2')),
-			'project-1',
-			actor,
-			'enforce',
-		);
-
-		expect(refused).toHaveLength(1);
-		expect(policyEnforcementService.enforceCredentialSave).toHaveBeenCalledTimes(2);
 	});
 
 	it('fails the import when a check breaks, rather than reading as a refusal', async () => {

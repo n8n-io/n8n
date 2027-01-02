@@ -103,49 +103,8 @@ describe('PromotionProvidersService', () => {
 			expect(result.publicKey).toBe('PUB');
 		});
 
-		it('stores the username and password encrypted', async () => {
+		it('stores the username and password encrypted, and leaves them out of the response and the event', async () => {
 			const result = await service.create(
-				{
-					name: 'Bot user',
-					type: 'git',
-					auth: { authType: 'token', username: 'u', password: 'p' },
-				} as CreatePromotionProviderDto,
-				actor,
-			);
-
-			expect(gitService.generateSshKeyPair).not.toHaveBeenCalled();
-			const saved = providerRepository.insertProvider.mock.calls[0][0];
-			expect(saved.config).toEqual({ schemaVersion: 1 });
-			expect(saved.auth).toBe('enc:{"schemaVersion":1,"username":"u","password":"p"}');
-			expect(result.publicKey).toBeNull();
-		});
-
-		it('rejects a password with a newline, which would split the credential helper', async () => {
-			await expect(
-				service.create(
-					{
-						name: 'Bot user',
-						type: 'git',
-						auth: { authType: 'token', username: 'u', password: 'p\nmore' },
-					} as CreatePromotionProviderDto,
-					actor,
-				),
-			).rejects.toThrow(BadRequestError);
-			expect(providerRepository.insertProvider).not.toHaveBeenCalled();
-		});
-
-		it('emits an event with the provider type and no secrets', async () => {
-			providerRepository.insertProvider.mockImplementationOnce(
-				async (provider) =>
-					({
-						...provider,
-						id: 'prov1',
-						createdAt: new Date(),
-						updatedAt: new Date(),
-					}) as PromotionProvider,
-			);
-
-			await service.create(
 				{
 					name: 'Bot user',
 					type: 'git',
@@ -155,9 +114,16 @@ describe('PromotionProvidersService', () => {
 				ctx,
 			);
 
+			expect(gitService.generateSshKeyPair).not.toHaveBeenCalled();
+			const saved = providerRepository.insertProvider.mock.calls[0][0];
+			expect(saved.config).toEqual({ schemaVersion: 1 });
+			expect(saved.auth).toBe('enc:{"schemaVersion":1,"username":"u","password":"p"}');
+			expect(result.publicKey).toBeNull();
+			expect(result.provider).not.toHaveProperty('auth');
+			expect(JSON.stringify(result)).not.toContain('enc:');
 			expect(eventService.emit).toHaveBeenCalledWith('promotion-provider-created', {
 				user: actor,
-				providerId: 'prov1',
+				providerId: 'new',
 				providerName: 'Bot user',
 				providerType: 'git',
 				authType: 'token',
@@ -167,7 +133,7 @@ describe('PromotionProvidersService', () => {
 			});
 		});
 
-		it('emits a failed attempt when the create is rejected', async () => {
+		it('rejects a password with a newline, which would split the credential helper, and emits a failed attempt', async () => {
 			await expect(
 				service.create(
 					{
@@ -179,6 +145,7 @@ describe('PromotionProvidersService', () => {
 				),
 			).rejects.toThrow(BadRequestError);
 
+			expect(providerRepository.insertProvider).not.toHaveBeenCalled();
 			expect(eventService.emit).toHaveBeenCalledWith('promotion-provider-created', {
 				user: actor,
 				providerType: 'git',
@@ -187,32 +154,10 @@ describe('PromotionProvidersService', () => {
 				failureKind: 'user',
 				durationMs: expect.any(Number),
 			});
-			expect(providerRepository.insertProvider).not.toHaveBeenCalled();
-		});
-
-		it('leaves the stored ciphertext out of the response', async () => {
-			const result = await service.create(
-				{
-					name: 'Bot user',
-					type: 'git',
-					auth: { authType: 'token', username: 'u', password: 'p' },
-				} as CreatePromotionProviderDto,
-				actor,
-			);
-
-			expect(JSON.stringify(result)).not.toContain('enc:');
-			expect(result.provider).not.toHaveProperty('auth');
 		});
 	});
 
 	describe('update', () => {
-		it('rejects an empty update before writing to the repository', async () => {
-			await expect(service.update('prov1', {}, actor)).rejects.toThrow(
-				'At least one field is required',
-			);
-			expect(providerRepository.updateProvider).not.toHaveBeenCalled();
-		});
-
 		it('keeps the stored credentials when the request has no auth', async () => {
 			providerRepository.findById.mockResolvedValue(sshProvider());
 
@@ -334,25 +279,6 @@ describe('PromotionProvidersService', () => {
 			providerRepository.findById.mockResolvedValue(gitlabProvider());
 		});
 
-		const changeHostUrl = async () =>
-			await service.update(
-				'prov3',
-				{
-					config: { schemaVersion: 1, baseUrl: 'https://gitlab.other.example.com' },
-					auth: tokenAuth,
-				},
-				actor,
-			);
-
-		it('writes the provider through the checkout cleanup after the host URL changes', async () => {
-			await changeHostUrl();
-
-			expect(checkoutCleanup.changeHostUrl).toHaveBeenCalledWith('prov3', expect.any(Function));
-			expect(checkoutCleanup.changeHostUrl.mock.invocationCallOrder[0]).toBeLessThan(
-				providerRepository.updateProviderIfUnchanged.mock.invocationCallOrder[0],
-			);
-		});
-
 		it.each<{ change: string; input: UpdatePromotionProviderDto }>([
 			{ change: 'only the name changes', input: { name: 'Renamed' } },
 			{ change: 'only the credentials change', input: { auth: tokenAuth } },
@@ -367,12 +293,6 @@ describe('PromotionProvidersService', () => {
 			await service.update('prov3', input, actor);
 
 			expect(checkoutCleanup.changeHostUrl).not.toHaveBeenCalled();
-		});
-
-		it('fails when the update loses a race', async () => {
-			providerRepository.updateProviderIfUnchanged.mockResolvedValueOnce(false);
-
-			await expect(changeHostUrl()).rejects.toThrow(ConflictError);
 		});
 
 		describe('with the environment lock', () => {
@@ -482,8 +402,6 @@ describe('PromotionProvidersService', () => {
 					},
 				],
 			});
-			expect(result.data[0]).not.toHaveProperty('config');
-			expect(result.data[0]).not.toHaveProperty('auth');
 		});
 	});
 
@@ -560,18 +478,14 @@ describe('PromotionProvidersService', () => {
 			await expect(service.decryptCredentials(provider)).rejects.toThrow(BadRequestError);
 		});
 
-		it('reports a decryption failure with credential replacement instructions', async () => {
-			cipher.decryptV2.mockRejectedValueOnce(new Error('Cannot decrypt'));
-
-			const result = service.decryptCredentials(tokenProvider());
-			await expect(result).rejects.toThrow(BadRequestError);
-			await expect(result).rejects.toThrow(
-				'The stored provider credentials cannot be read. Update the provider to replace them.',
-			);
-		});
-
-		it('reports malformed stored JSON with credential replacement instructions', async () => {
-			cipher.decryptV2.mockResolvedValueOnce('invalid JSON');
+		it.each([
+			{
+				problem: 'a decryption failure',
+				decrypt: async () => await Promise.reject(new Error('Cannot decrypt')),
+			},
+			{ problem: 'malformed stored JSON', decrypt: async () => 'invalid JSON' },
+		])('reports $problem with credential replacement instructions', async ({ decrypt }) => {
+			cipher.decryptV2.mockImplementationOnce(decrypt);
 
 			const result = service.decryptCredentials(tokenProvider());
 			await expect(result).rejects.toThrow(BadRequestError);

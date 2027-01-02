@@ -202,7 +202,7 @@ describe('DerivedPackageReader parity with Promote export', () => {
 		}
 	}
 
-	it('keeps one credential row when two workflows share it', async () => {
+	it('lists a credential and a tag once when two workflows share them', async () => {
 		const credential = await saveCredential(
 			{ ...randomCredentialPayload(), name: 'Shared GitHub' },
 			{
@@ -210,16 +210,18 @@ describe('DerivedPackageReader parity with Promote export', () => {
 				role: 'credential:owner',
 			},
 		);
-		await buildWorkflowReferencingCredential({
+		const workflowA = await buildWorkflowReferencingCredential({
 			name: 'Workflow A',
 			project,
 			credential,
 		});
-		await buildWorkflowReferencingCredential({
+		const workflowB = await buildWorkflowReferencingCredential({
 			name: 'Workflow B',
 			project,
 			credential,
 		});
+		const tag = await createTag({ name: 'shared' }, workflowA);
+		await assignTagToWorkflow(tag, workflowB);
 
 		const { derived, expected } = await deriveFromExport({
 			projectIds: [project.id],
@@ -228,6 +230,17 @@ describe('DerivedPackageReader parity with Promote export', () => {
 
 		expect(derived.requirements?.credentials).toHaveLength(1);
 		expect(derived.requirements?.credentials?.[0]?.usedBy).toHaveLength(2);
+		expect(derived.requirements?.tags).toEqual([
+			expect.objectContaining({
+				id: tag.id,
+				name: 'shared',
+				usedBy: expect.arrayContaining([
+					{ kind: 'workflow', id: workflowA.id },
+					{ kind: 'workflow', id: workflowB.id },
+				]),
+			}),
+		]);
+		expect(derived.requirements?.tags?.[0]?.usedBy).toHaveLength(2);
 		expect(derived).toEqual(expected);
 	});
 
@@ -368,31 +381,6 @@ describe('DerivedPackageReader parity with Promote export', () => {
 		expect(derived).toEqual(expected);
 	});
 
-	it('lists a tag shared by two workflows', async () => {
-		const workflowA = await createWorkflow({ name: 'A' }, project);
-		const workflowB = await createWorkflow({ name: 'B' }, project);
-		const tag = await createTag({ name: 'shared' }, workflowA);
-		await assignTagToWorkflow(tag, workflowB);
-
-		const { derived, expected } = await deriveFromExport({
-			projectIds: [project.id],
-			credentialIds: [],
-		});
-
-		expect(derived.requirements?.tags).toEqual([
-			expect.objectContaining({
-				id: tag.id,
-				name: 'shared',
-				usedBy: expect.arrayContaining([
-					{ kind: 'workflow', id: workflowA.id },
-					{ kind: 'workflow', id: workflowB.id },
-				]),
-			}),
-		]);
-		expect(derived.requirements?.tags?.[0]?.usedBy).toHaveLength(2);
-		expect(derived).toEqual(expected);
-	});
-
 	it('lists a sub-workflow node and an error workflow that are in the package', async () => {
 		const sub = await createWorkflow({ name: 'Sub' }, project);
 		const errorWorkflow = await createWorkflow({ name: 'Error' }, project);
@@ -440,20 +428,6 @@ describe('DerivedPackageReader parity with Promote export', () => {
 		expect(derived).toEqual(expected);
 	});
 
-	it('marks an archived workflow on the workflow entry', async () => {
-		await createWorkflow({ name: 'Archived', isArchived: true }, project);
-
-		const { derived, expected } = await deriveFromExport({
-			projectIds: [project.id],
-			credentialIds: [],
-		});
-
-		expect(derived.workflows).toEqual([
-			expect.objectContaining({ name: 'Archived', isArchived: true }),
-		]);
-		expect(derived).toEqual(expected);
-	});
-
 	it('uses the draft nodes, not the published-only credential', async () => {
 		const draftCredential = await saveCredential(
 			{ ...randomCredentialPayload(), name: 'Draft cred' },
@@ -488,10 +462,10 @@ describe('DerivedPackageReader parity with Promote export', () => {
 		expect(derived).toEqual(expected);
 	});
 
-	it('exports two promoted projects in one package', async () => {
+	it('lists the workflows of two promoted projects, and marks the archived one', async () => {
 		const projectB = await createTeamProject('Project B', owner);
 		await createWorkflow({ name: 'In A' }, project);
-		await createWorkflow({ name: 'In B' }, projectB);
+		await createWorkflow({ name: 'In B', isArchived: true }, projectB);
 
 		const { derived, expected } = await deriveFromExport({
 			projectIds: [project.id, projectB.id],
@@ -500,6 +474,9 @@ describe('DerivedPackageReader parity with Promote export', () => {
 
 		expect(derived.projects?.map(({ name }) => name).sort()).toEqual(['Project A', 'Project B']);
 		expect(derived.workflows).toHaveLength(2);
+		expect(derived.workflows).toContainEqual(
+			expect.objectContaining({ name: 'In B', isArchived: true }),
+		);
 		expect(derived).toEqual(expected);
 	});
 });

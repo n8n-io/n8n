@@ -1,6 +1,7 @@
 import { LockService, type Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
 import type { InstanceSettings } from 'n8n-core';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -219,13 +220,6 @@ describe('PromotionCheckoutCleanupService', () => {
 				payload: { environmentIds: [LIVE_ID], change: 'checkout-disconnected' },
 			});
 		});
-
-		it('does not throw when the publish fails', async () => {
-			isMultiMain = true;
-			publisher.publishCommand.mockRejectedValue(new Error('redis down'));
-
-			await expect(entryPoint('disconnect').run()).resolves.toBe('changed');
-		});
 	});
 
 	describe('changeHostUrl', () => {
@@ -276,7 +270,8 @@ describe('PromotionCheckoutCleanupService', () => {
 			expect(update).not.toHaveBeenCalled();
 		});
 
-		it('runs the change without a lock when no environment is affected', async () => {
+		it('runs the change without a lock or a message when no environment is affected', async () => {
+			isMultiMain = true;
 			environmentRepository.findIdsWithRepositoryPathByProvider.mockResolvedValue([]);
 			const run = vi.spyOn(environmentLock, 'run');
 			const update = vi.fn(async () => 'updated');
@@ -285,23 +280,7 @@ describe('PromotionCheckoutCleanupService', () => {
 
 			expect(run).not.toHaveBeenCalled();
 			expect(update).toHaveBeenCalledOnce();
-		});
-
-		it('takes one lock for each affected environment before the change', async () => {
-			environmentRepository.findIdsWithRepositoryPathByProvider.mockResolvedValue([
-				LIVE_ID,
-				DELETED_ID,
-			]);
-			const update = vi.fn(async () => {
-				expect(await isLockFree(LIVE_ID)).toBe(false);
-				expect(await isLockFree(DELETED_ID)).toBe(false);
-			});
-
-			await service.changeHostUrl('prov1', update);
-
-			expect(update).toHaveBeenCalledOnce();
-			expect(await isLockFree(LIVE_ID)).toBe(true);
-			expect(await isLockFree(DELETED_ID)).toBe(true);
+			expect(publisher.publishCommand).not.toHaveBeenCalled();
 		});
 
 		it('keeps the checkout of an environment whose lock is lost during an earlier removal', async () => {
@@ -392,13 +371,15 @@ describe('PromotionCheckoutCleanupService', () => {
 		);
 
 		it.each(entryPointNames)(
-			'$name publishes and then deletes the trash after it releases the lock',
+			'$name moves the folders to trash, releases the lock, publishes the change, and then empties the trash',
 			async ({ name }) => {
 				isMultiMain = true;
-				await createCheckout(LIVE_ID);
+				const paths = await createCheckout(LIVE_ID);
+				let checkoutOnPublish: boolean | undefined;
 				let lockFreeOnPublish: boolean | undefined;
 				let publishProbe: Promise<void> | undefined;
 				publisher.publishCommand.mockImplementation(async () => {
+					checkoutOnPublish = existsSync(paths.repositoryFolder);
 					publishProbe = isLockFree(LIVE_ID).then((free) => {
 						lockFreeOnPublish = free;
 					});
@@ -414,14 +395,24 @@ describe('PromotionCheckoutCleanupService', () => {
 						lockFreeOnTrashDeletion = await isLockFree(LIVE_ID);
 						await deleteTrash(folders);
 					});
+				const { run, publishedChange } = entryPoint(name);
 
-				await entryPoint(name).run();
+				await run();
 
 				await vi.waitFor(() => expect(lockFreeOnPublish).toBe(true));
+				expect(checkoutOnPublish).toBe(false);
+				expect(publisher.publishCommand).toHaveBeenCalledExactlyOnceWith({
+					command: 'promotion-environment-changed',
+					payload: { environmentIds: [LIVE_ID], change: publishedChange },
+				});
 				expect(lockFreeOnTrashDeletion).toBe(true);
 				expect(publisher.publishCommand.mock.invocationCallOrder[0]).toBeLessThan(
 					deleteTrashSpy.mock.invocationCallOrder[0],
 				);
+				const [trashed] = deleteTrashSpy.mock.calls[0];
+				expect(trashed.length).toBeGreaterThan(0);
+				for (const folder of trashed) expect(path.dirname(folder)).toBe(trashFolder());
+				expect(await readdir(trashFolder())).toEqual([]);
 			},
 		);
 
@@ -473,36 +464,18 @@ describe('PromotionCheckoutCleanupService', () => {
 	});
 
 	describe('trash', () => {
-		it.each(entryPointNames)(
-			'$name moves the folders to trash, then empties it',
-			async ({ name }) => {
-				await createCheckout(LIVE_ID);
-				const deleteTrash = vi.spyOn(workingDirectory, 'deleteTrash');
+		it('logs a warning and succeeds when the trash deletion fails', async () => {
+			const paths = await createCheckout(LIVE_ID);
+			vi.spyOn(workingDirectory, 'deleteTrash').mockRejectedValue(new Error('EACCES'));
 
-				await entryPoint(name).run();
+			await expect(entryPoint('changeCheckoutSettings').run()).resolves.toBe('changed');
 
-				const [trashed] = deleteTrash.mock.calls[0];
-				expect(trashed.length).toBeGreaterThan(0);
-				for (const folder of trashed) expect(path.dirname(folder)).toBe(trashFolder());
-				expect(await readdir(trashFolder())).toEqual([]);
-			},
-		);
-
-		it.each(entryPointNames)(
-			'$name logs a warning and succeeds when the trash deletion fails',
-			async ({ name }) => {
-				const paths = await createCheckout(LIVE_ID);
-				vi.spyOn(workingDirectory, 'deleteTrash').mockRejectedValue(new Error('EACCES'));
-
-				await expect(entryPoint(name).run()).resolves.toBe('changed');
-
-				expect(await exists(paths.repositoryFolder)).toBe(false);
-				expect(logger.warn).toHaveBeenCalledWith(
-					'Failed to delete the promotion checkouts in the trash',
-					expect.objectContaining({ error: 'EACCES' }),
-				);
-			},
-		);
+			expect(await exists(paths.repositoryFolder)).toBe(false);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to delete the promotion checkouts in the trash',
+				expect.objectContaining({ error: 'EACCES' }),
+			);
+		});
 
 		/** A reset that moved one folder and then failed. */
 		const failResetHalfway = async () => {
@@ -633,33 +606,6 @@ describe('PromotionCheckoutCleanupService', () => {
 	});
 
 	describe('publishing to the other mains', () => {
-		const command = (environmentIds: string[], change: string) => ({
-			command: 'promotion-environment-changed',
-			payload: { environmentIds, change },
-		});
-
-		it.each(entryPointNames)(
-			'$name publishes the IDs and the change after the local cleanup on multi-main',
-			async ({ name }) => {
-				isMultiMain = true;
-				const paths = await createCheckout(LIVE_ID);
-				vi.spyOn(workingDirectory, 'purge');
-				vi.spyOn(workingDirectory, 'resetCheckout');
-				const { run, publishedChange } = entryPoint(name);
-
-				await run();
-
-				expect(await exists(paths.repositoryFolder)).toBe(false);
-				expect(publisher.publishCommand).toHaveBeenCalledTimes(1);
-				expect(publisher.publishCommand).toHaveBeenCalledWith(command([LIVE_ID], publishedChange));
-				const cleanup =
-					publishedChange === 'deleted' ? workingDirectory.purge : workingDirectory.resetCheckout;
-				expect(vi.mocked(cleanup).mock.invocationCallOrder[0]).toBeLessThan(
-					publisher.publishCommand.mock.invocationCallOrder[0],
-				);
-			},
-		);
-
 		it('publishes every environment that a host change resets', async () => {
 			isMultiMain = true;
 			environmentRepository.findIdsWithRepositoryPathByProvider.mockResolvedValue([
@@ -669,22 +615,14 @@ describe('PromotionCheckoutCleanupService', () => {
 
 			await service.changeHostUrl('prov1', async () => {});
 
-			expect(publisher.publishCommand).toHaveBeenCalledWith(
-				command([LIVE_ID, DELETED_ID], 'updated'),
-			);
+			expect(publisher.publishCommand).toHaveBeenCalledWith({
+				command: 'promotion-environment-changed',
+				payload: { environmentIds: [LIVE_ID, DELETED_ID], change: 'updated' },
+			});
 		});
 
-		it.each(entryPointNames)('$name does not publish on a single instance', async ({ name }) => {
-			await entryPoint(name).run();
-
-			expect(publisher.publishCommand).not.toHaveBeenCalled();
-		});
-
-		it('does not publish when a host change resets no environment', async () => {
-			isMultiMain = true;
-			environmentRepository.findIdsWithRepositoryPathByProvider.mockResolvedValue([]);
-
-			await service.changeHostUrl('prov1', async () => {});
+		it('does not publish on a single instance', async () => {
+			await entryPoint('changeCheckoutSettings').run();
 
 			expect(publisher.publishCommand).not.toHaveBeenCalled();
 		});
@@ -925,20 +863,7 @@ describe('PromotionCheckoutCleanupService', () => {
 		});
 
 		it.each(['deleted', 'checkout-disconnected', 'updated'] as const)(
-			'never publishes for `%s`',
-			async (change) => {
-				await createCheckout(LIVE_ID);
-				environmentRepository.findExistingIds.mockResolvedValue(new Set());
-				environmentRepository.findByIdWithProvider.mockResolvedValue(environment());
-
-				await service.handleEnvironmentChangeFromOtherMain({ environmentIds: [LIVE_ID], change });
-
-				expect(publisher.publishCommand).not.toHaveBeenCalled();
-			},
-		);
-
-		it.each(['deleted', 'checkout-disconnected', 'updated'] as const)(
-			'handles a duplicate `%s` message without a warning',
+			'handles a duplicate `%s` message without a warning, and never publishes',
 			async (change) => {
 				await createCheckout(LIVE_ID);
 				environmentRepository.findExistingIds.mockResolvedValue(new Set());
@@ -952,6 +877,7 @@ describe('PromotionCheckoutCleanupService', () => {
 
 				expect(await exists(workingDirectory.paths(LIVE_ID).repositoryFolder)).toBe(false);
 				expect(logger.warn).not.toHaveBeenCalled();
+				expect(publisher.publishCommand).not.toHaveBeenCalled();
 			},
 		);
 

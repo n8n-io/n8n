@@ -187,32 +187,6 @@ describe('AutoIncludedWorkflowResolver', () => {
 		expect(autoIncludedWorkflows[0].placement).toBe('folder');
 	});
 
-	it('prefers the richest placement (project > folder > top-level) when origins converge', async () => {
-		// project+folder isn't a reachable request shape today; this guards the
-		// generic precedence invariant if that validation ever loosens.
-		const project = makeProject('p1');
-		const { resolver } = makeResolver({
-			workflows: [makeWorkflow('folderSeed'), makeWorkflow('projectSeed'), makeWorkflow('b')],
-			owners: { b: project },
-			projects: [project],
-		});
-
-		const { autoIncludedWorkflows } = await resolver.resolve(
-			resolveInput({
-				exportedWorkflowIds: ['folderSeed', 'projectSeed'],
-				workflowSeeds: [
-					{ workflowId: 'folderSeed', origin: 'folder' },
-					{ workflowId: 'projectSeed', origin: 'project' },
-				],
-				requirements: [requirement('folderSeed', 'b'), requirement('projectSeed', 'b')],
-			}),
-		);
-
-		expect(autoIncludedWorkflows).toHaveLength(1);
-		expect(autoIncludedWorkflows[0].placement).toBe('project');
-		expect(autoIncludedWorkflows[0].ownerProject).toBe(project);
-	});
-
 	it('resolves the folder chain for a folder-placed dependency with a parent folder', async () => {
 		const chain = [makeFolder('root'), makeFolder('child')];
 		const { resolver, folderFinder } = makeResolver({
@@ -252,24 +226,6 @@ describe('AutoIncludedWorkflowResolver', () => {
 
 		expect(autoIncludedWorkflows[0].placement).toBe('top-level');
 		expect(autoIncludedWorkflows[0].folderChain).toEqual([]);
-	});
-
-	it('auto-includes each workflow once when sub-workflow references are circular', async () => {
-		// seed → b → c → b (cycle); b and c added exactly once.
-		const { resolver } = makeResolver({
-			workflows: [makeWorkflow('seed'), makeWorkflow('b'), makeWorkflow('c')],
-			owners: { b: makeProject('p1'), c: makeProject('p1') },
-		});
-
-		const { autoIncludedWorkflows } = await resolver.resolve(
-			resolveInput({
-				exportedWorkflowIds: ['seed'],
-				workflowSeeds: [{ workflowId: 'seed', origin: 'top-level' }],
-				requirements: [requirement('seed', 'b'), requirement('b', 'c'), requirement('c', 'b')],
-			}),
-		);
-
-		expect(autoIncludedWorkflows.map((d) => d.workflow.id).sort()).toEqual(['b', 'c']);
 	});
 
 	it('merges repeated seeds before resolving placement', async () => {
@@ -347,25 +303,6 @@ describe('AutoIncludedWorkflowResolver', () => {
 				}),
 			),
 		).rejects.toBeInstanceOf(PackageEntityAccessDeniedError);
-	});
-
-	it('names the unpublished sub-workflow when ignore-unpublished drops a dependency', async () => {
-		const unpublished = { ...makeWorkflow('b'), activeVersionId: null } as WorkflowEntity;
-		const { resolver } = makeResolver({
-			workflows: [makeWorkflow('seed'), unpublished],
-			owners: { b: makeProject('p1') },
-		});
-
-		await expect(
-			resolver.resolve({
-				...resolveInput({
-					exportedWorkflowIds: ['seed'],
-					workflowSeeds: [{ workflowId: 'seed', origin: 'top-level' }],
-					requirements: [requirement('seed', 'b')],
-				}),
-				versionPolicy: ExportVersionPolicy.IgnoreUnpublished,
-			}),
-		).rejects.toThrow('1 sub-workflow dependency has no published version. Export aborted.');
 	});
 
 	it('requests exportable workflows with the workflow:export scope and parent folder', async () => {

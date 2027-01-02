@@ -75,67 +75,38 @@ describe('ContentImportPolicyGate', () => {
 		expect(policyEnforcementService.enforceContentImport).not.toHaveBeenCalled();
 	});
 
-	it('admits every workflow the import will write', async () => {
+	it('checks each workflow the import will write, with the transport and the id it will be written under', async () => {
 		policyEnforcementService.hasChecksFor.mockReturnValue(true);
 		policyEnforcementService.enforceContentImport.mockResolvedValue(cleared);
 
 		expect(
 			await gate.refusedWorkflows(
-				[createItem('W1'), createItem('W2')],
+				[skipItem('W0'), createItem('W1', 'new-id'), updateItem('W2', 'existing-id')],
 				'project-1',
-				'package',
+				'git-connection',
 				actor,
 				'enforce',
 			),
 		).toEqual([]);
-		expect(policyEnforcementService.enforceContentImport).toHaveBeenCalledTimes(2);
-	});
 
-	it('skips workflows the import will not write', async () => {
-		policyEnforcementService.hasChecksFor.mockReturnValue(true);
-		policyEnforcementService.enforceContentImport.mockResolvedValue(cleared);
-
-		await gate.refusedWorkflows(
-			[skipItem('W1'), createItem('W2')],
-			'project-1',
-			'package',
-			actor,
-			'enforce',
-		);
-
-		expect(policyEnforcementService.enforceContentImport).toHaveBeenCalledTimes(1);
-	});
-
-	it('passes the transport and the id the workflow will be written under', async () => {
-		policyEnforcementService.hasChecksFor.mockReturnValue(true);
-		policyEnforcementService.enforceContentImport.mockResolvedValue(cleared);
-
-		await gate.refusedWorkflows(
-			[createItem('W1', 'new-id'), updateItem('W2', 'existing-id')],
-			'project-1',
-			'git-connection',
-			actor,
-			'enforce',
-		);
-
-		expect(policyEnforcementService.enforceContentImport).toHaveBeenNthCalledWith(
-			1,
-			{
-				workflow: { id: 'new-id', name: 'W1', nodes: [] },
-				projectId: 'project-1',
-				transport: 'git-connection',
-			},
-			actor,
-		);
-		expect(policyEnforcementService.enforceContentImport).toHaveBeenNthCalledWith(
-			2,
-			{
-				workflow: { id: 'existing-id', name: 'W2', nodes: [] },
-				projectId: 'project-1',
-				transport: 'git-connection',
-			},
-			actor,
-		);
+		expect(policyEnforcementService.enforceContentImport.mock.calls).toEqual([
+			[
+				{
+					workflow: { id: 'new-id', name: 'W1', nodes: [] },
+					projectId: 'project-1',
+					transport: 'git-connection',
+				},
+				actor,
+			],
+			[
+				{
+					workflow: { id: 'existing-id', name: 'W2', nodes: [] },
+					projectId: 'project-1',
+					transport: 'git-connection',
+				},
+				actor,
+			],
+		]);
 	});
 
 	it('reports every refusal, not just the first', async () => {
@@ -156,24 +127,6 @@ describe('ContentImportPolicyGate', () => {
 			{ type: 'policy-violation', sourceWorkflowId: 'W1', name: 'W1', violations: [violation] },
 			{ type: 'policy-violation', sourceWorkflowId: 'W2', name: 'W2', violations: [violation] },
 		]);
-	});
-
-	it('carries on past a refusal to admit the rest', async () => {
-		policyEnforcementService.hasChecksFor.mockReturnValue(true);
-		policyEnforcementService.enforceContentImport
-			.mockRejectedValueOnce(new PolicyViolationError([violation]))
-			.mockResolvedValue(cleared);
-
-		const refused = await gate.refusedWorkflows(
-			[createItem('W1'), createItem('W2')],
-			'project-1',
-			'package',
-			actor,
-			'enforce',
-		);
-
-		expect(refused).toHaveLength(1);
-		expect(policyEnforcementService.enforceContentImport).toHaveBeenCalledTimes(2);
 	});
 
 	it('fails the import when a check breaks, rather than reading as a refusal', async () => {

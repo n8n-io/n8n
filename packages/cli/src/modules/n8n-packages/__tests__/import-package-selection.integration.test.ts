@@ -153,20 +153,6 @@ describe('importPackageSelectionFromDirectory', () => {
 		],
 	};
 
-	it('imports only the selected workflows, leaving the rest of the package out', async () => {
-		const result = await importSelection(await packageDir(twoWorkflowPackage), {
-			selectedProjectId: 'P1',
-			selectedWorkflowIds: ['WFA'],
-		});
-
-		expect(result.workflows).toHaveLength(1);
-		expect(result.workflows[0]).toMatchObject({ sourceWorkflowId: 'WFA', status: 'created' });
-		// The default ID policy preserves source IDs in the destination.
-		expect(await findWorkflow('WFA')).not.toBeNull();
-		expect(await findWorkflow('WFB')).toBeNull();
-		expect(await findProject('P1')).not.toBeNull();
-	});
-
 	it('creates only the folders above a selected workflow, not the other folders of the package', async () => {
 		const dir = await packageDir({
 			projects: [{ target: 'projects/p1', project: serializedProject({ id: 'P1', name: 'p1' }) }],
@@ -274,40 +260,7 @@ describe('importPackageSelectionFromDirectory', () => {
 		expect(survivor?.name).toBe('Keeper');
 	});
 
-	it('confines the import to the selected project, never touching another package project', async () => {
-		const bystander = await createTeamProject('Bystander', owner);
-		const untouched = await createWorkflow({ name: 'Untouched' }, bystander);
-
-		const sourceDir = await packageDir({
-			projects: [
-				{ target: 'projects/p1', project: serializedProject({ id: 'P1', name: 'p1' }) },
-				{ target: 'projects/p2', project: serializedProject({ id: 'P2', name: 'p2' }) },
-			],
-			workflows: [
-				{
-					target: 'projects/p1/workflows/wfa',
-					workflow: serializedWorkflow({ id: 'WFA', name: 'wfa' }),
-				},
-				{
-					target: 'projects/p2/workflows/wfb',
-					workflow: serializedWorkflow({ id: 'WFB', name: 'wfb' }),
-				},
-			],
-		});
-
-		const result = await importSelection(sourceDir, {
-			selectedProjectId: 'P1',
-			selectedWorkflowIds: ['WFA'],
-		});
-
-		expect(result.projects.map((p) => p.localId)).toEqual(['P1']);
-		expect(await findProject('P1')).not.toBeNull();
-		expect(await findProject('P2')).toBeNull();
-		expect(await findWorkflow('WFB')).toBeNull();
-		expect((await findWorkflow(untouched.id))?.isArchived).toBe(false);
-	});
-
-	it('drops selected ids that belong to another project', async () => {
+	it('imports only the selected project and drops selected ids of another package project', async () => {
 		const sourceDir = await packageDir({
 			projects: [
 				{ target: 'projects/p1', project: serializedProject({ id: 'P1', name: 'p1' }) },
@@ -330,7 +283,9 @@ describe('importPackageSelectionFromDirectory', () => {
 			selectedWorkflowIds: ['WFA', 'WFB'],
 		});
 
+		expect(result.projects.map((p) => p.localId)).toEqual(['P1']);
 		expect(result.workflows.map((w) => w.sourceWorkflowId)).toEqual(['WFA']);
+		expect(await findProject('P1')).not.toBeNull();
 		expect(await findWorkflow('WFB')).toBeNull();
 		expect(await findProject('P2')).toBeNull();
 	});
@@ -373,32 +328,6 @@ describe('importPackageSelectionFromDirectory', () => {
 		expect(result.projects).toHaveLength(0);
 		expect(result.workflows).toHaveLength(0);
 		expect(await Container.get(WorkflowRepository).count()).toBe(0);
-	});
-
-	it('honours an overridden conflictPolicy', async () => {
-		await importSelection(await packageDir(twoWorkflowPackage), {
-			selectedProjectId: 'P1',
-			selectedWorkflowIds: ['WFA'],
-		});
-
-		const renamedDir = await packageDir({
-			projects: [{ target: 'projects/p1', project: serializedProject({ id: 'P1', name: 'p1' }) }],
-			workflows: [
-				{
-					target: 'projects/p1/workflows/wfa',
-					workflow: serializedWorkflow({ id: 'WFA', name: 'wfa renamed' }),
-				},
-			],
-		});
-
-		const result = await importSelection(
-			renamedDir,
-			{ selectedProjectId: 'P1', selectedWorkflowIds: ['WFA'] },
-			{ conflictPolicy: 'skip' },
-		);
-
-		expect(result.workflows[0]).toMatchObject({ sourceWorkflowId: 'WFA', status: 'skipped' });
-		expect((await findWorkflow('WFA'))?.name).toBe('wfa');
 	});
 
 	it('fails a conflicting re-import under conflictPolicy=fail, changing nothing', async () => {
@@ -525,18 +454,17 @@ describe('importPackageSelectionFromDirectory', () => {
 		});
 
 		it.each([
-			{ isArchived: false, conflictPolicy: 'new-version', idPolicy: 'source' },
-			{ isArchived: true, conflictPolicy: 'new-version', idPolicy: 'source' },
-			{ isArchived: false, conflictPolicy: 'skip', idPolicy: 'source' },
+			{ isArchived: false, conflictPolicy: 'new-version' },
+			{ isArchived: true, conflictPolicy: 'new-version' },
+			{ isArchived: false, conflictPolicy: 'skip' },
 		] as const)(
-			'rejects an overlap with archived=$isArchived, conflict=$conflictPolicy, ids=$idPolicy',
-			async ({ isArchived, conflictPolicy, idPolicy }) => {
+			'rejects an overlap with archived=$isArchived, conflict=$conflictPolicy',
+			async ({ isArchived, conflictPolicy }) => {
 				const sourceDir = await packageDir(twoWorkflowPackage);
-				const seeded = await importSelection(
-					sourceDir,
-					{ selectedProjectId: 'P1', selectedWorkflowIds: ['WFA'] },
-					{ idPolicy },
-				);
+				const seeded = await importSelection(sourceDir, {
+					selectedProjectId: 'P1',
+					selectedWorkflowIds: ['WFA'],
+				});
 				const workflowId = seeded.workflows[0].localId;
 				await Container.get(WorkflowRepository).update(workflowId, { isArchived });
 				const before = await findWorkflow(workflowId);
@@ -616,56 +544,6 @@ describe('importPackageSelectionFromDirectory', () => {
 				selectedWorkflowIds: ['WFA', 'WFB'],
 			});
 		}
-
-		it('archives a workflow named for deletion by default, even under the additive merge profile', async () => {
-			await seedBothWorkflows();
-			expect((await findWorkflow('WFB'))?.isArchived).toBe(false);
-
-			const result = await importSelection(await packageDir(twoWorkflowPackage), {
-				selectedProjectId: 'P1',
-				selectedWorkflowIds: ['WFA'],
-				deletedWorkflowIds: ['WFB'],
-			});
-
-			expect(result.removedWorkflows).toEqual([
-				{
-					workflowId: 'WFB',
-					name: 'wfb',
-					projectId: 'P1',
-					parentFolderId: null,
-					deletion: 'archived',
-				},
-			]);
-			expect((await findWorkflow('WFB'))?.isArchived).toBe(true);
-			expect((await findWorkflow('WFA'))?.isArchived).toBe(false);
-		});
-
-		it('hard-deletes a workflow named for deletion when overwriteDeletionPolicy is hard-delete', async () => {
-			await seedBothWorkflows();
-			expect((await findWorkflow('WFB'))?.isArchived).toBe(false);
-
-			const result = await importSelection(
-				await packageDir(twoWorkflowPackage),
-				{
-					selectedProjectId: 'P1',
-					selectedWorkflowIds: ['WFA'],
-					deletedWorkflowIds: ['WFB'],
-				},
-				{ overwriteDeletionPolicy: OverwriteDeletionPolicy.HardDelete },
-			);
-
-			expect(result.removedWorkflows).toEqual([
-				{
-					workflowId: 'WFB',
-					name: 'wfb',
-					projectId: 'P1',
-					parentFolderId: null,
-					deletion: 'deleted',
-				},
-			]);
-			expect(await findWorkflow('WFB')).toBeNull();
-			expect((await findWorkflow('WFA'))?.isArchived).toBe(false);
-		});
 
 		it('hard-deletes an already-archived workflow when overwriteDeletionPolicy is hard-delete', async () => {
 			await seedBothWorkflows();

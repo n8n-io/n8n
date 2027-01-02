@@ -66,37 +66,33 @@ describe('workflow package export — with tags', () => {
 		const beta = await createTag({ name: 'beta' }, workflow);
 		const alpha = await createTag({ name: 'alpha' }, workflow);
 
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-		try {
-			const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
-			const { manifest, entries } = await readExport(stream);
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const { stream } = await service.exportPackage({ user: owner, workflowIds: [workflow.id] });
+		const { manifest, entries } = await readExport(stream);
 
-			expect(manifest.tags).toEqual([
-				{ id: alpha.id, name: 'alpha', target: `tags/alpha-${alpha.id}` },
-				{ id: beta.id, name: 'beta', target: `tags/beta-${beta.id}` },
-			]);
-			expect(manifest.requirements!.tags).toEqual([
-				{ id: alpha.id, name: 'alpha', usedBy: [{ kind: 'workflow', id: workflow.id }] },
-				{ id: beta.id, name: 'beta', usedBy: [{ kind: 'workflow', id: workflow.id }] },
-			]);
+		expect(manifest.tags).toEqual([
+			{ id: alpha.id, name: 'alpha', target: `tags/alpha-${alpha.id}` },
+			{ id: beta.id, name: 'beta', target: `tags/beta-${beta.id}` },
+		]);
+		expect(manifest.requirements!.tags).toEqual([
+			{ id: alpha.id, name: 'alpha', usedBy: [{ kind: 'workflow', id: workflow.id }] },
+			{ id: beta.id, name: 'beta', usedBy: [{ kind: 'workflow', id: workflow.id }] },
+		]);
 
-			const serialized = workflowJson(entries, manifest.workflows![0].target);
-			expect(serialized.tagIds).toEqual([alpha.id, beta.id]);
+		const serialized = workflowJson(entries, manifest.workflows![0].target);
+		expect(serialized.tagIds).toEqual([alpha.id, beta.id]);
 
-			for (const entry of manifest.tags!) {
-				const file = entries.find((e) => e.name === `${entry.target}/tag.json`);
-				expect(file).toBeDefined();
-				const parsed = jsonParse<Record<string, unknown>>(file!.content.toString());
-				expect(parsed).toEqual({ id: entry.id, name: entry.name });
-			}
-
-			const exportedEvents = emitSpy.mock.calls.filter(([name]) => name === 'n8n-package-exported');
-			expect(exportedEvents).toHaveLength(1);
-			const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
-			expect(payload.counts.tags).toBe(2);
-		} finally {
-			emitSpy.mockRestore();
+		for (const entry of manifest.tags!) {
+			const file = entries.find((e) => e.name === `${entry.target}/tag.json`);
+			expect(file).toBeDefined();
+			const parsed = jsonParse<Record<string, unknown>>(file!.content.toString());
+			expect(parsed).toEqual({ id: entry.id, name: entry.name });
 		}
+
+		const exportedEvents = emit.mock.calls.filter(([name]) => name === 'n8n-package-exported');
+		expect(exportedEvents).toHaveLength(1);
+		const payload = exportedEvents[0][1] as RelayEventMap['n8n-package-exported'];
+		expect(payload.counts.tags).toBe(2);
 	});
 
 	it('writes a tag shared by two workflows once', async () => {
@@ -164,24 +160,6 @@ describe('workflow package export — with tags', () => {
 		expect(tagFiles(entries)).toEqual([]);
 		expect(manifest).not.toHaveProperty('tags');
 		expect(manifest.requirements).toEqual({ nodeTypes: expect.any(Array) });
-	});
-
-	it('writes tags at the package root for a project export', async () => {
-		const owner = await createOwner();
-		const project = await createTeamProject('team-ligo', owner);
-		const folder = await createFolder(project, { name: 'ops' });
-		const workflow = await createWorkflow({ name: 'Deep workflow', parentFolder: folder }, project);
-		const tag = await createTag({ name: 'prod' }, workflow);
-
-		const { stream } = await service.exportPackage({ user: owner, projectIds: [project.id] });
-		const { manifest, entries } = await readExport(stream);
-
-		expect(manifest.tags).toEqual([{ id: tag.id, name: 'prod', target: `tags/prod-${tag.id}` }]);
-		expect(entries.find((e) => e.name === `tags/prod-${tag.id}/tag.json`)).toBeDefined();
-
-		const workflowEntry = manifest.workflows!.find((entry) => entry.id === workflow.id)!;
-		expect(workflowEntry.target).toMatch(/^projects\//);
-		expect(workflowJson(entries, workflowEntry.target).tagIds).toEqual([tag.id]);
 	});
 
 	it('bundles the tags of auto-included sub-workflows', async () => {

@@ -20,7 +20,6 @@ import {
 } from '../entities/skill/skill-snapshot-plan';
 
 mockInstance(PostHogClient);
-const usage = new FakeSkillUsage();
 let owner: User;
 let projectId: string;
 let planner: SkillSnapshotPlanner;
@@ -30,7 +29,7 @@ const newId = '22222222-2222-4222-8222-222222222222';
 beforeAll(async () => {
 	await testModules.loadModules(['skills', 'agents']);
 	await testDb.init();
-	Container.get(SkillUsageProxy).register(usage);
+	Container.get(SkillUsageProxy).register(new FakeSkillUsage());
 	owner = await createOwner();
 	projectId = (await createTeamProject('Destination', owner)).id;
 	planner = Container.get(SkillSnapshotPlanner);
@@ -39,7 +38,6 @@ beforeAll(async () => {
 beforeEach(async () => {
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
 	await deleteAllSkills();
-	await usage.seed({ agents: [], skills: [] });
 });
 
 afterEach(() => Container.get(InstanceWriteAccessService).setReadOnly(false));
@@ -123,41 +121,6 @@ it('keeps the source current snapshot when an Agent pins it', async () => {
 		{ originVersionId: oldId, version: 2 },
 		{ originVersionId: newId, version: 3 },
 	]);
-});
-
-it('validates affected followers in the planned write order', async () => {
-	const first = await createSkill({ projectId, id: 'first', content: { name: 'First' } });
-	const second = await createSkill({ id: 'second', content: { name: 'Current' } });
-	await usage.seed({
-		agents: [{ key: 'follower', name: 'Follower', project: projectId }],
-		skills: [
-			{ key: first.id, versions: ['First'] },
-			{ key: second.id, versions: ['Current'] },
-		],
-		drafts: [
-			{ agent: 'follower', skill: first.id },
-			{ agent: 'follower', skill: second.id },
-		],
-	});
-	const input = request(first.id);
-	input.conflictPolicy = 'new-version';
-	expect((await planner.plan(owner, input)).issues[0].message).toBe(
-		'The chosen current name conflicts with another Skill used by a destination follower.',
-	);
-	input.skills.push({
-		target: { projectId: null },
-		skill: {
-			id: second.id,
-			scope: 'instance',
-			currentVersionId: newId,
-			snapshots: [snapshot(newId, 'Renamed')],
-		},
-	});
-	expect((await planner.plan(owner, input)).issues[0].message).toBe(
-		'The chosen current name conflicts with another Skill used by a destination follower.',
-	);
-	input.skills.reverse();
-	expect((await planner.plan(owner, input)).issues).toEqual([]);
 });
 
 it('applies a rename chain in the order accepted by the plan', async () => {

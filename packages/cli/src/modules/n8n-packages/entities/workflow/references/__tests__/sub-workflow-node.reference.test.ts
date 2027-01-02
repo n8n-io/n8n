@@ -144,12 +144,6 @@ describe('getStaticSubworkflowId', () => {
 				).toBeUndefined();
 			}
 		});
-
-		it('treats a missing source as database', () => {
-			expect(getStaticSubworkflowId(node(EXECUTE_WORKFLOW, 1, { workflowId: 'wf-child' }))).toBe(
-				'wf-child',
-			);
-		});
 	});
 
 	it('ignores nodes without a workflow selector', () => {

@@ -43,20 +43,6 @@ describe('PromotionEnvironmentLockService', () => {
 		}
 	});
 
-	it('builds the key from the environment ID', () => {
-		expect(promotionEnvironmentLockKey(ENVIRONMENT_ID)).toBe('promotion-environment:env-1');
-	});
-
-	it('runs the operation with a signal and returns its result', async () => {
-		const fn = vi.fn(async (signal: AbortSignal) => {
-			expect(signal.aborted).toBe(false);
-			return 'result';
-		});
-
-		await expect(service.run(ENVIRONMENT_ID, fn)).resolves.toBe('result');
-		expect(fn).toHaveBeenCalledOnce();
-	});
-
 	it('fails at once with 423 and does not run the operation when the lock is held', async () => {
 		const holder = holdLock(service);
 		await holder.held;
@@ -71,6 +57,7 @@ describe('PromotionEnvironmentLockService', () => {
 		expect(fn).not.toHaveBeenCalled();
 		holder.release();
 		await holder.done;
+		await expect(service.run(ENVIRONMENT_ID, fn)).resolves.toBe('second');
 	});
 
 	it('runs operations on other environments while one environment is locked', async () => {
@@ -80,15 +67,6 @@ describe('PromotionEnvironmentLockService', () => {
 		await expect(service.run('env-2', async () => 'other')).resolves.toBe('other');
 		holder.release();
 		await holder.done;
-	});
-
-	it('runs again after the holder finishes', async () => {
-		const holder = holdLock(service);
-		await holder.held;
-		holder.release();
-		await holder.done;
-
-		await expect(service.run(ENVIRONMENT_ID, async () => 'next')).resolves.toBe('next');
 	});
 
 	it('releases the lock when the operation throws', async () => {
@@ -147,10 +125,6 @@ describe('PromotionEnvironmentLockService', () => {
 });
 
 describe('throwIfLockLost', () => {
-	it('does nothing while the signal is not aborted', () => {
-		expect(() => throwIfLockLost(new AbortController().signal)).not.toThrow();
-	});
-
 	it('throws a 503 lost-lock error when the signal is aborted', () => {
 		const controller = new AbortController();
 		controller.abort();

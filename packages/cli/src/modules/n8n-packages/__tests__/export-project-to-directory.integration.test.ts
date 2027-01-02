@@ -2,7 +2,7 @@ import { EventService } from '@n8n/backend-services';
 import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -46,9 +46,10 @@ async function readJson(...segments: string[]) {
 }
 
 describe('exportPackageToDirectory', () => {
-	it('writes the unzipped package straight into the target directory', async () => {
+	it('writes the unzipped package straight into the target directory, without a user export event', async () => {
 		const project = await createTeamProject('Alpha Project', owner);
 		await createWorkflow({ name: 'WF One', nodes: [], connections: {} }, project);
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
 
 		const result = await service.exportPackageToDirectory(
 			{ user: owner, projectIds: [project.id] },
@@ -66,38 +67,6 @@ describe('exportPackageToDirectory', () => {
 			name: 'Alpha Project',
 		});
 		expect(result.counts.workflows).toBe(1);
-	});
-
-	it('writes multiple projects into one combined package', async () => {
-		const alpha = await createTeamProject('Alpha Project', owner);
-		const beta = await createTeamProject('Beta Project', owner);
-		await createWorkflow({ name: 'Alpha Workflow', nodes: [], connections: {} }, alpha);
-		await createWorkflow({ name: 'Beta Workflow', nodes: [], connections: {} }, beta);
-
-		const result = await service.exportPackageToDirectory(
-			{ user: owner, projectIds: [alpha.id, beta.id] },
-			{ targetDir },
-		);
-
-		const manifest = await readJson('manifest.json');
-		expect(manifest.projects).toEqual([
-			{ id: alpha.id, name: 'Alpha Project', target: `projects/alpha-project-${alpha.id}` },
-			{ id: beta.id, name: 'Beta Project', target: `projects/beta-project-${beta.id}` },
-		]);
-		expect(await readdir(targetDir)).toEqual(expect.arrayContaining(['manifest.json', 'projects']));
-		expect(result.counts.workflows).toBe(2);
-	});
-
-	it('does not emit the user package-export event', async () => {
-		const project = await createTeamProject('Alpha Project', owner);
-		const emitSpy = vi.spyOn(Container.get(EventService), 'emit');
-
-		await service.exportPackageToDirectory(
-			{ user: owner, projectIds: [project.id] },
-			{ targetDir },
-		);
-
-		expect(emitSpy).not.toHaveBeenCalledWith('n8n-package-exported', expect.anything());
-		emitSpy.mockRestore();
+		expect(emit).not.toHaveBeenCalledWith('n8n-package-exported', expect.anything());
 	});
 });

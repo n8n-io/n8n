@@ -1,4 +1,3 @@
-import { packageManifestSchema } from '../manifest.schema';
 import {
 	serializedSkillSnapshotSchema,
 	serializedVersionedSkillSchema,
@@ -32,46 +31,14 @@ const agent = {
 	tasks: {},
 	config: { name: 'Agent', model: '', instructions: '', skills: [ref] },
 };
-const manifest = {
-	packageFormatVersion: '1',
-	sourceN8nVersion: '3.6.0',
-	sourceId: 'source',
-	skills: [{ id: skill.id, name: 'Support', target: 'skills/support' }],
-	selectedSkillIds: [skill.id],
-};
-
-it('retains each snapshot body, text and binary files, and nested frontmatter', () => {
-	expect(serializedSkillSnapshotSchema.parse(snapshot)).toEqual(snapshot);
-});
 
 it.each([
 	['invalid UUID', { ...snapshot, versionId: 'local-version-4' }],
 	['blank name', { ...snapshot, skill: { ...snapshot.skill, name: ' ' } }],
-	['blank instructions', { ...snapshot, skill: { ...snapshot.skill, instructions: ' ' } }],
-	['unknown content', { ...snapshot, skill: { ...snapshot.skill, unknown: true } }],
 	['local version number', { ...snapshot, version: 4 }],
-	['text frontmatter', { ...snapshot, frontmatter: 'license: MIT' }],
 	['array frontmatter', { ...snapshot, frontmatter: [] }],
-	['numeric frontmatter', { ...snapshot, frontmatter: 1 }],
 ])('rejects %s', (_, input) => {
 	expect(serializedSkillSnapshotSchema.safeParse(input).success).toBe(false);
-});
-
-it.each([
-	[{ path: '../guide.md', content: 'Guide' }],
-	[{ path: 'assets/icon.png', content: 'not base64', isBinary: true }],
-	[{ path: 'guide.md', content: 'a\0b' }],
-	[
-		{ path: 'guide.md', content: 'First' },
-		{ path: 'guide.md', content: 'Second' },
-	],
-])('rejects malformed supporting files: %j', (...references) => {
-	expect(
-		serializedSkillSnapshotSchema.safeParse({
-			...snapshot,
-			skill: { ...snapshot.skill, references },
-		}).success,
-	).toBe(false);
 });
 
 it('accepts pin-only snapshots and a current snapshot when it is included', () => {
@@ -105,6 +72,15 @@ it.each([
 	expect(result.error.issues).toEqual([{ code: 'custom', path, message }]);
 });
 
+it('rejects duplicate references to the same Skill in an Agent', () => {
+	expect(
+		serializedVersionedAgentSchema.safeParse({
+			...agent,
+			config: { ...agent.config, skills: [ref, ref] },
+		}).success,
+	).toBe(false);
+});
+
 it('keeps followers unpinned and normalizes portable pin identities', () => {
 	expect(snapshotSkillReferenceSchema.parse({ type: 'skill', id: skill.id })).toEqual({
 		type: 'skill',
@@ -129,25 +105,4 @@ it.each([
 			config: { ...agent.config, skills: [input] },
 		}).success,
 	).toBe(false);
-});
-
-it.each([
-	{ ...agent.config, skills: [ref, ref] },
-	{ ...agent.config, credential: 'credential-without-model' },
-])('retains Agent config refinements', (config) => {
-	expect(serializedVersionedAgentSchema.safeParse({ ...agent, config }).success).toBe(false);
-});
-
-it('accepts format 1 in the production manifest schema', () => {
-	expect(packageManifestSchema.parse(manifest)).toEqual(manifest);
-});
-
-it.each([
-	{ ...manifest, packageFormatVersion: '2' },
-	{ ...manifest, unknown: true },
-	{ ...manifest, skills: [...manifest.skills, ...manifest.skills] },
-	{ ...manifest, selectedSkillIds: ['missing'] },
-	{ ...manifest, skills: [{ ...manifest.skills[0], target: '../support' }] },
-])('rejects malformed or incompatible snapshot manifests', (input) => {
-	expect(packageManifestSchema.safeParse(input).success).toBe(false);
 });

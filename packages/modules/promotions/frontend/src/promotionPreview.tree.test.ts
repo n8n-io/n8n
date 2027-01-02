@@ -78,13 +78,6 @@ describe('promotion preview tree', () => {
 		});
 	});
 
-	it('should keep a sub-workflow that the check does not list in its group, without a lock', () => {
-		const group = tree.find((item) => item.id === 'group:subWorkflow');
-
-		expect(group?.children?.map((item) => item.id)).toEqual(['workflow:w9']);
-		expect(group?.children?.[0].locked).toBeUndefined();
-	});
-
 	it('should not lock a credential that the project owns, also when the check lists it', () => {
 		// The check lists "c1", which the preview already has as a resource of the project.
 		const withOwned = buildPreviewTree(billingPreview(), labels, [
@@ -97,6 +90,9 @@ describe('promotion preview tree', () => {
 	});
 
 	it('should place workflows in their project and folders, and each dependency once under its type', () => {
+		expect(
+			tree.find((item) => item.id === 'group:subWorkflow')?.children?.[0].locked,
+		).toBeUndefined();
 		expect(outline(tree)).toEqual([
 			{
 				'section:workflows': [

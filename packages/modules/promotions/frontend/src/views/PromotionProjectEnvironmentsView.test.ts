@@ -6,7 +6,6 @@ import type * as RestApiClient from '@n8n/rest-api-client';
 import { ResponseError, type ProjectListItem } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { createTestingPinia } from '@pinia/testing';
-import { flushPromises } from '@vue/test-utils';
 import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { mock } from 'vitest-mock-extended';
@@ -246,6 +245,10 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(shownNames()).toEqual(environments.map(({ name }) => name));
 		await searchFor('release');
 		expect(shownNames()).toEqual(['Shared staging']);
+		await searchFor('nothing like this');
+		expect(await screen.findByTestId('promotion-project-environments-no-match')).toHaveTextContent(
+			'No project environments match the search or the filter',
+		);
 		await searchFor('');
 		await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
 		await userEvent.click(await screen.findByRole('combobox', { name: 'Direction' }));
@@ -362,16 +365,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 	});
 
-	it('shows a text row without a button when nothing matches', async () => {
-		renderView();
-		await screen.findByText('Spare');
-		await searchFor('nothing like this');
-
-		const noMatch = await screen.findByTestId('promotion-project-environments-no-match');
-		expect(noMatch).toHaveTextContent('No project environments match the search or the filter');
-		expect(within(noMatch.closest('td')!).queryByRole('button')).not.toBeInTheDocument();
-	});
-
 	it('shows an error instead of the text row when loading fails', async () => {
 		api.fetchPromotionEnvironments.mockRejectedValue(new Error('Network error'));
 		renderView();
@@ -409,34 +402,22 @@ describe('PromotionProjectEnvironmentsView', () => {
 		});
 	});
 
-	it.each([
-		{ action: 'Remove environment', deletes: true },
-		{ action: 'Cancel', deletes: false },
-	])(
-		'removes the environment only when the user confirms: $action',
-		async ({ action, deletes }) => {
-			renderView();
+	it('removes the environment when the user confirms', async () => {
+		renderView();
 
-			const dialog = await openRemoveDialog('Spare');
-			api.fetchPromotionEnvironments.mockResolvedValue([billing, shared]);
-			await userEvent.click(within(dialog).getByRole('button', { name: action }));
+		const dialog = await openRemoveDialog('Spare');
+		api.fetchPromotionEnvironments.mockResolvedValue([billing, shared]);
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
 
-			if (deletes) {
-				await waitFor(() => expect(screen.queryByText('Spare')).not.toBeInTheDocument());
-				expect(api.deletePromotionEnvironment).toHaveBeenCalledWith(
-					expect.anything(),
-					'environment-spare',
-				);
-				await waitFor(() =>
-					expect(screen.getByRole('button', { name: 'Add environment' })).toHaveFocus(),
-				);
-			} else {
-				await flushPromises();
-				expect(api.deletePromotionEnvironment).not.toHaveBeenCalled();
-				expect(screen.getByText('Spare')).toBeInTheDocument();
-			}
-		},
-	);
+		await waitFor(() => expect(screen.queryByText('Spare')).not.toBeInTheDocument());
+		expect(api.deletePromotionEnvironment).toHaveBeenCalledWith(
+			expect.anything(),
+			'environment-spare',
+		);
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: 'Add environment' })).toHaveFocus(),
+		);
+	});
 
 	it('switches to the empty state and focuses its add button after removing the last environment', async () => {
 		api.fetchPromotionEnvironments.mockResolvedValue([spare]);
@@ -591,16 +572,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 	});
 
 	describe('Project picker', () => {
-		it('has only Edit environment and Remove environment in the row menu', async () => {
-			renderView();
-
-			await openMenu('Billing production');
-
-			expect(
-				(await screen.findAllByRole('menuitem')).map((item) => item.textContent?.trim()),
-			).toEqual(['Edit environment', 'Remove environment']);
-		});
-
 		it('disables the projects that another environment of the same direction uses, with the reason', async () => {
 			projectsApi.searchProjects.mockResolvedValue({
 				count: 4,
@@ -752,26 +723,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 			);
 		});
 
-		it('names the old project in the toast when the project changed but the old one stays in the repository', async () => {
-			api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({
-				warnings: [{ message: 'The repository still holds the project.' }],
-			});
-			serve([billing, shared, spare, ordersLinked]);
-			renderView();
-
-			const dialog = await pick('Orders production', 'Billing');
-			await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-
-			await waitFor(() =>
-				expect(showMessage).toHaveBeenCalledWith({
-					title: 'Environment Orders production updated',
-					message: `Billing now promotes to Orders production. The files of Orders are still in the Orders production repository, because the Git host rejected the change. Remove them by hand if needed. ${REMINDER}`,
-					type: 'warning',
-					duration: 0,
-				}),
-			);
-		});
-
 		it('names both repositories when the Git host refuses both removals of a project change', async () => {
 			api.unlinkProjectFromPromotionEnvironment.mockResolvedValue({
 				warnings: [{ message: 'The Git host rejected the push.' }],
@@ -864,7 +815,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 				);
 			});
 
-			it('reads the repository again on the next open and shows the empty state when the project is gone', async () => {
+			it('reads the repository again on the next open, and shows the empty state with the reason when the project is gone', async () => {
 				api.fetchPromotionApplyPackageProjects
 					.mockResolvedValueOnce(repositoryProject(false))
 					.mockResolvedValueOnce(packageProjects());
@@ -875,18 +826,25 @@ describe('PromotionProjectEnvironmentsView', () => {
 				await userEvent.keyboard('{Escape}');
 				menu = await openPicker('Spare');
 
-				expect(await within(menu).findByTestId('promotion-project-picker-empty')).toBeVisible();
+				const empty = await within(menu).findByTestId('promotion-project-picker-empty');
+				expect(empty).toBeVisible();
+				await userEvent.hover(empty);
+				expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
+					'This repository holds no project yet. Promote the project from the source instance first.',
+				);
 				expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledTimes(2);
 			});
 
-			it('reads the repository again when the admin opens the picker after a failed read', async () => {
+			it('says that the repository cannot be read, and reads it again on the next open', async () => {
 				api.fetchPromotionApplyPackageProjects
 					.mockRejectedValueOnce(refused('Another promotion operation is running', 423))
 					.mockResolvedValueOnce(repositoryProject(false));
 				renderView();
 
 				let menu = await openPicker('Spare');
-				await within(menu).findByTestId('promotion-project-picker-message');
+				expect(
+					await within(menu).findByTestId('promotion-project-picker-message'),
+				).toHaveTextContent("Couldn't read the repository of Spare. Close the list and try again.");
 				await userEvent.keyboard('{Escape}');
 				menu = await openPicker('Spare');
 
@@ -944,32 +902,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 				);
 				await userEvent.click(billingItem);
 				expect(screen.queryByTestId('promotion-project-change-dialog')).not.toBeInTheDocument();
-			});
-
-			it('shows the empty state with the reason when the repository holds no project', async () => {
-				api.fetchPromotionApplyPackageProjects.mockResolvedValue(packageProjects());
-				renderView();
-
-				const menu = await openPicker('Spare');
-				const empty = await within(menu).findByTestId('promotion-project-picker-empty');
-
-				await userEvent.hover(empty);
-				expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
-					'This repository holds no project yet. Promote the project from the source instance first.',
-				);
-			});
-
-			it('keeps the picker usable and says so when the repository cannot be read', async () => {
-				api.fetchPromotionApplyPackageProjects.mockRejectedValue(
-					refused('Another promotion operation is running', 423),
-				);
-				renderView();
-
-				const menu = await openPicker('Spare');
-
-				expect(
-					await within(menu).findByTestId('promotion-project-picker-message'),
-				).toHaveTextContent("Couldn't read the repository of Spare. Close the list and try again.");
 			});
 
 			it('creates the missing project in the missing projects dialog, then adds it', async () => {

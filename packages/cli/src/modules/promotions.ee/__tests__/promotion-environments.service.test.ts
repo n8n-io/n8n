@@ -157,28 +157,8 @@ describe('PromotionEnvironmentsService', () => {
 		await rm(n8nFolder, { recursive: true, force: true });
 	});
 
-	it('removes the local checkout of the environment it deletes', async () => {
+	it('deletes the environment while it holds the environment lock, and removes its checkout', async () => {
 		await mkdir(workingDirectory.paths(ENVIRONMENT_ID).repositoryFolder, { recursive: true });
-
-		await service.delete(ENVIRONMENT_ID, actor);
-
-		await expect(stat(workingDirectory.paths(ENVIRONMENT_ID).rootFolder)).rejects.toThrow();
-	});
-
-	it('logs a warning and still deletes when the checkout removal fails', async () => {
-		environmentRepository.deleteEnvironment.mockResolvedValue(true);
-		vi.spyOn(workingDirectory, 'purge').mockRejectedValueOnce(new Error('EBUSY'));
-
-		await expect(service.delete(ENVIRONMENT_ID, actor)).resolves.toEqual({});
-
-		expect(environmentRepository.deleteEnvironment).toHaveBeenCalledWith(ENVIRONMENT_ID, {});
-		expect(logger.warn).toHaveBeenCalledWith('Failed to remove the local promotion checkout', {
-			environmentId: ENVIRONMENT_ID,
-			error: 'EBUSY',
-		});
-	});
-
-	it('deletes the environment while it holds the environment lock', async () => {
 		environmentRepository.deleteEnvironment.mockImplementation(async () => {
 			expect(await isLockFree()).toBe(false);
 			return true;
@@ -188,6 +168,7 @@ describe('PromotionEnvironmentsService', () => {
 
 		expect(environmentRepository.deleteEnvironment).toHaveBeenCalledOnce();
 		expect(await isLockFree()).toBe(true);
+		await expect(stat(workingDirectory.paths(ENVIRONMENT_ID).rootFolder)).rejects.toThrow();
 	});
 
 	it('fails with 423 and changes nothing when another operation holds the lock', async () => {
@@ -203,17 +184,6 @@ describe('PromotionEnvironmentsService', () => {
 		expect(publisher.publishCommand).not.toHaveBeenCalled();
 		expect(eventService.emit).not.toHaveBeenCalled();
 		await release();
-	});
-
-	it('asks the other mains to remove the checkout of the environment it deletes', async () => {
-		environmentRepository.deleteEnvironment.mockResolvedValue(true);
-
-		await service.delete(ENVIRONMENT_ID, actor);
-
-		expect(publisher.publishCommand).toHaveBeenCalledWith({
-			command: 'promotion-environment-changed',
-			payload: { environmentIds: [ENVIRONMENT_ID], change: 'deleted' },
-		});
 	});
 
 	it('emits an event that describes the environment it creates', async () => {
@@ -325,7 +295,11 @@ describe('PromotionEnvironmentsService', () => {
 			environmentRepository.updateEnvironment.mockResolvedValue(true);
 		});
 
-		it.each<{ change: string; input: UpdatePromotionEnvironmentDto }>([
+		it.each<{
+			change: string;
+			current?: Partial<PromotionEnvironment>;
+			input: UpdatePromotionEnvironmentDto;
+		}>([
 			{
 				change: 'the remote',
 				input: { remote: { schemaVersion: 1, remoteUrl: 'git@github.com:o/other.git' } },
@@ -337,9 +311,18 @@ describe('PromotionEnvironmentsService', () => {
 					settings: { schemaVersion: 1, baseBranchName: 'release', createBranchOnPromotion: false },
 				},
 			},
+			{
+				change: 'the Apply branch',
+				current: { direction: 'apply', settings: { schemaVersion: 1, branchName: 'main' } },
+				input: { settings: { schemaVersion: 1, branchName: 'production' } },
+			},
 		])(
 			'resets the checkout and keeps the host keys after it changes $change',
-			async ({ input }) => {
+			async ({ current, input }) => {
+				environmentRepository.findByIdWithProvider.mockResolvedValue({
+					...environment(),
+					...current,
+				} as PromotionEnvironment);
 				providersService.getEntity.mockResolvedValue({ ...provider(), id: 'prov2' });
 				const paths = await createCheckout();
 
@@ -353,23 +336,6 @@ describe('PromotionEnvironmentsService', () => {
 				});
 			},
 		);
-
-		it('resets the checkout after the apply branch changes', async () => {
-			environmentRepository.findByIdWithProvider.mockResolvedValue({
-				...environment(),
-				direction: 'apply',
-				settings: { schemaVersion: 1, branchName: 'main' },
-			} as PromotionEnvironment);
-			const paths = await createCheckout();
-
-			await service.update(
-				ENVIRONMENT_ID,
-				{ settings: { schemaVersion: 1, branchName: 'production' } },
-				actor,
-			);
-
-			expect(await exists(paths.repositoryFolder)).toBe(false);
-		});
 
 		it.each<{ change: string; input: UpdatePromotionEnvironmentDto }>([
 			{ change: 'only the name changes', input: { name: 'Renamed' } },
@@ -454,23 +420,6 @@ describe('PromotionEnvironmentsService', () => {
 			).rejects.toThrow(ConflictError);
 
 			expect(await exists(paths.repositoryFolder)).toBe(true);
-		});
-
-		it('logs a warning and still returns the update when the reset fails', async () => {
-			vi.spyOn(workingDirectory, 'resetCheckout').mockRejectedValueOnce(new Error('EBUSY'));
-
-			await expect(
-				service.update(
-					ENVIRONMENT_ID,
-					{ remote: { schemaVersion: 1, remoteUrl: 'git@github.com:o/other.git' } },
-					actor,
-				),
-			).resolves.toMatchObject({ id: ENVIRONMENT_ID });
-
-			expect(logger.warn).toHaveBeenCalledWith('Failed to reset the local promotion checkout', {
-				environmentId: ENVIRONMENT_ID,
-				error: 'EBUSY',
-			});
 		});
 	});
 

@@ -116,21 +116,40 @@ async function variablesInProject(projectId: string) {
 	});
 }
 
+async function variableLayout() {
+	const rows = await variablesRepository.find({ relations: { project: true } });
+	return rows.map((v) => ({ key: v.key, scope: v.project?.id ?? 'global', value: v.value }));
+}
+
+async function packageReferencing(
+	owner: User,
+	sourceValue: string,
+	{ includeVariableValues = true } = {},
+) {
+	const sourceProject = await createTeamProject('Source', owner);
+	await createProjectVariable('API_URL', sourceValue, sourceProject);
+	const workflow = await buildWorkflowReferencingVariables({
+		name: 'Workflow with vars',
+		project: sourceProject,
+		variableNames: ['API_URL'],
+	});
+	return {
+		sourceProject,
+		workflow,
+		packageBuffer: await exportWorkflowPackage(owner, workflow.id, includeVariableValues),
+	};
+}
+
 describe('variable error consumers', () => {
 	afterEach(() => {
 		licenseMocker.reset();
 	});
 
-	it.each<{ consumers: string; usedBy: PackageRequirementConsumer[] }>([
-		{ consumers: 'Agents', usedBy: [{ kind: 'agent', id: 'agent-1' }] },
-		{
-			consumers: 'Agents and workflows with the same ID',
-			usedBy: [
-				{ kind: 'agent', id: 'shared-id' },
-				{ kind: 'workflow', id: 'shared-id' },
-			],
-		},
-	])('keeps $consumers in missing, conflict, and quota errors', async ({ usedBy }) => {
+	it('keeps Agents and workflows with the same ID in missing, conflict, and quota errors', async () => {
+		const usedBy: PackageRequirementConsumer[] = [
+			{ kind: 'agent', id: 'shared-id' },
+			{ kind: 'workflow', id: 'shared-id' },
+		];
 		licenseMocker.reset();
 		licenseMocker.enable('feat:variables');
 		licenseMocker.setQuota('quota:maxVariables', 2);
@@ -229,24 +248,18 @@ describe('variable error consumers', () => {
 
 describe('workflow package import — with variables', () => {
 	describe('do-nothing missing mode', () => {
-		it('imports the workflow, reports the missing name as a warning, and creates no variable', async () => {
+		it('imports the workflow, reports the missing name as a warning, and needs no variable:create', async () => {
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
 			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 			const variablesBefore = await variablesRepository.count();
 
 			const result = await importPackage({
 				user: owner,
 				projectId: targetProject.id,
 				packageBuffer,
+				apiKeyScopes: ['workflow:import'],
 				variableMissingMode: 'do-nothing',
 			});
 
@@ -263,116 +276,14 @@ describe('workflow package import — with variables', () => {
 			expect(await variablesInProject(targetProject.id)).toEqual([]);
 			expect(await workflowRepository.count()).toBe(1);
 		});
-
-		it('matches a variable that already exists in the target project', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			await createProjectVariable('API_URL', 'https://target.example.com', targetProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-			const variablesBefore = await variablesRepository.count();
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-			});
-
-			expect(result.variables).toEqual({
-				matched: ['API_URL'],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-			expect(await variablesRepository.count()).toBe(variablesBefore);
-			const targetVars = await variablesInProject(targetProject.id);
-			expect(targetVars).toHaveLength(1);
-			expect(targetVars[0].value).toBe('https://target.example.com');
-		});
-
-		it('matches via a global variable when none exists in the target project', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createVariable('API_URL', 'https://global.example.com');
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-			const variablesBefore = await variablesRepository.count();
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-			});
-
-			expect(result.variables).toEqual({
-				matched: ['API_URL'],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-			expect(await variablesInProject(targetProject.id)).toEqual([]);
-			expect(await variablesRepository.count()).toBe(variablesBefore);
-		});
 	});
 
 	describe('must-preexist missing mode', () => {
-		it('imports a package with no variable requirements', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow without vars',
-				project: sourceProject,
-				variableNames: [],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				variableMissingMode: 'must-preexist',
-			});
-
-			expect(result.workflows).toHaveLength(1);
-			expect(result.workflows[0].status).toBe('created');
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-		});
-
 		it('blocks the import and writes nothing when a referenced variable is unresolved', async () => {
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
 			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 			const workflowsBefore = await workflowRepository.count();
 
 			await expect(
@@ -393,217 +304,111 @@ describe('workflow package import — with variables', () => {
 			expect(await variablesInProject(targetProject.id)).toEqual([]);
 		});
 
-		it('imports when every referenced variable already resolves in the target project', async () => {
+		it('resolves both project and global variables without creating copies', async () => {
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			await createProjectVariable('API_URL', 'https://target.example.com', targetProject);
+			const source = await createTeamProject('Source', owner);
+			const target = await createTeamProject('Target', owner);
+			await createProjectVariable('API_URL', 'source', source);
+			await createProjectVariable('API_URL', 'target', target);
+			await createVariable('REGION', 'global');
 			const workflow = await buildWorkflowReferencingVariables({
 				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
+				project: source,
+				variableNames: ['API_URL', 'REGION'],
 			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-			const variablesBefore = await variablesRepository.count();
-
 			const result = await importPackage({
 				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
+				projectId: target.id,
+				packageBuffer: await exportWorkflowPackage(owner, workflow.id),
 				variableMissingMode: 'must-preexist',
 			});
-
-			expect(result.workflows).toHaveLength(1);
 			expect(result.workflows[0].status).toBe('created');
-			expect(result.variables).toEqual({
-				matched: ['API_URL'],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-			expect(await variablesRepository.count()).toBe(variablesBefore);
-		});
-
-		it('imports when a referenced variable resolves only at the global level', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createVariable('API_URL', 'https://global.example.com');
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-			const variablesBefore = await variablesRepository.count();
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				variableMissingMode: 'must-preexist',
-			});
-
-			expect(result.workflows).toHaveLength(1);
-			expect(result.workflows[0].status).toBe('created');
-			expect(result.variables).toEqual({
-				matched: ['API_URL'],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-			expect(await variablesInProject(targetProject.id)).toEqual([]);
-			expect(await variablesRepository.count()).toBe(variablesBefore);
+			expect(result.variables.matched.slice().sort()).toEqual(['API_URL', 'REGION']);
+			expect(await variablesInProject(target.id)).toMatchObject([
+				{ key: 'API_URL', value: 'target' },
+			]);
+			expect(await variablesRepository.count()).toBe(3);
 		});
 	});
 
-	describe('create-stub missing mode', () => {
+	describe('variable creation', () => {
 		beforeEach(() => {
 			licenseMocker.reset();
 			licenseMocker.enable('feat:variables');
 		});
 
-		/** Every variable row in the instance as `{ key, scope, value }`; scope is a project id or 'global'. */
-		async function variableLayout() {
-			const rows = await variablesRepository.find({ relations: { project: true } });
-			return rows.map((v) => ({ key: v.key, scope: v.project?.id ?? 'global', value: v.value }));
-		}
-
-		it('creates the missing variable in the target project under project placement', async () => {
+		it.each([
+			{ mode: 'create-stub', value: '' },
+			{ mode: 'create-with-value', value: 'https://source.example.com' },
+		] as const)('uses the personal project for $mode without a target', async ({ mode, value }) => {
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				variableMissingMode: 'create-stub',
-				variableParentPolicy: 'project',
-			});
-
-			expect(result.workflows[0].status).toBe('created');
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: [],
-				stubbed: ['API_URL'],
-				updated: [],
-			});
-			// The stub (empty value) lands in the target project; the source row is untouched.
-			const layout = await variableLayout();
-			expect(layout).toEqual(
-				expect.arrayContaining([
-					{ key: 'API_URL', scope: sourceProject.id, value: 'https://source.example.com' },
-					{ key: 'API_URL', scope: targetProject.id, value: '' },
-				]),
+			const { sourceProject, packageBuffer } = await packageReferencing(
+				owner,
+				'https://source.example.com',
 			);
-			expect(layout).toHaveLength(2);
-		});
-
-		it('creates the missing variable at global scope under global placement', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				variableMissingMode: 'create-stub',
-				variableParentPolicy: 'global',
-			});
-
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: [],
-				stubbed: ['API_URL'],
-				updated: [],
-			});
-			// The stub is created at the global scope — nothing lands in the target project.
-			const layout = await variableLayout();
-			expect(layout).toEqual(
-				expect.arrayContaining([
-					{ key: 'API_URL', scope: sourceProject.id, value: 'https://source.example.com' },
-					{ key: 'API_URL', scope: 'global', value: '' },
-				]),
-			);
-			expect(layout).toHaveLength(2);
-		});
-
-		it('creates the stub in the importer personal project when no projectId is given', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-
 			const member = await createMember();
 			const result = await importPackage({
 				user: member,
 				packageBuffer,
-				variableMissingMode: 'create-stub',
+				variableMissingMode: mode,
 			});
-
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: [],
-				stubbed: ['API_URL'],
-				updated: [],
-			});
-			const personalProject = await getPersonalProject(member);
+			const personal = await getPersonalProject(member);
+			expect(result.variables[mode === 'create-stub' ? 'stubbed' : 'created']).toEqual(['API_URL']);
 			const layout = await variableLayout();
+			expect(layout).toHaveLength(2);
 			expect(layout).toEqual(
 				expect.arrayContaining([
 					{ key: 'API_URL', scope: sourceProject.id, value: 'https://source.example.com' },
-					{ key: 'API_URL', scope: personalProject.id, value: '' },
+					{ key: 'API_URL', scope: personal.id, value },
 				]),
 			);
-			expect(layout).toHaveLength(2);
 		});
 
-		it('carries the package value into the personal project when no projectId is given', async () => {
+		it.each([
+			{ mode: 'create-stub', placement: 'project', value: '' },
+			{ mode: 'create-stub', placement: 'global', value: '' },
+			{ mode: 'create-with-value', placement: 'project', value: 'source' },
+			{ mode: 'create-with-value', placement: 'global', value: 'source' },
+		] as const)('creates a $placement variable with $mode', async ({ mode, placement, value }) => {
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
+			const { sourceProject, packageBuffer } = await packageReferencing(owner, 'source');
+			const target = await createTeamProject('Target', owner);
+			const result = await importPackage({
+				user: owner,
+				projectId: target.id,
+				packageBuffer,
+				variableMissingMode: mode,
+				variableParentPolicy: placement,
+				apiKeyScopes: ['workflow:import', 'variable:create'],
 			});
+			expect(result.workflows[0].status).toBe('created');
+			expect(result.variables).toEqual({
+				matched: [],
+				missing: [],
+				updated: [],
+				created: mode === 'create-with-value' ? ['API_URL'] : [],
+				stubbed: mode === 'create-stub' ? ['API_URL'] : [],
+			});
+			const layout = await variableLayout();
+			expect(layout).toHaveLength(2);
+			expect(layout).toEqual(
+				expect.arrayContaining([
+					{ key: 'API_URL', scope: sourceProject.id, value: 'source' },
+					{ key: 'API_URL', scope: placement === 'global' ? 'global' : target.id, value },
+				]),
+			);
+		});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
+		it('creates an empty stub under create-with-value when the package excludes variable values', async () => {
+			const owner = await createOwner();
+			const targetProject = await createTeamProject('Target', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com', {
+				includeVariableValues: false,
+			});
 
 			const result = await importPackage({
 				user: owner,
+				projectId: targetProject.id,
 				packageBuffer,
 				variableMissingMode: 'create-with-value',
 			});
@@ -611,37 +416,24 @@ describe('workflow package import — with variables', () => {
 			expect(result.variables).toEqual({
 				matched: [],
 				missing: [],
-				created: ['API_URL'],
-				stubbed: [],
+				created: [],
+				stubbed: ['API_URL'],
 				updated: [],
 			});
-			const personalProject = await getPersonalProject(owner);
-			const layout = await variableLayout();
-			expect(layout).toEqual(
-				expect.arrayContaining([
-					{ key: 'API_URL', scope: sourceProject.id, value: 'https://source.example.com' },
-					{ key: 'API_URL', scope: personalProject.id, value: 'https://source.example.com' },
-				]),
+			expect(await variableLayout()).toEqual(
+				expect.arrayContaining([{ key: 'API_URL', scope: targetProject.id, value: '' }]),
 			);
-			expect(layout).toHaveLength(2);
 		});
 
 		it('rejects global placement for a user without the global variable:create scope', async () => {
 			const owner = await createOwner();
 			const member = await createMember();
-			const sourceProject = await createTeamProject('Source', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
 			const targetProject = await createTeamProject('Target', owner);
 			// An editor may import workflows and create project variables, but global placement
 			// additionally requires the global variable:create scope, which members lack.
 			await linkUserToProject(member, targetProject, 'project:editor');
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 			const workflowsBefore = await workflowRepository.count();
 			const variablesBefore = await variablesRepository.count();
 
@@ -661,17 +453,10 @@ describe('workflow package import — with variables', () => {
 
 		it('rejects project placement for a user without projectVariable:create in the target', async () => {
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
 			const targetProject = await createTeamProject('Target', owner);
 			const member = await memberWithReadOnlyVariables(targetProject);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 			const workflowsBefore = await workflowRepository.count();
 			const variablesBefore = await variablesRepository.count();
 
@@ -692,19 +477,12 @@ describe('workflow package import — with variables', () => {
 		it('rejects the import outright for a project viewer on the target project', async () => {
 			const owner = await createOwner();
 			const member = await createMember();
-			const sourceProject = await createTeamProject('Source', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
 			const targetProject = await createTeamProject('Target', owner);
 			// Viewers cannot import at all (no workflow:import), so the rejection happens at
 			// import-permission resolution, before any variable RBAC runs.
 			await linkUserToProject(member, targetProject, 'project:viewer');
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 			const workflowsBefore = await workflowRepository.count();
 			const variablesBefore = await variablesRepository.count();
 
@@ -721,117 +499,38 @@ describe('workflow package import — with variables', () => {
 			expect(await variablesRepository.count()).toBe(variablesBefore);
 		});
 
-		it('rejects a create-stub import when the API key lacks the variable:create scope', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
+		it.each(['create-stub', 'create-with-value'] as const)(
+			'rejects %s when the API key lacks the variable:create scope',
+			async (variableMissingMode) => {
+				const owner = await createOwner();
+				const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
+				const targetProject = await createTeamProject('Target', owner);
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-			const workflowsBefore = await workflowRepository.count();
+				const workflowsBefore = await workflowRepository.count();
 
-			await expect(
-				importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					apiKeyScopes: ['workflow:import'],
-					variableMissingMode: 'create-stub',
-				}),
-			).rejects.toBeInstanceOf(ForbiddenError);
+				await expect(
+					importPackage({
+						user: owner,
+						projectId: targetProject.id,
+						packageBuffer,
+						apiKeyScopes: ['workflow:import'],
+						variableMissingMode,
+					}),
+				).rejects.toBeInstanceOf(ForbiddenError);
 
-			expect(await workflowRepository.count()).toBe(workflowsBefore);
-		});
-
-		it('creates the stub for an API key carrying variable:create', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				apiKeyScopes: ['workflow:import', 'variable:create'],
-				variableMissingMode: 'create-stub',
-			});
-
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: [],
-				stubbed: ['API_URL'],
-				updated: [],
-			});
-			expect(await variablesInProject(targetProject.id)).toHaveLength(1);
-		});
-
-		it('does not create a stub when the variable already resolves in the target project', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			await createProjectVariable('API_URL', 'https://target.example.com', targetProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				variableMissingMode: 'create-stub',
-				variableParentPolicy: 'project',
-			});
-
-			expect(result.variables).toEqual({
-				matched: ['API_URL'],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-			// No new rows, and the target's existing value is not overwritten by an empty stub.
-			const layout = await variableLayout();
-			expect(layout).toEqual(
-				expect.arrayContaining([
-					{ key: 'API_URL', scope: sourceProject.id, value: 'https://source.example.com' },
-					{ key: 'API_URL', scope: targetProject.id, value: 'https://target.example.com' },
-				]),
-			);
-			expect(layout).toHaveLength(2);
-		});
+				expect(await workflowRepository.count()).toBe(workflowsBefore);
+			},
+		);
 
 		it('blocks the import and writes nothing when creating the stub would exceed the quota', async () => {
 			licenseMocker.setQuota('quota:maxVariables', 0);
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
+			const { packageBuffer, workflow } = await packageReferencing(
+				owner,
+				'https://source.example.com',
+			);
 			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 			const workflowsBefore = await workflowRepository.count();
 
 			await expect(
@@ -864,16 +563,9 @@ describe('workflow package import — with variables', () => {
 
 		it('fails the import, leaving the workflow, when the stub fails a quota the preflight had cleared', async () => {
 			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
 			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
 
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 			const workflowsBefore = await workflowRepository.count();
 			// The workflow survives the failure: an accepted trade for applying variables after it.
 			vi.spyOn(variablesService, 'create').mockRejectedValueOnce(
@@ -900,34 +592,10 @@ describe('workflow package import — with variables', () => {
 			licenseMocker.enable('feat:variables');
 		});
 
-		/** A workflow referencing API_URL, packaged, with the name resolvable in the target. */
-		async function resolvablePackage(owner: User, targetProject: Project) {
-			const sourceProject = await createTeamProject('Source', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			await createProjectVariable('API_URL', 'https://target.example.com', targetProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-			return await exportWorkflowPackage(owner, workflow.id);
-		}
-
-		async function unresolvablePackage(owner: User) {
-			const sourceProject = await createTeamProject('Source', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-			return await exportWorkflowPackage(owner, workflow.id);
-		}
-
-		it('rejects a create-stub import when variables are not licensed', async () => {
+		it('names the missing licence, not the API key scope, when a create-stub import lacks both', async () => {
 			const owner = await createOwner();
 			const targetProject = await createTeamProject('Target', owner);
-			const packageBuffer = await unresolvablePackage(owner);
+			const { packageBuffer } = await packageReferencing(owner, 'https://source.example.com');
 			const workflowsBefore = await workflowRepository.count();
 			licenseMocker.disable('feat:variables');
 
@@ -936,6 +604,7 @@ describe('workflow package import — with variables', () => {
 					user: owner,
 					projectId: targetProject.id,
 					packageBuffer,
+					apiKeyScopes: ['workflow:import'],
 					variableMissingMode: 'create-stub',
 				}),
 			).rejects.toThrow(/license does not allow variables/);
@@ -945,17 +614,19 @@ describe('workflow package import — with variables', () => {
 		});
 
 		it.each(['do-nothing', 'must-preexist', 'create-stub', 'create-with-value'] as const)(
-			'imports under %s without a variables licence when nothing needs creating',
+			'keeps the existing value under %s, and needs no licence or variable:create',
 			async (variableMissingMode) => {
 				const owner = await createOwner();
 				const targetProject = await createTeamProject('Target', owner);
-				const packageBuffer = await resolvablePackage(owner, targetProject);
+				const { sourceProject, packageBuffer } = await packageReferencing(owner, 'from-source');
+				await createProjectVariable('API_URL', 'from-target', targetProject);
 				licenseMocker.disable('feat:variables');
 
 				const result = await importPackage({
 					user: owner,
 					projectId: targetProject.id,
 					packageBuffer,
+					apiKeyScopes: ['workflow:import'],
 					variableMissingMode,
 				});
 
@@ -967,256 +638,16 @@ describe('workflow package import — with variables', () => {
 					stubbed: [],
 					updated: [],
 				});
+				const layout = await variableLayout();
+				expect(layout).toHaveLength(2);
+				expect(layout).toEqual(
+					expect.arrayContaining([
+						{ key: 'API_URL', scope: sourceProject.id, value: 'from-source' },
+						{ key: 'API_URL', scope: targetProject.id, value: 'from-target' },
+					]),
+				);
 			},
 		);
-
-		it('imports a variable-free package under create-stub without a variables licence', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow without vars',
-				project: sourceProject,
-				variableNames: [],
-			});
-
-			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
-			licenseMocker.disable('feat:variables');
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				variableMissingMode: 'create-stub',
-			});
-
-			expect(result.workflows[0].status).toBe('created');
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-		});
-
-		it('names the licence, not the API key scope, when an unlicensed key also lacks variable:create', async () => {
-			const owner = await createOwner();
-			const targetProject = await createTeamProject('Target', owner);
-			const packageBuffer = await unresolvablePackage(owner);
-			licenseMocker.disable('feat:variables');
-
-			await expect(
-				importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					apiKeyScopes: ['workflow:import'],
-					variableMissingMode: 'create-stub',
-				}),
-			).rejects.toThrow(/license does not allow variables/);
-		});
-	});
-
-	describe('create-with-value missing mode', () => {
-		beforeEach(() => {
-			licenseMocker.reset();
-			licenseMocker.enable('feat:variables');
-		});
-
-		async function variableLayout() {
-			const rows = await variablesRepository.find({ relations: { project: true } });
-			return rows.map((v) => ({ key: v.key, scope: v.project?.id ?? 'global', value: v.value }));
-		}
-
-		it('creates the missing variable with its package value in the target project', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer: await exportWorkflowPackage(owner, workflow.id),
-				variableMissingMode: 'create-with-value',
-				variableParentPolicy: 'project',
-			});
-
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: ['API_URL'],
-				stubbed: [],
-				updated: [],
-			});
-			expect(await variableLayout()).toEqual(
-				expect.arrayContaining([
-					{ key: 'API_URL', scope: sourceProject.id, value: 'https://source.example.com' },
-					{ key: 'API_URL', scope: targetProject.id, value: 'https://source.example.com' },
-				]),
-			);
-		});
-
-		it('creates the missing variable with its package value at global scope', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer: await exportWorkflowPackage(owner, workflow.id),
-				variableMissingMode: 'create-with-value',
-				variableParentPolicy: 'global',
-			});
-
-			expect(result.variables.created).toEqual(['API_URL']);
-			expect(await variableLayout()).toEqual(
-				expect.arrayContaining([
-					{ key: 'API_URL', scope: 'global', value: 'https://source.example.com' },
-				]),
-			);
-		});
-
-		it('falls back to an empty stub when the package excludes variable values', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer: await exportWorkflowPackage(owner, workflow.id, false),
-				variableMissingMode: 'create-with-value',
-			});
-
-			expect(result.variables).toEqual({
-				matched: [],
-				missing: [],
-				created: [],
-				stubbed: ['API_URL'],
-				updated: [],
-			});
-			expect(await variableLayout()).toEqual(
-				expect.arrayContaining([{ key: 'API_URL', scope: targetProject.id, value: '' }]),
-			);
-		});
-
-		it('does not overwrite a variable that already resolves in the target project', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
-			await createProjectVariable('API_URL', 'https://target.example.com', targetProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer: await exportWorkflowPackage(owner, workflow.id),
-				variableMissingMode: 'create-with-value',
-			});
-
-			expect(result.variables).toEqual({
-				matched: ['API_URL'],
-				missing: [],
-				created: [],
-				stubbed: [],
-				updated: [],
-			});
-			expect((await variablesInProject(targetProject.id))[0].value).toBe(
-				'https://target.example.com',
-			);
-		});
-
-		it('rejects the import when the API key lacks variable:create and a variable must be created', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'source', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			await expect(
-				importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer: await exportWorkflowPackage(owner, workflow.id),
-					apiKeyScopes: ['workflow:import'],
-					variableMissingMode: 'create-with-value',
-				}),
-			).rejects.toBeInstanceOf(ForbiddenError);
-		});
-
-		it('does not require variable:create when every variable already resolves', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'source', sourceProject);
-			await createProjectVariable('API_URL', 'target', targetProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer: await exportWorkflowPackage(owner, workflow.id),
-				apiKeyScopes: ['workflow:import'],
-				variableMissingMode: 'create-with-value',
-			});
-
-			expect(result.variables).toMatchObject({ matched: ['API_URL'], created: [] });
-		});
-
-		it('allows do-nothing without variable:create as the non-creating escape hatch', async () => {
-			const owner = await createOwner();
-			const sourceProject = await createTeamProject('Source', owner);
-			const targetProject = await createTeamProject('Target', owner);
-			await createProjectVariable('API_URL', 'source', sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-
-			await expect(
-				importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer: await exportWorkflowPackage(owner, workflow.id),
-					apiKeyScopes: ['workflow:import'],
-					variableMissingMode: 'do-nothing',
-				}),
-			).resolves.toMatchObject({ variables: { missing: ['API_URL'] } });
-		});
 	});
 
 	describe('conflict policy', () => {
@@ -1225,64 +656,7 @@ describe('workflow package import — with variables', () => {
 			licenseMocker.enable('feat:variables');
 		});
 
-		async function variableLayout() {
-			const rows = await variablesRepository.find({ relations: { project: true } });
-			return rows.map((v) => ({ key: v.key, scope: v.project?.id ?? 'global', value: v.value }));
-		}
-
-		/**
-		 * A workflow referencing API_URL, exported from a source project holding `sourceValue`.
-		 * Omitting values produces a package with nothing to compare against the target.
-		 */
-		async function packageReferencing(
-			owner: User,
-			sourceValue: string,
-			{ includeVariableValues = true } = {},
-		) {
-			const sourceProject = await createTeamProject('Source', owner);
-			await createProjectVariable('API_URL', sourceValue, sourceProject);
-			const workflow = await buildWorkflowReferencingVariables({
-				name: 'Workflow with vars',
-				project: sourceProject,
-				variableNames: ['API_URL'],
-			});
-			return {
-				sourceProject,
-				workflow,
-				packageBuffer: await exportWorkflowPackage(owner, workflow.id, includeVariableValues),
-			};
-		}
-
 		describe('keep-existing', () => {
-			it('leaves a differing project-scoped value untouched and reports it as matched', async () => {
-				const owner = await createOwner();
-				const targetProject = await createTeamProject('Target', owner);
-				const { sourceProject, packageBuffer } = await packageReferencing(owner, 'from-source');
-				await createProjectVariable('API_URL', 'from-target', targetProject);
-
-				const result = await importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					variableConflictPolicy: 'keep-existing',
-				});
-
-				expect(result.workflows[0].status).toBe('created');
-				expect(result.variables).toEqual({
-					matched: ['API_URL'],
-					missing: [],
-					created: [],
-					stubbed: [],
-					updated: [],
-				});
-				expect(await variableLayout()).toEqual(
-					expect.arrayContaining([
-						{ key: 'API_URL', scope: sourceProject.id, value: 'from-source' },
-						{ key: 'API_URL', scope: targetProject.id, value: 'from-target' },
-					]),
-				);
-			});
-
 			it('leaves a differing global value untouched', async () => {
 				const owner = await createOwner();
 				const targetProject = await createTeamProject('Target', owner);
@@ -1305,7 +679,7 @@ describe('workflow package import — with variables', () => {
 		});
 
 		describe('overwrite', () => {
-			it('replaces a differing project-scoped value and reports it as updated', async () => {
+			it('replaces a differing project-scoped value for an API key with variable:update, and reports it as updated', async () => {
 				const owner = await createOwner();
 				const targetProject = await createTeamProject('Target', owner);
 				const { sourceProject, packageBuffer } = await packageReferencing(owner, 'from-source');
@@ -1315,6 +689,7 @@ describe('workflow package import — with variables', () => {
 					user: owner,
 					projectId: targetProject.id,
 					packageBuffer,
+					apiKeyScopes: ['workflow:import', 'variable:update'],
 					variableConflictPolicy: 'overwrite',
 				});
 
@@ -1354,58 +729,6 @@ describe('workflow package import — with variables', () => {
 					expect.arrayContaining([{ key: 'API_URL', scope: 'global', value: 'from-source' }]),
 				);
 				expect(await variablesInProject(targetProject.id)).toEqual([]);
-			});
-
-			it('leaves the value alone when the package carries no variable values', async () => {
-				const owner = await createOwner();
-				const targetProject = await createTeamProject('Target', owner);
-				const { packageBuffer } = await packageReferencing(owner, 'from-source', {
-					includeVariableValues: false,
-				});
-				await createProjectVariable('API_URL', 'from-target', targetProject);
-
-				const result = await importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					variableConflictPolicy: 'overwrite',
-				});
-
-				expect(result.variables).toMatchObject({ matched: ['API_URL'], updated: [] });
-				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-target');
-			});
-
-			it('leaves the value alone when the package bundles an empty value', async () => {
-				const owner = await createOwner();
-				const targetProject = await createTeamProject('Target', owner);
-				const { packageBuffer } = await packageReferencing(owner, '');
-				await createProjectVariable('API_URL', 'from-target', targetProject);
-
-				const result = await importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					variableConflictPolicy: 'overwrite',
-				});
-
-				expect(result.variables).toMatchObject({ matched: ['API_URL'], updated: [] });
-				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-target');
-			});
-
-			it('reports an identical value as matched rather than updated', async () => {
-				const owner = await createOwner();
-				const targetProject = await createTeamProject('Target', owner);
-				const { packageBuffer } = await packageReferencing(owner, 'same-everywhere');
-				await createProjectVariable('API_URL', 'same-everywhere', targetProject);
-
-				const result = await importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					variableConflictPolicy: 'overwrite',
-				});
-
-				expect(result.variables).toMatchObject({ matched: ['API_URL'], updated: [] });
 			});
 
 			it('leaves the overwrite unapplied when the workflow write fails', async () => {
@@ -1512,96 +835,75 @@ describe('workflow package import — with variables', () => {
 					},
 				]);
 			});
+		});
 
-			it('imports when the resolved value matches the package value', async () => {
-				const owner = await createOwner();
-				const targetProject = await createTeamProject('Target', owner);
-				const { packageBuffer } = await packageReferencing(owner, 'same-everywhere');
-				await createProjectVariable('API_URL', 'same-everywhere', targetProject);
+		// An empty target value is still a value, unlike an empty package value, which is nothing to write.
+		it('fills an empty target value under overwrite', async () => {
+			const owner = await createOwner();
+			const targetProject = await createTeamProject('Target', owner);
+			const { packageBuffer } = await packageReferencing(owner, 'from-source');
+			await createProjectVariable('API_URL', '', targetProject);
 
-				const result = await importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					variableConflictPolicy: 'fail',
-				});
-
-				expect(result.workflows[0].status).toBe('created');
-				expect(result.variables).toMatchObject({ matched: ['API_URL'], updated: [] });
+			const result = await importPackage({
+				user: owner,
+				projectId: targetProject.id,
+				packageBuffer,
+				variableConflictPolicy: 'overwrite',
 			});
 
-			it('imports when the package bundles an empty value', async () => {
+			expect(result.variables).toMatchObject({ matched: [], updated: ['API_URL'] });
+			expect((await variablesInProject(targetProject.id))[0].value).toBe('from-source');
+		});
+
+		it.each([
+			{ policy: 'overwrite', packageHas: 'no values', value: 'from-source', withValues: false },
+			{ policy: 'overwrite', packageHas: 'an empty value', value: '', withValues: true },
+			{ policy: 'fail', packageHas: 'an empty value', value: '', withValues: true },
+		] as const)(
+			'keeps the target value under $policy when the package has $packageHas',
+			async ({ policy, value, withValues }) => {
 				const owner = await createOwner();
 				const targetProject = await createTeamProject('Target', owner);
-				const { packageBuffer } = await packageReferencing(owner, '');
+				const { packageBuffer } = await packageReferencing(owner, value, {
+					includeVariableValues: withValues,
+				});
 				await createProjectVariable('API_URL', 'from-target', targetProject);
 
 				const result = await importPackage({
 					user: owner,
 					projectId: targetProject.id,
 					packageBuffer,
-					variableConflictPolicy: 'fail',
+					variableConflictPolicy: policy,
 				});
 
 				expect(result.workflows[0].status).toBe('created');
 				expect(result.variables).toMatchObject({ matched: ['API_URL'], updated: [] });
 				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-target');
-			});
-		});
+			},
+		);
 
-		/**
-		 * A target row holding an empty value still holds a value, unlike an empty *package* value,
-		 * which is nothing to write. So `overwrite` fills such a row and `fail` rejects it.
-		 */
-		describe('empty target value', () => {
-			async function importAgainst(variableConflictPolicy: 'keep-existing' | 'overwrite' | 'fail') {
+		it.each(['overwrite', 'fail'] as const)(
+			'imports an identical value under %s as matched, and needs no licence',
+			async (variableConflictPolicy) => {
 				const owner = await createOwner();
 				const targetProject = await createTeamProject('Target', owner);
-				const { workflow, packageBuffer } = await packageReferencing(owner, 'from-source');
-				await createProjectVariable('API_URL', '', targetProject);
+				const { packageBuffer } = await packageReferencing(owner, 'same-everywhere');
+				await createProjectVariable('API_URL', 'same-everywhere', targetProject);
+				licenseMocker.disable('feat:variables');
 
-				return {
-					targetProject,
-					workflow,
-					result: await importPackage({
-						user: owner,
-						projectId: targetProject.id,
-						packageBuffer,
-						variableConflictPolicy,
-					}).catch((error: unknown) => error),
-				};
-			}
+				const result = await importPackage({
+					user: owner,
+					projectId: targetProject.id,
+					packageBuffer,
+					variableConflictPolicy,
+				});
 
-			it('leaves the empty value in place under keep-existing', async () => {
-				const { targetProject, result } = await importAgainst('keep-existing');
+				expect(result.workflows[0].status).toBe('created');
+				expect(result.variables).toMatchObject({ matched: ['API_URL'], updated: [] });
+			},
+		);
 
-				expect(result).toMatchObject({ variables: { matched: ['API_URL'], updated: [] } });
-				expect((await variablesInProject(targetProject.id))[0].value).toBe('');
-			});
-
-			it('fills the empty value under overwrite', async () => {
-				const { targetProject, result } = await importAgainst('overwrite');
-
-				expect(result).toMatchObject({ variables: { matched: [], updated: ['API_URL'] } });
-				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-source');
-			});
-
-			it('blocks the import under fail', async () => {
-				const { targetProject, workflow, result } = await importAgainst('fail');
-
-				expect((result as ConflictError).meta?.issues).toEqual([
-					{
-						type: 'variable-conflict',
-						name: 'API_URL',
-						projectId: targetProject.id,
-						usedBy: [{ kind: 'workflow', id: workflow.id }],
-					},
-				]);
-				expect((await variablesInProject(targetProject.id))[0].value).toBe('');
-			});
-		});
-
-		it.each(['keep-existing', 'overwrite', 'fail'] as const)(
+		it.each(['overwrite', 'fail'] as const)(
 			'defers to the missing mode under %s when the variable does not resolve',
 			async (variableConflictPolicy) => {
 				const owner = await createOwner();
@@ -1690,24 +992,6 @@ describe('workflow package import — with variables', () => {
 				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-target');
 			});
 
-			it('overwrites for an API key carrying variable:update', async () => {
-				const owner = await createOwner();
-				const targetProject = await createTeamProject('Target', owner);
-				const { packageBuffer } = await packageReferencing(owner, 'from-source');
-				await createProjectVariable('API_URL', 'from-target', targetProject);
-
-				const result = await importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					apiKeyScopes: ['workflow:import', 'variable:update'],
-					variableConflictPolicy: 'overwrite',
-				});
-
-				expect(result.variables).toMatchObject({ updated: ['API_URL'] });
-				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-source');
-			});
-
 			it('rejects an overwrite when variables are not licensed', async () => {
 				const owner = await createOwner();
 				const targetProject = await createTeamProject('Target', owner);
@@ -1727,23 +1011,6 @@ describe('workflow package import — with variables', () => {
 
 				expect(await workflowRepository.count()).toBe(workflowsBefore);
 				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-target');
-			});
-
-			it('imports under fail without a variables licence, since nothing is written', async () => {
-				const owner = await createOwner();
-				const targetProject = await createTeamProject('Target', owner);
-				const { packageBuffer } = await packageReferencing(owner, 'same-everywhere');
-				await createProjectVariable('API_URL', 'same-everywhere', targetProject);
-				licenseMocker.disable('feat:variables');
-
-				const result = await importPackage({
-					user: owner,
-					projectId: targetProject.id,
-					packageBuffer,
-					variableConflictPolicy: 'fail',
-				});
-
-				expect(result.variables).toMatchObject({ matched: ['API_URL'] });
 			});
 		});
 	});

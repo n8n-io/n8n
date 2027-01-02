@@ -96,40 +96,30 @@ describe('PromotionProjectChangeDialog', () => {
 		},
 	);
 
-	it('removes the old project before it adds the new one', async () => {
+	it('keeps the dialog open until it removes the old project and links the new one', async () => {
+		let finish: () => void = () => {};
+		api.unlinkProjectFromPromotionEnvironment.mockReturnValue(
+			new Promise((resolve) => (finish = () => resolve({}))),
+		);
 		const { emitted } = renderDialog({ props: { from: billing, to: finance } });
 
 		await userEvent.click(within(await dialog()).getByRole('button', { name: 'Confirm' }));
+		await userEvent.keyboard('{Escape}');
 
-		await waitFor(() => expect(emitted('done')).toHaveLength(1));
-		expect(api.unlinkProjectFromPromotionEnvironment.mock.invocationCallOrder[0]).toBeLessThan(
-			api.linkProjectToPromotionEnvironment.mock.invocationCallOrder[0],
-		);
+		expect(emitted('update:open')).toBeUndefined();
 		expect(api.unlinkProjectFromPromotionEnvironment).toHaveBeenCalledWith(
 			expect.anything(),
 			'environment-staging',
 			'project-billing',
 		);
+		expect(api.linkProjectToPromotionEnvironment).not.toHaveBeenCalled();
+		finish();
+		await waitFor(() => expect(emitted('done')).toHaveLength(1));
 		expect(api.linkProjectToPromotionEnvironment).toHaveBeenCalledWith(
 			expect.anything(),
 			'environment-staging',
 			'project-finance',
 		);
-	});
-
-	it('cannot close while the request runs', async () => {
-		let finish: () => void = () => {};
-		api.unlinkProjectFromPromotionEnvironment.mockReturnValue(
-			new Promise((resolve) => (finish = () => resolve({}))),
-		);
-		const { emitted } = renderDialog({ props: { from: billing } });
-
-		await userEvent.click(within(await dialog()).getByRole('button', { name: 'Stop using' }));
-		await userEvent.keyboard('{Escape}');
-
-		expect(emitted('update:open')).toBeUndefined();
-		finish();
-		await waitFor(() => expect(emitted('done')).toHaveLength(1));
 	});
 
 	it('stays open with the server text and a way to the Inbox when open reviews block the change, and reloads on close', async () => {

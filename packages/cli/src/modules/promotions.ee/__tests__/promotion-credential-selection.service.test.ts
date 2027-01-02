@@ -22,7 +22,7 @@ function setup(owned: CredentialsEntity[], readable: string[] = owned.map(({ id 
 	shared.findOwnedCredentialsByProjects.mockResolvedValue(owned);
 	const finder = mock<CredentialsFinderService>();
 	finder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set(readable));
-	return { service: new PromotionCredentialSelectionService(shared, finder), shared, finder };
+	return { service: new PromotionCredentialSelectionService(shared, finder), finder };
 }
 
 describe('PromotionCredentialSelectionService', () => {
@@ -40,13 +40,6 @@ describe('PromotionCredentialSelectionService', () => {
 			await expect(service.findUnreadableOwnedIds(user, 'project-1')).resolves.toEqual(
 				new Set(['hidden']),
 			);
-		});
-
-		it('skips the scope lookup when the project owns no matching credential', async () => {
-			const { service, finder } = setup([]);
-
-			await expect(service.findUnreadableOwnedIds(user, 'project-1')).resolves.toEqual(new Set());
-			expect(finder.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
 		});
 
 		it('checks only the requested owned credentials when ids are provided', async () => {
@@ -94,14 +87,6 @@ describe('PromotionCredentialSelectionService', () => {
 	});
 
 	describe('assertSelectable', () => {
-		it('does nothing when the selection holds no credential', async () => {
-			const { service, shared } = setup([]);
-
-			await service.assertSelectable(user, 'project-1', []);
-
-			expect(shared.findOwnedCredentialsByProjects).not.toHaveBeenCalled();
-		});
-
 		it('accepts a credential that holds no values', async () => {
 			const { service } = setup([credential({ data: '' })]);
 

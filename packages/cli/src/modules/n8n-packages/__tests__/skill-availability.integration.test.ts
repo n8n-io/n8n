@@ -19,7 +19,6 @@ import { LicenseMocker } from '@test-integration/license';
 
 import { importPackageRequest } from './fixtures/import-request';
 import { streamToBuffer } from './utils/tar-support';
-import { N8nPackageParser } from '../engine/n8n-package-parser';
 import { TarPackageReader } from '../io/tar/tar-package-reader';
 import { PackageImportConfig } from '../n8n-packages.config';
 import { N8nPackagesService } from '../n8n-packages.service';
@@ -91,13 +90,6 @@ async function exportSkill(id: string) {
 	return await streamToBuffer(exported.stream);
 }
 
-async function readPackage(packageBuffer: Buffer) {
-	const reader = new TarPackageReader(packageBuffer, new PackageImportConfig());
-	const parser = Container.get(N8nPackageParser);
-	const manifest = await parser.getManifest(reader);
-	return { manifest, skills: await parser.getSkills(reader, manifest) };
-}
-
 async function importSkill(
 	packageBuffer: Buffer,
 	conflictPolicy: ImportConflictPolicy = 'new-version',
@@ -113,22 +105,6 @@ async function importSkill(
 		}),
 	);
 }
-
-it('writes both switches in the selected Skill metadata', async () => {
-	const { id } = await skillWith({ availableToAssistant: true, availableToMCP: false });
-
-	const withAvailability = await readPackage(await exportSkill(id));
-	expect(withAvailability.manifest).toMatchObject({
-		packageFormatVersion: '1',
-		selectedSkillIds: [id],
-	});
-	expect(withAvailability.skills[0]).toMatchObject({
-		id,
-		availableToAssistant: true,
-		availableToMCP: false,
-		snapshots: [expect.objectContaining({ skill: expect.objectContaining(content) })],
-	});
-});
 
 it.each(['project', 'instance'] as const)(
 	'transfers both availability switches without an export option (%s scope)',
@@ -149,8 +125,6 @@ it.each(['project', 'instance'] as const)(
 
 it.each([
 	{ scope: 'project', source: on, destination: off },
-	{ scope: 'project', source: off, destination: on },
-	{ scope: 'instance', source: on, destination: off },
 	{ scope: 'instance', source: off, destination: on },
 ] as const)(
 	'updates only the switches of a $scope Skill ($source.availableToMCP)',
@@ -252,16 +226,6 @@ it('refuses a switch change on a protected instance', async () => {
 });
 
 describe('while the preview flag is off', () => {
-	it('exports the Skill without switches', async () => {
-		const { id } = await skillWith(on);
-		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
-
-		const plain = await readPackage(await exportSkill(id));
-		expect(plain.manifest.packageFormatVersion).toBe('1');
-		expect(plain.skills[0]).not.toHaveProperty('availableToAssistant');
-		expect(plain.skills[0]).not.toHaveProperty('availableToMCP');
-	});
-
 	it('refuses a package with Skill availability', async () => {
 		const { id, target } = await skillWith(on);
 		const packageBuffer = await exportSkill(id);

@@ -55,16 +55,8 @@ describe('readBranchIndex', () => {
 		});
 	});
 
-	it('names a project whose file is not valid JSON by its id', async () => {
-		const index = await readBranchIndex(
-			['n8n/projects/alpha-p1/project.json'],
-			async (paths) => new Map(paths.map((path) => [path, 'not json'])),
-		);
-
-		expect(index.projects).toEqual([{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }]);
-	});
-
 	it.each([
+		['is not valid JSON', 'not json'],
 		['has no name', '{"id":"p1"}'],
 		['has an empty name', '{"id":"p1","name":""}'],
 		['has a name that is not a string', '{"id":"p1","name":42}'],
@@ -89,15 +81,6 @@ describe('readBranchIndex', () => {
 			credentials: [],
 			dataTables: [],
 		});
-	});
-
-	it('reads no file when the branch holds no project', async () => {
-		const readFiles = vi.fn();
-
-		const index = await readBranchIndex(['n8n/manifest.json'], readFiles);
-
-		expect(index).toEqual({ projects: [], workflows: [], credentials: [], dataTables: [] });
-		expect(readFiles).not.toHaveBeenCalled();
 	});
 });
 

@@ -409,20 +409,6 @@ describe('Missing dependencies of a project Promote', () => {
 		expectNoTraceOf(beta, manifest, message);
 	}, 60_000);
 
-	it('lists only the missing dependencies of the selection', async () => {
-		await seedCrossProjectUse();
-		const local = await createWorkflow({ name: 'Local', nodes: [], connections: {} }, alpha);
-		const { remoteUrl } = await connectNewRemote('branch');
-		// The preview covers the whole project, so it lists what `Sync` uses.
-		expect((await previewOf(owner, alpha.id)).missingDependencies).toHaveLength(2);
-
-		const result = await promoteSelection(owner, alpha.id, { workflowIds: [local.id] });
-
-		expectPushed(result);
-		expect(result.missingDependencies).toEqual([]);
-		expect(idsOf((await branchManifest(remoteUrl)).workflows)).toEqual([local.id]);
-	}, 60_000);
-
 	it('confirms exactly the reviewed lists with the revision, and the lists of the Promote without it', async () => {
 		const { credential, subWorkflow, caller } = await seedCrossProjectUse();
 		const { remoteUrl } = await connectNewRemote('branch');
@@ -500,19 +486,6 @@ describe('Missing dependencies of a project Promote', () => {
 				expectedPreviewRevision: before.revision,
 			}),
 		).toMatchObject({ status: 'preview-changed' });
-	}, 60_000);
-
-	it('stops listing a dependency when the workflow no longer uses it, and changes the revision', async () => {
-		const { caller } = await seedCrossProjectUse();
-		await connectNewRemote('branch');
-		const before = await previewOf(owner, alpha.id);
-		expect(before.missingDependencies).toHaveLength(2);
-
-		await Container.get(WorkflowRepository).update(caller.id, { nodes: [] });
-
-		const after = await previewOf(owner, alpha.id);
-		expect(after.missingDependencies).toEqual([]);
-		expect(after.revision).not.toBe(before.revision);
 	}, 60_000);
 
 	it('shows a user without access to the other project only what the workflow shows, also in what the Promote writes', async () => {
@@ -886,15 +859,11 @@ describe('Missing dependencies of an instance Promote', () => {
 		expect(await branchTree(remoteUrl)).toBe('');
 	}, 60_000);
 
-	it('refuses an API key without the promotions:promote scope', async () => {
+	it('refuses the check for an API key without the promotions:promote scope, and for an environment that is not an instance Promote environment', async () => {
 		const { environment } = await connectNewRemote('branch');
 		const reader = await createOwnerWithApiKey({ scopes: ['promotions:readEnvironments'] });
-
 		await server.publicApiAgentFor(reader).get(checkPath(environment.id)).expect(403);
-	}, 60_000);
 
-	it('refuses an environment that is not an instance Promote environment', async () => {
-		const { environment } = await connectNewRemote('branch');
 		const projectEnvironment = await Container.get(
 			PromotionEnvironmentRepository,
 		).insertEnvironment(

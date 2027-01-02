@@ -14,7 +14,6 @@ const pathOf = (target: string) => `${PACKAGE_SUBFOLDER}/${entityFilePath('crede
 type CredentialSpec = {
 	target: string;
 	name?: string;
-	type?: string;
 	blob?: string;
 	/** A workflow of the project that uses the credential. */
 	usedBy?: string;
@@ -39,9 +38,16 @@ function side(
 		],
 		credentials: specs.map(({ target, name = 'CRM key' }) => ({ id: 'C', name, target })),
 		requirements: {
-			credentials: specs.flatMap(({ usedBy, name = 'CRM key', type = 'httpHeaderAuth' }) =>
+			credentials: specs.flatMap(({ usedBy, name = 'CRM key' }) =>
 				usedBy
-					? [{ id: 'C', name, type, usedBy: [{ kind: 'workflow' as const, id: usedBy }] }]
+					? [
+							{
+								id: 'C',
+								name,
+								type: 'httpHeaderAuth',
+								usedBy: [{ kind: 'workflow' as const, id: usedBy }],
+							},
+						]
 					: [],
 			),
 		},
@@ -180,8 +186,7 @@ describe('credentials in the Promote preview', () => {
 	describe('The package file and the owner folder make a credential change', () => {
 		it.each([
 			['name', { name: 'CRM token' }],
-			['type', { type: 'oAuth2Api' }],
-			['expression or other exported field', {}],
+			['type, expression or other exported field', {}],
 		])('shows a different %s as modified', (_field, changed) => {
 			const { resources } = preview(
 				side([{ target: OWNED_TARGET }]),

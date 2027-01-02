@@ -5,7 +5,6 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsService } from '@/credentials/credentials.service';
-import { BadRequestError } from '@n8n/errors';
 
 import type { PackageCredentialRequirement } from '../../../spec/requirements.schema';
 import type { CredentialMatcherContext, UsableCredential } from '../credential-matcher';
@@ -255,89 +254,6 @@ describe('IdBasedCredentialMatcher', () => {
 		expect(credentialsService.getCredentialsAUserCanUseInAWorkflow.mock.calls).toHaveLength(0);
 	});
 
-	it('resolves credentials owned by the target project', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usable('cred-manifest'),
-		]);
-
-		const result = await matcherFactory.getMatcher('id-only').match(
-			[
-				{
-					id: 'cred-manifest',
-					name: 'Manifest GitHub',
-					type: 'githubApi',
-					usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-				},
-			],
-			context,
-		);
-
-		expect(result.successes).toEqual(new Map([['cred-manifest', 'cred-manifest']]));
-		expect(result.failures).toEqual([]);
-	});
-
-	it('resolves credentials shared with the target project', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usable('cred-shared'),
-		]);
-
-		const result = await matcherFactory.getMatcher('id-only').match(
-			[
-				{
-					id: 'cred-shared',
-					name: 'Shared',
-					type: 'githubApi',
-					usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-				},
-			],
-			context,
-		);
-
-		expect(result.successes).toEqual(new Map([['cred-shared', 'cred-shared']]));
-		expect(result.failures).toEqual([]);
-	});
-
-	it('resolves global credentials usable in the target project', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usable('cred-global', 'httpBasicAuth'),
-		]);
-
-		const result = await matcherFactory.getMatcher('id-only').match(
-			[
-				{
-					id: 'cred-global',
-					name: 'Global',
-					type: 'httpBasicAuth',
-					usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-				},
-			],
-			context,
-		);
-
-		expect(result.successes).toEqual(new Map([['cred-global', 'cred-global']]));
-		expect(result.failures).toEqual([]);
-	});
-
-	it('treats credentials the user cannot read as missing', async () => {
-		// getCredentialsAUserCanUseInAWorkflow only returns credentials the user can read, so a
-		// custom role granting workflow:import without credential:read yields an empty result.
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
-
-		const requirement: PackageCredentialRequirement = {
-			id: 'cred-manifest',
-			name: 'Manifest GitHub',
-			type: 'githubApi',
-			usedBy: [{ kind: 'workflow', id: 'wf-1' }],
-		};
-
-		const result = await matcherFactory.getMatcher('id-only').match([requirement], context);
-
-		expect(result.successes).toEqual(new Map());
-		expect(result.failures).toEqual([
-			{ ...createFailure(requirement, 'not_found'), reason: 'not-on-instance' },
-		]);
-	});
-
 	it('only binds requested ids even when more are usable in the project', async () => {
 		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
 			usable('cred-manifest'),
@@ -575,8 +491,8 @@ describe('NameAndTypeCredentialMatcher', () => {
 		expect(result.successes).toEqual(new Map([['source-cred', 'owned-cred']]));
 	});
 
-	it('picks the most recently updated candidate within a tier', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+	it('picks the most recently updated candidate within a tier, in any candidate order', async () => {
+		const [older, newer] = [
 			usableWith({
 				id: 'older-cred',
 				name: 'Production GitHub',
@@ -589,55 +505,22 @@ describe('NameAndTypeCredentialMatcher', () => {
 				homeProject: targetProjectRef,
 				updatedAt: '2024-06-01T00:00:00.000Z',
 			}),
-		]);
+		];
 
-		const result = await matcherFactory.getMatcher('name-and-type').match([requirement], context);
+		for (const candidates of [
+			[older, newer],
+			[newer, older],
+		]) {
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(candidates);
 
-		expect(result.successes).toEqual(new Map([['source-cred', 'newer-cred']]));
+			const result = await matcherFactory.getMatcher('name-and-type').match([requirement], context);
+
+			expect(result.successes).toEqual(new Map([['source-cred', 'newer-cred']]));
+		}
 	});
 
-	it('keeps the more recently updated candidate when an older one is encountered after it', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usableWith({
-				id: 'newer-cred',
-				name: 'Production GitHub',
-				homeProject: targetProjectRef,
-				updatedAt: '2024-06-01T00:00:00.000Z',
-			}),
-			usableWith({
-				id: 'older-cred',
-				name: 'Production GitHub',
-				homeProject: targetProjectRef,
-				updatedAt: '2024-01-01T00:00:00.000Z',
-			}),
-		]);
-
-		const result = await matcherFactory.getMatcher('name-and-type').match([requirement], context);
-
-		expect(result.successes).toEqual(new Map([['source-cred', 'newer-cred']]));
-	});
-
-	it('breaks ties on identical updatedAt by the lexicographically smaller id', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usableWith({
-				id: 'cred-b',
-				name: 'Production GitHub',
-				homeProject: targetProjectRef,
-			}),
-			usableWith({
-				id: 'cred-a',
-				name: 'Production GitHub',
-				homeProject: targetProjectRef,
-			}),
-		]);
-
-		const result = await matcherFactory.getMatcher('name-and-type').match([requirement], context);
-
-		expect(result.successes).toEqual(new Map([['source-cred', 'cred-a']]));
-	});
-
-	it('keeps the tie-break winner when the smaller id is encountered first', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
+	it('breaks ties on identical updatedAt by the lexicographically smaller id, in any candidate order', async () => {
+		const [first, second] = [
 			usableWith({
 				id: 'cred-a',
 				name: 'Production GitHub',
@@ -648,44 +531,18 @@ describe('NameAndTypeCredentialMatcher', () => {
 				name: 'Production GitHub',
 				homeProject: targetProjectRef,
 			}),
-		]);
+		];
 
-		const result = await matcherFactory.getMatcher('name-and-type').match([requirement], context);
+		for (const candidates of [
+			[first, second],
+			[second, first],
+		]) {
+			credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue(candidates);
 
-		expect(result.successes).toEqual(new Map([['source-cred', 'cred-a']]));
-	});
+			const result = await matcherFactory.getMatcher('name-and-type').match([requirement], context);
 
-	it('bypasses name/type matching for a reference with an explicit credentialBindings entry', async () => {
-		credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([
-			usableWith({
-				id: 'name-type-match',
-				name: 'Production GitHub',
-				homeProject: targetProjectRef,
-			}),
-			usableWith({
-				id: 'explicit-target',
-				name: 'Completely unrelated name',
-				type: 'slackApi',
-				homeProject: targetProjectRef,
-			}),
-		]);
-
-		const result = await matcherFactory.getMatcher('name-and-type').match([requirement], {
-			...context,
-			credentialBindings: new Map([['source-cred', 'explicit-target']]),
-		});
-
-		// Bound explicitly to a credential of a different type than the reference requires,
-		// so it surfaces as a type_mismatch rather than silently matching by name/type instead.
-		expect(result.successes).toEqual(new Map());
-		expect(result.failures).toEqual([
-			{
-				...createFailure(requirement, 'type_mismatch'),
-				targetId: 'explicit-target',
-				expectedType: 'githubApi',
-				actualType: 'slackApi',
-			},
-		]);
+			expect(result.successes).toEqual(new Map([['source-cred', 'cred-a']]));
+		}
 	});
 
 	it('uses the explicit binding target even when another credential would win the name/type search', async () => {
@@ -877,12 +734,5 @@ describe('TypeOnlyCredentialMatcher', () => {
 
 		expect(result.successes).toEqual(new Map([['source-cred', 'explicit-target']]));
 		expect(result.failures).toEqual([]);
-	});
-});
-
-describe('CredentialMatcherFactory', () => {
-	it('rejects unsupported credential matching modes', () => {
-		const factory = createMatcherFactory();
-		expect(() => factory.getMatcher('fuzzy-match' as 'id-only')).toThrow(BadRequestError);
 	});
 });

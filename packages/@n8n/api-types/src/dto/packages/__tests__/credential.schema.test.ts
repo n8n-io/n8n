@@ -2,19 +2,7 @@ import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '../../../schemas/credential-d
 import { serializedCredentialSchema } from '../credential.schema';
 
 describe('serializedCredentialSchema', () => {
-	it('accepts a data-less credential', () => {
-		const credential = { id: 'cred-1', name: 'GitHub', type: 'githubApi' };
-
-		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
-	});
-
-	it.each(['Prod key', null, undefined])('accepts the description %s', (description) => {
-		const credential = { id: 'cred-1', name: 'GitHub', type: 'githubApi', description };
-
-		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
-	});
-
-	it('rejects a description over the length limit', () => {
+	it('accepts an empty description or one at the limit and rejects an extra character', () => {
 		const credential = {
 			id: 'cred-1',
 			name: 'GitHub',
@@ -22,6 +10,10 @@ describe('serializedCredentialSchema', () => {
 			description: 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH + 1),
 		};
 
+		const noDescription = { ...credential, description: null };
+		expect(serializedCredentialSchema.parse(noDescription)).toEqual(noDescription);
+		const atLimit = { ...credential, description: 'x'.repeat(CREDENTIAL_DESCRIPTION_MAX_LENGTH) };
+		expect(serializedCredentialSchema.parse(atLimit)).toEqual(atLimit);
 		expect(() => serializedCredentialSchema.parse(credential)).toThrow();
 	});
 
@@ -31,44 +23,20 @@ describe('serializedCredentialSchema', () => {
 		expect(() => serializedCredentialSchema.parse(credential)).toThrow();
 	});
 
-	it('accepts nested expression data', () => {
-		const credential = {
-			id: 'cred-1',
-			name: 'GitHub',
-			type: 'githubApi',
-			data: {
-				token: '={{ $secrets.github.token }}',
-				nested: { deep: '={{ $vars.x }}' },
-				list: ['={{ $vars.y }}'],
-			},
-		};
-
-		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
-	});
-
-	it('accepts plain boolean, string and string list values', () => {
+	it('accepts nested expressions, plain values of each kind and the omitted field names', () => {
 		// The package reader decides which plain values stay. The schema checks the shape only.
 		const credential = {
 			id: 'cred-1',
 			name: 'Postgres',
 			type: 'postgres',
 			data: {
-				allowUnauthorizedCerts: false,
-				ssl: 'require',
-				scopes: ['read', 'write'],
 				caCertificate: '={{ $secrets.ca }}',
+				nested: { deep: '={{ $vars.x }}' },
+				list: ['={{ $vars.y }}', 'read'],
+				ssl: 'require',
+				allowUnauthorizedCerts: false,
+				port: 5432,
 			},
-		};
-
-		expect(() => serializedCredentialSchema.parse(credential)).not.toThrow();
-	});
-
-	it('accepts a number value and the omitted field names', () => {
-		const credential = {
-			id: 'cred-1',
-			name: 'Postgres',
-			type: 'postgres',
-			data: { port: 5432 },
 			omittedFields: ['host', 'password'],
 		};
 

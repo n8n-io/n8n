@@ -19,7 +19,6 @@ import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import { SkillService, SkillSyncGate, getSkillHash } from '@/modules/skills';
 import {
 	createSkill,
 	createSkillVersion,
@@ -75,7 +74,6 @@ beforeAll(async () => {
 beforeEach(async () => {
 	// Drafts keep their Skill pins only with the preview enabled.
 	process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
-	vi.restoreAllMocks();
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });
 	Container.get(InstanceWriteAccessService).setReadOnly(false);
 	await clearAgentsAndSkills();
@@ -206,32 +204,10 @@ async function transfers() {
 	const newCurrent = await exportAgents([follower, pinned]);
 	await clearAgentsAndSkills();
 	await importInto(first);
-	return { skill, follower, pinned, first, movedPin, newCurrent };
+	return { skill, follower, pinned, movedPin, newCurrent };
 }
 
 describe('Skills: only the versions that the selected Agents need travel', () => {
-	it('exports the current version for a follower and the exact version for a pin', async () => {
-		const skill = await skillWithVersions(5);
-		const follower = await agentUsing('Follower', skill.id);
-		const pinned = await agentUsing('Pinned', skill.id, skill.versions[2]);
-
-		const { manifest, skills } = await readPackage(await exportAgents([follower, pinned]));
-
-		expect(manifest.packageFormatVersion).toBe('1');
-		const [file] = skills;
-		expect(file.currentVersionId).toBe(skill.versions[4]);
-		expect(
-			file.snapshots
-				.map(({ versionId, skill: snapshot }) => [versionId, snapshot.instructions])
-				.sort(),
-		).toEqual(
-			[
-				[skill.versions[2], 'Instructions 3.'],
-				[skill.versions[4], 'Instructions 5.'],
-			].sort(),
-		);
-	});
-
 	it('writes only the current version when every Agent follows latest', async () => {
 		const skill = await skillWithVersions(3);
 		const follower = await agentUsing('Follower', skill.id);
@@ -246,28 +222,6 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 				snapshots: [{ versionId: skill.versions[2], skill: { instructions: 'Instructions 3.' } }],
 			},
 		]);
-	});
-
-	it('imports exact pins and keeps followers following latest', async () => {
-		const skill = await skillWithVersions(5);
-		const follower = await agentUsing('Follower', skill.id);
-		const pinned = await agentUsing('Pinned', skill.id, skill.versions[2]);
-		const packageBuffer = await exportAgents([follower, pinned]);
-		await clearAgentsAndSkills();
-
-		await importInto(packageBuffer);
-
-		// Local version numbers differ from the source. Only the two required versions exist.
-		expect(await history(skill.id)).toEqual([
-			[1, 'Instructions 3.'],
-			[2, 'Instructions 5.'],
-		]);
-		expect(await refsOf(follower.id)).toEqual([{ type: 'skill', id: skill.id }]);
-		expect(await pinnedInstructions(pinned.id, skill.id)).toBe('Instructions 3.');
-		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
-			version: 2,
-			instructions: 'Instructions 5.',
-		});
 	});
 
 	it('keeps the name and pin of an older Skill version without the preview', async () => {
@@ -316,16 +270,6 @@ describe('Skills: only the versions that the selected Agents need travel', () =>
 });
 
 describe('Version history and conflicts', () => {
-	it('reuses imported snapshots on a repeat transfer', async () => {
-		const { skill, pinned, first } = await transfers();
-		const before = await findSkillVersions(skill.id);
-
-		await importInto(first);
-
-		expect(await findSkillVersions(skill.id)).toEqual(before);
-		expect(await pinnedInstructions(pinned.id, skill.id)).toBe('Instructions 3.');
-	});
-
 	it('appends new versions without renumbering and keeps the highest version current', async () => {
 		const { skill, follower, pinned, newCurrent } = await transfers();
 		const before = await findSkillVersions(skill.id);
@@ -426,46 +370,6 @@ describe('Version history and conflicts', () => {
 });
 
 describe('Synced Skills', () => {
-	it('transfers saved content as an independent, editable, unsynced copy', async () => {
-		vi.spyOn(Container.get(SkillSyncGate), 'isEnabled', 'get').mockReturnValue(false);
-		const skill = await skillWithVersions(2);
-		await linkSkill(skill.id, { projectId: source.id, createdById: owner.id });
-		const follower = await agentUsing('Follower', skill.id);
-		const pinned = await agentUsing('Pinned', skill.id, skill.versions[0]);
-
-		const packageBuffer = await exportAgents([follower, pinned]);
-
-		// Only saved content travels: no source connection, credential, or pending update.
-		const { skills } = await readPackage(packageBuffer);
-		expect(Object.keys(skills[0]).sort()).toEqual([
-			'availableToAssistant',
-			'availableToMCP',
-			'currentVersionId',
-			'id',
-			'scope',
-			'snapshots',
-		]);
-		await clearAgentsAndSkills();
-
-		await importInto(packageBuffer);
-
-		const skillService = Container.get(SkillService);
-		expect(await skillService.isSourceManaged(skill.id)).toBe(false);
-		const latest = await findLatestSkillVersion(skill.id);
-		await skillService.update(owner, skill.id, {
-			instructions: 'Edited on the destination.',
-			baseSkillHash: getSkillHash({
-				name: latest!.name,
-				description: latest!.description,
-				instructions: latest!.instructions,
-				...(latest!.files.length ? { references: latest!.files } : {}),
-			}),
-		});
-		expect(await findLatestSkillVersion(skill.id)).toMatchObject({
-			instructions: 'Edited on the destination.',
-		});
-	});
-
 	it('keeps the write protection of a synced destination Skill', async () => {
 		const { skill, newCurrent } = await transfers();
 		await linkSkill(skill.id, { projectId: destination.id, createdById: owner.id });

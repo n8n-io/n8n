@@ -301,30 +301,32 @@ it.each([409, 500])('returns completed Preference results after HTTP %i', async 
 	const create = repository().createPreference.bind(repository());
 	const error =
 		status === 409 ? new ConflictError('Preference changed') : new Error('Database detail');
-	const write = vi
-		.spyOn(repository(), 'createPreference')
+	vi.spyOn(repository(), 'createPreference')
 		.mockImplementationOnce(create)
 		.mockRejectedValueOnce(error);
-	try {
-		const result = await server
-			.publicApiAgentFor(owner)
-			.post('/n8n-packages/import')
-			.field('conflictPolicy', 'fail')
-			.attach('package', buffer, 'preferences.n8np');
-		expect(result.statusCode, JSON.stringify(result.body)).toBe(status);
-		expect(result.body.preferences).toEqual([
-			{ id: firstId, scope: 'instance', status: 'created' },
+	const result = await server
+		.publicApiAgentFor(owner)
+		.post('/n8n-packages/import')
+		.field('conflictPolicy', 'fail')
+		.attach('package', buffer, 'preferences.n8np');
+	expect(result.statusCode, JSON.stringify(result.body)).toBe(status);
+	expect(result.body.preferences).toEqual([{ id: firstId, scope: 'instance', status: 'created' }]);
+	expect(result.body.counts.preferences).toEqual({
+		created: 1,
+		updated: 0,
+		removed: 0,
+		skipped: 0,
+	});
+	if (status === 409) {
+		expect(result.body.issues).toEqual([
+			expect.objectContaining({
+				type: 'preference-conflict',
+				kind: 'conflict',
+				preferenceId: secondId,
+			}),
 		]);
-		expect(result.body.counts.preferences).toEqual({
-			created: 1,
-			updated: 0,
-			removed: 0,
-			skipped: 0,
-		});
-		expect(JSON.stringify(result.body)).not.toContain('Database detail');
-		expect(await repository().existsBy({ id: firstId })).toBe(true);
-		expect(await repository().existsBy({ id: secondId })).toBe(false);
-	} finally {
-		write.mockRestore();
 	}
+	expect(JSON.stringify(result.body)).not.toContain('Database detail');
+	expect(await repository().existsBy({ id: firstId })).toBe(true);
+	expect(await repository().existsBy({ id: secondId })).toBe(false);
 });

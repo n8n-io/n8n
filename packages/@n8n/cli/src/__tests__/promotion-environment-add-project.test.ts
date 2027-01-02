@@ -25,16 +25,17 @@ function stubCommand(flags: AddProjectFlags) {
 		args: { id: 'env-1', projectId: 'proj-1' },
 		flags,
 	});
+	const addProjectToPromotionEnvironment = vi.fn().mockResolvedValue({
+		environmentId: 'env-1',
+		projectId: 'proj-1',
+		warnings: [{ message: WARNING }],
+	});
 	vi.spyOn(internals, 'getClient').mockReturnValue({
-		addProjectToPromotionEnvironment: vi.fn().mockResolvedValue({
-			environmentId: 'env-1',
-			projectId: 'proj-1',
-			warnings: [{ message: WARNING }],
-		}),
+		addProjectToPromotionEnvironment,
 	} as unknown as N8nClient);
 	const stdout = vi.spyOn(internals, 'log').mockImplementation(() => {});
 	const stderr = vi.spyOn(internals, 'logToStderr').mockImplementation(() => {});
-	return { command, stdout, stderr };
+	return { command, addProjectToPromotionEnvironment, stdout, stderr };
 }
 
 describe('promotion-environment add-project command', () => {
@@ -42,11 +43,14 @@ describe('promotion-environment add-project command', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('shows the warning when the link is saved with a warning', async () => {
-		const { command, stdout, stderr } = stubCommand({ format: 'table' });
+	it('links the project and shows the warning when the link is saved with a warning', async () => {
+		const { command, addProjectToPromotionEnvironment, stdout, stderr } = stubCommand({
+			format: 'table',
+		});
 
 		await command.run();
 
+		expect(addProjectToPromotionEnvironment).toHaveBeenCalledWith('env-1', 'proj-1');
 		expect(stderr).toHaveBeenCalledWith(`Warning: ${WARNING}`);
 		const table = stdout.mock.calls.join('\n');
 		expect(table).toContain('env-1');

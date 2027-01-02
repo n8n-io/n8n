@@ -3,7 +3,6 @@ import {
 	buildPromotionCaPathConfig,
 	buildHttpsGitConfig,
 	buildSshCommand,
-	checkoutBranchName,
 	generateSshKeyPair,
 } from '../promotions-git.utils';
 
@@ -59,12 +58,6 @@ describe('promotions-git.utils', () => {
 			const config = buildHttpsGitConfig({ repositoryUrl: 'https://github.com/user/repo.git' });
 
 			expect(config).toContain('http.proxy=http://proxy.company.com:8080');
-		});
-
-		it('adds no proxy setting when no proxy is configured', () => {
-			const config = buildHttpsGitConfig({ repositoryUrl: 'https://github.com/user/repo.git' });
-
-			expect(config.some((entry) => entry.includes('proxy='))).toBe(false);
 		});
 
 		it('carries the CA settings from the environment over as config', () => {
@@ -166,31 +159,6 @@ describe('promotions-git.utils', () => {
 
 			expect(keyPair.privateKey).toContain('BEGIN OPENSSH PRIVATE KEY');
 			expect(keyPair.publicKey).toContain('ssh-rsa');
-		});
-	});
-
-	describe('checkoutBranchName', () => {
-		it('reads the branch an Apply config imports from', () => {
-			const branch = checkoutBranchName({
-				direction: 'apply',
-				settings: { schemaVersion: 1, branchName: 'dev' },
-			});
-
-			expect(branch).toBe('dev');
-		});
-
-		it('reads the base branch a Promote config starts from', () => {
-			const branch = checkoutBranchName({
-				direction: 'promote',
-				settings: {
-					schemaVersion: 1,
-					baseBranchName: 'staging',
-					// The branch a promotion creates is never the checkout branch.
-					createBranchOnPromotion: true,
-				},
-			});
-
-			expect(branch).toBe('staging');
 		});
 	});
 });

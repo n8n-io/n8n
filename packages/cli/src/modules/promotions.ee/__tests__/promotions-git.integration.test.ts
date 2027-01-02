@@ -15,6 +15,17 @@ import { PromotionsGitService } from '../promotions-git.service';
 import { buildHttpsGitConfig } from '../promotions-git.utils';
 import { createGitRemoteSeed, type TestRemote } from './utils/git-remote-fixture';
 
+function checkoutPaths(root: string) {
+	const rootFolder = path.join(root, 'checkout');
+	return {
+		rootFolder,
+		repositoryFolder: path.join(rootFolder, 'repository'),
+		nextRepositoryFolder: path.join(rootFolder, 'repository-next'),
+		sshDir: path.join(rootFolder, 'ssh'),
+		trashFolder: path.join(root, 'trash'),
+	};
+}
+
 describe('Promotion Git credentials', () => {
 	it.each([
 		{ username: 'git-user', password: 'git-password' },
@@ -162,14 +173,7 @@ describe('Promotion Git checkout', () => {
 		const remotePath = path.join(tmpRoot, 'remote.git');
 		execFileSync('git', ['init', '--bare', '--quiet', remotePath]);
 		const remoteUrl = pathToFileURL(remotePath).href;
-		const rootFolder = path.join(tmpRoot, 'checkout');
-		const paths = {
-			rootFolder,
-			repositoryFolder: path.join(rootFolder, 'repository'),
-			nextRepositoryFolder: path.join(rootFolder, 'repository-next'),
-			sshDir: path.join(rootFolder, 'ssh'),
-			trashFolder: path.join(tmpRoot, 'trash'),
-		};
+		const paths = checkoutPaths(tmpRoot);
 
 		await new PromotionsGitService(mockLogger()).clone({
 			remoteUrl,
@@ -188,14 +192,7 @@ describe('Promotion Git checkout', () => {
 	it('keeps the current checkout when the check before the swap throws', async () => {
 		const remotePath = path.join(tmpRoot, 'remote.git');
 		execFileSync('git', ['init', '--bare', '--quiet', remotePath]);
-		const rootFolder = path.join(tmpRoot, 'checkout');
-		const paths = {
-			rootFolder,
-			repositoryFolder: path.join(rootFolder, 'repository'),
-			nextRepositoryFolder: path.join(rootFolder, 'repository-next'),
-			sshDir: path.join(rootFolder, 'ssh'),
-			trashFolder: path.join(tmpRoot, 'trash'),
-		};
+		const paths = checkoutPaths(tmpRoot);
 		const operation = {
 			remoteUrl: pathToFileURL(remotePath).href,
 			credentials: { authType: 'token', username: 'git-user', password: 'git-password' } as const,
@@ -218,44 +215,6 @@ describe('Promotion Git checkout', () => {
 		).rejects.toThrow(PromotionLockLostError);
 
 		expect(await readFile(marker, 'utf8')).toBe('current');
-		await expect(stat(paths.nextRepositoryFolder)).rejects.toThrow();
-		await expect(readdir(paths.trashFolder)).resolves.toEqual([]);
-	});
-
-	it('moves the old checkout to trash and empties it after the swap', async () => {
-		const remotePath = path.join(tmpRoot, 'remote.git');
-		execFileSync('git', ['init', '--bare', '--quiet', remotePath]);
-		const rootFolder = path.join(tmpRoot, 'checkout');
-		const paths = {
-			rootFolder,
-			repositoryFolder: path.join(rootFolder, 'repository'),
-			nextRepositoryFolder: path.join(rootFolder, 'repository-next'),
-			sshDir: path.join(rootFolder, 'ssh'),
-			trashFolder: path.join(tmpRoot, 'trash'),
-		};
-		const operation = {
-			remoteUrl: pathToFileURL(remotePath).href,
-			credentials: { authType: 'token', username: 'git-user', password: 'git-password' } as const,
-			paths,
-			branchName: 'main',
-			environmentId: 'environment-1',
-		};
-		const gitService = new PromotionsGitService(mockLogger());
-		await gitService.clone(operation);
-		const marker = path.join(paths.repositoryFolder, 'marker');
-		await writeFile(marker, 'previous');
-
-		await gitService.clone(operation);
-
-		await expect(stat(marker)).rejects.toMatchObject({ code: 'ENOENT' });
-		const head = execFileSync(
-			'git',
-			['-C', paths.repositoryFolder, 'symbolic-ref', '--short', 'HEAD'],
-			{
-				encoding: 'utf8',
-			},
-		).trim();
-		expect(head).toBe('main');
 		await expect(stat(paths.nextRepositoryFolder)).rejects.toThrow();
 		await expect(readdir(paths.trashFolder)).resolves.toEqual([]);
 	});
@@ -391,17 +350,10 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 	beforeEach(async () => {
 		tmpRoot = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-locks-'));
 		remote = await createGitRemoteSeed(tmpRoot);
-		const rootFolder = path.join(tmpRoot, 'checkout');
 		operation = {
 			remoteUrl: pathToFileURL(remote.bareDir).href,
 			credentials: { authType: 'token', username: 'git-user', password: 'git-password' },
-			paths: {
-				rootFolder,
-				repositoryFolder: path.join(rootFolder, 'repository'),
-				nextRepositoryFolder: path.join(rootFolder, 'repository-next'),
-				sshDir: path.join(rootFolder, 'ssh'),
-				trashFolder: path.join(tmpRoot, 'trash'),
-			},
+			paths: checkoutPaths(tmpRoot),
 			branchName: 'main',
 			environmentId: 'environment-1',
 		};

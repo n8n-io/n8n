@@ -44,6 +44,7 @@ describe('promotion-provider create command', () => {
 
 		await command.run();
 
+		expect(createPromotionProvider).toHaveBeenCalledWith({ name: 'GitHub', type: 'git' });
 		// The API answers { provider, publicKey }. Passing that on unchanged would
 		// leave --format=id-only and --jq '.id' empty.
 		expect(output).toHaveBeenCalledWith(

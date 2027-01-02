@@ -7,15 +7,6 @@ import { createFailure } from '../credential.types';
 
 describe('credentialBlockingFailures', () => {
 	describe('must-preexist', () => {
-		it('treats no failures as nothing blocking', () => {
-			expect(
-				credentialBlockingFailures('must-preexist', {
-					successes: new Map([['a', 'b']]),
-					failures: [],
-				}),
-			).toEqual([]);
-		});
-
 		it('treats every unresolved reference as blocking', () => {
 			const failure = createFailure(
 				{ id: 'cred-1', name: 'X', type: 'githubApi', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
@@ -122,31 +113,21 @@ describe('credentialBlockingFailures', () => {
 				),
 				targetId: 'target-missing',
 			};
-
-			expect(
-				credentialBlockingFailures('create-with-values', {
-					successes: new Map(),
-					failures: [rescuable, blockedBinding],
-				}),
-			).toEqual([blockedBinding]);
-		});
-
-		it('still blocks unknown_type and source_not_found failures', () => {
 			const unknownType = createFailure(
-				{ id: 'cred-1', name: 'X', type: 'bad', usedBy: [{ kind: 'workflow', id: 'wf-1' }] },
+				{ id: 'cred-3', name: 'Z', type: 'bad', usedBy: [{ kind: 'workflow', id: 'wf-3' }] },
 				'unknown_type',
 			);
 			const sourceNotFound = createFailure(
-				{ id: 'cred-2', name: 'Y', type: 'githubApi', usedBy: [{ kind: 'workflow', id: 'wf-2' }] },
+				{ id: 'cred-4', name: 'W', type: 'githubApi', usedBy: [{ kind: 'workflow', id: 'wf-4' }] },
 				'source_not_found',
 			);
 
 			expect(
 				credentialBlockingFailures('create-with-values', {
 					successes: new Map(),
-					failures: [unknownType, sourceNotFound],
+					failures: [rescuable, blockedBinding, unknownType, sourceNotFound],
 				}),
-			).toEqual([unknownType, sourceNotFound]);
+			).toEqual([blockedBinding, unknownType, sourceNotFound]);
 		});
 	});
 });

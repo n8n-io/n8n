@@ -38,6 +38,15 @@ const requirement = (id: string): PackageCredentialRequirement => ({
 	usedBy: [{ kind: 'workflow', id: 'ignored' }],
 });
 
+const noCredentials: CredentialApplyResult = {
+	bindings: new Map(),
+	matched: [],
+	stubbed: [],
+	seeded: [],
+	incomplete: [],
+	updated: [],
+};
+
 const scope = (input: {
 	projectId: string;
 	folderId?: string | null;
@@ -45,7 +54,7 @@ const scope = (input: {
 	agents?: PersistedAgentOutcome[];
 	removedWorkflows?: RemovedWorkflowSummary[];
 	removedFolders?: RemovedFolderSummary[];
-	credentialResult: CredentialApplyResult;
+	credentialResult?: CredentialApplyResult;
 	requirements?: PackageCredentialRequirement[];
 	dataTable?: { matched: number; created: number; updated?: number; requirements: number };
 	variables?: {
@@ -99,7 +108,7 @@ const scope = (input: {
 		removedFolders: input.removedFolders ?? [],
 		folderSummaries: [],
 		bindings: { agents: new Map(), workflows: new Map(), credentials: new Map() },
-		credentialResult: input.credentialResult,
+		credentialResult: input.credentialResult ?? noCredentials,
 		dataTablePlan: {
 			creations: new Array(dt.created),
 			updates: new Array(dt.updated ?? 0),
@@ -371,14 +380,6 @@ describe('emitPackageImportedEvent', () => {
 				scope({
 					projectId: 'P1',
 					outcomes: [outcome('wf1', 'WF1', 'created')],
-					credentialResult: {
-						bindings: new Map(),
-						matched: [],
-						stubbed: [],
-						seeded: [],
-						incomplete: [],
-						updated: [],
-					},
 					// Of three missing requirements, one was created with a value and one already existed.
 					variables: { matched: 0, missing: 3, requirements: 3, createdWithValue: 1, existing: 1 },
 				}),
@@ -409,27 +410,11 @@ describe('emitPackageImportedEvent', () => {
 				scope({
 					projectId: 'P1',
 					outcomes: [outcome('wf1', 'WF1', 'created')],
-					credentialResult: {
-						bindings: new Map(),
-						matched: [],
-						stubbed: [],
-						seeded: [],
-						incomplete: [],
-						updated: [],
-					},
 					variables: { matched: 0, missing: 1, requirements: 1, createdWithValue: 1 },
 				}),
 				scope({
 					projectId: 'P2',
 					outcomes: [outcome('wf2', 'WF2', 'created')],
-					credentialResult: {
-						bindings: new Map(),
-						matched: [],
-						stubbed: [],
-						seeded: [],
-						incomplete: [],
-						updated: [],
-					},
 					variables: { matched: 0, missing: 1, requirements: 1, existing: 1 },
 				}),
 			],
@@ -467,14 +452,6 @@ describe('emitPackageImportedEvent', () => {
 					removedFolders: [
 						{ folderId: 'F-stale', name: 'stale', projectId: 'P1', parentFolderId: null },
 					],
-					credentialResult: {
-						bindings: new Map(),
-						matched: [],
-						stubbed: [],
-						seeded: [],
-						incomplete: [],
-						updated: [],
-					},
 				}),
 			],
 		});
@@ -518,14 +495,6 @@ describe('emitPackageImportedEvent', () => {
 					projectId: 'P1',
 					folderId: 'F1',
 					outcomes: [outcome('wf1', 'WF1', 'created')],
-					credentialResult: {
-						bindings: new Map(),
-						matched: [],
-						stubbed: [],
-						seeded: [],
-						incomplete: [],
-						updated: [],
-					},
 				}),
 			],
 		});
@@ -541,14 +510,6 @@ describe('emitPackageImportedEvent', () => {
 			scope({
 				projectId: 'P1',
 				outcomes: [],
-				credentialResult: {
-					bindings: new Map(),
-					matched: [],
-					stubbed: [],
-					seeded: [],
-					incomplete: [],
-					updated: [],
-				},
 			}),
 		];
 

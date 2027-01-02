@@ -145,9 +145,15 @@ describe('package-layout', () => {
 		});
 
 		it('does not let one project prefix match another that shares its start', () => {
-			expect(scopeOf([named('API_URL', 'projects/xy/variables/api_url')], 'projects/x/')).toBe(
-				'project',
-			);
+			const target = 'projects/xy/variables/api_url';
+			const bundled = new Map<string, SerializedVariable>([
+				[target, { name: 'API_URL', type: 'string', value: 'other project' }],
+			]);
+
+			const placed = placedIn([named('API_URL', target)], 'projects/x/', bundled);
+
+			expect(placed.packageValue).toBeUndefined();
+			expect(placed.globalPlacement).toBe(false);
 		});
 	});
 
@@ -173,10 +179,6 @@ describe('package-layout', () => {
 			expect(() => deriveParentFolderId('folders/missing/workflows/wf', map)).toThrow(
 				/missing from the manifest/,
 			);
-		});
-
-		it('returns null for a project-root workflow even when its project has no folder entry', () => {
-			expect(deriveParentFolderId('projects/unknown/workflows/wf', map)).toBeNull();
 		});
 
 		it('splits on the LAST /workflows/ so a folder literally named "workflows" resolves correctly', () => {

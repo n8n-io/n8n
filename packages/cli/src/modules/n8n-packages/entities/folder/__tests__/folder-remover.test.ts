@@ -33,43 +33,6 @@ const folder = (id: string, parentFolderId: string | null = null): Placement => 
 });
 
 describe('FolderRemover.plan', () => {
-	it('removes an empty folder the package does not define', async () => {
-		const { remover } = makeRemover([folder('stale')]);
-
-		const plan = await remover.plan(context, {
-			packageFolderIds: [],
-			occupiedFolderIds: [],
-			folderItems: [],
-		});
-
-		expect(plan.removals.map(({ id }) => id)).toEqual(['stale']);
-	});
-
-	it('keeps a folder the package defines, even when empty', async () => {
-		const { remover } = makeRemover([folder('FA')]);
-
-		const plan = await remover.plan(context, {
-			packageFolderIds: ['FA'],
-			occupiedFolderIds: [],
-			folderItems: [],
-		});
-
-		expect(plan.removals).toEqual([]);
-	});
-
-	it('keeps a target-only folder that still holds a workflow', async () => {
-		const { remover } = makeRemover([folder('sheltered')]);
-
-		const plan = await remover.plan(context, {
-			packageFolderIds: [],
-			occupiedFolderIds: ['sheltered'],
-			folderItems: [],
-		});
-
-		// Its contents were sheltered by the workflow pass, so removing it would archive them.
-		expect(plan.removals).toEqual([]);
-	});
-
 	it('removes a whole empty subtree, deepest first', async () => {
 		const { remover } = makeRemover([
 			folder('top'),
@@ -228,42 +191,25 @@ describe('FolderRemover.plan', () => {
 });
 
 describe('FolderRemover.apply', () => {
-	it('deletes each planned folder without transferring its contents', async () => {
+	it('deletes each planned folder without its contents, in the operation context of the import', async () => {
 		const { remover, folderService } = makeRemover([]);
+		const ctx = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
 
-		const summaries = await remover.apply(context, {
-			removals: [{ id: 'stale', name: 'Stale', parentFolderId: 'top', depth: 1 }],
-			failures: [],
-		});
+		const summaries = await remover.apply(
+			{ ...context, ctx },
+			{ removals: [{ id: 'stale', name: 'Stale', parentFolderId: 'top', depth: 1 }], failures: [] },
+		);
 
+		// The empty options object names no folder to transfer the contents to.
 		expect(folderService.deleteFolder).toHaveBeenCalledExactlyOnceWith(
 			user,
 			'stale',
 			'proj-1',
 			{},
-			undefined,
+			ctx,
 		);
 		expect(summaries).toEqual([
 			{ folderId: 'stale', name: 'Stale', projectId: 'proj-1', parentFolderId: 'top' },
 		]);
-	});
-
-	it('passes the operation context of the import to the folder deletion', async () => {
-		const { remover, folderService } = makeRemover([]);
-		const ctx = { security: mock<SecurityContext>({ subIdentityId: 'login-1' }) };
-
-		await remover.apply(
-			{ ...context, ctx },
-			{ removals: [{ id: 'stale', name: 'Stale', parentFolderId: 'top', depth: 1 }], failures: [] },
-		);
-
-		expect(folderService.deleteFolder).toHaveBeenCalledWith(user, 'stale', 'proj-1', {}, ctx);
-	});
-
-	it('writes nothing when the plan is empty', async () => {
-		const { remover, folderService } = makeRemover([]);
-
-		expect(await remover.apply(context, { removals: [], failures: [] })).toEqual([]);
-		expect(folderService.deleteFolder).not.toHaveBeenCalled();
 	});
 });

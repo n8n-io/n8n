@@ -263,29 +263,6 @@ describe('workflow package import — with tags', () => {
 			expect((await tagRepository.findOneByOrFail({ id: tag.id })).name).toBe('production');
 		});
 
-		it('renames the target tag to the package name under rename and attaches it', async () => {
-			const { tag, packageBuffer } = await taggedWorkflowPackage(owner, 'prod');
-			await updateTag(tag, { name: 'production' });
-			const targetProject = await createTeamProject('Target', owner);
-
-			const result = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				tagConflictPolicy: 'rename',
-			});
-
-			expect(result.tags).toEqual({
-				matched: [],
-				created: [],
-				renamed: ['prod'],
-				reconciled: [],
-				skipped: [],
-			});
-			expect((await tagRepository.findOneByOrFail({ id: tag.id })).name).toBe('prod');
-			expect(await tagIdsOf(result.workflows[0].localId)).toEqual([tag.id]);
-		});
-
 		it('blocks a rename whose wanted name is held by another tag', async () => {
 			const { tag, packageBuffer } = await taggedWorkflowPackage(owner, 'prod');
 			await updateTag(tag, { name: 'production' });
@@ -313,7 +290,7 @@ describe('workflow package import — with tags', () => {
 			});
 		});
 
-		it('gates a rename-policy import on the tag:update API key scope', async () => {
+		it('renames and attaches the target tag under rename, only with the tag:update API key scope', async () => {
 			const { tag, packageBuffer } = await taggedWorkflowPackage(owner, 'prod');
 			await updateTag(tag, { name: 'production' });
 			const targetProject = await createTeamProject('Target', owner);
@@ -327,6 +304,7 @@ describe('workflow package import — with tags', () => {
 					apiKeyScopes: ['workflow:import', 'tag:create'],
 				}),
 			).rejects.toBeInstanceOf(ForbiddenError);
+			expect((await tagRepository.findOneByOrFail({ id: tag.id })).name).toBe('production');
 
 			const result = await importPackage({
 				user: owner,
@@ -336,8 +314,15 @@ describe('workflow package import — with tags', () => {
 				apiKeyScopes: ['workflow:import', 'tag:create', 'tag:update'],
 			});
 
-			expect(result.tags.renamed).toEqual(['prod']);
+			expect(result.tags).toEqual({
+				matched: [],
+				created: [],
+				renamed: ['prod'],
+				reconciled: [],
+				skipped: [],
+			});
 			expect((await tagRepository.findOneByOrFail({ id: tag.id })).name).toBe('prod');
+			expect(await tagIdsOf(result.workflows[0].localId)).toEqual([tag.id]);
 		});
 	});
 
@@ -475,22 +460,23 @@ describe('workflow package import — with tags', () => {
 			]);
 		});
 
-		it('reconciles the target tag to the source id on name collision under rename, moving existing workflow taggings to it', async () => {
+		it('reconciles the target tag to the source id under rename with its workflow and folder taggings, and matches it on re-import', async () => {
 			const { tag, packageBuffer } = await taggedWorkflowPackage(owner, 'prod');
 			await tagRepository.delete(tag.id);
 			const holder = await createTag({ name: 'prod' });
 			const targetProject = await createTeamProject('Target', owner);
 			const preExisting = await createWorkflow({ name: 'Pre-existing' }, targetProject);
 			await assignTagToWorkflow(holder, preExisting);
+			const folder = await createFolder(targetProject, { name: 'Tagged folder', tags: [holder] });
 
-			const result = await importPackage({
+			const first = await importPackage({
 				user: owner,
 				projectId: targetProject.id,
 				packageBuffer,
 				tagConflictPolicy: 'rename',
 			});
 
-			expect(result.tags).toEqual({
+			expect(first.tags).toEqual({
 				matched: [],
 				created: [],
 				renamed: [],
@@ -501,23 +487,11 @@ describe('workflow package import — with tags', () => {
 				expect.objectContaining({ id: tag.id, name: 'prod', createdAt: holder.createdAt }),
 			]);
 			expect(await tagIdsOf(preExisting.id)).toEqual([tag.id]);
-			expect(await tagIdsOf(result.workflows[0].localId)).toEqual([tag.id]);
-		});
+			expect(await Container.get(FolderTagMappingRepository).find()).toEqual([
+				expect.objectContaining({ folderId: folder.id, tagId: tag.id }),
+			]);
+			expect(await tagIdsOf(first.workflows[0].localId)).toEqual([tag.id]);
 
-		it('is stable on re-import: reuses the reconciled tag, creates no duplicate, raises no conflict', async () => {
-			const { tag, packageBuffer } = await taggedWorkflowPackage(owner, 'prod');
-			await tagRepository.delete(tag.id);
-			const holder = await createTag({ name: 'prod' });
-			const targetProject = await createTeamProject('Target', owner);
-			const preExisting = await createWorkflow({ name: 'Pre-existing' }, targetProject);
-			await assignTagToWorkflow(holder, preExisting);
-
-			const first = await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				tagConflictPolicy: 'rename',
-			});
 			const second = await importPackage({
 				user: owner,
 				projectId: targetProject.id,
@@ -526,7 +500,6 @@ describe('workflow package import — with tags', () => {
 				conflictPolicy: 'new-version',
 			});
 
-			expect(first.tags.reconciled).toEqual(['prod']);
 			expect(second.tags).toEqual({
 				matched: ['prod'],
 				created: [],
@@ -537,25 +510,6 @@ describe('workflow package import — with tags', () => {
 			expect(await tagRepository.count()).toBe(1);
 			expect(await tagIdsOf(preExisting.id)).toEqual([tag.id]);
 			expect(await tagIdsOf(second.workflows[0].localId)).toEqual([tag.id]);
-		});
-
-		it('moves folder taggings along with the reconciled tag', async () => {
-			const { tag, packageBuffer } = await taggedWorkflowPackage(owner, 'prod');
-			await tagRepository.delete(tag.id);
-			const holder = await createTag({ name: 'prod' });
-			const targetProject = await createTeamProject('Target', owner);
-			const folder = await createFolder(targetProject, { name: 'Tagged folder', tags: [holder] });
-
-			await importPackage({
-				user: owner,
-				projectId: targetProject.id,
-				packageBuffer,
-				tagConflictPolicy: 'rename',
-			});
-
-			expect(await Container.get(FolderTagMappingRepository).find()).toEqual([
-				expect.objectContaining({ folderId: folder.id, tagId: tag.id }),
-			]);
 		});
 
 		it('gates an import that would reconcile a tag on the tag:update API key scope', async () => {

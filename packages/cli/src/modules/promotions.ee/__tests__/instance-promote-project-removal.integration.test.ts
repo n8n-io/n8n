@@ -316,7 +316,7 @@ afterAll(async () => {
 });
 
 describe('Linking a project to its own Promote environment', () => {
-	it('commits the removal to the base branch of the instance Promote environment, then saves the link', async () => {
+	it('commits the removal to the base branch of the instance Promote environment, then saves the link and reports it once', async () => {
 		const before = await head();
 
 		const response = await link(ownPromote.id, orders.id);
@@ -326,6 +326,20 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(await commitsSince(before)).toBe(1);
 		expect(await linkRows()).toEqual([
 			{ projectId: orders.id, environmentId: ownPromote.id, direction: 'promote' },
+		]);
+		expect(linkedEvents()).toEqual([
+			[
+				LINKED_EVENT,
+				{
+					user: expect.objectContaining({ id: owner.id }),
+					environmentId: ownPromote.id,
+					environmentName: ownPromote.name,
+					direction: 'promote',
+					projectId: orders.id,
+					instanceEnvironmentId: defaultEnvironment.id,
+					commitSha: await head(),
+				},
+			],
 		]);
 	});
 
@@ -580,37 +594,31 @@ describe('Linking a project to its own Promote environment', () => {
 		expect(linkedEvents()).toEqual([]);
 	});
 
-	it('fails with 423 and changes nothing while another operation holds the instance Promote environment', async () => {
+	it('fails with 423 and changes nothing while another operation holds the instance or the project Promote environment', async () => {
 		const before = await head();
-		const release = await holdDefaultEnvironment();
+		const releaseInstance = await holdDefaultEnvironment();
 
-		const response = await link(ownPromote.id, orders.id);
-		await release();
+		const instanceBusy = await link(ownPromote.id, orders.id);
+		await releaseInstance();
 
-		expect(response.status).toBe(423);
-		expect(response.body.message).toMatch(
+		expect(instanceBusy.status).toBe(423);
+		expect(instanceBusy.body.message).toMatch(
 			/instance Promote environment\. n8n didn't link the project\./,
 		);
-		expect(await head()).toBe(before);
-		expect(await linkRows()).toEqual([]);
-		expect(linkedEvents()).toEqual([]);
-	});
 
-	it('fails with 423 and changes nothing while another operation holds the project Promote environment', async () => {
-		const before = await head();
-		const release = await holdEnvironmentLock(
+		const releaseProject = await holdEnvironmentLock(
 			Container.get(PromotionEnvironmentLockService),
 			ownPromote.id,
 		);
 
-		const response = await link(ownPromote.id, orders.id);
-		await release();
+		const projectBusy = await link(ownPromote.id, orders.id);
+		await releaseProject();
 
-		expect(response.status).toBe(423);
-		expect(response.body.message).toMatch(
+		expect(projectBusy.status).toBe(423);
+		expect(projectBusy.body.message).toMatch(
 			/^Another promotion operation is running for this environment\./,
 		);
-		expect(response.body.message).not.toMatch(/instance Promote environment/);
+		expect(projectBusy.body.message).not.toMatch(/instance Promote environment/);
 		expect(await head()).toBe(before);
 		expect(await linkRows()).toEqual([]);
 		expect(linkedEvents()).toEqual([]);
@@ -680,25 +688,6 @@ describe('Linking a project to its own Promote environment', () => {
 		const manifest = await branchManifest();
 		expect(manifest.projects?.map(({ id }) => id)).toEqual([billing.id]);
 	}, 30_000);
-
-	it('reports a new link once', async () => {
-		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
-
-		expect(linkedEvents()).toEqual([
-			[
-				LINKED_EVENT,
-				{
-					user: expect.objectContaining({ id: owner.id }),
-					environmentId: ownPromote.id,
-					environmentName: ownPromote.name,
-					direction: 'promote',
-					projectId: orders.id,
-					instanceEnvironmentId: defaultEnvironment.id,
-					commitSha: await head(),
-				},
-			],
-		]);
-	});
 });
 
 describe("Promote of a project into the project's own Promote environment", () => {
@@ -839,7 +828,7 @@ describe('Unlinking a project from its own environment', () => {
 		]);
 	}, 60_000);
 
-	it('fails with 423 and keeps the link while another operation holds the project environment', async () => {
+	it('keeps the link while another operation holds the project environment, or when n8n cannot read the open reviews', async () => {
 		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
 		const rows = await linkRows();
 		const release = await holdEnvironmentLock(
@@ -847,13 +836,20 @@ describe('Unlinking a project from its own environment', () => {
 			ownPromote.id,
 		);
 
-		const response = await unlink(ownPromote.id, orders.id);
+		const busy = await unlink(ownPromote.id, orders.id);
 		await release();
 
-		expect(response.status).toBe(423);
-		expect(response.body.message).toBe(
+		expect(busy.status).toBe(423);
+		expect(busy.body.message).toBe(
 			'Another promotion operation is running for this environment. Try again when it finishes.',
 		);
+
+		vi.spyOn(
+			Container.get(PromotionReviewRepository),
+			'findOpenByEnvironmentId',
+		).mockRejectedValueOnce(new Error('connection lost'));
+
+		expect((await unlink(ownPromote.id, orders.id)).status).toBe(500);
 		expect(await linkRows()).toEqual(rows);
 		expect(unlinkedEvents()).toEqual([]);
 	});
@@ -1011,22 +1007,6 @@ describe('Unlinking a project from its own environment', () => {
 		expect(await linkRows()).toEqual(rows);
 		expect(unlinkedEvents()).toEqual([]);
 	}, 60_000);
-
-	it('keeps the link when n8n cannot read the open reviews', async () => {
-		expect((await link(ownPromote.id, orders.id)).status).toBe(200);
-		const rows = await linkRows();
-		emit.mockClear();
-		vi.spyOn(
-			Container.get(PromotionReviewRepository),
-			'findOpenByEnvironmentId',
-		).mockRejectedValueOnce(new Error('connection lost'));
-
-		const response = await unlink(ownPromote.id, orders.id);
-
-		expect(response.status).toBe(500);
-		expect(await linkRows()).toEqual(rows);
-		expect(unlinkedEvents()).toEqual([]);
-	});
 
 	it.each([
 		{
