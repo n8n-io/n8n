@@ -93,7 +93,7 @@ function compareItems(
 					!skipFields.some((field) => field === key)
 				) {
 					const skippedFieldsWithDotNotation = skipFields.filter(
-						(field) => field.startsWith(key) && field.includes('.'),
+						(field) => field.startsWith(`${key}.`),
 					);
 
 					input1 = cloneDeep(input1);
