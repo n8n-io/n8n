@@ -8,6 +8,11 @@ import type { PolicyRule, TypeProjectAccessResponse } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import {
+	AGENT_TOOL_LANGCHAIN_NODE_TYPE,
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+} from 'n8n-workflow';
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { UninstalledCommunityNodes } from '@/modules/type-availability-policies/community-node-types';
@@ -126,11 +131,12 @@ describe('GET /node-type-policies/instance/access', () => {
 		nodeTypes.resolveBaseName.mockImplementation(fakeResolveBaseName(loaded));
 	};
 
-	test('leaves out the tool variants that n8n generates, and keeps a trigger and the real tool nodes', async () => {
+	test('leaves out the tool variants that n8n generates, and keeps a trigger and a real tool node', async () => {
 		const trigger = `${SLACK}Trigger`;
-		const toolCode = '@n8n/n8n-nodes-langchain.toolCode';
-		const mcpClientTool = '@n8n/n8n-nodes-langchain.mcpClientTool';
-		mockNodeTypes([SLACK, trigger, toolCode, mcpClientTool], [`${SLACK}Tool`, `${SLACK}HitlTool`]);
+		mockNodeTypes(
+			[SLACK, trigger, AGENT_TOOL_LANGCHAIN_NODE_TYPE],
+			[`${SLACK}Tool`, `${SLACK}HitlTool`],
+		);
 
 		const response = await testServer.authAgentFor(owner).get(`${NODE_ROUTE}/instance/access`);
 
@@ -138,8 +144,7 @@ describe('GET /node-type-policies/instance/access', () => {
 		expect(response.body.data.types.map((type: { name: string }) => type.name)).toEqual([
 			SLACK,
 			trigger,
-			toolCode,
-			mcpClientTool,
+			AGENT_TOOL_LANGCHAIN_NODE_TYPE,
 		]);
 	});
 
@@ -157,6 +162,37 @@ describe('GET /node-type-policies/instance/access', () => {
 		expect(response.body.data.types).toEqual([
 			{ name: SLACK, access: 'allow', matchedRuleId: 'allow-slack' },
 			{ name: slackTool, access: 'deny', matchedRuleId: 'deny-slack-tool' },
+		]);
+	});
+
+	test('leaves out a real tool node that follows its base node', async () => {
+		mockNodeTypes([CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE], []);
+
+		const response = await testServer.authAgentFor(owner).get(`${NODE_ROUTE}/instance/access`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.types.map((type: { name: string }) => type.name)).toEqual([
+			CODE_NODE_TYPE,
+		]);
+	});
+
+	test('keeps a real tool node that a rule of its own decides', async () => {
+		mockNodeTypes([CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE], []);
+		await putInstancePolicy(NODE_ROUTE, [
+			{
+				id: 'deny-code-tool',
+				action: 'deny',
+				selector: { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE },
+			},
+			{ id: 'allow-code', action: 'allow', selector: { kind: 'name', value: CODE_NODE_TYPE } },
+		]);
+
+		const response = await testServer.authAgentFor(owner).get(`${NODE_ROUTE}/instance/access`);
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data.types).toEqual([
+			{ name: CODE_NODE_TYPE, access: 'allow', matchedRuleId: 'allow-code' },
+			{ name: CODE_TOOL_LANGCHAIN_NODE_TYPE, access: 'deny', matchedRuleId: 'deny-code-tool' },
 		]);
 	});
 

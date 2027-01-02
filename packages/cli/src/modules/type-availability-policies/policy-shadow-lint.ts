@@ -1,3 +1,4 @@
+import { toolNodesFollowing } from './package-resolver';
 import {
 	nodeTypePackageResolver,
 	type PackageResolver,
@@ -50,10 +51,12 @@ function resolvePackageOrUndefined(
  * same list already matches every type the later rule would match.
  *
  * A name selector is shadowed by an earlier, identical name selector, or by an earlier name
- * selector for the base node it is a synthetic tool variant of — `gmail` matches `gmailTool`
- * too, so a later `gmailTool` rule is dead. A package selector matches every type in that
- * package, so it also shadows a later name selector scoped to that same package. A name
- * selector never shadows a package selector: one type can't cover a whole package.
+ * selector for the base node that it follows — `gmail` matches `gmailTool` and `code` matches
+ * `toolCode` too, so a later `gmailTool` or `toolCode` rule is dead. A package selector matches
+ * every type in that package, so it also shadows a later name selector scoped to that same
+ * package, but only when earlier package selectors also match every tool node that follows the
+ * named type. A name selector never shadows a package selector: one type can't cover a whole
+ * package.
  *
  * An `extends` selector shadows a later `name` or `extends` selector whose type is the same one
  * or built on it. Nothing else shadows an `extends`: its family can span several packages.
@@ -83,6 +86,12 @@ export function lintRulesForShadowing(
 		extends: new Map(),
 	};
 
+	const byPackage = (name: string) =>
+		resolvePackageOrUndefined(firstByKind.package, resolvePackage, name);
+	/** Else a `name` rule for the type still decides a tool node in another package. */
+	const firstPackageOccurrence = (name: string) =>
+		toolNodesFollowing(name).every(byPackage) ? byPackage(name) : undefined;
+
 	/** The earliest `extends` rule naming the type itself or one it is built on. */
 	const firstFamilyOccurrence = (type: PolicedType) =>
 		[type.name, ...(type.ancestors ?? [])]
@@ -106,7 +115,7 @@ export function lintRulesForShadowing(
 				shadowedBy = [
 					firstByKind.name.get(selector.value),
 					firstByKind.name.get(type.baseName),
-					resolvePackageOrUndefined(firstByKind.package, resolvePackage, selector.value),
+					firstPackageOccurrence(selector.value),
 					firstFamilyOccurrence(type),
 				].reduce(earlierOccurrence, undefined);
 				break;

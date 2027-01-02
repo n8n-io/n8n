@@ -11,8 +11,9 @@ import { policedTypeFor } from './package-resolver';
 
 /**
  * Counts the usage of each node type for the policy admin UI. A `name` rule on a node type also
- * matches the tool variants that n8n generates from it, so the entry of a node type also counts
- * its variants. Each variant keeps an entry of its own for the row it gets when a rule names it.
+ * matches the tool variants that n8n generates from it, and the tool nodes in
+ * `TOOL_NODE_BASE_TYPES` that follow it, so the entry of a node type also counts its variants.
+ * Each variant keeps an entry of its own for the row it gets when a rule names it.
  */
 @Service()
 export class NodeTypeUsageService {

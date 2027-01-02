@@ -18,7 +18,7 @@ import { LICENSE_FEATURES } from '@n8n/constants';
 import { WorkflowRepository, type Project, type User } from '@n8n/db';
 import { PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import type { INode } from 'n8n-workflow';
+import { CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE, type INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
 import { ActiveWorkflowManager } from '@/active-workflow-manager';
@@ -312,6 +312,26 @@ describe('POST /workflows', () => {
 		expect(response.body).toMatchObject({
 			code: 403,
 			meta: { violations: [violationFor(GMAIL_TOOL, 'instance', 'deny-gmail')] },
+		});
+	});
+
+	test('blocks the real tool node that does the same job as a blocked type', async () => {
+		await putInstancePolicy({ rules: [rule('deny-code', 'deny', CODE_NODE_TYPE)] });
+
+		const response = await ownerAgent
+			.post('/workflows')
+			.send({
+				name: 'New workflow',
+				nodes: [node(MANUAL_TRIGGER), node(CODE_TOOL_LANGCHAIN_NODE_TYPE)],
+				connections: {},
+			})
+			.expect(403);
+
+		expect(response.body).toMatchObject({
+			code: 403,
+			meta: {
+				violations: [violationFor(CODE_TOOL_LANGCHAIN_NODE_TYPE, 'instance', 'deny-code')],
+			},
 		});
 	});
 

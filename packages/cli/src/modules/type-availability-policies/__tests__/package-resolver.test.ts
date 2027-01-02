@@ -1,3 +1,13 @@
+import {
+	AGENT_TOOL_LANGCHAIN_NODE_TYPE,
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	MCP_CLIENT_NODE_TYPE,
+	MCP_CLIENT_TOOL_NODE_TYPE,
+	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
+} from 'n8n-workflow';
+
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { NodeTypes } from '@/node-types';
 
@@ -154,6 +164,29 @@ describe('policedTypeFor', () => {
 
 		expect(policedType('toString').ancestors).toEqual([]);
 	});
+
+	describe('node-types kind', () => {
+		/** Stands in for `NodeTypes.resolveBaseName`: every name here is a real, loaded node. */
+		const realNodeTypes = {
+			resolveBaseName: (name: string) => ({ baseName: name, isSyntheticTool: false }),
+		} as unknown as NodeTypes;
+		const policedType = policedTypeFor(NODE_TYPES_KIND, realNodeTypes, withKnownCredentials({}));
+
+		it.each([
+			[CODE_TOOL_LANGCHAIN_NODE_TYPE, CODE_NODE_TYPE],
+			[WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE, EXECUTE_WORKFLOW_NODE_TYPE],
+			[MCP_CLIENT_TOOL_NODE_TYPE, MCP_CLIENT_NODE_TYPE],
+		])('gives the tool node %s the base name %s', (toolNode, baseNode) => {
+			expect(policedType(toolNode)).toEqual({ name: toolNode, baseName: baseNode });
+		});
+
+		it('keeps its own name as base name for a real tool node that follows no node', () => {
+			expect(policedType(AGENT_TOOL_LANGCHAIN_NODE_TYPE)).toEqual({
+				name: AGENT_TOOL_LANGCHAIN_NODE_TYPE,
+				baseName: AGENT_TOOL_LANGCHAIN_NODE_TYPE,
+			});
+		});
+	});
 });
 
 describe('isCredentialTypeKnown', () => {
@@ -263,6 +296,16 @@ describe('loadedCheckFor', () => {
 			const isLoaded = loadedCheckFor(NODE_TYPES_KIND, nodeTypes, registry);
 
 			expect(isLoaded({ kind: 'name', value: 'n8n-nodes-base.slackTool' })).toBe(true);
+		});
+
+		it('checks a tool node that follows a base node by its own name, not by the base', () => {
+			const registry = makeFullRegistry({
+				knownNodes: { [CODE_TOOL_LANGCHAIN_NODE_TYPE]: { className: '', sourcePath: '' } },
+			});
+			const isLoaded = loadedCheckFor(NODE_TYPES_KIND, nodeTypes, registry);
+
+			expect(isLoaded({ kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE })).toBe(true);
+			expect(isLoaded({ kind: 'name', value: CODE_NODE_TYPE })).toBe(false);
 		});
 
 		it('is false for a name resolving to an inherited Object.prototype property', () => {

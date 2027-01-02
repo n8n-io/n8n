@@ -1,3 +1,14 @@
+import {
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+	EXECUTE_WORKFLOW_NODE_TYPE,
+} from 'n8n-workflow';
+
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { NodeTypes } from '@/node-types';
+
+import { NODE_TYPES_KIND } from '../constants';
+import { policedTypeFor } from '../package-resolver';
 import { lintRulesForShadowing } from '../policy-shadow-lint';
 import type { PolicyRule } from '../policy-rule.types';
 
@@ -9,10 +20,13 @@ const rule = (overrides: RuleOverrides): PolicyRule => ({
 });
 
 /** Stands in for `NodeTypes.resolveBaseName`: `gmailTool` is a synthetic variant of `gmail`. */
-const policedType = (name: string) => ({
-	name,
-	baseName: name === 'n8n-nodes-base.gmailTool' ? 'n8n-nodes-base.gmail' : name,
-});
+const nodeTypes = {
+	resolveBaseName: (name: string) =>
+		name === 'n8n-nodes-base.gmailTool'
+			? { baseName: 'n8n-nodes-base.gmail', isSyntheticTool: true }
+			: { baseName: name, isSyntheticTool: false },
+} as unknown as NodeTypes;
+const policedType = policedTypeFor(NODE_TYPES_KIND, nodeTypes, {} as LoadNodesAndCredentials);
 
 describe('lintRulesForShadowing', () => {
 	it('flags a later name rule shadowed by an earlier package rule for the same package', () => {
@@ -27,6 +41,34 @@ describe('lintRulesForShadowing', () => {
 
 		expect(lintRulesForShadowing(rules)).toEqual([
 			{ kind: 'shadowed', ruleId: 'deny-slack', shadowedByRuleId: 'allow-package' },
+		]);
+	});
+
+	it.each([CODE_NODE_TYPE, EXECUTE_WORKFLOW_NODE_TYPE])(
+		'does not flag a name rule for %s after a package rule that misses the tool node that follows it',
+		(baseNode) => {
+			// The tool node is in `@n8n/n8n-nodes-langchain`, so only the name rule decides it.
+			const rules = [
+				rule({ id: 'allow-base-package', selector: { kind: 'package', value: 'n8n-nodes-base' } }),
+				rule({ id: 'deny-base', action: 'deny', selector: { kind: 'name', value: baseNode } }),
+			];
+
+			expect(lintRulesForShadowing(rules, undefined, policedType)).toEqual([]);
+		},
+	);
+
+	it('flags a name rule for a node after package rules that cover it and the tool node that follows it', () => {
+		const rules = [
+			rule({ id: 'allow-base-package', selector: { kind: 'package', value: 'n8n-nodes-base' } }),
+			rule({
+				id: 'allow-langchain-package',
+				selector: { kind: 'package', value: '@n8n/n8n-nodes-langchain' },
+			}),
+			rule({ id: 'deny-code', action: 'deny', selector: { kind: 'name', value: CODE_NODE_TYPE } }),
+		];
+
+		expect(lintRulesForShadowing(rules, undefined, policedType)).toEqual([
+			{ kind: 'shadowed', ruleId: 'deny-code', shadowedByRuleId: 'allow-base-package' },
 		]);
 	});
 
@@ -55,20 +97,22 @@ describe('lintRulesForShadowing', () => {
 		expect(lintRulesForShadowing(rules)).toEqual([]);
 	});
 
-	it('flags a name rule for a synthetic tool variant placed after the rule for its base node', () => {
-		const rules = [
-			rule({ id: 'allow-gmail', selector: { kind: 'name', value: 'n8n-nodes-base.gmail' } }),
-			rule({
-				id: 'deny-gmail-tool',
-				action: 'deny',
-				selector: { kind: 'name', value: 'n8n-nodes-base.gmailTool' },
-			}),
-		];
+	it.each([
+		['a synthetic tool variant', 'n8n-nodes-base.gmail', 'n8n-nodes-base.gmailTool'],
+		['a tool node that follows a base node', CODE_NODE_TYPE, CODE_TOOL_LANGCHAIN_NODE_TYPE],
+	])(
+		'flags a name rule for %s placed after the rule for its base node',
+		(_description, baseNode, toolNode) => {
+			const rules = [
+				rule({ id: 'allow-base', selector: { kind: 'name', value: baseNode } }),
+				rule({ id: 'deny-tool', action: 'deny', selector: { kind: 'name', value: toolNode } }),
+			];
 
-		expect(lintRulesForShadowing(rules, undefined, policedType)).toEqual([
-			{ kind: 'shadowed', ruleId: 'deny-gmail-tool', shadowedByRuleId: 'allow-gmail' },
-		]);
-	});
+			expect(lintRulesForShadowing(rules, undefined, policedType)).toEqual([
+				{ kind: 'shadowed', ruleId: 'deny-tool', shadowedByRuleId: 'allow-base' },
+			]);
+		},
+	);
 
 	it('does not flag a base node rule placed after the rule for its synthetic tool variant', () => {
 		// The base rule still matches the base node itself, which the variant rule never does.

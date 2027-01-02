@@ -143,6 +143,17 @@ export const MEMORY_BUFFER_WINDOW_NODE_TYPE = '@n8n/n8n-nodes-langchain.memoryBu
 export const GUARDRAILS_NODE_TYPE = '@n8n/n8n-nodes-langchain.guardrails';
 export const MCP_CLIENT_TOOL_NODE_TYPE = '@n8n/n8n-nodes-langchain.mcpClientTool';
 export const MCP_CLIENT_NODE_TYPE = '@n8n/n8n-nodes-langchain.mcpClient';
+/**
+ * Real tool nodes that do the same job as another node, mapped to that node. A `name` rule in a
+ * type availability policy on the node also decides its tool node, the same way it decides a
+ * generated `Tool` variant, so blocking Code also blocks Code Tool. A Map, because a type name
+ * from a stored workflow can be an `Object.prototype` key.
+ */
+export const TOOL_NODE_BASE_TYPES: ReadonlyMap<string, string> = new Map([
+	[CODE_TOOL_LANGCHAIN_NODE_TYPE, CODE_NODE_TYPE],
+	[WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE, EXECUTE_WORKFLOW_NODE_TYPE],
+	[MCP_CLIENT_TOOL_NODE_TYPE, MCP_CLIENT_NODE_TYPE],
+]);
 export const MCP_TRIGGER_NODE_TYPE = '@n8n/n8n-nodes-langchain.mcpTrigger';
 export const ANTHROPIC_LANGCHAIN_NODE_TYPE = '@n8n/n8n-nodes-langchain.anthropic';
 export const OLLAMA_LANGCHAIN_NODE_TYPE = '@n8n/n8n-nodes-langchain.ollama';

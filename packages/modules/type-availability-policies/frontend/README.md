@@ -81,7 +81,7 @@ policy after the page loaded. A bulk delete sends one request for each project, 
 has no bulk route. The page reports the projects that failed and keeps them selected.
 
 "Check access to a node or credential" on the overview offers the types that
-`GET /{node,credential}-type-policies/instance/access` lists, so it skips the generated tool
+`GET /{node,credential}-type-policies/instance/access` lists, so it skips the tool
 variants and the hidden types that no rule names, as the instance policy page does. A pick reads
 `GET /{node,credential}-type-policies/project-access?name=` and adds an access column after Set by.
 The search and the filter of the projects keep the column. Each reload of the list reads the

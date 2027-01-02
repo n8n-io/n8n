@@ -1,4 +1,4 @@
-import { isHitlToolType, type INodeTypeDescription } from 'n8n-workflow';
+import { isHitlToolType, TOOL_NODE_BASE_TYPES, type INodeTypeDescription } from 'n8n-workflow';
 
 import {
 	GENERIC_CREDENTIAL_TYPES,
@@ -86,7 +86,11 @@ export type RelatedTypes = {
 	credentialTypes: string[];
 };
 
-/** A node type that a related section can show: known, visible, and not a generated Tool variant. */
+/**
+ * A node type that a related section can show: known, visible, and not a tool variant. A tool
+ * variant (generated, or a tool node in `TOOL_NODE_BASE_TYPES`) follows the rule of its base node,
+ * so the admin sets its access on the base node.
+ */
 function isRelatableNodeType(name: string, index: CredentialTypeIndex): boolean {
 	const { latestNodeTypes, toolCapableNodeTypes } = index;
 	const getNodeType = (base: string) =>
@@ -97,7 +101,8 @@ function isRelatableNodeType(name: string, index: CredentialTypeIndex): boolean 
 	return (
 		latest !== undefined &&
 		!latest.hidden &&
-		getGeneratedToolVariantBase(name, getNodeType) === undefined
+		getGeneratedToolVariantBase(name, getNodeType) === undefined &&
+		!TOOL_NODE_BASE_TYPES.has(name)
 	);
 }
 

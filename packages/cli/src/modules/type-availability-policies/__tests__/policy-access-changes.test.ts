@@ -1,5 +1,11 @@
 import type { TypeAccessChange } from '@n8n/api-types';
+import { CODE_TOOL_LANGCHAIN_NODE_TYPE } from 'n8n-workflow';
 
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import type { NodeTypes } from '@/node-types';
+
+import { NODE_TYPES_KIND } from '../constants';
+import { policedTypeFor } from '../package-resolver';
 import { applyAccessChanges, applyProjectAccessChanges } from '../policy-access-changes';
 import {
 	evaluateComposedType,
@@ -20,10 +26,13 @@ const CODE = 'n8n-nodes-base.code';
 const COMMUNITY = 'n8n-nodes-community.thing';
 
 /** Stands in for `NodeTypes.resolveBaseName`: `gmailTool` and `gmailHitlTool` are variants of `gmail`. */
-const nodePolicedType = (name: string): PolicedType => ({
-	name,
-	baseName: name === GMAIL_TOOL || name === GMAIL_HITL_TOOL ? GMAIL : name,
-});
+const nodeTypes = {
+	resolveBaseName: (name: string) =>
+		name === GMAIL_TOOL || name === GMAIL_HITL_TOOL
+			? { baseName: GMAIL, isSyntheticTool: true }
+			: { baseName: name, isSyntheticTool: false },
+} as unknown as NodeTypes;
+const nodePolicedType = policedTypeFor(NODE_TYPES_KIND, nodeTypes, {} as LoadNodesAndCredentials);
 
 /** `googleOAuth2Api` and `googleSheetsOAuth2Api` are built on `oAuth2Api`. */
 const credentialAncestors: Record<string, string[]> = {
@@ -339,6 +348,190 @@ describe('applyAccessChanges', () => {
 			expect(accessOf(after, GMAIL)).toBe('deny');
 		});
 
+		it.each<TypeAccessChange['access']>(['inherit', 'deny'])(
+			'%s on Code removes a dead Code Tool rule, so Code Tool follows Code',
+			(access) => {
+				// The Code Tool rule never matches: the Code rule before it matches Code Tool too.
+				const before = [
+					rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+					rule('allow-code-tool', 'allow', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+				];
+
+				const after = applyAccessChanges(
+					instanceOf(before, 'deny'),
+					[{ type: CODE, access }],
+					nodeResolvers(),
+				);
+
+				expect(after.map((r) => r.id)).not.toContain('allow-code-tool');
+				expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE, 'deny')).toBe('deny');
+			},
+		);
+
+		it.each<PolicyAction>(['allow', 'deny'])(
+			'%s on Code keeps Code Tool with Code when a LangChain package rule is after the Code rule',
+			(access) => {
+				const other = access === 'allow' ? 'deny' : 'allow';
+				// The Code rule decides Code Tool. Without it, the package rule decides Code Tool.
+				const before = [
+					rule('code', other, { kind: 'name', value: CODE }),
+					rule('langchain', other, { kind: 'package', value: '@n8n/n8n-nodes-langchain' }),
+				];
+
+				const after = applyAccessChanges(
+					instanceOf(before, access),
+					[{ type: CODE, access }],
+					nodeResolvers(),
+				);
+
+				expect(accessOf(after, CODE, access)).toBe(access);
+				expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE, access)).toBe(access);
+			},
+		);
+
+		it.each<[PolicyAction, PolicyAction]>([
+			['deny', 'allow'],
+			['allow', 'deny'],
+		])(
+			'inherit on Code under a default %s keeps Code Tool with Code when a LangChain package rule (%s) is after the Code rule',
+			(defaultAction, langchainAction) => {
+				// The Code rule decides Code Tool. Without it, the package rule decides Code Tool.
+				const before = [
+					rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+					rule('langchain', langchainAction, {
+						kind: 'package',
+						value: '@n8n/n8n-nodes-langchain',
+					}),
+				];
+
+				const after = applyAccessChanges(
+					instanceOf(before, defaultAction),
+					[{ type: CODE, access: 'inherit' }],
+					nodeResolvers(),
+				);
+
+				expect(accessOf(after, CODE, defaultAction)).toBe(defaultAction);
+				expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE, defaultAction)).toBe(defaultAction);
+			},
+		);
+
+		it.each<TypeAccessChange['access']>(['deny', 'inherit'])(
+			'%s on Code keeps the Code rule that decides only Code Tool after a package rule for Code',
+			(access) => {
+				// The package rule decides Code. The Code rule decides only Code Tool.
+				const before = [
+					rule('deny-base', 'deny', { kind: 'package', value: 'n8n-nodes-base' }),
+					rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+				];
+				const changes: TypeAccessChange[] = [{ type: CODE, access }];
+
+				const once = applyAccessChanges(instanceOf(before), changes, nodeResolvers());
+				const twice = applyAccessChanges(instanceOf(once), changes, nodeResolvers());
+
+				expect(accessOf(once, CODE)).toBe('deny');
+				expect(accessOf(once, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+				expect(twice).toEqual(once);
+			},
+		);
+
+		it('deny on Code also denies Code Tool, which a package rule for Code does not decide', () => {
+			const before = [rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' })];
+
+			const after = applyAccessChanges(
+				instanceOf(before),
+				[{ type: CODE, access: 'deny' }],
+				nodeResolvers(),
+			);
+
+			expect(accessOf(after, CODE)).toBe('deny');
+			expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+		});
+
+		it('removes the Code rule when Code Tool has a deciding rule of its own', () => {
+			const before = [
+				rule('deny-code-tool', 'deny', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+				rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+			];
+
+			const after = applyAccessChanges(
+				instanceOf(before),
+				[{ type: CODE, access: 'allow' }],
+				nodeResolvers(),
+			);
+
+			expect(after.map((r) => r.id)).toEqual(['deny-code-tool']);
+		});
+
+		it.each<PolicyAction>(['allow', 'deny'])(
+			'%s on Code keeps the Code Tool rule that decides Code Tool after a package rule for Code',
+			(access) => {
+				const other = access === 'allow' ? 'deny' : 'allow';
+				// The package rule decides Code. It does not match Code Tool, so the Code Tool rule decides it.
+				const before = [
+					rule('base', other, { kind: 'package', value: 'n8n-nodes-base' }),
+					rule('code-tool', other, { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+				];
+				const changes: TypeAccessChange[] = [{ type: CODE, access }];
+
+				const after = applyAccessChanges(instanceOf(before), changes, nodeResolvers());
+
+				expect(after.map((r) => r.id)).toEqual(['code-tool', 'new-1', 'base']);
+				expect(accessOf(after, CODE)).toBe(access);
+				expect(accessOf(after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe(other);
+				expect(lintRulesForShadowing(after, nodeTypePackageResolver, nodePolicedType)).toEqual([]);
+			},
+		);
+
+		describe('Code and Code Tool in one call', () => {
+			// The Code rule decides Code Tool. Without it, the package rule decides Code Tool.
+			const before = [
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+				rule('langchain', 'allow', { kind: 'package', value: '@n8n/n8n-nodes-langchain' }),
+			];
+
+			it.each([
+				[
+					[
+						{ type: CODE, access: 'deny' },
+						{ type: CODE_TOOL_LANGCHAIN_NODE_TYPE, access: 'allow' },
+					],
+				],
+				[
+					[
+						{ type: CODE_TOOL_LANGCHAIN_NODE_TYPE, access: 'allow' },
+						{ type: CODE, access: 'deny' },
+					],
+				],
+			] satisfies Array<[TypeAccessChange[]]>)(
+				'with different access place no rule that the package rule makes unnecessary (%j)',
+				(changes) => {
+					const once = applyAccessChanges(instanceOf(before, 'deny'), changes, nodeResolvers());
+					const twice = applyAccessChanges(instanceOf(once, 'deny'), changes, nodeResolvers());
+
+					expect(once.map((r) => r.id)).toEqual(['langchain']);
+					expect(twice).toEqual(once);
+				},
+			);
+
+			it('with the same access keep Code Tool with Code', () => {
+				const denyCode = [
+					rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+					...before.slice(1),
+				];
+
+				const after = applyAccessChanges(
+					instanceOf(denyCode, 'deny'),
+					[
+						{ type: CODE, access: 'deny' },
+						{ type: CODE_TOOL_LANGCHAIN_NODE_TYPE, access: 'deny' },
+					],
+					nodeResolvers(),
+				);
+
+				expect(after).toEqual(denyCode);
+			});
+		});
+
 		it.each([
 			[
 				[
@@ -642,6 +835,248 @@ describe('applyProjectAccessChanges', () => {
 				expect(composedOf(delegateGmail, after, GMAIL_HITL_TOOL)).toBe('deny');
 			},
 		);
+
+		it('deny of Code also denies Code Tool when a LangChain package rule is after the Code rule', () => {
+			const delegateCode = scopeOf([
+				rule('delegate-code', 'delegate', { kind: 'name', value: CODE }),
+			]);
+			const before = [
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+				rule('allow-langchain', 'allow', { kind: 'package', value: '@n8n/n8n-nodes-langchain' }),
+			];
+
+			const after = applyProjectAccessChanges(
+				projectOf(before, 'deny'),
+				delegateCode,
+				[{ type: CODE, access: 'deny' }],
+				nodeResolvers(),
+			);
+
+			expect(composedOf(delegateCode, after, CODE)).toBe('deny');
+			expect(composedOf(delegateCode, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+		});
+
+		it.each<[PolicyAction, PolicyAction, PolicyAction]>([
+			['allow', 'delegate', 'allow'],
+			['deny', 'allow', 'delegate'],
+		])(
+			'%s of Code adds no rule when an instance rule decides Code Tool apart from Code (Code Tool: %s, Code: %s)',
+			(access, codeToolAction, codeAction) => {
+				// No project rule matches either type, but the instance decides each with its own rule.
+				const instance = scopeOf([
+					rule('code-tool', codeToolAction, { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+					rule('code', codeAction, { kind: 'name', value: CODE }),
+				]);
+				const codeToolBefore = composedOf(instance, [], CODE_TOOL_LANGCHAIN_NODE_TYPE);
+
+				const after = applyProjectAccessChanges(
+					projectOf([]),
+					instance,
+					[{ type: CODE, access }],
+					nodeResolvers(),
+				);
+
+				expect(after).toEqual([]);
+				expect(composedOf(instance, after, CODE)).toBe(access);
+				expect(composedOf(instance, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe(codeToolBefore);
+			},
+		);
+
+		describe('a Code Tool that the instance delegates with its own rule', () => {
+			const instance = scopeOf([
+				rule('delegate-code-tool', 'delegate', {
+					kind: 'name',
+					value: CODE_TOOL_LANGCHAIN_NODE_TYPE,
+				}),
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+			]);
+
+			it.each<TypeAccessChange['access']>(['allow', 'inherit'])(
+				'%s of Code removes the project Code rule and keeps Code Tool restricted',
+				(access) => {
+					const before = [rule('deny-code', 'deny', { kind: 'name', value: CODE })];
+
+					const after = applyProjectAccessChanges(
+						projectOf(before),
+						instance,
+						[{ type: CODE, access }],
+						nodeResolvers(),
+					);
+
+					expect(after).toEqual([]);
+					expect(composedOf(instance, after, CODE)).toBe('allow');
+					expect(composedOf(instance, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+				},
+			);
+
+			it('allow of Code keeps Code Tool restricted when the project needs a Code rule', () => {
+				const before = [rule('deny-base', 'deny', { kind: 'package', value: 'n8n-nodes-base' })];
+
+				const after = applyProjectAccessChanges(
+					projectOf(before),
+					instance,
+					[{ type: CODE, access: 'allow' }],
+					nodeResolvers(),
+				);
+
+				expect(composedOf(instance, after, CODE)).toBe('allow');
+				expect(composedOf(instance, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+			});
+
+			it('allow of Code that the instance restricts keeps Code Tool restricted', () => {
+				const restrictive = scopeOf(
+					[
+						rule('delegate-code-tool', 'delegate', {
+							kind: 'name',
+							value: CODE_TOOL_LANGCHAIN_NODE_TYPE,
+						}),
+					],
+					'deny',
+				);
+				const changes: TypeAccessChange[] = [{ type: CODE, access: 'allow' }];
+
+				const once = applyProjectAccessChanges(
+					projectOf([]),
+					restrictive,
+					changes,
+					nodeResolvers(),
+				);
+				const twice = applyProjectAccessChanges(
+					projectOf(once),
+					restrictive,
+					changes,
+					nodeResolvers(),
+				);
+
+				expect(once.map((r) => r.selector.value)).toContain(CODE);
+				expect(composedOf(restrictive, once, CODE)).toBe('deny');
+				expect(composedOf(restrictive, once, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+				expect(twice).toEqual(once);
+			});
+		});
+
+		describe('a Code Tool that the instance delegates with a LangChain package rule', () => {
+			const instance = scopeOf([
+				rule('delegate-langchain', 'delegate', {
+					kind: 'package',
+					value: '@n8n/n8n-nodes-langchain',
+				}),
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+			]);
+			// The package rule decides Code. The Code rule decides only Code Tool.
+			const before = [
+				rule('allow-base', 'allow', { kind: 'package', value: 'n8n-nodes-base' }),
+				rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+			];
+
+			it.each<TypeAccessChange['access']>(['allow', 'inherit'])(
+				'%s of Code keeps Code Tool restricted',
+				(access) => {
+					const changes: TypeAccessChange[] = [{ type: CODE, access }];
+
+					const once = applyProjectAccessChanges(
+						projectOf(before),
+						instance,
+						changes,
+						nodeResolvers(),
+					);
+					const twice = applyProjectAccessChanges(
+						projectOf(once),
+						instance,
+						changes,
+						nodeResolvers(),
+					);
+
+					expect(composedOf(instance, once, CODE)).toBe('allow');
+					expect(composedOf(instance, once, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+					expect(twice).toEqual(once);
+				},
+			);
+		});
+
+		it('allow of Code keeps Code Tool restricted when two instance documents delegate them with the same rule id', () => {
+			// Rule ids are unique only in one document, so the two `r1` rules are different rules.
+			const instance: ScopePolicy = {
+				attachments: [
+					{
+						policyId: 'first',
+						rules: [rule('r1', 'delegate', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE })],
+						priority: 0,
+						isFloor: false,
+					},
+					{
+						policyId: 'second',
+						rules: [rule('r1', 'delegate', { kind: 'name', value: CODE })],
+						priority: 1,
+						isFloor: false,
+					},
+				],
+				defaultAction: 'allow',
+			};
+			const changes: TypeAccessChange[] = [{ type: CODE, access: 'allow' }];
+
+			const once = applyProjectAccessChanges(projectOf([]), instance, changes, nodeResolvers());
+			const twice = applyProjectAccessChanges(projectOf(once), instance, changes, nodeResolvers());
+
+			expect(composedOf(instance, once, CODE)).toBe('allow');
+			expect(composedOf(instance, once, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+			expect(twice).toEqual(once);
+		});
+
+		it('allow of Code also allows a Code Tool that the instance allows with its own rule', () => {
+			// Only a delegation sets a tool node apart: an instance allow leaves the project to decide.
+			const instance = scopeOf([
+				rule('allow-code-tool', 'allow', { kind: 'name', value: CODE_TOOL_LANGCHAIN_NODE_TYPE }),
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+			]);
+
+			const after = applyProjectAccessChanges(
+				projectOf([rule('deny-code', 'deny', { kind: 'name', value: CODE })]),
+				instance,
+				[{ type: CODE, access: 'allow' }],
+				nodeResolvers(),
+			);
+
+			expect(after).toEqual([]);
+			expect(composedOf(instance, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('allow');
+		});
+
+		it('inherit of Code keeps the project Code rule that decides only Code Tool', () => {
+			const instance = scopeOf([]);
+			const before = [
+				rule('deny-base', 'deny', { kind: 'package', value: 'n8n-nodes-base' }),
+				rule('deny-code', 'deny', { kind: 'name', value: CODE }),
+			];
+
+			const after = applyProjectAccessChanges(
+				projectOf(before),
+				instance,
+				[{ type: CODE, access: 'inherit' }],
+				nodeResolvers(),
+			);
+
+			expect(composedOf(instance, after, CODE)).toBe('deny');
+			expect(composedOf(instance, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('deny');
+		});
+
+		it('inherit of Code keeps Code Tool with Code when a LangChain package rule is after the Code rule', () => {
+			const instance = scopeOf([]);
+			// The Code rule decides Code Tool. Without it, the package rule decides Code Tool.
+			const before = [
+				rule('allow-code', 'allow', { kind: 'name', value: CODE }),
+				rule('deny-langchain', 'deny', { kind: 'package', value: '@n8n/n8n-nodes-langchain' }),
+			];
+
+			const after = applyProjectAccessChanges(
+				projectOf(before),
+				instance,
+				[{ type: CODE, access: 'inherit' }],
+				nodeResolvers(),
+			);
+
+			expect(composedOf(instance, after, CODE)).toBe('allow');
+			expect(composedOf(instance, after, CODE_TOOL_LANGCHAIN_NODE_TYPE)).toBe('allow');
+		});
 	});
 
 	describe('credential extends rules', () => {
