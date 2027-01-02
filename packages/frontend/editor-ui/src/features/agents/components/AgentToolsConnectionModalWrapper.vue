@@ -13,7 +13,6 @@ import { v4 as uuidv4 } from 'uuid';
 import isEqual from 'lodash/isEqual';
 import { useI18n } from '@n8n/i18n';
 import { N8nButton, N8nIcon } from '@n8n/design-system';
-import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	INCOMPATIBLE_WORKFLOW_TOOL_BODY_NODE_TYPES,
 	type McpRegistryServerResponse,
@@ -25,7 +24,6 @@ import {
 } from 'n8n-workflow';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
 
-import { getWorkflow } from '@/app/api/workflows';
 import { AI_MCP_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import { useToast } from '@n8n/composables/useToast';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -79,6 +77,7 @@ import {
 } from '../composables/useAgentToolRefAdapter';
 import {
 	hasInputs,
+	mergeWorkflowsById,
 	toolCategoryForNodeType,
 	useAgentToolCatalog,
 } from '../composables/useAgentToolCatalog';
@@ -160,7 +159,6 @@ const props = defineProps<{
 const i18n = useI18n();
 const nodeTypesStore = useNodeTypesStore();
 const uiStore = useUIStore();
-const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
 const aiGatewayStore = useAiGatewayStore();
 const adoptionNudgesStore = useGatewayCreditsAdoptionNudgesStore();
@@ -178,8 +176,13 @@ const toolTelemetry = useAgentToolTelemetry(props.data.agentId);
 const { createCredentialAdapter, fetchCatalog, preloadCredentials } = useAgentMcpDiscovery(
 	() => props.data.projectId,
 );
-const { availableToolTypes, availableWorkflows, loadWorkflows, resolveToolNodeType } =
-	useAgentToolCatalog();
+const {
+	availableToolTypes,
+	availableWorkflows,
+	availableCrossProjectWorkflows,
+	loadWorkflows,
+	resolveToolNodeType,
+} = useAgentToolCatalog();
 const { installNode: installCommunityNode } = useInstallNode();
 const { warnIfRestricted } = useRestrictedNodeWarning();
 const usersStore = useUsersStore();
@@ -433,7 +436,7 @@ async function loadCredentials() {
 }
 
 onMounted(() => {
-	if (isWorkflow.value) void loadWorkflows(props.data.projectId);
+	if (isWorkflow.value) void loadWorkflows(props.data.projectId, true);
 	if (!isWorkflow.value) {
 		void loadRegistryCatalog();
 		void loadCredentials();
@@ -673,20 +676,13 @@ function addManagedNodeTool(nodeType: INodeTypeDescription) {
 	openConfigForNewRef(newRef);
 }
 
-async function handleAddWorkflow(workflow: IWorkflowDb) {
+function handleAddWorkflow(workflow: IWorkflowDb) {
 	toolTelemetry.trackAddStarted('workflow');
 
-	let full: IWorkflowDb;
-	try {
-		full = await getWorkflow(rootStore.restApiContext, workflow.id);
-	} catch (error) {
-		toast.showError(error, i18n.baseText('agents.tools.workflow.fetchFailed.title'), {
-			message: i18n.baseText('agents.tools.workflow.fetchFailed.message'),
-		});
-		return;
-	}
-
-	const incompatible = (full.nodes ?? []).filter((node) =>
+	// Catalog rows carry the definition (nodes + connections), so attaching
+	// needs no fetch — a fetch would fail for a workflow the user can call
+	// but not read.
+	const incompatible = (workflow.nodes ?? []).filter((node) =>
 		incompatibleWorkflowToolBodyNodeTypes.has(node.type),
 	);
 	if (incompatible.length > 0) {
@@ -1113,6 +1109,15 @@ function n8nConnectNodeItem(nodeType: INodeTypeDescription): NodeConnectionItem 
 	};
 }
 
+/**
+ * Local workflows plus callable workflows other projects own, deduped by id:
+ * a workflow shared with the project AND callable by any project shows up in
+ * both catalog lists but must appear once.
+ */
+const attachableWorkflows = computed(() =>
+	mergeWorkflowsById(availableWorkflows.value, availableCrossProjectWorkflows.value),
+);
+
 function availableWorkflowItem(workflow: IWorkflowDb): WorkflowConnectionItem {
 	return {
 		id: `workflow:${workflow.id}`,
@@ -1178,7 +1183,7 @@ const categories = computed<ToolCategoryKey[]>(() => {
 
 const items = computed<ToolConnectionItem[]>(() => {
 	if (isWorkflow.value) {
-		return availableWorkflows.value.map(availableWorkflowItem);
+		return attachableWorkflows.value.map(availableWorkflowItem);
 	}
 
 	const out: ToolConnectionItem[] = [];
@@ -1295,8 +1300,8 @@ function handleRowActivate(item: ToolConnectionItem) {
 
 	if (item.kind === 'workflow' && item.id.startsWith('workflow:')) {
 		const workflowId = item.id.slice('workflow:'.length);
-		const workflow = availableWorkflows.value.find((wf) => wf.id === workflowId);
-		if (workflow) void handleAddWorkflow(workflow);
+		const workflow = attachableWorkflows.value.find((wf) => wf.id === workflowId);
+		if (workflow) handleAddWorkflow(workflow);
 		return;
 	}
 

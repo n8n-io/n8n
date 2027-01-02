@@ -62,6 +62,13 @@ vi.mock('@/app/api/workflows', () => ({
 	getNewWorkflowData: vi.fn(),
 }));
 
+const getCrossProjectCallableWorkflowsMock = vi.hoisted(() =>
+	vi.fn().mockResolvedValue([] as unknown[]),
+);
+vi.mock('../attachableWorkflows.api', () => ({
+	getCrossProjectCallableWorkflows: getCrossProjectCallableWorkflowsMock,
+}));
+
 const { discoverMcpConnectionMock, fetchMcpRegistryCatalogMock } = vi.hoisted(() => ({
 	discoverMcpConnectionMock: vi.fn(),
 	fetchMcpRegistryCatalogMock: vi.fn().mockResolvedValue([]),
@@ -378,6 +385,7 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			[NodeConnectionTypes.AiTool]: [SLACK.name, WIKIPEDIA.name],
 		};
 		workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([]);
+		getCrossProjectCallableWorkflowsMock.mockResolvedValue([]);
 		workflowsStore.createNewWorkflow.mockReset();
 		vi.mocked(getNewWorkflowData).mockResolvedValue({ name: 'My workflow' });
 		mockedStore(useUsersStore).isAdminOrOwner = true;
@@ -1031,6 +1039,46 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			expect(workflowItem?.warning).toBeUndefined();
 		});
 
+		it('lists callable workflows from other projects and attaches one', async () => {
+			const foreign = {
+				id: 'wf-foreign',
+				name: 'Scheduled Weather Check',
+				isArchived: false,
+				nodes: [{ type: 'n8n-nodes-base.executeWorkflowTrigger', name: 'When called' }],
+				homeProject: { id: 'project-2', name: 'Other project' },
+			};
+			getCrossProjectCallableWorkflowsMock.mockResolvedValue([foreign]);
+			const onConfirm = vi.fn();
+
+			await renderWithWorkflow(onConfirm);
+
+			expect(getCrossProjectCallableWorkflowsMock).toHaveBeenCalledWith(
+				expect.anything(),
+				PROJECT_ID,
+			);
+			const items = getItems();
+			expect(items.filter((i) => i.kind === 'workflow').map((i) => i.id)).toEqual([
+				'workflow:wf-1',
+				'workflow:wf-foreign',
+			]);
+
+			const foreignItem = items.find((i) => i.id === 'workflow:wf-foreign')!;
+			emitConnect(foreignItem);
+			await flushPromises();
+
+			// The catalog row carries the definition, so attach needs no fetch —
+			// a fetch would fail for a workflow the user can call but not read.
+			expect(getWorkflowMock).not.toHaveBeenCalled();
+			expect(getConfigData()).toMatchObject({
+				toolRef: {
+					type: 'workflow',
+					workflowId: 'wf-foreign',
+					workflow: 'Scheduled Weather Check',
+				},
+			});
+			expect(onConfirm).not.toHaveBeenCalled();
+		});
+
 		it('creates a compatible workflow and attaches it after configuration is saved', async () => {
 			const existingTool = toolRef(WIKIPEDIA.name);
 			const onConfirm = vi.fn();
@@ -1124,30 +1172,27 @@ describe('AgentToolsConnectionModalWrapper', () => {
 			});
 		});
 
-		it('refuses a workflow whose body contains an incompatible node', async () => {
+		it('refuses a listed workflow whose body contains an incompatible node', async () => {
 			const onConfirm = vi.fn();
-			const workflow = await renderWithWorkflow(onConfirm);
-			getWorkflowMock.mockResolvedValueOnce({
-				...WORKFLOW,
-				nodes: [
-					{ type: 'n8n-nodes-base.executeWorkflowTrigger', name: 'When called' },
-					{ type: 'n8n-nodes-base.form', name: 'Ask the user' },
-				],
-			} as unknown as IWorkflowDb);
-
-			emitConnect(workflow);
+			// The form node is not reachable from the trigger, so the catalog's
+			// reachability-aware filter lists the workflow; the attach-time scan
+			// over every node still refuses it.
+			workflowsListStore.searchWorkflows = vi.fn().mockResolvedValue([
+				{
+					id: 'wf-unreachable-form',
+					name: 'Unreachable form',
+					isArchived: false,
+					nodes: [
+						{ type: 'n8n-nodes-base.executeWorkflowTrigger', name: 'When called' },
+						{ type: 'n8n-nodes-base.form', name: 'Ask the user' },
+					],
+					connections: {},
+				},
+			]);
+			render([], onConfirm, [], PROJECT_ID, 'workflows');
 			await flushPromises();
 
-			expect(uiStore.openModalWithData).not.toHaveBeenCalled();
-			expect(onConfirm).not.toHaveBeenCalled();
-			expect(showErrorMock).toHaveBeenCalledTimes(1);
-		});
-
-		it('adds nothing when the compatibility pre-check fetch fails', async () => {
-			const onConfirm = vi.fn();
-			const workflow = await renderWithWorkflow(onConfirm);
-			getWorkflowMock.mockRejectedValueOnce(new Error('network down'));
-
+			const workflow = getItems().find((item) => item.id === 'workflow:wf-unreachable-form')!;
 			emitConnect(workflow);
 			await flushPromises();
 
