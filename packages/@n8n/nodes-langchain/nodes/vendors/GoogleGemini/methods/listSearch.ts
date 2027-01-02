@@ -8,6 +8,11 @@ import { requestPath } from 'n8n-workflow';
 
 import { apiRequest } from '../transport';
 
+/** Decision models only serve the Decisions API, not generateContent. */
+function isDecisionModel(model: string): boolean {
+	return model.includes('decision');
+}
+
 /** Nano Banana ids do not contain the word "image". */
 function isImageModel(model: string): boolean {
 	return model.includes('image') || model.includes('nano-banana');
@@ -52,6 +57,7 @@ export async function modelSearch(
 		this,
 		(model) =>
 			!isImageModel(model) &&
+			!isDecisionModel(model) &&
 			!model.includes('embedding') &&
 			!model.includes('aqa') &&
 			!model.includes('vision') &&
@@ -70,6 +76,7 @@ export async function audioModelSearch(
 		this,
 		(model) =>
 			!isImageModel(model) &&
+			!isDecisionModel(model) &&
 			!model.includes('embedding') &&
 			!model.includes('aqa') &&
 			!model.includes('vision') &&
@@ -139,4 +146,11 @@ export async function videoGenerationModelSearch(
 	filter?: string,
 ): Promise<INodeListSearchResult> {
 	return await baseModelSearch.call(this, (model) => model.includes('veo'), filter);
+}
+
+export async function decisionModelSearch(
+	this: ILoadOptionsFunctions,
+	filter?: string,
+): Promise<INodeListSearchResult> {
+	return await baseModelSearch.call(this, isDecisionModel, filter);
 }

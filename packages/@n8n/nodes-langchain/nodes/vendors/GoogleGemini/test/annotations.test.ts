@@ -15,6 +15,7 @@ describe.each([1, 1.1, 1.2])('GoogleGemini v%s, annotations', (typeVersion) => {
 			{ resource: 'audio', operation: 'transcribe' },
 			{ effect: 'write', destructive: false, idempotent: false },
 		],
+		[{ resource: 'decision', operation: 'answerQuestions' }, READ_ONLY_ANNOTATIONS],
 		[
 			{ resource: 'document', operation: 'analyze' },
 			{ effect: 'write', destructive: false, idempotent: false },
