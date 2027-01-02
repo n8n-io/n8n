@@ -90,6 +90,14 @@ export const promotionResourceSchema = z
 		 * into this project on this instance, and a project promote refuses it.
 		 */
 		movedFromProject: promotionBindingProjectSchema.optional(),
+		ownerProject: promotionBindingProjectSchema.optional().meta({
+			description:
+				'Promote only. For a workflow of another project, such as a sub-workflow that a listed workflow calls: the team project that owns it. Left out when the caller cannot read that project, or when a personal project owns the workflow.',
+		}),
+		ownPersonalProject: z.boolean().optional().meta({
+			description:
+				'Promote only. True for a workflow of another project that your own personal project owns.',
+		}),
 		revision: revisionSchema,
 	})
 	.meta({ id: 'PromotionResource' });

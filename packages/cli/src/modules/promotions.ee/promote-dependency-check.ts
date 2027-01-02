@@ -37,6 +37,8 @@ export type PromoteDependencyFacts = {
 	credentialOwners: ReadonlyMap<string, DependencyOwner>;
 	/** A workflow without an entry does not exist on this instance. */
 	workflowOwners: ReadonlyMap<string, DependencyOwner>;
+	/** The personal project of the user, when known. */
+	userPersonalProjectId?: string;
 	/** The owner projects on which the user holds `project:read`. */
 	readableProjectIds: ReadonlySet<string>;
 	/** The credentials and workflows outside the promoted projects that the user can read. */
@@ -159,6 +161,35 @@ function addWorkflowRows(
 			});
 		}
 	}
+}
+
+/** Unlike the missing dependencies, this includes a workflow that the branch already holds. */
+export function outsideWorkflowProjects(
+	facts: PromoteDependencyFacts,
+): Map<string, { id: string; name: string }> {
+	const projects = new Map<string, { id: string; name: string }>();
+	const exported = new Set((facts.manifest.workflows ?? []).map(({ id }) => id));
+	for (const { id } of facts.manifest.requirements?.workflows ?? []) {
+		if (exported.has(id)) continue;
+		const owner = facts.workflowOwners.get(id);
+		if (owner?.type !== 'team' || facts.promotedProjectIds.has(owner.id)) continue;
+		if (!facts.readableProjectIds.has(owner.id)) continue;
+		projects.set(id, { id: owner.id, name: owner.name });
+	}
+	return projects;
+}
+
+/** The workflows outside the Promote that the personal project of the user owns. */
+export function ownPersonalWorkflowIds(facts: PromoteDependencyFacts): Set<string> {
+	const ids = new Set<string>();
+	if (!facts.userPersonalProjectId) return ids;
+	const exported = new Set((facts.manifest.workflows ?? []).map(({ id }) => id));
+	for (const { id } of facts.manifest.requirements?.workflows ?? []) {
+		if (exported.has(id)) continue;
+		const owner = facts.workflowOwners.get(id);
+		if (owner?.type === 'personal' && owner.id === facts.userPersonalProjectId) ids.add(id);
+	}
+	return ids;
 }
 
 /** The export writes no file for a data table that does not exist or that the user cannot read. */

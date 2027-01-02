@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PromotionDirection } from '@n8n/api-types';
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
+import { usePromotionUnresolvedSummary } from '../composables/usePromotionUnresolvedSummary';
 import {
 	N8nButton,
 	N8nCallout,
@@ -172,6 +173,25 @@ const unresolved = computed(() =>
 		? missingDependencies.value
 		: missingDependencies.value.filter(({ blocking }) => !blocking),
 );
+const { workflowCount: unresolvedWorkflowCount } = usePromotionUnresolvedSummary(
+	() => unresolved.value,
+	'promote',
+);
+// The notice names the effect on the workflows, so it shows only when a workflow uses a dependency.
+const showUnresolvedNotice = computed(
+	() => props.direction === 'promote' && unresolvedWorkflowCount.value > 0,
+);
+const unresolvedNotice = computed(() =>
+	i18n.baseText('promotions.preview.unresolved.notice.promote', {
+		adjustToNumber: unresolvedWorkflowCount.value,
+		interpolate: { count: String(unresolvedWorkflowCount.value) },
+	}),
+);
+const unresolvedCanPromote = computed(() =>
+	i18n.baseText('promotions.preview.unresolved.notice.canPromote', {
+		adjustToNumber: unresolvedWorkflowCount.value,
+	}),
+);
 const dependencyWarnings = computed(() =>
 	scopeToSelection(preview.value?.warnings ?? [], selection.selected.value),
 );
@@ -227,11 +247,17 @@ const tree = computed(() =>
 				preview.value,
 				{
 					workflows: i18n.baseText('promotions.preview.tree.section.workflows'),
+					workflowDependencies: i18n.baseText(
+						'promotions.preview.tree.section.workflowDependencies',
+					),
 					otherProjects: i18n.baseText('promotions.preview.tree.otherProjects'),
+					ownPersonalProject: i18n.baseText('promotions.preview.tree.ownPersonalProject'),
 					group: (group) => i18n.baseText(`promotions.preview.tree.group.${group}`),
 				},
 				// Promote lists every dependency that it cannot carry, not only those of the selection.
 				props.direction === 'promote' ? (preview.value.missingDependencies ?? []) : [],
+				preview.value.warnings ?? [],
+				{ missingOnly: props.direction === 'promote' },
 			)
 		: [],
 );
@@ -691,6 +717,21 @@ const treeResizer = useResizablePanel({
 						{{ submitBlockedReason }}
 						<!-- The Issues tab of Promote does not list what disables Promote. -->
 						<template v-if="showBlockersTab && direction === 'apply'" #trailingContent>
+							<N8nButton variant="outline" size="small" @click="showBlockers">
+								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
+							</N8nButton>
+						</template>
+					</N8nCallout>
+					<N8nCallout
+						v-if="showUnresolvedNotice"
+						theme="warning"
+						slim
+						role="status"
+						data-test-id="promotion-preview-unresolved"
+					>
+						{{ unresolvedNotice }}
+						<template v-if="hasSubmittableChanges">{{ unresolvedCanPromote }}</template>
+						<template v-if="showBlockersTab" #trailingContent>
 							<N8nButton variant="outline" size="small" @click="showBlockers">
 								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
 							</N8nButton>

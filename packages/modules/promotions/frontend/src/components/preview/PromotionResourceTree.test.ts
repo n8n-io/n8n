@@ -27,6 +27,7 @@ import PromotionResourceTree from './PromotionResourceTree.vue';
 const graph = buildSelectionGraph(billingPreview(), 'promote');
 const tree = buildPreviewTree(billingPreview(), {
 	workflows: 'workflows',
+	workflowDependencies: 'Workflows used from other projects',
 	otherProjects: 'Other projects',
 	group: (id) => id,
 });
@@ -139,6 +140,7 @@ describe('PromotionResourceTree', () => {
 			props: {
 				tree: buildPreviewTree(preview, {
 					workflows: 'workflows',
+					workflowDependencies: 'Workflows used from other projects',
 					otherProjects: 'Other projects',
 					group: (id) => id,
 				}),
@@ -179,6 +181,7 @@ describe('PromotionResourceTree', () => {
 			props: {
 				tree: buildPreviewTree(preview, {
 					workflows: 'workflows',
+					workflowDependencies: 'Workflows used from other projects',
 					otherProjects: 'Other projects',
 					group: (id) => id,
 				}),
@@ -324,7 +327,12 @@ describe('PromotionResourceTree', () => {
 	describe('locked rows', () => {
 		const lockedTree = buildPreviewTree(
 			billingPreview(),
-			{ workflows: 'workflows', otherProjects: 'Other projects', group: (id) => id },
+			{
+				workflows: 'workflows',
+				workflowDependencies: 'Workflows used from other projects',
+				otherProjects: 'Other projects',
+				group: (id) => id,
+			},
 			[
 				personalCredential,
 				{ ...personalCredential, id: 'c10', name: 'Other personal', accessible: false },
@@ -385,34 +393,27 @@ describe('PromotionResourceTree', () => {
 			expect(await findByTestId('tooltip-content')).toHaveTextContent(reason);
 		});
 
-		it('should line up the row of other projects with the project rows, with a disabled checkbox', () => {
+		it('should show the project rows of other projects without a checkbox or a lock', () => {
 			const { getAllByTestId } = renderLocked();
 
 			const label = getAllByTestId('promotion-preview-tree-label-row')[0];
 			expect(within(label).getByText('Other projects')).toBeInTheDocument();
-			expect(within(label).getByRole('checkbox')).toBeDisabled();
-			expect(within(label).getByRole('checkbox')).not.toBeChecked();
-			expect(within(label).getByText('Other projects').className).toContain('muted');
-			expect(within(label).getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
-				"You don't have permission to promote dependencies from these projects.",
+			expect(within(label).queryByRole('checkbox')).not.toBeInTheDocument();
+			expect(within(label).getByText('Other projects').className).not.toContain('muted');
+			expect(within(label).queryByTestId('promotion-preview-tree-lock')).not.toBeInTheDocument();
+		});
+
+		it('should show a missing sub-workflow of another project without a checkbox, with a lock', () => {
+			const { getAllByTestId } = renderLocked();
+
+			const subWorkflow = row(getAllByTestId, 'workflow:w9');
+			expect(subWorkflow.queryByRole('checkbox')).not.toBeInTheDocument();
+			expect(subWorkflow.getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
+				'This workflow is in a project that you do not have access to, so you cannot include it.',
 			);
 		});
 
-		it('should say on a named project row that the user cannot promote from that project', () => {
-			const tree = buildPreviewTree(
-				billingPreview(),
-				{ workflows: 'workflows', otherProjects: 'Other projects', group: (id) => id },
-				[
-					{
-						...outsideAccessWorkflow,
-						id: 'w20',
-						name: 'Close ledger',
-						group: 'other-project',
-						accessible: true,
-						project: { id: 'p7', name: 'Finance' },
-					},
-				],
-			);
+		it('should show a sub-workflow of another project that the branch holds without a checkbox or a lock', () => {
 			const selected = new Set<string>();
 			const { getAllByTestId } = renderComponent({
 				pinia: createTestingPinia(),
@@ -428,21 +429,9 @@ describe('PromotionResourceTree', () => {
 				},
 			});
 
-			const label = getAllByTestId('promotion-preview-tree-label-row')[0];
-			expect(within(label).getByText('Finance')).toBeInTheDocument();
-			expect(within(label).getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
-				"You don't have permission to promote dependencies from this project.",
-			);
-		});
-
-		it('should lock a sub-workflow of another project and keep its checkbox off', () => {
-			const { getAllByTestId } = renderLocked();
-
 			const subWorkflow = row(getAllByTestId, 'workflow:w9');
-			expect(subWorkflow.getByRole('checkbox')).toBeDisabled();
-			expect(subWorkflow.getByTestId('promotion-preview-tree-lock')).toHaveAccessibleName(
-				'This workflow is in a project that you do not have access to, so you cannot include it.',
-			);
+			expect(subWorkflow.queryByRole('checkbox')).not.toBeInTheDocument();
+			expect(subWorkflow.queryByTestId('promotion-preview-tree-lock')).not.toBeInTheDocument();
 		});
 	});
 
@@ -554,6 +543,7 @@ describe('PromotionResourceTree', () => {
 				props: {
 					tree: buildPreviewTree(preview, {
 						workflows: 'workflows',
+						workflowDependencies: 'Workflows used from other projects',
 						otherProjects: 'Other projects',
 						group: (id) => id,
 					}),

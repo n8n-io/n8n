@@ -1600,12 +1600,65 @@ describe('PromotionPreviewView', () => {
 			// The Issues panel is there, but the Changes tab is open, so the panel is not visible.
 			expect(queryByTestId('promotion-preview-blockers')).not.toBeVisible();
 			expect(queryAllByTestId('promotion-preview-tree-dependencies')).toHaveLength(0);
+			expect(queryByTestId('promotion-preview-unresolved')).not.toBeInTheDocument();
 			expect(getByTestId('promotion-preview-submit')).toHaveTextContent(/^Promote \d+ changes$/);
 			// The open Issues tab says that nothing is wrong, as the Apply review does.
 			await userEvent.click(getAllByRole('tab')[1]);
 			expect(getByTestId('promotion-preview-blockers-status')).toHaveTextContent(
 				'No issues. You can promote the selected changes.',
 			);
+		});
+
+		it('should warn on the Changes tab how many workflows use dependencies that the Promote leaves out', async () => {
+			vi.mocked(api.getPromotionPreview).mockResolvedValue(
+				billingPreview({
+					missingDependencies: [personalCredential, outsideAccessWorkflow, otherProjectCredential],
+				}),
+			);
+
+			const { getByTestId, getByRole } = await render();
+
+			// Two workflows use the three dependencies, so the notice counts two.
+			const notice = getByTestId('promotion-preview-unresolved');
+			expect(notice).toHaveTextContent(
+				"2 workflows use dependencies that this Promote doesn't include. You can promote them, but add the dependencies to the target environment before you publish the workflows there.",
+			);
+			// Missing dependencies do not stop the Promote, so the notice is not an alert.
+			expect(notice).toHaveAttribute('role', 'status');
+
+			within(notice).getByRole('button', { name: 'View issues' }).focus();
+			await userEvent.keyboard('{Enter}');
+			const issues = getByRole('tab', { name: /Issues/ });
+			expect(issues).toHaveAttribute('aria-selected', 'true');
+			await waitFor(() => expect(issues).toHaveFocus());
+		});
+
+		it('should not say that users can promote when a selected workflow moved to another project', async () => {
+			const preview = billingPreview({ missingDependencies: [outsideAccessWorkflow] });
+			vi.mocked(api.getPromotionPreview)
+				.mockResolvedValueOnce(preview)
+				.mockResolvedValue({
+					...preview,
+					resources: preview.resources.map((resource) =>
+						resource.key === 'workflow:w2'
+							? { ...resource, change: 'deleted', movedToProject: { id: 'p2', name: 'Ops' } }
+							: resource,
+					),
+				});
+
+			const { getByTestId } = await render();
+			expect(getByTestId('promotion-preview-unresolved')).toHaveTextContent('You can promote them');
+			await userEvent.click(getByTestId('promotion-preview-refresh'));
+			await waitAllPromises();
+
+			expect(getByTestId('promotion-preview-submit-blocked')).toHaveTextContent(
+				'Promote is disabled.',
+			);
+			const notice = getByTestId('promotion-preview-unresolved');
+			expect(notice).toHaveTextContent(
+				"2 workflows use dependencies that this Promote doesn't include.",
+			);
+			expect(notice).not.toHaveTextContent('You can promote');
 		});
 
 		it('should list the missing dependencies of the selection in one section for each group', async () => {
