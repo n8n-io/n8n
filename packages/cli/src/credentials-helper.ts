@@ -16,6 +16,7 @@ import {
 } from 'n8n-core';
 import type {
 	CredentialInformation,
+	IAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	ICredentialType,
 	ICredentialsExpressionResolveValues,
@@ -160,6 +161,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 		incomingRequestOptions: IHttpRequestOptions | IRequestOptionsSimplified,
 		workflow?: Workflow,
 		node?: INode,
+		context?: IAuthenticateContext,
 	): Promise<IHttpRequestOptions> {
 		const requestOptions = incomingRequestOptions;
 		const credentialType = this.credentialTypes.getByName(typeName);
@@ -171,6 +173,7 @@ export class CredentialsHelper extends ICredentialsHelper {
 				return await credentialType.authenticate(
 					credentials,
 					requestOptions as IHttpRequestOptions,
+					context,
 				);
 			}
 

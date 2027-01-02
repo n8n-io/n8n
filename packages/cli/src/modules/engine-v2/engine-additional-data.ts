@@ -154,6 +154,7 @@ export class EngineAdditionalDataBuilder {
 			// drops the sub-execution items' own marks, so the node pairs them by index.
 			getRunExecutionData: async () => undefined,
 			getRuntimeCredential: unimplemented('Runtime credentials (getRuntimeCredential)'),
+			setRuntimeCredential: unimplemented('Runtime credentials (setRuntimeCredential)'),
 			setExecutionStatus: () => {
 				throw new UnimplementedError(
 					'Setting the execution status from a node (setExecutionStatus) is not supported on Engine v2 yet',
