@@ -75,6 +75,7 @@ describe('Baserow > GenericFunctions', () => {
 				'GET',
 				requestPath`/endpoint`,
 				'baserowApi',
+				0,
 				{},
 				{},
 			);

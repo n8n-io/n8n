@@ -414,6 +414,7 @@ export class Baserow implements INodeType {
 						'GET',
 						endpoint,
 						credentialType,
+						i,
 						{},
 						qs,
 					)) as Row[];
