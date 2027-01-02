@@ -67,6 +67,15 @@ The file has this shape:
       "origin": "package"
     }
   ],
+  "suppressions": [
+    {
+      "file": "nodes/Example/v1/actions/versionDescription.ts",
+      "line": 1,
+      "column": 1,
+      "comment": "/* eslint-disable n8n-nodes-base/node-filename-against-convention -- not a node file */",
+      "origin": "source"
+    }
+  ],
   "skippedChecks": [],
   "source": {
     "owner": "acme",
@@ -81,6 +90,7 @@ The file has this shape:
 - `message` gives the reason when the package did not pass.
 - `findings` lists the ESLint errors. `origin` tells if the file is in the attested source repository (`source`) or in the npm tarball (`package`). `file` is relative to that location.
 - `warnings` lists the ESLint warnings, in the same shape as `findings`. Warnings never fail a scan and do not change `status` or the exit code. They are listed on a `passed` scan too, so check them before you submit.
+- `suppressions` lists the inline ESLint comments in the linted files, with the text of each comment. Suppressions never fail a scan and do not change `status` or the exit code, but each one needs a manual review (see [Turn off a rule with an inline comment](#turn-off-a-rule-with-an-inline-comment)).
 - `skippedChecks` lists the checks that did not run, so a `passed` status does not cover them. A local scan skips `provenance` and `source`. A scan of a published package skips nothing.
 - `source` is the GitHub repository and commit that the npm provenance attestation says the package was built from, which is the source that the scan lints. It is `null` when the scan has not fetched the source, for example for a local scan or when the provenance check fails.
 
@@ -95,6 +105,12 @@ The scanner runs these steps in sequence. It stops at the first step that fails.
    - the published npm tarball: all `.js` files and `package.json`
 
    Only ESLint errors make a scan fail. ESLint warnings are reported in the output and in `warnings` in the JSON result, but the package still passes.
+
+### Turn off a rule with an inline comment
+
+If a rule reports a problem that is not correct for your code, you can turn off the rule with an inline ESLint comment, for example `// eslint-disable-next-line <rule> -- <reason>`. Write the reason after `--`. The scan does not fail on a finding that a comment turns off.
+
+The scanner searches the text of every linted file for inline ESLint comments (`eslint-disable`, `eslint-enable`, `eslint`, `global`, `globals` and `exported`). It lists each one in the output and in `suppressions` in the JSON result. n8n reviews each suppression by hand before it accepts the package.
 
 ### Exit codes
 

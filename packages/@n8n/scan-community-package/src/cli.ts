@@ -84,6 +84,16 @@ const run = async (spec: string): Promise<{ report: JsonReport; exitCode: number
 			}
 		}
 
+		const suppressions = result.suppressions ?? [];
+		if (suppressions.length > 0) {
+			console.log(
+				`\n⚠️ ${suppressions.length} inline ESLint comment${suppressions.length === 1 ? '' : 's'}. They can turn off rules, so they need a manual review:`,
+			);
+			for (const { file, line, column, comment } of suppressions) {
+				console.log(`  ${file}:${line}:${column}  ${comment}`);
+			}
+		}
+
 		if (isPartialScan) {
 			console.log(
 				'\n⚠️ This was a local scan. The npm provenance and attested source checks run after you publish.',
