@@ -109,7 +109,7 @@ describe('selectGroup', () => {
 		);
 	});
 
-	it('puts the ready candidates that add a package in the review group', () => {
+	it('puts the ready candidates without auto-merge in the review group', () => {
 		assert.deepEqual(
 			selectGroup(results, 'review').map((result) => result.source),
 			['DISTROLESS_BASE_IMAGE'],
@@ -301,15 +301,12 @@ describe('renderBody', () => {
 		assert.doesNotMatch(renderBody([result], { group: 'daily', runUrl }), /Added findings/);
 	});
 
-	it('explains the review PR and lists the new packages', () => {
-		const result = ready('DISTROLESS_BASE_IMAGE', false, [
+	it('lists the new packages of a PR that is ready for auto-merge', () => {
+		const result = ready('DISTROLESS_BASE_IMAGE', true, [
 			platform('linux/amd64', [finding('CVE-1', 'libc6')], ['tzdata-legacy']),
 		]);
-		const body = renderBody([result], { group: 'review', runUrl });
-		assert.match(
-			body,
-			/\*\*Ready for auto-merge: no\.\*\* A person must review this PR before the merge\. Reasons: a pin adds packages to the image\./,
-		);
+		const body = renderBody([result], { group: 'daily', runUrl });
+		assert.match(body, /\*\*Ready for auto-merge: yes\.\*\*/);
 		assert.match(body, /New packages: `tzdata-legacy`\./);
 		assert.doesNotMatch(body, /less than 72 hours old/);
 	});

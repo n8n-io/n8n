@@ -251,6 +251,7 @@ export function emitChunkEvents(
 	send: (event: AgentSseEvent) => void,
 ): void {
 	switch (chunk.type) {
+		case 'host-event':
 		case 'message-steered':
 			send(chunk);
 			return;

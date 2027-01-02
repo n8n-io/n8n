@@ -24,7 +24,7 @@ export const workflowIdParamSchema = stringIdParamSchema('The ID of the workflow
 export const agentIdParamSchema = stringIdParamSchema('The ID of the agent');
 export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the agent execution');
 export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version');
-export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
+export const skillIdParamSchema = stringIdParamSchema('The ID of the skill');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
 export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run');
 export const projectIdParamSchema = stringIdParamSchema('The ID of the project');
@@ -46,8 +46,8 @@ export const aiPreferenceIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
 	.meta({ format: 'uuid', param: { description: 'The ID of the AI preference' } });
-export const roleSlugParamSchema = stringIdParamSchema('The slug of the role.');
-export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule.');
+export const roleSlugParamSchema = stringIdParamSchema('The slug of the role');
+export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule');
 export const promotionEnvironmentIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { error: 'must be a valid ID' })
@@ -62,7 +62,7 @@ export const promotionProviderIdParamSchema = stringIdParamSchema(
 
 export const promotionDirectionParamSchema = z.string().meta({
 	enum: [...promotionDirectionSchema.options],
-	param: { description: 'The direction of the promotion: apply or promote.' },
+	param: { description: 'Use `promote` to push to Git or `apply` to import from Git.' },
 });
 export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential');
 export const credentialTypeNameParamSchema = stringIdParamSchema(

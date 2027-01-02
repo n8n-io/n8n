@@ -29,7 +29,7 @@ export function useSkipPublishModal(workflowId: Ref<string | undefined>) {
 
 	/** The same conditions as the dialog uses to enable its Publish button. */
 	function canPublish(document: WorkflowDocument) {
-		const hasChanges = document.versionId !== document.activeVersion?.versionId;
+		const hasChanges = !document.isSavedContentPublished;
 		const isReattempt =
 			document.publicationStatus === 'partial' || document.publicationStatus === 'failed';
 

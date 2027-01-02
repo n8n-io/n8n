@@ -78,7 +78,6 @@ const hostResolver = mockInstance(PromotionReviewHostResolver);
 let takeGenericGitReviews: () => void;
 const mergeRequests = mockInstance(GitLabMergeRequestClient);
 const server = setupTestServer({
-	reuseServer: true,
 	endpointGroups: ['promotions'],
 	modules: ['promotions', 'n8n-packages'],
 	enabledFeatures: ['feat:promotions'],

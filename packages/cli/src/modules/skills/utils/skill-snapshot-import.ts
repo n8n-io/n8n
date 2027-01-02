@@ -69,12 +69,8 @@ export function prepareSkillSnapshotImport(input: SkillSnapshotImportInput) {
 			throw new UserError(
 				'The package includes the same skill version more than once. Export it again and retry.',
 			);
-		// Names are immutable content. Reject padding instead of changing the snapshot's hash.
-		if (trimmedName(snapshot.skill.name) !== snapshot.skill.name) {
-			throw new UserError(
-				'The skill name starts or ends with spaces. Correct the name in the source and export it again.',
-			);
-		}
+		// Validate the name but keep the original value. It is part of the snapshot hash.
+		trimmedName(snapshot.skill.name);
 		if (!hasSkillInstructions(snapshot.skill.instructions))
 			throw new UserError(SKILL_INSTRUCTIONS_REQUIRED_MESSAGE);
 		snapshots.set(id, toSkillContent(snapshot.skill, snapshot.frontmatter));

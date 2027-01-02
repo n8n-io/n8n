@@ -71,7 +71,7 @@ describe('StorageConfig', () => {
 
 	it('should fall back to default for invalid mode value', () => {
 		process.env.N8N_EXECUTION_DATA_STORAGE_MODE = 'invalid-mode';
-		console.warn = vi.fn();
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
 
 		const config = Container.get(StorageConfig);
 

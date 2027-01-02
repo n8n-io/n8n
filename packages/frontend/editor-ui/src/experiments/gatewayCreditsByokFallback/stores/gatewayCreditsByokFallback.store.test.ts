@@ -105,6 +105,24 @@ describe('useGatewayCreditsByokFallbackStore', () => {
 			expect(getAvailabilityMock).toHaveBeenCalledTimes(2);
 		});
 
+		it.each([
+			['customUrl', false],
+			['customHeader', true],
+			[null, true],
+		])(
+			'knows the URL only after the server answers with %s',
+			async (unavailableReason, expected) => {
+				getAvailabilityMock.mockResolvedValueOnce({ unavailableReason });
+				const store = useGatewayCreditsByokFallbackStore();
+
+				const check = store.checkAvailability(credential);
+				expect(store.usesDefaultUrl(credential)).toBe(false);
+
+				await check;
+				expect(store.usesDefaultUrl(credential)).toBe(expected);
+			},
+		);
+
 		it('keeps the option usable when the check fails, and checks again later', async () => {
 			getAvailabilityMock.mockRejectedValueOnce(new Error('offline'));
 			getAvailabilityMock.mockResolvedValueOnce({ unavailableReason: 'customHeader' });

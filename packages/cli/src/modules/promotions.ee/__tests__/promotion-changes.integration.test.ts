@@ -94,7 +94,6 @@ beforeAll(async () => {
 	await initNodeTypes();
 });
 const server = setupTestServer({
-	reuseServer: true,
 	endpointGroups: ['publicApi'],
 	modules: ['promotions', 'n8n-packages', 'data-table'],
 	enabledFeatures: [

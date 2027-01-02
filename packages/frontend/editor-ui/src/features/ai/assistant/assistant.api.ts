@@ -7,6 +7,7 @@ import { makeRestApiRequest, streamRequest } from '@n8n/rest-api-client';
 import { getObjectSizeInKB } from '@/app/utils/objectUtils';
 import type {
 	AiGatewayConfigDto,
+	AiGatewayModelPricesResponse,
 	AiGatewayUsageResponse,
 	AiGatewayWalletResponse,
 } from '@n8n/api-types';
@@ -131,6 +132,18 @@ export async function getGatewayUsage(
 	limit = 50,
 ): Promise<AiGatewayUsageResponse> {
 	return await makeRestApiRequest(ctx, 'GET', `/ai/gateway/usage?offset=${offset}&limit=${limit}`);
+}
+
+/** List prices of models by their models.dev id, for example `openai/gpt-4.1`. */
+export async function getGatewayModelPrices(
+	ctx: IRestApiContext,
+	modelIds: string[],
+): Promise<AiGatewayModelPricesResponse> {
+	return await makeRestApiRequest(
+		ctx,
+		'GET',
+		`/ai/gateway/model-prices?models=${encodeURIComponent(modelIds.join(','))}`,
+	);
 }
 
 export async function clearBuilderSession(

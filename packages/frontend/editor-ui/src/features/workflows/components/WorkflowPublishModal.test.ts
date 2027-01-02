@@ -13,6 +13,7 @@ import { STORES } from '@n8n/stores';
 import { cleanup, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { WEBHOOK_NODE_TYPE, NodeConnectionTypes, type INodeTypeDescription } from 'n8n-workflow';
+import type { WorkflowVersion } from '@n8n/rest-api-client';
 import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
@@ -298,6 +299,29 @@ describe('WorkflowPublishModal', () => {
 
 			expect(queryByTestId('workflow-publish-callout-no-changes')).not.toBeInTheDocument();
 		});
+	});
+
+	it('says there is nothing to publish when a new version has the published content', async () => {
+		const content = { nodes: [], connections: {}, nodeGroups: [] };
+		const activeVersion: WorkflowVersion = {
+			versionId: 'old-version',
+			workflowId: 'workflow-1',
+			authors: 'Test Author',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString(),
+			workflowPublishHistory: [],
+			name: 'Published Version',
+			description: null,
+			...content,
+		};
+		workflowDocumentStore.setPublicationStatus({ status: 'idle' });
+		workflowDocumentStore.setActiveState({ activeVersionId: 'old-version', activeVersion });
+		workflowDocumentStore.setSavedContent({ versionId: 'new-version', ...content });
+
+		const { findByTestId, getByTestId } = renderComponent();
+
+		expect(await findByTestId('workflow-publish-callout-no-changes')).toBeInTheDocument();
+		expect(getByTestId('workflow-publish-button')).toBeDisabled();
 	});
 
 	describe('re-attempt (partial / failed publication)', () => {

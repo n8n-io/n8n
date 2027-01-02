@@ -1234,10 +1234,10 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			expect(message).not.toContain('sk-ant-');
 		});
 
-		it('cuts a task summary at 4000 characters', async () => {
+		it('cuts a task summary at 8000 characters', async () => {
 			const { service, run, startFollowUpRun, runSpawnedTask } = setup();
 			vi.mocked(runCloudBrowserAgent).mockResolvedValue(
-				agentResult({ summary: `${'a'.repeat(4000)}CUT` }),
+				agentResult({ summary: `${'a'.repeat(8_000)}CUT` }),
 			);
 			await service.startTask(task, run);
 			await runSpawnedTask();
@@ -1245,17 +1245,19 @@ describe('InstanceAiCloudBrowserTaskService', () => {
 			await service.deliverPendingResults(run.user, THREAD_ID);
 
 			const message = startFollowUpRun.mock.calls[0][2];
-			expect(message).toContain('a'.repeat(4000));
+			expect(message).toContain('a'.repeat(8_000));
 			expect(message).not.toContain('CUT');
 			// Outside the untrusted block, so the orchestrator does not present the report as complete.
 			expect(message).toContain(
-				'</untrusted_data>\nThe report was cut after 4000 of its 4003 characters. Tell the user that the end is missing.',
+				'</untrusted_data>\nThe report was cut after 8000 of its 8003 characters. Tell the user that the end is missing.',
 			);
 		});
 
-		it('adds no cut note to a summary within 4000 characters', async () => {
+		it('adds no cut note to a summary within 8000 characters', async () => {
 			const { service, run, startFollowUpRun, runSpawnedTask } = setup();
-			vi.mocked(runCloudBrowserAgent).mockResolvedValue(agentResult({ summary: 'a'.repeat(4000) }));
+			vi.mocked(runCloudBrowserAgent).mockResolvedValue(
+				agentResult({ summary: 'a'.repeat(8_000) }),
+			);
 			await service.startTask(task, run);
 			await runSpawnedTask();
 

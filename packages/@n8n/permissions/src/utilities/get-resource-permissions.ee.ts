@@ -11,22 +11,19 @@ export type PermissionsRecord = {
 	[K in keyof typeof RESOURCES]: ActionBooleans<(typeof RESOURCES)[K]>;
 };
 
-export const getResourcePermissions = (resourceScopes: readonly Scope[] = []): PermissionsRecord =>
-	Object.keys(RESOURCES).reduce(
-		(permissions, key) => ({
-			...permissions,
-			[key]: resourceScopes.reduce((resourcePermissions, scope) => {
-				const [prefix, suffix] = scope.split(':') as ExtractScopePrefixSuffix<Scope>;
+const RESOURCE_NAMES = Object.keys(RESOURCES);
 
-				if (prefix === key) {
-					return {
-						...resourcePermissions,
-						[suffix]: true,
-					};
-				}
+// The editor calls this for each project and each menu, so it reads each scope only once.
+export const getResourcePermissions = (
+	resourceScopes: readonly Scope[] = [],
+): PermissionsRecord => {
+	const permissions: Record<string, Record<string, boolean>> = {};
+	for (const resource of RESOURCE_NAMES) permissions[resource] = {};
 
-				return resourcePermissions;
-			}, {}),
-		}),
-		{} as PermissionsRecord,
-	);
+	for (const scope of resourceScopes) {
+		const [resource, action] = scope.split(':') as ExtractScopePrefixSuffix<Scope>;
+		if (Object.hasOwn(permissions, resource)) permissions[resource][action] = true;
+	}
+
+	return permissions as PermissionsRecord;
+};

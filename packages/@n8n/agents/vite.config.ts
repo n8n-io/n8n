@@ -1,7 +1,6 @@
-import { createVitestConfig } from '@n8n/vitest-config/node';
+import { createVitestConfig, sharedWorkerProjects } from '@n8n/vitest-config/node';
 import type { Plugin } from 'vite';
 import { mergeConfig } from 'vite';
-import { configDefaults } from 'vitest/config';
 
 /**
  * Source modules lazy-load their heavy deps via `require()` (intentional runtime
@@ -51,11 +50,18 @@ function rewriteSourceRequire(): Plugin {
 }
 
 export default mergeConfig(
-	createVitestConfig({
-		// Integration tests run via vitest.integration.config.mjs (real providers, long timeouts).
-		exclude: [...configDefaults.exclude, '**/__tests__/integration/**'],
-		setupFiles: ['src/__tests__/setup.ts'],
-	}),
+	createVitestConfig(
+		{
+			projects: sharedWorkerProjects({
+				cwd: __dirname,
+				include: ['**/*.{test,spec}.ts'],
+				// Integration tests run via vitest.integration.config.mjs (real providers, long timeouts).
+				exclude: ['**/__tests__/integration/**'],
+			}),
+			setupFiles: ['src/__tests__/setup.ts'],
+		},
+		{ sharedWorkers: true },
+	),
 	{
 		plugins: [rewriteSourceRequire()],
 	},

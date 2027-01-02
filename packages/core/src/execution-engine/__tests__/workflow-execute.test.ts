@@ -1713,6 +1713,7 @@ describe('WorkflowExecute', () => {
 					expect(mergeOutput?.map(({ json }) => json)).toEqual([item.json]);
 				} finally {
 					await Expression.disposeExpressionEngine();
+					Expression.setExpressionEngine('legacy');
 				}
 			});
 		});

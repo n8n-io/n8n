@@ -53,7 +53,7 @@ import type { VerifiedMcpEndpoint } from '../builder/verify-mcp-server.tool';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
-import { SkillNameTakenError } from '@/modules/skills';
+import { SkillNameTakenError, type WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import * as checkAccess from '@/permissions.ee/check-access';
 import type {
 	AgentChatIntegration,
@@ -136,6 +136,8 @@ function makeService() {
 		(type) => ({ displayLabel: type === 'slack' ? 'Slack' : type }) as AgentChatIntegration,
 	);
 
+	const agentSkillRefs = createAgentSkillRefsService();
+	const workflowsInSkillsFlagGate = mock<WorkflowsInSkillsFlagGate>();
 	const safeTestingFlagGate = mock<SafeTestingFlagGate>();
 	safeTestingFlagGate.isEnabled.mockResolvedValue(true);
 
@@ -160,15 +162,18 @@ function makeService() {
 		mock<FreeAiCreditsService>(),
 		telemetry,
 		agentWriteLockService,
-		createAgentSkillRefsService(),
+		agentSkillRefs,
 		credentialsFinderService,
 		credentialsPermissionChecker,
 		chatIntegrationRegistry,
 		safeTestingFlagGate,
+		workflowsInSkillsFlagGate,
 	);
 
 	return {
 		service,
+		agentSkillRefs,
+		workflowsInSkillsFlagGate,
 		safeTestingFlagGate,
 		credentialsFinderService,
 		agentWriteLockService,
@@ -2955,6 +2960,36 @@ describe('AgentsBuilderToolsService', () => {
 				.json.find((tool) => tool.name === BUILDER_TOOLS.CALL_AGENT)!;
 		}
 
+		const postTool = {
+			type: 'node' as const,
+			name: 'Send update',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequestTool',
+				nodeTypeVersion: 4.2,
+				nodeParameters: { method: 'POST' },
+			},
+		};
+		const getTool = {
+			...postTool,
+			name: 'Get details',
+			node: { ...postTool.node, nodeParameters: { method: 'GET' } },
+		};
+
+		function liveTest(config: AgentJsonConfig) {
+			const services = makeService();
+			const { service, agentsService, agentTestRunService, safeTestingFlagGate } = services;
+			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			agentsService.findById.mockResolvedValue({ ...makeAgent(config), revision: 1 });
+			agentTestRunService.executeDraftRun.mockResolvedValue({
+				status: 'completed',
+				response: 'Done.',
+				sessionId: 'session-1',
+				executionId: 'execution-1',
+			});
+			return { ...services, tool: getCallAgentTool(service) };
+		}
+
 		it('denies test execution when the user lacks agent:execute', async () => {
 			const { service, agentTestRunService } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(false);
@@ -2969,9 +3004,7 @@ describe('AgentsBuilderToolsService', () => {
 			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
 		});
 
-		it('suspends for a target approval and resumes the same test run with the human decision', async () => {
-			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
-
+		it('keeps tool approvals separate from confirmation of a live test across SDK resumes', async () => {
 			type MockStreamResult = Awaited<ReturnType<MockLanguageModelV3['doStream']>>;
 			type MockStreamPart = MockStreamResult['stream'] extends ReadableStream<infer Part>
 				? Part
@@ -3063,7 +3096,10 @@ describe('AgentsBuilderToolsService', () => {
 			let outerToolCallId = '';
 
 			{
-				const { service, agentTestRunService } = makeService();
+				const { tool, agentTestRunService } = liveTest({
+					...baseConfig,
+					tools: [{ type: 'custom', id: 'delete_record', requireApproval: true }],
+				});
 				agentTestRunService.executeDraftRun.mockResolvedValue({
 					status: 'suspended',
 					response: firstContinuation.response,
@@ -3087,15 +3123,25 @@ describe('AgentsBuilderToolsService', () => {
 						scriptedModel([
 							toolCallTurn('outer-tool-call-1', BUILDER_TOOLS.CALL_AGENT, {
 								message: 'Delete the record',
-								sessionId: 'session-1',
 							}),
 						]),
 					)
 					.instructions('Test the target agent.')
-					.tool(getCallAgentTool(service))
+					.tool(tool)
 					.checkpoint(checkpointStore);
 
-				const firstRun = await phase1Agent.stream('Test deleting a record');
+				const test = await phase1Agent.stream('Test deleting a record');
+				const [confirmation] = suspendedChunks(await collectChunks(test.stream));
+				expect(confirmation.suspendPayload).toMatchObject({
+					message: expect.stringContaining('delete_record'),
+					requestId: expect.any(String),
+				});
+				expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
+				const firstRun = await phase1Agent.resume(
+					'stream',
+					{ approved: true },
+					{ runId: confirmation.runId, toolCallId: confirmation.toolCallId },
+				);
 				const firstSuspensions = suspendedChunks(await collectChunks(firstRun.stream));
 
 				expect(firstSuspensions).toHaveLength(1);
@@ -3126,7 +3172,7 @@ describe('AgentsBuilderToolsService', () => {
 				sessionId: 'session-2',
 				response: 'Deletion approved. I need approval to notify the owner.',
 			};
-			const { service, agentTestRunService } = makeService();
+			const { tool, agentTestRunService } = liveTest(baseConfig);
 			agentTestRunService.resumeDraftApproval.mockResolvedValue({
 				status: 'suspended',
 				response: secondContinuation.response,
@@ -3147,7 +3193,7 @@ describe('AgentsBuilderToolsService', () => {
 				.modelFetch(fetchCatalog)
 				.model(scriptedModel([textTurn('This run should remain suspended.')]))
 				.instructions('Test the target agent.')
-				.tool(getCallAgentTool(service))
+				.tool(tool)
 				.checkpoint(checkpointStore);
 
 			const resumedRun = await phase2Agent.resume(
@@ -3164,7 +3210,6 @@ describe('AgentsBuilderToolsService', () => {
 				approved: true,
 				user,
 				source: 'instance-ai',
-				chatMode: 'test',
 				abortSignal: expect.any(AbortSignal),
 			});
 			expect(secondSuspensions).toHaveLength(1);
@@ -3331,9 +3376,10 @@ describe('AgentsBuilderToolsService', () => {
 			const { service, agentTestRunService, agentsService } = makeService();
 			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
 			agentsService.findById.mockResolvedValue({
+				...makeAgent({ ...baseConfig, tools: [postTool] }),
 				id: agentId,
 				name: 'Support notifier',
-			} as never);
+			});
 			agentTestRunService.executeDraftRun.mockResolvedValue({
 				status: 'completed',
 				response: 'Done.',
@@ -3380,6 +3426,8 @@ describe('AgentsBuilderToolsService', () => {
 				{ message: 'Send refund email and notify Slack' },
 				ctx,
 			);
+
+			expect(ctx.suspend).not.toHaveBeenCalled();
 
 			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -3459,23 +3507,256 @@ describe('AgentsBuilderToolsService', () => {
 			});
 		});
 
-		it('runs live when the safe testing flag is off', async () => {
-			const { service, agentTestRunService, safeTestingFlagGate } = makeService();
-			vi.spyOn(checkAccess, 'userHasScopes').mockResolvedValue(true);
-			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
-			const completed = {
-				status: 'completed' as const,
-				response: 'Sent.',
-				sessionId: 'session-1',
-				executionId: 'execution-1',
-			};
-			agentTestRunService.executeDraftRun.mockResolvedValue(completed);
+		it('asks once before starting a live conversation with tools that can make changes', async () => {
+			const { tool, agentTestRunService } = liveTest({
+				...baseConfig,
+				tools: [
+					getTool,
+					postTool,
+					{ ...getTool, name: 'Lookup', node: { ...getTool.node, nodeParameters: {} } },
+				],
+			});
+			const input = { message: 'Send an update' };
 
-			const result = await getCallAgentTool(service).handler!({ message: 'Send an email' }, ctx);
+			await tool.handler!(input, ctx);
+
+			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
+			expect(ctx.suspend).toHaveBeenCalledTimes(1);
+			const [card, { continuation }] = ctx.suspend.mock.calls[0];
+			expect(card).toMatchObject({ requestId: expect.any(String), severity: 'warning' });
+			expect(card.message).toContain('real tools');
+			expect(card.message).toContain('Send update');
+			expect(card.message).toContain('Lookup');
+			expect(card.message).not.toContain('Get details');
+
+			const result = await tool.handler!(input, {
+				...ctx,
+				continuation,
+				resumeData: { approved: true },
+			});
+
+			expect(result).toMatchObject({ status: 'completed', sessionId: 'session-1' });
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun.mock.calls[0][0].message).toBe('Send an update');
+			expect(agentTestRunService.executeDraftRun.mock.calls[0][0]).not.toHaveProperty('chatMode');
+
+			await tool.handler!({ message: 'Continue', sessionId: 'session-1' }, ctx);
+
+			expect(ctx.suspend).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenLastCalledWith(
+				expect.objectContaining({ sessionId: 'session-1', message: 'Continue' }),
+			);
+		});
+
+		it('asks before continuing a read-only conversation after a write tool is added', async () => {
+			const { tool, agentsService, agentTestRunService } = liveTest({
+				...baseConfig,
+				tools: [getTool],
+			});
+			const first = await tool.handler!({ message: 'Get details' }, ctx);
+			expect(first).toMatchObject({ status: 'completed', sessionId: 'session-1' });
+			expect(ctx.suspend).not.toHaveBeenCalled();
+
+			agentsService.findById.mockResolvedValue({
+				...makeAgent({ ...baseConfig, tools: [getTool, postTool] }),
+				revision: 2,
+			});
+			const input = { message: 'Send an update', sessionId: 'session-1' };
+			await tool.handler!(input, ctx);
 
 			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(1);
+			const [card, { continuation }] = ctx.suspend.mock.calls[0];
+			expect(card.message).toContain('Send update');
+			expect(card.message).not.toContain('Get details');
+
+			const result = await tool.handler!(input, {
+				...ctx,
+				continuation,
+				resumeData: { approved: true },
+			});
+			expect(result).toMatchObject({ status: 'completed', sessionId: 'session-1' });
+			expect(result).not.toHaveProperty('sessionNote');
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenLastCalledWith(
+				expect.objectContaining(input),
+			);
+		});
+
+		it('keeps approval across read-only edits but asks again if an approved tool changes', async () => {
+			const { tool, agentsService, agentTestRunService } = liveTest({
+				...baseConfig,
+				tools: [postTool],
+			});
+			const input = { message: 'Send an update' };
+			await tool.handler!(input, ctx);
+			const [, { continuation }] = ctx.suspend.mock.calls[0];
+			await tool.handler!(input, { ...ctx, continuation, resumeData: { approved: true } });
+
+			agentsService.findById.mockResolvedValue({
+				...makeAgent({ ...baseConfig, tools: [postTool, getTool] }),
+				revision: 2,
+			});
+			const followUp = { message: 'Continue', sessionId: 'session-1' };
+			await tool.handler!(followUp, ctx);
+			expect(ctx.suspend).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+
+			const changedTool = {
+				...postTool,
+				node: { ...postTool.node, nodeParameters: { method: 'PUT' } },
+			};
+			agentsService.findById.mockResolvedValue({
+				...makeAgent({ ...baseConfig, tools: [changedTool, getTool] }),
+				revision: 3,
+			});
+			await tool.handler!(followUp, ctx);
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+			expect(ctx.suspend.mock.calls[1][0].message).toContain('Send update');
+		});
+
+		it('asks again before starting a new conversation if an approved session is gone', async () => {
+			const { tool, agentTestRunService } = liveTest({ ...baseConfig, tools: [postTool] });
+			const input = { message: 'Send an update' };
+			await tool.handler!(input, ctx);
+			const [, { continuation }] = ctx.suspend.mock.calls[0];
+			await tool.handler!(input, { ...ctx, continuation, resumeData: { approved: true } });
+			agentTestRunService.executeDraftRun.mockResolvedValueOnce({ status: 'session_not_found' });
+
+			await tool.handler!({ message: 'Continue', sessionId: 'session-1' }, ctx);
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+			expect(agentTestRunService.executeDraftRun).toHaveBeenLastCalledWith(
+				expect.objectContaining({ sessionId: 'session-1' }),
+			);
+			expect(ctx.suspend.mock.calls[1][0].message).toContain('Send update');
+		});
+
+		it('asks before replacing a missing session without connecting to discover MCP tools', async () => {
+			const { tool, agentTestRunService } = liveTest({
+				...baseConfig,
+				mcpServers: [
+					{
+						name: 'Support',
+						url: 'https://example.com/mcp',
+						transport: 'streamableHttp',
+						authentication: 'none',
+					},
+					{
+						name: 'Billing',
+						url: 'https://example.org/mcp',
+						transport: 'streamableHttp',
+						authentication: 'none',
+						toolPermissions: {
+							categories: { read: 'always_allow', write: 'blocked' },
+							tools: {
+								send_invoice: 'require_approval',
+								delete_invoice: 'blocked',
+								list_invoices: 'always_allow',
+							},
+						},
+					},
+				],
+			});
+			agentTestRunService.executeDraftRun.mockResolvedValueOnce({ status: 'session_not_found' });
+			const input = { message: 'Follow up', sessionId: 'missing' };
+
+			await tool.handler!(input, ctx);
+
+			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
+			const [card, { continuation }] = ctx.suspend.mock.calls[0];
+			expect(card.message).toContain('Support');
+			expect(card.message).toContain('send_invoice');
+			expect(card.message).not.toContain('delete_invoice');
+			expect(card.message).not.toContain('list_invoices');
+
+			const result = await tool.handler!(input, {
+				...ctx,
+				continuation,
+				resumeData: { approved: true },
+			});
+
+			expect(agentTestRunService.executeDraftRun).toHaveBeenCalledTimes(2);
+			expect(agentTestRunService.executeDraftRun.mock.calls[1][0].sessionId).toBeUndefined();
+			expect(result).toMatchObject({
+				sessionNote: expect.stringContaining('started a new conversation'),
+			});
+		});
+
+		it('lists tools supplied by skills and configured sub-agents', async () => {
+			const { tool, agentSkillRefs, workflowsInSkillsFlagGate, agentTestRunService } = liveTest({
+				...baseConfig,
+				skills: [{ type: 'skill', id: 'reports' }],
+				subAgents: { agents: [{ agentId: 'reporter' }] },
+			});
+			workflowsInSkillsFlagGate.isEnabled.mockResolvedValue(true);
+			agentSkillRefs.bodies.reports = {
+				name: 'Reports',
+				description: 'Send reports',
+				instructions: 'Call [Send report](n8n://workflow/wf1).',
+			};
+
+			await tool.handler!({ message: 'Send a report' }, ctx);
+
+			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
+			expect(ctx.suspend.mock.calls[0][0].message).toContain('Send report');
+			expect(ctx.suspend.mock.calls[0][0].message).toContain('delegate_subagent');
+		});
+
+		it('asks again if the draft now has a different action tool', async () => {
+			const { tool, agentsService, agentTestRunService } = liveTest({
+				...baseConfig,
+				tools: [postTool],
+			});
+			const input = { message: 'Send an update' };
+			await tool.handler!(input, ctx);
+			const [, { continuation }] = ctx.suspend.mock.calls[0];
+			agentsService.findById.mockResolvedValue({
+				...makeAgent(),
+				revision: 2,
+				integrations: [{ type: 'slack', credentialId: 'cred-1' }],
+			});
+
+			await tool.handler!(input, { ...ctx, continuation, resumeData: { approved: true } });
+
+			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
+			expect(ctx.suspend.mock.calls[1][0].message).toContain('slack_action');
+		});
+
+		it('reports a declined live test without starting or resuming a run', async () => {
+			const { tool, agentTestRunService } = liveTest({ ...baseConfig, tools: [postTool] });
+			const input = { message: 'Send an update' };
+			await tool.handler!(input, ctx);
+			const [, { continuation }] = ctx.suspend.mock.calls[0];
+			vi.mocked(checkAccess.userHasScopes).mockResolvedValue(false);
+
+			const result = await tool.handler!(input, {
+				...ctx,
+				continuation,
+				resumeData: { approved: false },
+			});
+
+			expect(result).toMatchObject({
+				status: 'denied',
+				message: expect.stringContaining('test did not run'),
+			});
+			expect(result).toMatchObject({ message: expect.stringContaining('Do not retry') });
+			expect(ctx.suspend).toHaveBeenCalledTimes(1);
+			expect(agentTestRunService.executeDraftRun).not.toHaveBeenCalled();
+			expect(agentTestRunService.resumeDraftApproval).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			{ name: 'no tools', tools: [] },
+			{ name: 'only read tools enabled', tools: [getTool, { ...postTool, enabled: false }] },
+		])('runs live without a card with $name', async ({ tools }) => {
+			const { tool, agentTestRunService } = liveTest({ ...baseConfig, tools });
+
+			const result = await tool.handler!({ message: 'Hello' }, ctx);
+
+			expect(ctx.suspend).not.toHaveBeenCalled();
 			expect(agentTestRunService.executeDraftRun.mock.calls[0][0]).not.toHaveProperty('chatMode');
-			expect(result).toEqual(completed);
+			expect(result).toMatchObject({ status: 'completed', response: 'Done.' });
 		});
 
 		it('resumes an approval without test mode when the safe testing flag is off', async () => {

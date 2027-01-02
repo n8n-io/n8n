@@ -31,6 +31,12 @@ describe('InstanceSettings', () => {
 			logger,
 		);
 
+	const originalArgv = [...process.argv];
+
+	afterAll(() => {
+		process.argv = originalArgv;
+	});
+
 	beforeEach(() => {
 		vi.resetAllMocks();
 		mockFs.statSync.mockReturnValue({ mode: 0o600 } as fs.Stats);

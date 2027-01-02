@@ -1493,7 +1493,7 @@ describe('UserService', () => {
 		it('should emit event user-changed-role', async () => {
 			const actor = mock<User>({ id: '123', role: { slug: GLOBAL_OWNER_ROLE.slug } });
 			userRepository.findByIdWithRole.mockResolvedValue(
-				mock<User>({ id: '456', role: GLOBAL_MEMBER_ROLE }),
+				Object.assign(mock<User>(), { id: '456', role: GLOBAL_MEMBER_ROLE }),
 			);
 
 			await userService.changeGlobalRole(actor, '456', { newRoleName: 'global:member' });

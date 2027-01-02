@@ -42,7 +42,7 @@ import { InstanceAiAdapterService } from '../instance-ai.adapter.service';
 describe('Instance AI unsaved manual executions (integration)', () => {
 	mockInstance(ActiveWorkflowManager);
 	mockInstance(TelemetryProxy);
-	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock()));
+	mockInstance(Push, new Push(mock(), mock(), mock(), mock(), mock(), mock()));
 
 	const OUTPUT = { channelId: 'C07SW3BQX8R', ts: '1789047591.742709' };
 	const ERROR_MESSAGE = 'Slack error response: "invalid_ts_latest"';
