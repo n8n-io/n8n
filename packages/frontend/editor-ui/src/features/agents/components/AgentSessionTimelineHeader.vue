@@ -48,6 +48,7 @@ const emit = defineEmits<{
 	'session-select': [sessionId: string];
 	'langsmith-export': [];
 	'copy-link': [];
+	'copy-id': [];
 	'delete-session': [];
 	stop: [];
 	'gold-case-toggle': [];
@@ -61,6 +62,12 @@ const menuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
 		id: 'copy-link',
 		label: i18n.baseText('agents.builder.preview.more.copyLink'),
 		icon: { type: 'icon', value: 'link' },
+		disabled: !props.hasSession,
+	},
+	{
+		id: 'copy-id',
+		label: i18n.baseText('agentSessions.copyId'),
+		icon: { type: 'icon', value: 'copy' },
 		disabled: !props.hasSession,
 	},
 	...(props.showLangsmithExport
@@ -104,6 +111,7 @@ const menuItems = computed<Array<DropdownMenuItemProps<string>>>(() => [
 function onMenuSelect(action: string) {
 	if (!props.hasSession) return;
 	if (action === 'copy-link') emit('copy-link');
+	if (action === 'copy-id') emit('copy-id');
 	if (action === 'export-session' && props.showLangsmithExport && !props.langsmithExportLoading) {
 		emit('langsmith-export');
 	}

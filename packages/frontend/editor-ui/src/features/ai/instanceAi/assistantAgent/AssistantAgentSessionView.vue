@@ -213,6 +213,16 @@ async function copySessionLink() {
 	}
 }
 
+async function copySessionId() {
+	if (!hasLoadedThread.value) return;
+	try {
+		await clipboard.copy(props.threadId);
+		toast.showMessage({ title: i18n.baseText('generic.copiedToClipboard'), type: 'success' });
+	} catch (error) {
+		toast.showError(error, i18n.baseText('generic.error'));
+	}
+}
+
 const closeTimeline = useBackOrFallback(threadRoute);
 </script>
 
@@ -228,6 +238,7 @@ const closeTimeline = useBackOrFallback(threadRoute);
 			:metadata="hasLoadedThread ? sessionMetadata : undefined"
 			:has-session="hasLoadedThread"
 			@copy-link="copySessionLink"
+			@copy-id="copySessionId"
 			@breadcrumb-select="router.push(threadRoute)"
 			@session-select="onSessionSelect"
 			@close="closeTimeline"

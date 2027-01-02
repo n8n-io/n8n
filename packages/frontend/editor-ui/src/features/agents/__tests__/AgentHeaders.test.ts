@@ -427,6 +427,7 @@ describe('AgentSessionTimelineHeader menu', () => {
 		) as DropdownStubWrapper;
 		expect(menu.vm.items).toEqual([
 			expect.objectContaining({ id: 'copy-link', disabled: false }),
+			expect.objectContaining({ id: 'copy-id', disabled: false }),
 			expect.objectContaining({ id: 'export-session', disabled: false }),
 			expect.objectContaining({
 				id: 'delete-session',
@@ -449,9 +450,10 @@ describe('AgentSessionTimelineHeader menu', () => {
 		const menu = wrapper.getComponent(
 			'[data-testid="agent-session-timeline-more-menu"]',
 		) as DropdownStubWrapper;
-		for (const action of ['copy-link', 'export-session', 'delete-session'])
+		for (const action of ['copy-link', 'copy-id', 'export-session', 'delete-session'])
 			menu.vm.$emit('select', action);
 		expect(wrapper.emitted('copy-link')).toEqual([[]]);
+		expect(wrapper.emitted('copy-id')).toEqual([[]]);
 		expect(wrapper.emitted('langsmith-export')).toEqual([[]]);
 		expect(wrapper.emitted('delete-session')).toEqual([[]]);
 	});
@@ -461,7 +463,10 @@ describe('AgentSessionTimelineHeader menu', () => {
 		const menu = wrapper.getComponent(
 			'[data-testid="agent-session-timeline-more-menu"]',
 		) as DropdownStubWrapper;
-		expect(menu.vm.items).toEqual([expect.objectContaining({ id: 'copy-link' })]);
+		expect(menu.vm.items).toEqual([
+			expect.objectContaining({ id: 'copy-link' }),
+			expect.objectContaining({ id: 'copy-id' }),
+		]);
 		menu.vm.$emit('select', 'export-session');
 		menu.vm.$emit('select', 'delete-session');
 		expect(wrapper.emitted('langsmith-export')).toBeUndefined();
@@ -476,7 +481,9 @@ describe('AgentSessionTimelineHeader menu', () => {
 		const menu = wrapper.getComponent(
 			'[data-testid="agent-session-timeline-more-menu"]',
 		) as DropdownStubWrapper;
-		expect(menu.vm.items.slice(1)).toEqual([
+		expect(menu.vm.items).toEqual([
+			expect.objectContaining({ id: 'copy-link', disabled: !state.hasSession }),
+			expect.objectContaining({ id: 'copy-id', disabled: !state.hasSession }),
 			expect.objectContaining({ id: 'export-session', disabled: true }),
 			expect.objectContaining({ id: 'delete-session', disabled: true }),
 		]);
