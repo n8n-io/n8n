@@ -11,7 +11,8 @@ import type {
 	INodeExecutionData,
 } from 'n8n-workflow';
 import { deepCopy, NodeOperationError, BINARY_ENCODING } from 'n8n-workflow';
-import type { TextContent as PdfTextContent } from 'pdfjs-dist/types/src/display/api';
+
+import { pdfTextContentToString } from './pdf-text';
 
 export type JsonToSpreadsheetBinaryFormat = 'csv' | 'html' | 'rtf' | 'ods' | 'xls' | 'xlsx';
 
@@ -196,22 +197,6 @@ export async function createBinaryFromJson(
 	return binaryData;
 }
 
-const parseText = (textContent: PdfTextContent) => {
-	let lastY = undefined;
-	const text = [];
-	for (const item of textContent.items) {
-		if ('str' in item) {
-			if (lastY == item.transform[5] || !lastY) {
-				text.push(item.str);
-			} else {
-				text.push(`\n${item.str}`);
-			}
-			lastY = item.transform[5];
-		}
-	}
-	return text.join('');
-};
-
 export async function extractDataFromPDF(
 	this: IExecuteFunctions,
 	binaryPropertyName: string,
@@ -260,7 +245,7 @@ export async function extractDataFromPDF(
 		}
 		for (let i = 1; i <= pagesToRead; i++) {
 			const page = await document.getPage(i);
-			const text = await page.getTextContent().then(parseText);
+			const text = await page.getTextContent().then(pdfTextContentToString);
 			pages.push(text);
 		}
 	}
