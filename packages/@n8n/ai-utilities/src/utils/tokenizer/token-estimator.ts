@@ -4,6 +4,7 @@
  */
 
 import type { TiktokenModel } from 'js-tiktoken';
+import { setImmediate } from 'node:timers/promises';
 
 import { encodingForModel } from './tiktoken';
 import { hasLongSequentialRepeat } from '../helpers';
@@ -21,6 +22,60 @@ const MODEL_CHAR_PER_TOKEN_RATIOS: Record<string, number> = {
 	p50k_base: 4.2,
 	r50k_base: 4.2,
 };
+
+// Encoding is synchronous, so bound the size of each chunk and yield between chunks.
+const TOKEN_COUNT_CHUNK_CHARS = 256;
+const YIELD_INTERVAL_MS = 10;
+
+// Encoding time grows quadratically for long whitespace and non-whitespace pre-tokens.
+const MAX_UNBROKEN_RUN_CHARS = 200;
+
+// Split long space runs at the 128-space token boundary.
+const SPACE_TOKEN_CHUNK = ' '.repeat(128);
+
+// Split before whitespace to keep chunk counts close to the full count.
+function findChunkEnd(text: string, start: number): number {
+	const limit = Math.min(start + TOKEN_COUNT_CHUNK_CHARS, text.length);
+	const runStart = findLongRunStart(text, start, limit);
+	if (runStart === -1) return splitBeforeLastWhitespace(text, start, limit);
+	if (runStart > start) {
+		const boundary = /\s/.test(text[runStart]) ? runStart : runStart - 1;
+		if (boundary > start) return boundary;
+	}
+	const chunkChars = text.startsWith(SPACE_TOKEN_CHUNK, start)
+		? SPACE_TOKEN_CHUNK.length
+		: MAX_UNBROKEN_RUN_CHARS;
+	return keepSurrogatePairWhole(text, start + chunkChars);
+}
+
+function findLongRunStart(text: string, start: number, limit: number): number {
+	let runStart = start;
+	let runIsWhitespace = /\s/.test(text[start]);
+	for (let index = start; index < limit; index++) {
+		const isWhitespace = /\s/.test(text[index]);
+		if (isWhitespace !== runIsWhitespace) {
+			runStart = index;
+			runIsWhitespace = isWhitespace;
+		}
+		if (index + 1 - runStart >= MAX_UNBROKEN_RUN_CHARS) return runStart;
+	}
+	return -1;
+}
+
+// Without a long run, a full window has whitespace within its last MAX_UNBROKEN_RUN_CHARS.
+function splitBeforeLastWhitespace(text: string, start: number, limit: number): number {
+	if (limit === text.length) return limit;
+	for (let index = limit - 1; index > start; index--) {
+		if (/\s/.test(text[index])) return index;
+	}
+	return limit;
+}
+
+function keepSurrogatePairWhole(text: string, end: number): number {
+	const lastCode = text.charCodeAt(end - 1);
+	if (lastCode >= 0xd800 && lastCode <= 0xdbff) return end - 1;
+	return end;
+}
 
 /**
  * Estimates the number of tokens in a text based on character count.
@@ -132,41 +187,42 @@ export async function estimateTokensFromStringList(
 ): Promise<number> {
 	try {
 		// Validate input
-		if (!Array.isArray(list)) {
+		if (!Array.isArray(list) || list.length === 0) {
 			return 0;
 		}
 
 		const encoder = await encodingForModel(model);
-		const encodedListLength = await Promise.all(
-			list.map(async (text) => {
-				try {
-					// Handle null/undefined text
-					if (!text || typeof text !== 'string') {
-						return 0;
-					}
+		let totalTokens = 0;
+		let lastYield = performance.now();
+		let didWork = false;
+		for (const text of list) {
+			if (!text || typeof text !== 'string') {
+				continue;
+			}
 
-					// Check for repetitive content
-					if (hasLongSequentialRepeat(text)) {
-						const estimatedTokens = estimateTokensByCharCount(text, model);
-						return estimatedTokens;
-					}
+			if (hasLongSequentialRepeat(text)) {
+				totalTokens += estimateTokensByCharCount(text, model);
+				continue;
+			}
 
-					// Use tiktoken for normal text
-					try {
-						const tokens = encoder.encode(text);
-						return tokens.length;
-					} catch (encodingError) {
-						// Fall back to estimation if tiktoken fails
-						return estimateTokensByCharCount(text, model);
+			try {
+				let itemTokens = 0;
+				let start = 0;
+				while (start < text.length) {
+					const end = findChunkEnd(text, start);
+					if (didWork && performance.now() - lastYield >= YIELD_INTERVAL_MS) {
+						await setImmediate();
+						lastYield = performance.now();
 					}
-				} catch (itemError) {
-					// Return 0 for individual item errors
-					return 0;
+					itemTokens += encoder.encode(text.slice(start, end), [], []).length;
+					didWork = true;
+					start = end;
 				}
-			}),
-		);
-
-		const totalTokens = encodedListLength.reduce((acc, curr) => acc + curr, 0);
+				totalTokens += itemTokens;
+			} catch (error) {
+				totalTokens += estimateTokensByCharCount(text, model);
+			}
+		}
 
 		return totalTokens;
 	} catch (error) {
