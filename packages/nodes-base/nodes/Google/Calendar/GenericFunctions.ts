@@ -26,7 +26,7 @@ import { RRule } from 'rrule';
 
 import { sleep } from '@n8n/utils/sleep';
 
-import type { RecurringEventInstance } from './EventInterface';
+import type { IEvent, RecurringEventInstance } from './EventInterface';
 
 export function parseAttendees(
 	this: IExecuteFunctions,
@@ -51,6 +51,26 @@ export function parseAttendees(
 	return attendees.flatMap((attendee) =>
 		attendee.split(',').map((email) => ({ email: email.trim() })),
 	);
+}
+
+const GUEST_PERMISSIONS = [
+	'guestsCanInviteOthers',
+	'guestsCanModify',
+	'guestsCanSeeOtherGuests',
+] as const;
+
+/**
+ * Get the guest permissions to send to Google. Keep `false`: for a missing field,
+ * Google uses its own default on create and keeps the current value on update.
+ */
+export function getGuestPermissions(fields: IDataObject) {
+	const permissions: Pick<IEvent, (typeof GUEST_PERMISSIONS)[number]> = {};
+	for (const name of GUEST_PERMISSIONS) {
+		if (fields[name] || fields[name] === false) {
+			permissions[name] = fields[name] as boolean;
+		}
+	}
+	return permissions;
 }
 
 export async function googleApiRequest(

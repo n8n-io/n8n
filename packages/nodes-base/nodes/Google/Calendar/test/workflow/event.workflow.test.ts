@@ -14,13 +14,18 @@ const nextInstance = {
 	recurringEventId: 'kq3f8bhd2s1u6v0m4n7p9r5t2c',
 };
 
+const guestPermissions = { guestsCanInviteOthers: false, guestsCanSeeOtherGuests: false };
+
+const hasGuestPermissions = (body: Record<string, unknown>) =>
+	Object.entries(guestPermissions).every(([name, value]) => body[name] === value);
+
 describe('Google Calendar Node - event request URLs', () => {
 	beforeAll(() => {
 		const groupCalendar = '/calendar/v3/calendars/c_8f2k1m4q7r@group.calendar.google.com';
 		const teamCalendar = '/calendar/v3/calendars/team.planning@example.com';
 
 		nock('https://www.googleapis.com')
-			.post(`${groupCalendar}/events`)
+			.post(`${groupCalendar}/events`, hasGuestPermissions)
 			.reply(200, { id: recurringEvent.id, summary: 'Weekly sync', status: 'confirmed' })
 			.get(`${teamCalendar}/events/kq3f8bhd2s1u6v0m4n7p9r5t2c`)
 			.query(true)
@@ -37,7 +42,7 @@ describe('Google Calendar Node - event request URLs', () => {
 			.get(`${teamCalendar}/events/kq3f8bhd2s1u6v0m4n7p9r5t2c_20261012T090000Z`)
 			.query(true)
 			.reply(200, nextInstance)
-			.patch(`${teamCalendar}/events/kq3f8bhd2s1u6v0m4n7p9r5t2c`)
+			.patch(`${teamCalendar}/events/kq3f8bhd2s1u6v0m4n7p9r5t2c`, hasGuestPermissions)
 			.query(true)
 			.reply(200, { id: recurringEvent.id, summary: 'Weekly sync (moved)', status: 'confirmed' })
 			.delete(`${teamCalendar}/events/kq3f8bhd2s1u6v0m4n7p9r5t2c`)
