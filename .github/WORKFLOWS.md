@@ -1503,7 +1503,7 @@ VEX documents which CVEs actually affect n8n vs false positives from scanners.
 **Verify VEX attestation:**
 ```bash
 cosign verify-attestation --type openvex \
-  --certificate-identity-regexp '.*github.com/n8n-io/n8n.*' \
+  --certificate-identity-regexp '^https://github\.com/n8n-io/n8n/\.github/workflows/.+@refs/.+$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   ghcr.io/n8n-io/n8n:VERSION
 ```
