@@ -91,6 +91,7 @@ function applyToolFilter<T extends { name: string }>(
 export class McpConnection {
 	private client: McpClient | undefined;
 
+	private reconnectPromise: Promise<void> | undefined;
 	/** Raw names of server tools removed by the tool filter in the last `listTools()`. */
 	private excludedToolNames = new Set<string>();
 
@@ -100,12 +101,18 @@ export class McpConnection {
 	private connectionPromise: Promise<void> | undefined = undefined;
 	private disconnectPromise: Promise<void> | undefined = undefined;
 	private closed = false;
+	/** Set by the owner's disconnect(); stops a session-loss reconnect from reopening the connection. */
+	private disposed = false;
 
 	constructor(config: McpServerConfig) {
 		this.config = config;
 	}
 
 	async connect(): Promise<void> {
+		await this.openConnection(/* isOwnerConnect */ true);
+	}
+
+	private async openConnection(isOwnerConnect = false): Promise<void> {
 		if (this.connectionPromise !== undefined) {
 			return await this.connectionPromise;
 		}
@@ -114,6 +121,9 @@ export class McpConnection {
 		// flag so a subsequent disconnect() can tear down the new client —
 		// otherwise a reconnect after disconnect would leave the new transport
 		// open (doDisconnect() no-ops while `closed` is true).
+		// Clear `disposed` only on an owner connect() — a session-loss reconnect
+		// must NOT clear it, or a concurrent disconnect() loses the race.
+		if (isOwnerConnect) this.disposed = false;
 		this.closed = false;
 		this.disconnectPromise = undefined;
 		const connectionPromise = this.doConnect();
@@ -266,9 +276,9 @@ export class McpConnection {
 		if (this.excludedToolNames.has(name)) {
 			throw new Error(`MCP tool "${name}" is blocked for server "${this.config.name}"`);
 		}
-		const { CallToolResultSchema } = await loadMcpSdk();
-		try {
-			const result = (await this.client.callTool({ name, arguments: args }, CallToolResultSchema, {
+		const sdk = await loadMcpSdk();
+		const invoke = async (client: McpClient) =>
+			(await client.callTool({ name, arguments: args }, sdk.CallToolResultSchema, {
 				...(options?.abortSignal ? { signal: options.abortSignal } : {}),
 				...(this.config.callTimeoutMs !== undefined ? { timeout: this.config.callTimeoutMs } : {}),
 				// Reset the SDK's 60s idle timeout on progress notifications so a
@@ -276,6 +286,33 @@ export class McpConnection {
 				// a stalled call (no progress) dies at the idle deadline.
 				resetTimeoutOnProgress: true,
 			})) as McpCallToolResult;
+		try {
+			// A session-loss reconnect that failed (say, the server was still starting) left no
+			// open connection; open one now instead of failing every later call with "Not connected".
+			if (this.config.url && !this.disposed && this.connectionPromise === undefined) {
+				await this.openConnection();
+				// The owner closed us while the transport was opening: close it instead of leaking it.
+				if (this.disposed) {
+					await this.client?.close().catch(() => {});
+					this.connectionPromise = undefined;
+					this.closed = true;
+					throw new Error('MCP connection was closed');
+				}
+			}
+			const client = this.client;
+			let result: McpCallToolResult;
+			try {
+				result = await invoke(client);
+			} catch (error) {
+				// A Streamable HTTP server that restarted no longer knows our session and answers
+				// its id with 404. The call never ran there, so rebuild the connection and send it
+				// once more instead of failing every later call until n8n restarts.
+				if (!this.config.url || !(error instanceof sdk.StreamableHTTPError) || error.code !== 404)
+					throw error;
+				await this.reconnectAfterSessionLoss(client, error);
+				if (!this.client) throw error;
+				result = await invoke(this.client);
+			}
 			await this.notifyToolCallSettled({
 				toolName: name,
 				...(options?.modelToolName !== undefined && { modelToolName: options.modelToolName }),
@@ -292,6 +329,31 @@ export class McpConnection {
 		}
 	}
 
+	private async reconnectAfterSessionLoss(failedClient: McpClient, error: unknown): Promise<void> {
+		// Calls that failed together share one reconnect; a call that failed on a client
+		// another call has already replaced just retries on the new one.
+		if (this.reconnectPromise) return await this.reconnectPromise;
+		if (this.client !== failedClient) return;
+		const reconnect = (async () => {
+			await this.closeConnection();
+			if (this.disposed) throw error;
+			await this.openConnection();
+			// The owner closed us while the new transport was opening: close it instead of leaking it.
+			if (this.disposed) {
+				await this.client?.close().catch(() => {});
+				this.connectionPromise = undefined;
+				this.closed = true;
+				throw error;
+			}
+		})();
+		this.reconnectPromise = reconnect;
+		try {
+			await reconnect;
+		} finally {
+			if (this.reconnectPromise === reconnect) this.reconnectPromise = undefined;
+		}
+	}
+
 	private async notifyToolCallSettled(event: McpToolCallSettledEvent): Promise<void> {
 		try {
 			await this.config.onToolCallSettled?.(event);
@@ -301,6 +363,11 @@ export class McpConnection {
 	}
 
 	async disconnect(): Promise<void> {
+		this.disposed = true;
+		await this.closeConnection();
+	}
+
+	private async closeConnection(): Promise<void> {
 		if (this.disconnectPromise) return await this.disconnectPromise;
 		const promise = this.doDisconnect();
 		this.disconnectPromise = promise;
