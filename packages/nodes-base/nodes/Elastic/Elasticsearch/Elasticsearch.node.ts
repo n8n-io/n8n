@@ -164,7 +164,7 @@ export class Elasticsearch implements INodeType {
 						qs._source = true;
 					}
 
-					const returnAll = this.getNodeParameter('returnAll', 0);
+					const returnAll = this.getNodeParameter('returnAll', i);
 
 					if (returnAll) {
 						//Defines the number of hits to return. Defaults to 10. By default, you cannot page through more than 10,000 hits
@@ -187,7 +187,7 @@ export class Elasticsearch implements INodeType {
 							responseData = responseData.hits.hits;
 						}
 					} else {
-						qs.size = this.getNodeParameter('limit', 0);
+						qs.size = this.getNodeParameter('limit', i);
 
 						responseData = await elasticsearchApiRequest.call(
 							this,
@@ -199,7 +199,7 @@ export class Elasticsearch implements INodeType {
 						responseData = responseData.hits.hits;
 					}
 
-					const simple = this.getNodeParameter('simple', 0) as IDataObject;
+					const simple = this.getNodeParameter('simple', i) as IDataObject;
 
 					if (simple) {
 						responseData = responseData.map((item: IDataObject) => {
@@ -218,7 +218,7 @@ export class Elasticsearch implements INodeType {
 
 					const body: IDataObject = {};
 
-					const dataToSend = this.getNodeParameter('dataToSend', 0) as
+					const dataToSend = this.getNodeParameter('dataToSend', i) as
 						| 'defineBelow'
 						| 'autoMapInputData';
 
@@ -272,7 +272,7 @@ export class Elasticsearch implements INodeType {
 
 					const body = { doc: {} } as { doc: { [key: string]: string } };
 
-					const dataToSend = this.getNodeParameter('dataToSend', 0) as
+					const dataToSend = this.getNodeParameter('dataToSend', i) as
 						| 'defineBelow'
 						| 'autoMapInputData';
 
