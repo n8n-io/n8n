@@ -3,7 +3,7 @@ import { PostHogClient } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-/** Gateway credits actions are visible only to the `variant` group of the adoption experiment. */
+/** Gateway credits actions are offered only to the `variant` group of the adoption experiment. */
 @Service()
 export class GatewayActionsFlagGate {
 	constructor(private readonly postHogClient: PostHogClient) {}
