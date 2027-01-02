@@ -132,9 +132,7 @@ describe('TagsDropdown - empty state', () => {
 		});
 		const options = () => [...document.querySelectorAll('.tags-dropdown [role="option"]')];
 		const tagOptions = () =>
-			options().filter((option) =>
-				ALL_TAGS.some((tag) => option.textContent?.trim() === tag.name),
-			);
+			options().filter((option) => ALL_TAGS.some((tag) => option.textContent?.trim() === tag.name));
 		await openDropdown(container);
 		await waitFor(() => expect(tagOptions()).toHaveLength(ALL_TAGS.length));
 
