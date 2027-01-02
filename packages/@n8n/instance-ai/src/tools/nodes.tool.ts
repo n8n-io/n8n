@@ -33,6 +33,12 @@ import { needsModelSelection } from './nodes/model-selection';
 import { pickPreferredChatModelNode } from './nodes/preferred-chat-model';
 import { addSetupPreference, type NodeWithSetupPreference } from './nodes/setup-preference';
 import {
+	RESTRICTED_MATCHES_NEXT_STEP,
+	RESTRICTED_MATCHES_REPORT_STEP,
+	RESTRICTED_NODE_TYPE_NEXT_STEP,
+	RESTRICTED_NODE_TYPE_REPORT_STEP,
+} from './shared/policy-refusal';
+import {
 	describeInputFiles,
 	inputItemFilesSchema,
 	readItemFiles,
@@ -257,6 +263,7 @@ function getOrBuildSearchEngine(
 async function resolveNodeTypeDefinitions(
 	context: InstanceAiContext,
 	nodeTypes: NodeTypeRequest[],
+	askUser: boolean,
 ) {
 	if (!context.nodeService.getNodeTypeDefinition) {
 		return {
@@ -334,7 +341,32 @@ async function resolveNodeTypeDefinitions(
 		}),
 	);
 
-	return { definitions };
+	if (!definitions.some((definition) => 'unavailable' in definition && definition.unavailable)) {
+		return { definitions };
+	}
+	const blocked = await readPolicyBlockedNodeTypes(context);
+	return {
+		definitions: definitions.map((definition) =>
+			'unavailable' in definition && definition.unavailable && blocked.has(definition.nodeType)
+				? {
+						nodeType: definition.nodeType,
+						content: '',
+						unavailable: definition.unavailable,
+						nextStep: askUser ? RESTRICTED_NODE_TYPE_NEXT_STEP : RESTRICTED_NODE_TYPE_REPORT_STEP,
+					}
+				: definition,
+		),
+	};
+}
+
+/** A failed read blocks no type, so that `get_node_types` still answers. Save still enforces the policy. */
+async function readPolicyBlockedNodeTypes(context: InstanceAiContext): Promise<Set<string>> {
+	try {
+		const restricted = (await context.nodeService.listRestrictedNodes?.()) ?? [];
+		return new Set(restricted.map(({ name }) => name));
+	} catch {
+		return new Set();
+	}
 }
 
 async function handleSuggested(
@@ -598,7 +630,10 @@ const searchNodesInputSchema = z.object({
 		.describe('Maximum number of results to return per query (default: 10)'),
 });
 
-export function createSearchNodesTool(context: InstanceAiContext) {
+export function createSearchNodesTool(
+	context: InstanceAiContext,
+	{ askUser = true }: { askUser?: boolean } = {},
+) {
 	const searchEngineCache: SearchEngineCache = {};
 
 	return (
@@ -702,24 +737,27 @@ export function createSearchNodesTool(context: InstanceAiContext) {
 				}
 
 				const queries = new Set(queryList.map((query) => query.trim().toLowerCase()));
+				// Searches use the service name, without the tool suffix of agent tools or the trigger suffix of triggers.
+				const suffix = input.scope === 'agent_tool' ? / ?tool$/ : / ?trigger$/;
 				const restrictedMatches = restricted?.filter(({ name, displayName }) => {
 					if (nodeFilter && !nodeFilter(name)) return false;
 					const type = name.toLowerCase();
 					const shortType = type.slice(type.lastIndexOf('.') + 1);
 					const label = displayName.toLowerCase();
 					if (queries.has(label) || queries.has(type) || queries.has(shortType)) return true;
-
-					// Agent searches use the service name without the generated tool suffix.
 					return (
-						input.scope === 'agent_tool' &&
-						(queries.has(label.replace(/ tool$/, '')) ||
-							queries.has(shortType.replace(/tool$/, '')))
+						queries.has(label.replace(suffix, '')) || queries.has(shortType.replace(suffix, ''))
 					);
 				});
 				const enriched = await enrichSearchResults(context, [...matchedByName.values()], nodeTypes);
 				return {
 					...enriched,
-					...(restrictedMatches?.length ? { restrictedMatches } : {}),
+					...(restrictedMatches?.length
+						? {
+								restrictedMatches,
+								nextStep: askUser ? RESTRICTED_MATCHES_NEXT_STEP : RESTRICTED_MATCHES_REPORT_STEP,
+							}
+						: {}),
 					...(categorySummary
 						? {
 								categoryResults: categorySummary.results,
@@ -739,7 +777,7 @@ const getNodeTypesInputSchema = z.object({
 export function createGetNodeTypesTool(
 	context: InstanceAiContext,
 	// Agents without load_skill must not get the model-selection hint.
-	{ skillHints = true }: { skillHints?: boolean } = {},
+	{ skillHints = true, askUser = true }: { skillHints?: boolean; askUser?: boolean } = {},
 ) {
 	return new Tool(DOMAIN_TOOL_IDS.GET_NODE_TYPES)
 		.legacyNames(...getLegacyBuilderToolNames(DOMAIN_TOOL_IDS.GET_NODE_TYPES))
@@ -751,7 +789,7 @@ export function createGetNodeTypesTool(
 		)
 		.input(getNodeTypesInputSchema)
 		.handler(async (input) => {
-			const result = await resolveNodeTypeDefinitions(context, input.nodeTypes);
+			const result = await resolveNodeTypeDefinitions(context, input.nodeTypes, askUser);
 			if (skillHints && (await needsModelSelection(context.nodeService, result.definitions))) {
 				return {
 					...result,

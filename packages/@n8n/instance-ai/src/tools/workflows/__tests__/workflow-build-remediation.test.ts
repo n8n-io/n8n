@@ -1,3 +1,5 @@
+import { POLICY_VIOLATION_KIND } from '@n8n/api-types';
+
 import { OutsideThreadProjectError } from '../../../errors/outside-thread-project.error';
 import { WorkflowEditorLockedError } from '../../../errors/workflow-editor-locked.error';
 import { WorkflowNotFoundError } from '../../../errors/workflow-not-found.error';
@@ -5,25 +7,49 @@ import { WorkflowSaveConflictError } from '../../../errors/workflow-save-conflic
 import { createSaveFailureRemediation } from '../workflow-build-remediation';
 
 describe('createSaveFailureRemediation', () => {
-	it('directs the builder to replace a node that policy blocked on save', () => {
-		const error = Object.assign(new Error('Workflow save failed'), {
+	it.each([
+		['node type', POLICY_VIOLATION_KIND.nodeTypeUnavailable, 'n8n-nodes-base.slack'],
+		['credential type', POLICY_VIOLATION_KIND.credentialTypeUnavailable, 'slackOAuth2Api'],
+	])('asks the user instead of editing when a policy refuses a %s', (_, kind, subject) => {
+		const error = Object.assign(new Error('Blocked by policy'), {
 			isPolicyRefusal: true,
-			violations: [
-				{
-					kind: 'node-type-unavailable',
-					checkId: 'node-type-availability',
-					message: 'Node type "n8n-nodes-base.slack" is blocked by a project policy',
-				},
-			],
+			violations: [{ kind, checkId: 'type-availability', message: 'Blocked', subject }],
 		});
 
 		const remediation = createSaveFailureRemediation(error, false);
+
 		expect(remediation).toMatchObject({
 			category: 'code_fixable',
-			shouldEdit: true,
-			reason: 'node_type_unavailable',
+			shouldEdit: false,
+			reason: 'policy_refusal',
 		});
-		expect(remediation.guidance).toContain('search_nodes');
+		expect(remediation.guidance).toContain(subject);
+		expect(remediation.guidance).toContain('ask_user');
+	});
+
+	it('stops edits for a policy refusal whose violations cannot be read', () => {
+		const error = Object.assign(new Error('Blocked by policy'), {
+			isPolicyRefusal: true,
+			violations: [{ kind: POLICY_VIOLATION_KIND.credentialTypeUnavailable }],
+		});
+
+		const remediation = createSaveFailureRemediation(error, false);
+
+		expect(remediation).toMatchObject({
+			category: 'code_fixable',
+			shouldEdit: false,
+			reason: 'policy_refusal',
+		});
+		expect(remediation.guidance).toContain('Do not work around the policy.');
+	});
+
+	it('keeps the generic save failure for a policy-like message without the refusal marker', () => {
+		const remediation = createSaveFailureRemediation(
+			new Error('Credential type "slackOAuth2Api" is blocked by an instance policy'),
+			false,
+		);
+
+		expect(remediation.reason).toBe('workflow_save_failed');
 	});
 
 	it('returns workflow_modified_externally remediation for save conflicts', () => {

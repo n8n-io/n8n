@@ -1,4 +1,8 @@
-import { createRemediation } from '../remediation';
+import {
+	POLICY_REFUSAL_REASON,
+	createRemediation,
+	terminalRemediationFromState,
+} from '../remediation';
 import {
 	createWorkItem,
 	handleBuildOutcome,
@@ -430,6 +434,67 @@ describe('handleBuildOutcome', () => {
 			reason: 'post_submit_budget_exhausted',
 		});
 		expect(second.action.type).toBe('blocked');
+	});
+
+	const policyRefusalOutcome = makeOutcome({
+		runId: 'run_1',
+		submitted: false,
+		failureSignature: 'Blocked by policy',
+		remediation: createRemediation({
+			category: 'code_fixable',
+			shouldEdit: false,
+			reason: POLICY_REFUSAL_REASON,
+			guidance: 'Ask the user.',
+		}),
+	});
+
+	it.each<[string, Partial<WorkflowLoopState>, number, number]>([
+		['before the first save', { preSaveSubmitFailures: 2 }, 2, 0],
+		[
+			'after a save',
+			{ workflowId: 'wf_123', successfulSubmitSeen: true, postSubmitRemediationSubmitsUsed: 1 },
+			0,
+			1,
+		],
+	])(
+		'does not use the submit budget for a policy refusal %s',
+		(_, counters, preSaveSubmitFailures, postSubmitRemediationSubmitsUsed) => {
+			const state = makeState({
+				runId: 'run_1',
+				preSaveSubmitFailures: 0,
+				postSubmitRemediationSubmitsUsed: 0,
+				...counters,
+			});
+
+			const result = handleBuildOutcome(state, [], policyRefusalOutcome);
+
+			expect(result.state).toMatchObject({
+				status: 'blocked',
+				preSaveSubmitFailures,
+				postSubmitRemediationSubmitsUsed,
+				lastRemediation: { reason: 'policy_refusal' },
+			});
+			expect(result.action).toEqual({ type: 'blocked', reason: 'Ask the user.' });
+		},
+	);
+
+	it('verifies the rebuild that saves after a policy refusal, and keeps no block from the refusal', () => {
+		const refused = handleBuildOutcome(makeState({ runId: 'run_1' }), [], policyRefusalOutcome);
+
+		const rebuilt = handleBuildOutcome(
+			refused.state,
+			[],
+			makeOutcome({ runId: 'run_1', submitted: true, workflowId: 'wf_123' }),
+		);
+
+		expect(rebuilt.action).toEqual({ type: 'verify', workflowId: 'wf_123' });
+		expect(rebuilt.state).toMatchObject({
+			status: 'active',
+			phase: 'verifying',
+			preSaveSubmitFailures: 0,
+		});
+		expect(rebuilt.state.lastRemediation).toBeUndefined();
+		expect(terminalRemediationFromState(rebuilt.state)).toBeUndefined();
 	});
 
 	it('does not set hasUnresolvedPlaceholders when not present in outcome', () => {

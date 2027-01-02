@@ -312,8 +312,11 @@ describe('nodes tools', () => {
 				results: [],
 				totalResults: 0,
 				restrictedMatches: [slack],
+				nextStep: expect.stringContaining('ask_user'),
 			});
-			expect(await executeTool(tool, { query: 'slac' })).not.toHaveProperty('restrictedMatches');
+			const partial = await executeTool(tool, { query: 'slac' });
+			expect(partial).not.toHaveProperty('restrictedMatches');
+			expect(partial).not.toHaveProperty('nextStep');
 			expect(await executeTool(tool, { categories: ['notification'] })).not.toHaveProperty(
 				'restrictedMatches',
 			);
@@ -322,24 +325,41 @@ describe('nodes tools', () => {
 			);
 		});
 
-		it.each(['Google Sheets', 'googleSheets'])(
-			'only reports the blocked tool for %s in agent tool searches',
-			async (query) => {
+		const blockedSheetsTool = {
+			name: 'n8n-nodes-base.googleSheetsTool',
+			displayName: 'Google Sheets Tool',
+			reason: 'Blocked by a project policy',
+		};
+		const blockedGmailTrigger = {
+			name: 'n8n-nodes-base.gmailTrigger',
+			displayName: 'Gmail Trigger',
+			reason: 'Node type "n8n-nodes-base.gmailTrigger" is blocked by an instance policy',
+		};
+		it.each([
+			['Google Sheets', 'agent_tool', blockedSheetsTool],
+			['googleSheets', 'agent_tool', blockedSheetsTool],
+			['Gmail', undefined, blockedGmailTrigger],
+			['gmail', undefined, blockedGmailTrigger],
+		] as const)(
+			'reports the blocked node for the service name %s only in its search scope',
+			async (query, scope, blocked) => {
 				const context = createMockContext();
-				const blocked = {
-					name: 'n8n-nodes-base.googleSheetsTool',
-					displayName: 'Google Sheets Tool',
-					reason: 'Blocked by a project policy',
-				};
 				context.nodeService.listRestrictedNodes = async () => [blocked];
 				const tool = createSearchNodesTool(context);
+				const otherScope = scope ? undefined : 'agent_tool';
 
-				expect(await executeTool(tool, { query, scope: 'agent_tool' })).toEqual({
+				expect(await executeTool(tool, { query, scope })).toEqual({
 					results: [],
 					totalResults: 0,
 					restrictedMatches: [blocked],
+					nextStep: expect.stringContaining('ask_user'),
 				});
-				expect(await executeTool(tool, { query })).not.toHaveProperty('restrictedMatches');
+				expect(await executeTool(tool, { query: query.slice(0, -1), scope })).not.toHaveProperty(
+					'restrictedMatches',
+				);
+				expect(await executeTool(tool, { query, scope: otherScope })).not.toHaveProperty(
+					'restrictedMatches',
+				);
 			},
 		);
 
@@ -722,30 +742,79 @@ describe('nodes tools', () => {
 	});
 
 	describe('get_node_types unavailable notice', () => {
-		it('passes through why a node cannot run on this instance', async () => {
-			const notice = 'Agents are disabled on this instance, so this node cannot run.';
-			const context = createMockContext({
+		const contextWith = (
+			definition: Record<string, unknown>,
+			restricted: Array<{ name: string; displayName: string; reason: string }> = [],
+		) =>
+			createMockContext({
 				nodeService: {
 					listAvailable: vi.fn(),
 					getDescription: vi.fn(),
 					listSearchable: vi.fn().mockResolvedValue([]),
 					exploreResources: vi.fn(),
-					getNodeTypeDefinition: vi.fn().mockResolvedValue({
-						content: 'export type MessageAnAgentNode = unknown;',
-						version: 'v31',
-						unavailable: notice,
-					}),
+					getNodeTypeDefinition: vi.fn().mockResolvedValue(definition),
+					listRestrictedNodes: vi.fn().mockResolvedValue(restricted),
 				},
 			});
-
-			const tool = createGetNodeTypesTool(context);
-			const result = await executeTool(
-				tool,
-				{ nodeTypes: ['n8n-nodes-base.messageAnAgent'] } as never,
+		const getDefinitions = async (context: InstanceAiContext, nodeType: string) =>
+			await executeTool(
+				createGetNodeTypesTool(context),
+				{ nodeTypes: [nodeType] } as never,
 				{} as never,
 			);
 
-			expect(result).toEqual({
+		const reason = 'Node type "n8n-nodes-base.gmailTrigger" is blocked by an instance policy';
+		const gmailTrigger = {
+			content: 'export interface GmailTriggerV14Params {}',
+			version: 'v14',
+			unavailable: reason,
+		};
+
+		it('sends a node type that a policy blocks without its definition, with the step to ask the user', async () => {
+			const context = contextWith(
+				{ ...gmailTrigger, builderHint: 'Mark each email read.', polling: true },
+				[{ name: 'n8n-nodes-base.gmailTrigger', displayName: 'Gmail Trigger', reason }],
+			);
+
+			expect(await getDefinitions(context, 'n8n-nodes-base.gmailTrigger')).toEqual({
+				definitions: [
+					{
+						nodeType: 'n8n-nodes-base.gmailTrigger',
+						content: '',
+						unavailable: reason,
+						nextStep: expect.stringContaining('ask_user'),
+					},
+				],
+			});
+		});
+
+		it('still sends the definition and the notice when the policy read fails', async () => {
+			const context = contextWith(gmailTrigger);
+			context.nodeService.listRestrictedNodes = vi
+				.fn()
+				.mockRejectedValue(new Error('Policy read failed'));
+
+			expect(await getDefinitions(context, 'n8n-nodes-base.gmailTrigger')).toEqual({
+				definitions: [
+					{
+						nodeType: 'n8n-nodes-base.gmailTrigger',
+						version: 'v14',
+						content: 'export interface GmailTriggerV14Params {}',
+						unavailable: reason,
+					},
+				],
+			});
+		});
+
+		it('passes through why a node cannot run on this instance', async () => {
+			const notice = 'Agents are disabled on this instance, so this node cannot run.';
+			const context = contextWith({
+				content: 'export type MessageAnAgentNode = unknown;',
+				version: 'v31',
+				unavailable: notice,
+			});
+
+			expect(await getDefinitions(context, 'n8n-nodes-base.messageAnAgent')).toEqual({
 				definitions: [
 					{
 						nodeType: 'n8n-nodes-base.messageAnAgent',
