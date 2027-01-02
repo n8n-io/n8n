@@ -49,6 +49,7 @@ describe('UserService', () => {
 	const globalConfig = mockInstance(GlobalConfig, {
 		host: 'localhost',
 		path: '/',
+		endpoints: { rest: 'rest' },
 		port: 5678,
 		listen_address: '::',
 		protocol: 'http',
@@ -106,6 +107,7 @@ describe('UserService', () => {
 		transactions,
 		serviceAccountUsageProxy,
 		localesService,
+		mock(),
 	);
 
 	const commonMockPerson = Object.assign(new Person(), {
@@ -158,6 +160,34 @@ describe('UserService', () => {
 			expect(publicUser.mfaSecret).toBeUndefined();
 			expect(publicUser.mfaRecoveryCodes).toBeUndefined();
 			expect(publicUser.sessionGeneration).toBeUndefined();
+		});
+
+		it('includes inactive pictures only for the person who owns them', async () => {
+			const person = Object.assign(new Person(), { id: 'member', role: GLOBAL_MEMBER_ROLE });
+			person.avatar = {
+				source: 'upload',
+				background: 'pink',
+				upload: { storedAt: 'db', storageKey: 'key', hash: 'abcd', mimeType: 'image/png' },
+				generated: {
+					variant: 'ring',
+					seed: 'seed',
+					colors: ['#000000', '#111111', '#222222', '#333333', '#444444'],
+				},
+			};
+			const selected = {
+				source: 'upload',
+				background: 'pink',
+				upload: { url: '/rest/users/member/avatar/upload?v=abcd' },
+			};
+
+			expect((await userService.toPublic(person)).avatar).toStrictEqual(selected);
+			expect((await userService.toPublic(person, { viewerId: 'other' })).avatar).toStrictEqual(
+				selected,
+			);
+			expect((await userService.toPublic(person, { viewerId: person.id })).avatar).toStrictEqual({
+				...selected,
+				generated: person.avatar.generated,
+			});
 		});
 
 		it('returns only the public fields of a service account', async () => {

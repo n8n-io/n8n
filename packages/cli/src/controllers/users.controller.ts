@@ -22,12 +22,14 @@ import {
 } from '@n8n/decorators';
 import { hasGlobalScope } from '@n8n/permissions';
 import { Response } from 'express';
+import { Readable } from 'node:stream';
 
 import { AuthService } from '@/auth/auth.service';
-import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { UserRequest } from '@/requests';
 import { JwtService, RoleService, UrlService } from '@n8n/backend-services';
 import { UserService } from '@/services/user.service';
+import { UserAvatarStore } from '@/user-avatar/user-avatar-store';
 
 /**
  * The details a caller without `user:create` sees for its own user. The
@@ -44,6 +46,7 @@ export class UsersController {
 		private readonly jwtService: JwtService,
 		private readonly urlService: UrlService,
 		private readonly roleService: RoleService,
+		private readonly userAvatarStore: UserAvatarStore,
 	) {}
 
 	private removeSupplementaryFields(
@@ -106,7 +109,7 @@ export class UsersController {
 
 		const publicUsers = await Promise.all(
 			users.map(async (u) => {
-				const user = await this.userService.toPublic(u);
+				const user = await this.userService.toPublic(u, { viewerId: req.user.id });
 				if (listQueryOptions.select && !listQueryOptions.select?.includes('role')) {
 					delete user.role;
 				}
@@ -127,6 +130,43 @@ export class UsersController {
 			items: this.removeSupplementaryFields(publicUsers, listQueryOptions, req.user),
 			statusCounts,
 		});
+	}
+
+	/** Only the person who owns a picture can preview it when it is not selected. */
+	@Get('/:id/avatar/:kind')
+	async getAvatarImage(
+		req: AuthenticatedRequest,
+		res: Response,
+		@Param('id') id: string,
+		@Param('kind') kind: string,
+	) {
+		if (kind !== 'upload' && kind !== 'sso') {
+			throw new BadRequestError('Picture kind must be "upload" or "sso"');
+		}
+
+		const user = await this.personRepository.findById(id);
+		if (!user?.avatar || (req.user.id !== user.id && user.avatar.source !== kind)) {
+			throw new NotFoundError('Picture not found');
+		}
+		const image = user.avatar[kind];
+		if (!image) throw new NotFoundError('Picture not found');
+
+		// The selection or the signed-in user can change while the image hash stays the same.
+		const etag = `"${image.hash}"`;
+		res.setHeader('Cache-Control', 'private, no-cache');
+		res.setHeader('ETag', etag);
+		if (req.headers['if-none-match'] === etag) {
+			res.status(304).end();
+			return;
+		}
+
+		const data = await this.userAvatarStore.read(image);
+		if (!data) throw new NotFoundError('Picture not found');
+
+		res.setHeader('Content-Type', image.mimeType);
+		res.setHeader('Content-Length', data.length);
+		res.setHeader('X-Content-Type-Options', 'nosniff');
+		return Readable.from([data]);
 	}
 
 	@Get('/:id/password-reset-link')

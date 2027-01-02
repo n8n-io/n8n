@@ -50,6 +50,18 @@ describe('AuthController', () => {
 	const eventsService = Container.get(EventService);
 	const postHog = Container.get(PostHogClient);
 
+	it('loads the signed-in user with their avatar choices', async () => {
+		const member = mock<Person>({ id: 'member' });
+		userService.findUserWithAuthIdentities.mockResolvedValueOnce(member);
+
+		await controller.currentUser(mock<AuthenticatedRequest>({ user: member }));
+
+		expect(userService.toPublic).toHaveBeenCalledWith(
+			member,
+			expect.objectContaining({ viewerId: member.id }),
+		);
+	});
+
 	describe('login', () => {
 		beforeEach(() => {
 			vi.resetAllMocks();
@@ -116,6 +128,7 @@ describe('AuthController', () => {
 			});
 
 			expect(userService.toPublic).toHaveBeenCalledWith(member, {
+				viewerId: member.id,
 				mfaAuthenticated: false,
 				posthog: postHog,
 				withScopes: true,

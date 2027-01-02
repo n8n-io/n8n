@@ -2,7 +2,7 @@ import type { UsersListFilterDto } from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG, PROJECT_VIEWER_ROLE_SLUG } from '@n8n/permissions';
 import type { DeepPartial, EntityManager, Repository } from '@n8n/typeorm';
-import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
+import { DataSource, In, IsNull, Not, Raw } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
@@ -13,7 +13,7 @@ import {
 } from './user.repository';
 import { GLOBAL_OWNER_ROLE } from '../constants';
 import { Person, Project, ProjectRelation, type User } from '../entities';
-import type { IPersonalizationSurveyAnswers } from '../entities/types-db';
+import type { IPersonalizationSurveyAnswers, UserAvatarRecord } from '../entities/types-db';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 
@@ -230,6 +230,31 @@ export class PersonRepository {
 		);
 		if (result.affected === 0) return null;
 		return await this.findByIdWithRole(id);
+	}
+
+	/** Null clears the picture, so the account falls back to its name-based default. */
+	async saveAvatar(id: string, avatar: UserAvatarRecord | null): Promise<void> {
+		await this.table.update({ id }, { avatar });
+	}
+
+	/** A background refresh must not replace a picture chosen since sign-in. */
+	async saveAvatarIfUnchanged(
+		id: string,
+		expected: UserAvatarRecord | null,
+		avatar: UserAvatarRecord,
+	): Promise<boolean> {
+		// PostgreSQL's json type has no equality operator. SQLite stores the record as text.
+		const current = expected
+			? Raw(
+					(column) =>
+						this.table.manager.connection.options.type === 'postgres'
+							? `CAST(${column} AS jsonb) = CAST(:expected AS jsonb)`
+							: `${column} = :expected`,
+					{ expected: JSON.stringify(expected) },
+				)
+			: IsNull();
+		const result = await this.table.update({ id, avatar: current }, { avatar });
+		return result.affected === 1;
 	}
 
 	async disableMfa(id: string): Promise<void> {

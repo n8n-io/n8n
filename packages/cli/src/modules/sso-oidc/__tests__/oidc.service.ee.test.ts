@@ -17,6 +17,7 @@ import type {
 	TransactionRunner,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 import type { Cipher, InstanceSettings } from 'n8n-core';
 import * as client from 'openid-client';
@@ -46,6 +47,7 @@ import { type ProvisioningService } from '@/modules/provisioning.ee/provisioning
 import { Publisher } from '@n8n/backend-services';
 import type { EventService, JwtService, UrlService } from '@n8n/backend-services';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
+import type { UserAvatarService } from '@/user-avatar/user-avatar.service';
 
 import { OIDC_PREFERENCES_DB_KEY } from '../constants';
 import type { OidcLoginFallbackReason, OidcLoginPath } from '../oidc-login-path';
@@ -72,6 +74,7 @@ describe('OidcService', () => {
 	let personRepository: PersonRepository;
 	let authIdentityRepository: AuthIdentityRepository;
 	let outboundHttp: Mocked<OutboundHttp>;
+	let userAvatarService: Mocked<UserAvatarService>;
 	let customFetch: Mock;
 	let transactionRunner: TransactionRunner;
 	let moduleRegistry: ModuleRegistry;
@@ -134,6 +137,7 @@ describe('OidcService', () => {
 		authIdentityRepository = mock<AuthIdentityRepository>();
 		customFetch = vi.fn();
 		outboundHttp = mock<OutboundHttp>();
+		userAvatarService = mock<UserAvatarService>();
 		outboundHttp.transport.mockReturnValue(
 			mock<HttpTransport>({ asCustomFetch: () => customFetch }),
 		);
@@ -180,6 +184,7 @@ describe('OidcService', () => {
 			trustedSourceSync,
 			moduleRegistry,
 			eventService,
+			userAvatarService,
 		);
 
 		await oidcService.init();
@@ -1620,6 +1625,7 @@ describe('OidcService', () => {
 				trustedSourceSync,
 				moduleRegistry,
 				eventService,
+				userAvatarService,
 			);
 		});
 
@@ -1896,6 +1902,24 @@ describe('OidcService', () => {
 			// The callback must use the same settings, so the state records the path.
 			expect(JSON.parse(state)).toEqual({ state: expect.any(String), loginPath: 'trusted-source' });
 			expect(fallbacks()).toEqual([]);
+		});
+
+		it('returns the login while the provider picture is still downloading', async () => {
+			useSettingsRow();
+			const picture = `${ISSUER}/picture`;
+			vi.mocked(client.authorizationCodeGrant).mockResolvedValue(
+				tokensWith('id-token', { ...claims, picture }),
+			);
+			const download = createDeferredPromise();
+			userAvatarService.syncSsoPicture.mockReturnValueOnce(download.promise);
+
+			await expect(callback()).resolves.toMatchObject({ user, idToken: 'id-token' });
+			download.resolve();
+
+			expect(userAvatarService.syncSsoPicture).toHaveBeenCalledWith(user, picture, {
+				allowHostname: 'source.example.com',
+				provider: 'source.example.com',
+			});
 		});
 
 		it('logs the user in with the settings of the source and one code exchange', async () => {

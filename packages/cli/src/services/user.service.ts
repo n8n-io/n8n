@@ -61,6 +61,8 @@ import type { PublicApiCaller } from '@/public-api/public-api-client';
 import type { UserRequest } from '@/requests';
 import { ScimSwitchReader } from '@/sso.ee/scim-switch-reader';
 import { isSamlOrOidcLoginEnabled, isSsoCurrentAuthenticationMethod } from '@/sso.ee/sso-helpers';
+import { UserAvatarStore } from '@/user-avatar/user-avatar-store';
+import { storedAvatarImages, toPublicAvatar } from '@/user-avatar/user-avatar.utils';
 import { UserManagementMailer } from '@/user-management/email';
 
 export const CHANGE_ROLE_ERROR_MESSAGES = {
@@ -111,6 +113,7 @@ export class UserService {
 		private readonly txRunner: TransactionRunner,
 		private readonly serviceAccountUsage: ServiceAccountUsageProxy,
 		private readonly localesService: LocalesService,
+		private readonly userAvatarStore: UserAvatarStore,
 	) {}
 
 	/** Updates the profile or password of a person. A service account id is a no-op. */
@@ -191,6 +194,8 @@ export class UserService {
 	async toPublic(
 		user: User,
 		options?: {
+			/** The signed-in user. Omit for hooks and other public responses. */
+			viewerId?: string;
 			posthog?: PostHogClient;
 			withScopes?: boolean;
 			mfaAuthenticated?: boolean;
@@ -198,6 +203,7 @@ export class UserService {
 	) {
 		let publicUser: PublicUser = {
 			...this.publicFields(user),
+			avatar: toPublicAvatar(this.globalConfig, user, options?.viewerId),
 			role: user.role?.slug,
 			isOwner: user.role.slug === 'global:owner',
 		};
@@ -237,6 +243,7 @@ export class UserService {
 				mfaSecret,
 				sessionGeneration,
 				role,
+				avatar,
 				...rest
 			} = user;
 			return { ...rest, signInType: authIdentities?.[0]?.providerType ?? 'email' };
@@ -863,6 +870,16 @@ export class UserService {
 			this.logger.warn('Failed to refresh the variables cache on user delete', {
 				userId: idToDelete,
 				error: error instanceof Error ? error.message : error,
+			});
+		}
+
+		// Best effort: an orphaned picture is a waste of bytes, not a broken account.
+		try {
+			await this.userAvatarStore.delete(storedAvatarImages(userToDelete.avatar));
+		} catch (error) {
+			this.logger.warn('Failed to delete the profile pictures of a deleted user', {
+				userId: userToDelete.id,
+				error: error instanceof Error ? error.message : String(error),
 			});
 		}
 

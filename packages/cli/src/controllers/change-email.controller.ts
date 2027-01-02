@@ -71,14 +71,13 @@ export class ChangeEmailController {
 		// Fallback: without email delivery the confirmation cannot be sent, so apply
 		// the change immediately (preserves the pre-existing self-hosted behavior).
 		if (!this.mailer.isEmailSetUp) {
-			const publicUser = await this.applyEmailChange(person.id, currentEmail, newEmail);
-			this.authService.issueCookie(
-				res,
-				await this.userService.findUserWithAuthIdentities(person.id),
-				req.authInfo?.usedMfa ?? false,
-				req.browserId,
-			);
-			return { status: 'changed', user: publicUser };
+			await this.applyEmailChange(person.id, currentEmail, newEmail);
+			const user = await this.userService.findUserWithAuthIdentities(person.id);
+			this.authService.issueCookie(res, user, req.authInfo?.usedMfa ?? false, req.browserId);
+			return {
+				status: 'changed',
+				user: await this.userService.toPublic(user, { viewerId: person.id }),
+			};
 		}
 
 		const confirmationUrl = this.authService.generateEmailChangeUrl(person, newEmail);
@@ -199,7 +198,5 @@ export class ChangeEmailController {
 
 		const publicUser = await this.userService.toPublic(user);
 		await this.externalHooks.run('user.profile.update', [oldEmail, publicUser]);
-
-		return publicUser;
 	}
 }

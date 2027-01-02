@@ -6,6 +6,7 @@ import { NotFoundError } from '@n8n/errors';
 import type { UserRequest } from '@/requests';
 import type { JwtService, UrlService } from '@n8n/backend-services';
 import type { UserService } from '@/services/user.service';
+import type { UserAvatarStore } from '@/user-avatar/user-avatar-store';
 
 import { UsersController } from '../users.controller';
 
@@ -14,6 +15,7 @@ describe('UsersController', () => {
 	const userService = mock<UserService>();
 	const jwtService = mock<JwtService>();
 	const urlService = mock<UrlService>();
+	const avatarStore = mock<UserAvatarStore>();
 
 	const controller = new UsersController(
 		personRepository,
@@ -22,11 +24,78 @@ describe('UsersController', () => {
 		jwtService,
 		urlService,
 		mock(),
+		avatarStore,
 	);
 
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		vi.clearAllMocks();
+	});
+
+	describe('getAvatarImage', () => {
+		const upload = {
+			storedAt: 'db',
+			storageKey: 'picture',
+			hash: 'abcd',
+			mimeType: 'image/png',
+		} as const;
+		const sso = {
+			...upload,
+			storageKey: 'synced',
+			syncedAt: 'now',
+		};
+		const target = mock<Person>({
+			id: 'member',
+			avatar: { source: 'upload', background: 'gray', upload, sso },
+		});
+
+		beforeEach(() => {
+			personRepository.findById.mockResolvedValue(target);
+			avatarStore.read.mockResolvedValue(Buffer.from('image'));
+		});
+
+		it.each([
+			{ viewer: 'member', kind: 'sso', image: sso },
+			{ viewer: 'other', kind: 'upload', image: upload },
+		])('serves $kind to $viewer with mandatory revalidation', async ({ viewer, kind, image }) => {
+			const req = mock<AuthenticatedRequest>({ user: { id: viewer }, headers: {} });
+			const res = mock<Response>();
+
+			await controller.getAvatarImage(req, res, target.id, kind);
+
+			expect(avatarStore.read).toHaveBeenCalledWith(image);
+			expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-cache');
+			expect(res.setHeader).toHaveBeenCalledWith('ETag', '"abcd"');
+		});
+
+		it('checks the selected source before accepting a cached picture', async () => {
+			const req = mock<AuthenticatedRequest>({
+				user: { id: 'other', role: { slug: 'global:owner' } },
+				headers: { 'if-none-match': '"abcd"' },
+			});
+			const res = mock<Response>();
+			res.status.mockReturnThis();
+
+			await controller.getAvatarImage(req, res, target.id, 'upload');
+			expect(res.status).toHaveBeenCalledWith(304);
+
+			personRepository.findById.mockResolvedValue(
+				mock<Person>({ id: target.id, avatar: { source: 'sso', background: 'gray', upload, sso } }),
+			);
+			await expect(controller.getAvatarImage(req, res, target.id, 'upload')).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(avatarStore.read).not.toHaveBeenCalled();
+		});
+
+		it('does not read an inactive SSO picture for another user', async () => {
+			const req = mock<AuthenticatedRequest>({ user: { id: 'other' }, headers: {} });
+
+			await expect(controller.getAvatarImage(req, mock(), target.id, 'sso')).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(avatarStore.read).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('changeGlobalRole', () => {

@@ -26,7 +26,11 @@ export class OwnerController {
 	async setupOwner(req: AuthenticatedRequest, res: Response, @Body payload: OwnerSetupRequestDto) {
 		const owner = await this.ownershipService.setupOwner(payload);
 		this.authService.issueCookie(res, owner, req.authInfo?.usedMfa ?? false, req.browserId);
-		return await this.userService.toPublic(owner, { posthog: this.postHog, withScopes: true });
+		return await this.userService.toPublic(owner, {
+			viewerId: owner.id,
+			posthog: this.postHog,
+			withScopes: true,
+		});
 	}
 
 	@Post('/dismiss-banner')

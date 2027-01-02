@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue';
 
 import { useI18n } from '../../composables/useI18n';
 import type { IUser, SelectSize } from '../../types';
+import { getAvatarAppearance } from '../../utils/avatar';
 import N8nAvatar from '../N8nAvatar';
 import N8nOption from '../N8nOption';
 import N8nSelect from '../N8nSelect';
@@ -164,6 +165,7 @@ const getLabel = (user: IUser) => {
 				size="xsmall"
 				:first-name="avatarNames.firstName"
 				:last-name="avatarNames.lastName"
+				v-bind="getAvatarAppearance(selectedUser?.avatar)"
 				data-test-id="user-select-avatar"
 			/>
 			<slot v-else name="prefix" />

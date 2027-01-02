@@ -217,6 +217,7 @@ erDiagram
 }
 "user" {
   VARCHAR_36_ analyticsUserId
+  TEXT avatar
   datetime_3_ createdAt
   boolean disabled
   varchar_255_ email

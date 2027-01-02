@@ -2357,6 +2357,7 @@ onBeforeUnmount(() => {
 				:is-another-tab="isWriterAnotherTab"
 				:first-name="collaborationStore.currentWriter.user.firstName"
 				:last-name="collaborationStore.currentWriter.user.lastName"
+				:avatar="collaborationStore.currentWriter.user.avatar"
 				@button-click="onAcquireEditingClick"
 			/>
 
