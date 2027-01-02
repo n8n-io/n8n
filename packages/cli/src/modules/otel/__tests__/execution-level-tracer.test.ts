@@ -897,29 +897,29 @@ describe('ExecutionLevelTracer', () => {
 	});
 
 	describe('endDanglingNodeSpans', () => {
-		it('should end unfinished node spans when workflow ends', () => {
-			tracer.startWorkflow({
-				executionId: 'exec-9',
-				tracingContext: inboundTracingContext,
-				workflow: defaultWorkflow,
-			});
-			tracer.startNode({
-				executionId: 'exec-9',
-				node: { id: 'n1', name: 'StuckNode', type: 'test', typeVersion: 1 },
-			});
-			// Don't call endNode — simulate a dangling span
-			tracer.endWorkflow({
-				executionId: 'exec-9',
-				status: 'crashed',
-				mode: 'manual',
-				isRetry: false,
-			});
+		it.each([
+			['success', SpanStatusCode.UNSET, undefined],
+			['waiting', SpanStatusCode.UNSET, undefined],
+			['error', SpanStatusCode.UNSET, undefined],
+			['canceled', SpanStatusCode.ERROR, 'workflow_cancelled'],
+			['crashed', SpanStatusCode.ERROR, 'workflow_crashed'],
+		] as const)(
+			'closes unfinished node spans when the workflow status is %s',
+			(status, code, reason) => {
+				const executionId = 'exec-9';
+				const node = testNode('Trigger');
+				tracer.startWorkflow({ executionId, workflow: defaultWorkflow });
+				tracer.startNode({ executionId, node });
 
-			const nodeSpan = otel.getFinishedSpans().find((s) => s.name === 'node.execute')!;
-			expect(nodeSpan).toBeDefined();
-			expect(nodeSpan.status.code).toBe(SpanStatusCode.ERROR);
-			expect(nodeSpan.attributes['n8n.node.termination_reason']).toBe('workflow_cancelled');
-		});
+				tracer.endWorkflow({ executionId, status, mode: 'integrated', isRetry: false });
+
+				const nodes = otel.getFinishedSpans().filter((span) => span.name === 'node.execute');
+				expect(nodes).toHaveLength(1);
+				expect(nodes[0].status.code).toBe(code);
+				expect(nodes[0].attributes['n8n.node.termination_reason']).toBe(reason);
+				expect(tracer.getActiveContext(executionId, node.name)).toBeUndefined();
+			},
+		);
 	});
 
 	describe('injectTraceHeaders', () => {
