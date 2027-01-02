@@ -3,6 +3,7 @@ import { utils as xlsxUtils, write as xlsxWrite } from '@e965/xlsx';
 import { flattenObject } from '@utils/utilities';
 import iconv from 'iconv-lite';
 import get from 'lodash/get';
+import path from 'node:path';
 import type {
 	IBinaryData,
 	IBinaryKeyData,
@@ -212,6 +213,9 @@ const parseText = (textContent: PdfTextContent) => {
 	return text.join('');
 };
 
+const getPdfCMapUrl = () =>
+	`${path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'cmaps')}/`;
+
 export async function extractDataFromPDF(
 	this: IExecuteFunctions,
 	binaryPropertyName: string,
@@ -242,6 +246,10 @@ export async function extractDataFromPDF(
 	const document = await readPDF({
 		password,
 		data: new Uint8Array(buffer),
+		// Some PDFs, often with Chinese, Japanese or Korean text, refer to a predefined
+		// character map instead of embedding one. pdf.js ships these maps, but in Node.js
+		// it only loads them when it is told where they are. Without them that text is dropped.
+		cMapUrl: getPdfCMapUrl(),
 	}).promise;
 	const { info: documentInfo, metadata } = await document
 		.getMetadata()
