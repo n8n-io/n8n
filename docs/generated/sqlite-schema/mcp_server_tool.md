@@ -44,6 +44,7 @@ CREATE TABLE "mcp_server_tool" ("id" varchar PRIMARY KEY NOT NULL, "serverId" va
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_mcp_server_tool_kind_targetId | CREATE INDEX "IDX_mcp_server_tool_kind_targetId" ON "mcp_server_tool" ("kind", "targetId")  |
 | IDX_mcp_server_tool_serverId | CREATE INDEX "IDX_mcp_server_tool_serverId" ON "mcp_server_tool" ("serverId")  |
 | IDX_mcp_server_tool_versionId_toolName | CREATE UNIQUE INDEX "IDX_mcp_server_tool_versionId_toolName" ON "mcp_server_tool" ("versionId", "toolName")  |
 | sqlite_autoindex_mcp_server_tool_1 | PRIMARY KEY (id) |

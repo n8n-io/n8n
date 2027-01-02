@@ -63,6 +63,7 @@ const dependencySchema = z.object({
 				'"parentWorkflow": the item is a workflow that uses the requested resource. ' +
 				'"errorWorkflowParent": the item is a workflow that uses the requested workflow as its error workflow. ' +
 				'"agent": the item is an agent that uses the requested resource. ' +
+				'"mcpServer": the item is a custom MCP server that has a tool for the requested resource. ' +
 				'New values can be added later.',
 		),
 	id: z.string(),
@@ -75,6 +76,7 @@ const dependencySchema = z.object({
 			'Which version of the linking workflow holds the link: the draft, the published version, or both. ' +
 				'The linking workflow is the requested workflow for "credential", "dataTable", "subWorkflow" and ' +
 				'"errorWorkflow", and the item for "parentWorkflow" and "errorWorkflowParent". ' +
+				'For "mcpServer", it is the version of the server that has the tool. ' +
 				'The published version is the one that runs in production.',
 		),
 	archived: z
@@ -103,14 +105,14 @@ const outputSchema = {
 		.min(0)
 		.optional()
 		.describe(
-			'The number of linked credentials, data tables or agents that this session is not granted to read. They are not listed.',
+			'The number of linked credentials, data tables, agents or custom MCP servers that this session is not granted to read. They are not listed.',
 		),
 	error: z.string().optional(),
 } satisfies z.ZodRawShape;
 
 /** The output item, with `type` kept narrow inside the tool. The schema leaves it open for clients. */
 type DependencyItem = Omit<z.infer<typeof dependencySchema>, 'type'> & {
-	type: DependencyPublicType;
+	type: DependencyPublicType | 'mcpServer';
 };
 type GetDependenciesOutput = z.infer<z.ZodObject<typeof outputSchema>>;
 
@@ -123,13 +125,14 @@ type GetDependenciesParams = {
 
 /**
  * What this session may read. A scoped OAuth token can carry `workflow:read` without the scopes
- * for credentials, data tables or agents, so the tool withholds those items, as the activity
+ * for credentials, data tables, agents or custom MCP servers, so the tool withholds those items, as the activity
  * tools do for credentials.
  */
 export type GetDependenciesToolOptions = {
 	credentialGranted: boolean;
 	dataTableGranted: boolean;
 	agentGranted: boolean;
+	mcpServerGranted: boolean;
 };
 
 class InvalidCursorError extends UserError {
@@ -178,7 +181,8 @@ export const createGetDependenciesTool = (
 	const isWithheld = (type: ResolvedDependency['type']) =>
 		(type === 'credentialId' && !options.credentialGranted) ||
 		(type === 'dataTableId' && !options.dataTableGranted) ||
-		(type === 'agentUsage' && !options.agentGranted);
+		(type === 'agentUsage' && !options.agentGranted) ||
+		(type === 'mcpServerUsage' && !options.mcpServerGranted);
 
 	const assertCanRead = async (resourceType: DependencyResourceType, resourceId: string) => {
 		if (resourceType === 'workflow') {
@@ -254,7 +258,10 @@ export const createGetDependenciesTool = (
 					}
 					const versions = toVersionsLabel(dependency.versions);
 					all.push({
-						type: DEPENDENCY_PUBLIC_TYPES[dependency.type],
+						type:
+							dependency.type === 'mcpServerUsage'
+								? 'mcpServer'
+								: DEPENDENCY_PUBLIC_TYPES[dependency.type],
 						id: dependency.id,
 						name: dependency.name,
 						...(dependency.projectId ? { projectId: dependency.projectId } : {}),

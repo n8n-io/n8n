@@ -16,8 +16,14 @@ export const dependencyPublicTypes = [
 
 export type DependencyPublicType = (typeof dependencyPublicTypes)[number];
 
+/**
+ * The dependency types that the public API returns. Custom MCP servers have no API key scope yet,
+ * so the public API leaves them out.
+ */
+export type PublicDependencyType = Exclude<DependencyType, 'mcpServerUsage'>;
+
 /** Maps the internal dependency type to the name that external clients see. */
-export const DEPENDENCY_PUBLIC_TYPES: Record<DependencyType, DependencyPublicType> = {
+export const DEPENDENCY_PUBLIC_TYPES: Record<PublicDependencyType, DependencyPublicType> = {
 	agentUsage: 'agent',
 	credentialId: 'credential',
 	dataTableId: 'dataTable',

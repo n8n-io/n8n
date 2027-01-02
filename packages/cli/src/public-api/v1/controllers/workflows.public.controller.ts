@@ -1016,10 +1016,12 @@ export class WorkflowsPublicController {
 			throw new NotFoundError('Not Found');
 		}
 
+		// Custom MCP servers have no API key scope yet, so a key with `workflow:read` does not see them.
 		const result = await this.workflowDependencyQueryService.getResourceDependencies(
 			[workflowId],
 			'workflow',
 			req.user,
+			{ includeMcpServers: false },
 		);
 
 		return toDependencyListPublicDto(result[workflowId], pagination);

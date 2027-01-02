@@ -1,4 +1,5 @@
 import { LicenseState, Logger } from '@n8n/backend-common';
+import { McpServerUsageProviderProxy } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { GlobalConfig } from '@n8n/config';
 import { ModuleMetadata } from '@n8n/decorators';
@@ -17,6 +18,7 @@ import { WorkflowToolPort } from '../ports/workflow-tool.port';
 import { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
 import { McpServerRequestMetricsService } from '../services/mcp-server-request-metrics.service';
 import { McpServerRequestsSummaryTask } from '../services/mcp-server-requests-summary.task';
+import { McpServerUsageProviderService } from '../services/mcp-server-usage-provider.service';
 import { McpServerSnapshotTask } from '../services/mcp-server-snapshot.task';
 import { McpServersSettingsService } from '../services/mcp-servers-settings.service';
 import { mockMcpServerPorts } from './test-utils/ports';
@@ -53,11 +55,16 @@ describe('McpServersModule', () => {
 		Container.set(ProtectedResourceRegistry, registry);
 		const metrics = mock<McpServerRequestMetricsService>();
 		Container.set(McpServerRequestMetricsService, metrics);
+		const usageProvider = mock<McpServerUsageProviderService>();
+		Container.set(McpServerUsageProviderService, usageProvider);
+		const usageProxy = mock<McpServerUsageProviderProxy>();
+		Container.set(McpServerUsageProviderProxy, usageProxy);
 
 		const module = new McpServersModule();
 		await module.init();
 
 		expect(metrics.start).toHaveBeenCalledTimes(1);
+		expect(usageProxy.registerProvider).toHaveBeenCalledWith(usageProvider);
 		expect(Container.get(WorkflowToolPort)).toBe(ports.workflows);
 		expect(Container.get(NodeToolPort)).toBe(ports.nodes);
 		expect(Container.get(TextDraftPort)).toBe(ports.textDrafts);
@@ -90,6 +97,7 @@ describe('McpServersModule', () => {
 		Container.set(McpServerProtectedResource, mock<McpServerProtectedResource>());
 		Container.set(ProtectedResourceRegistry, mock<ProtectedResourceRegistry>());
 		Container.set(McpServerRequestMetricsService, mock<McpServerRequestMetricsService>());
+		Container.set(McpServerUsageProviderService, mock<McpServerUsageProviderService>());
 		const settingsService = mock<McpServersSettingsService>();
 		const error = new Error('db down');
 		settingsService.keepEnabledIfInUse.mockRejectedValue(error);
