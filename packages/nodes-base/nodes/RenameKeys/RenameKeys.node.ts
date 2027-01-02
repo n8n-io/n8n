@@ -1,3 +1,4 @@
+import cloneDeep from 'lodash/cloneDeep';
 import set from 'lodash/set';
 import unset from 'lodash/unset';
 import { NodeConnectionTypes, deepCopy, safeRegex } from 'n8n-workflow';
@@ -169,20 +170,26 @@ export class RenameKeys implements INodeType {
 		let item: INodeExecutionData;
 		let newItem: INodeExecutionData;
 		let renameKeys: IRenameKey[];
-		let value: any;
 
-		const renameKey = (key: IRenameKey) => {
-			if (key.currentKey === '' || key.newKey === '' || key.currentKey === key.newKey) {
+		// Lodash treats `a.b` as a key only while that key exists, and as a path after it is
+		// removed. Decide from the input, so that every step means the same key.
+		const resolvePath = (path: string) => (Object.hasOwn(item.json, path) ? [path] : path);
+
+		const applyRenames = (keys: IRenameKey[]) => {
+			const moves: Array<{ key: IRenameKey; value: unknown }> = [];
+			for (const key of keys) {
 				// Ignore all which do not have all the values set or if the new key is equal to the current key
-				return;
+				if (key.currentKey === '' || key.newKey === '' || key.currentKey === key.newKey) continue;
+				const value = getOwnValue(item.json, key.currentKey);
+				if (value === undefined) continue;
+				// Give each rename its own copy. A shared object would let a nested rename
+				// write into the input or make the output circular.
+				moves.push({ key, value: cloneDeep(value) });
 			}
-			value = getOwnValue(item.json, key.currentKey);
-			if (value === undefined) {
-				return;
-			}
-			set(newItem.json, key.newKey, value);
-
-			unset(newItem.json, key.currentKey);
+			// Remove all old keys before writing new keys. Otherwise a rename can delete
+			// a value that an earlier rename wrote, for example when two keys swap.
+			for (const { key } of moves) unset(newItem.json, resolvePath(key.currentKey));
+			for (const { key, value } of moves) set(newItem.json, resolvePath(key.newKey), value);
 		};
 
 		const regexReplaceKey = (replacement: IDataObject) => {
@@ -245,7 +252,7 @@ export class RenameKeys implements INodeType {
 					newItem.binary = item.binary;
 				}
 
-				renameKeys.forEach(renameKey);
+				applyRenames(renameKeys);
 
 				regexReplacements.forEach(regexReplaceKey);
 
