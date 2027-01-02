@@ -7,6 +7,8 @@ const toFloat = stringExtensions.functions.toFloat as (value: string) => number;
 
 const removeTags = stringExtensions.functions.removeTags as (value: string) => string;
 
+const removeMarkdown = stringExtensions.functions.removeMarkdown as (value: string) => string;
+
 describe('toSentenceCase', () => {
 	it.each([
 		[
@@ -97,5 +99,16 @@ describe('removeTags', () => {
 		const start = performance.now();
 		expect(removeTags(input)).toBe(' ');
 		expect(performance.now() - start).toBeLessThan(1000);
+	});
+});
+
+describe('removeMarkdown', () => {
+	it.each([
+		['keep > in a comparison', 'if 5 > 3 then ok', 'if 5 > 3 then ok'],
+		['keep > in inline code', 'use `a -> b`', 'use a -> b'],
+		['remove only the marker of a blockquote', '> total > 10', ' total > 10'],
+		['remove the markers of a nested blockquote', 'intro\n> > nested', 'intro\n  nested'],
+	])('should %s', (_, input, expected) => {
+		expect(removeMarkdown(input)).toBe(expected);
 	});
 });

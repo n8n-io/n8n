@@ -160,8 +160,8 @@ function removeMarkdown(value: string): string {
 			.replace(/!\[.*?\][[(].*?[\])]/g, '')
 			// Remove inline links
 			.replace(/\[(.*?)\][[(].*?[\])]/g, '$1')
-			// Remove Blockquotes
-			.replace(/>/g, '')
+			// Remove Blockquotes. A > later in the line is text, e.g. 5 > 3
+			.replace(/^[ \t>]+/gm, (marker) => marker.replace(/>/g, ''))
 			// Remove reference-style links?
 			.replace(/^\s{1,2}\[(.*?)\]: (\S+)( ".*?")?\s*$/g, '')
 			// Remove atx-style headers
