@@ -77,7 +77,10 @@
 				"operation": "getAll",
 				"returnAll": false,
 				"limit": 2,
-				"options": {}
+				"options": {
+					"orderBy": "createdAt",
+					"order": "asc"
+				}
 			},
 			"id": "freshdesk-3",
 			"name": "Ticket Get Many",
