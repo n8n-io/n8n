@@ -154,12 +154,14 @@ function max(value: unknown[]): number {
 export function average(value: unknown[]) {
 	ensureNumberArray(value, { fnName: 'average' });
 
-	// This would usually be NaN but I don't think users
-	// will expect that
-	if (value.length === 0) {
-		return 0;
-	}
-	return sum(value) / value.length;
+	// A sparse array's length includes holes. Count only the values included in the sum.
+	let count = 0;
+	const total = (value as number[]).reduce((acc, item) => {
+		count++;
+		return acc + item;
+	}, 0);
+
+	return count === 0 ? 0 : total / count;
 }
 
 function compact(value: unknown[]): unknown[] {
