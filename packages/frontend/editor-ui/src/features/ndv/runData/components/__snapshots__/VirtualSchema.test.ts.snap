@@ -104,7 +104,7 @@ exports[`VirtualSchema.vue > renders preview schema when enabled and available 1
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -171,7 +171,7 @@ exports[`VirtualSchema.vue > renders preview schema when enabled and available 1
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -428,7 +428,7 @@ exports[`VirtualSchema.vue > renders schema for empty objects and arrays 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -495,7 +495,7 @@ exports[`VirtualSchema.vue > renders schema for empty objects and arrays 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -562,7 +562,7 @@ exports[`VirtualSchema.vue > renders schema for empty objects and arrays 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -629,7 +629,7 @@ exports[`VirtualSchema.vue > renders schema for empty objects and arrays 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -696,7 +696,7 @@ exports[`VirtualSchema.vue > renders schema for empty objects and arrays 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -763,7 +763,7 @@ exports[`VirtualSchema.vue > renders schema for empty objects and arrays 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -899,7 +899,7 @@ exports[`VirtualSchema.vue > renders schema in output pane 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -960,7 +960,7 @@ exports[`VirtualSchema.vue > renders schema in output pane 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1021,7 +1021,7 @@ exports[`VirtualSchema.vue > renders schema in output pane 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1086,7 +1086,7 @@ exports[`VirtualSchema.vue > renders schema in output pane 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1147,7 +1147,7 @@ exports[`VirtualSchema.vue > renders schema in output pane 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1293,7 +1293,7 @@ exports[`VirtualSchema.vue > renders schema with spaces and dots 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1360,7 +1360,7 @@ exports[`VirtualSchema.vue > renders schema with spaces and dots 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1427,7 +1427,7 @@ exports[`VirtualSchema.vue > renders schema with spaces and dots 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1494,7 +1494,7 @@ exports[`VirtualSchema.vue > renders schema with spaces and dots 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1557,7 +1557,7 @@ exports[`VirtualSchema.vue > renders schema with spaces and dots 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1824,7 +1824,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1885,7 +1885,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -1946,7 +1946,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2025,7 +2025,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2090,7 +2090,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2151,7 +2151,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2212,7 +2212,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2273,7 +2273,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2338,7 +2338,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2399,7 +2399,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2460,7 +2460,7 @@ exports[`VirtualSchema.vue > renders variables and context section 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2606,7 +2606,7 @@ exports[`VirtualSchema.vue > should expand all nodes when searching 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
@@ -2722,7 +2722,7 @@ exports[`VirtualSchema.vue > should expand all nodes when searching 1`] = `
         
         
         <div
-          class="schema-item draggable"
+          class="schema-item ph-no-capture draggable"
           data-test-id="run-data-schema-item"
           data-v-414a3fc7=""
           data-v-a135e02d=""
