@@ -19,6 +19,7 @@ import {
 	confirmationInputTypeSchema,
 	type InstanceAiEvent,
 	type InstanceAiConfirmationInputType,
+	type InstanceAiErrorCode,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import type { z } from 'zod';
@@ -124,7 +125,7 @@ interface ErrorInfo {
 	statusCode?: number;
 	provider?: string;
 	technicalDetails?: string;
-	code?: 'quota_exhausted';
+	code?: InstanceAiErrorCode;
 }
 
 /** Find an ai-sdk `statusCode` on the error or its `cause` chain, alongside the response body. */
@@ -145,6 +146,40 @@ function readResponseBody(error: unknown, visited = new WeakSet<object>()): stri
 	if ('responseBody' in error && typeof error.responseBody === 'string') return error.responseBody;
 	if ('cause' in error && error.cause !== error) return readResponseBody(error.cause, visited);
 	return undefined;
+}
+
+const RESPONSE_INTERRUPTED_ERROR_CODE = 'response_interrupted' satisfies InstanceAiErrorCode;
+
+/**
+ * Shown when the model reply stops after the provider accepted the request. The cause is
+ * the connection or the reply, not the user's message, so the text tells the user to send
+ * another message to continue.
+ * Keep in sync with the FE i18n copy `instanceAi.error.responseInterrupted.*`.
+ */
+const RESPONSE_INTERRUPTED_USER_MESSAGE =
+	"The AI model's response was interrupted. This isn't a problem with your message. " +
+	'Send another message to continue.';
+
+/**
+ * The ai-sdk sets a 2xx `statusCode` on an `APICallError` only when it cannot read the body
+ * of a successful response ("Failed to process successful response"). For example, the
+ * connection closes while the model reply streams.
+ */
+function isUnreadableSuccessResponse(statusCode: number | undefined): statusCode is number {
+	return statusCode !== undefined && statusCode >= 200 && statusCode < 300;
+}
+
+/** The messages of the error and its `cause` chain, for the technical details. */
+function describeErrorChain(error: Error): string {
+	const messages: string[] = [];
+	const visited = new WeakSet<object>();
+	let current: unknown = error;
+	while (current instanceof Error && !visited.has(current) && messages.length < 5) {
+		visited.add(current);
+		if (current.message) messages.push(current.message);
+		current = current.cause;
+	}
+	return messages.join(': ');
 }
 
 /** Parse an ai-sdk JSON `responseBody` into its message and machine-readable code, if present. */
@@ -172,6 +207,14 @@ function extractErrorInfo(error: unknown): ErrorInfo {
 
 		// APICallError from ai-sdk carries statusCode and responseBody
 		const statusCode = readStatusCode(error);
+		if (isUnreadableSuccessResponse(statusCode)) {
+			// The request was accepted, so the 2xx status and the provider are not the error.
+			return {
+				content: RESPONSE_INTERRUPTED_USER_MESSAGE,
+				code: RESPONSE_INTERRUPTED_ERROR_CODE,
+				technicalDetails: `HTTP ${statusCode}: ${describeErrorChain(error)}`,
+			};
+		}
 		if (statusCode !== undefined) {
 			info.statusCode = statusCode;
 		}
