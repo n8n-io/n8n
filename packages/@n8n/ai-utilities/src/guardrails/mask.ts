@@ -126,13 +126,12 @@ function replaceEntities(text: string, entities: Record<string, string>): string
 			const start = candidateStart[index];
 			if (replaced[start] === 1) continue;
 			const end = start + length;
-			let free = true;
-			for (let i = start + 1; i < end; i++) {
-				if (replaced[i] === 1) {
-					free = false;
-					break;
-				}
-			}
+			// Candidates are resolved longest first, so a range replaced earlier is at
+			// least as long as this candidate. If it overlaps this candidate without
+			// covering its start, it must cover its end too: checking both endpoints
+			// gives the same result as scanning every position in between, without the
+			// quadratic cost for long candidates.
+			const free = replaced[end - 1] === 0;
 			if (free) {
 				replaced.fill(1, start, end);
 				chosenStart.push(start);

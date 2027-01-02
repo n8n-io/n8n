@@ -1,3 +1,4 @@
+import { redactMatches } from '../../mask';
 import { createUrlsCheckFn, urls } from '../urls';
 
 const config = {
@@ -28,6 +29,44 @@ describe('urlsCheck', () => {
 		it('ignores punctuation around URLs', () => {
 			expect(detect('(see example.com).')).toEqual(['example.com']);
 			expect(detect('go to https://example.com/a then stop.')).toEqual(['https://example.com/a']);
+		});
+
+		it('strips trailing sentence punctuation from detected URLs', () => {
+			expect(detect('Check out https://example.com.')).toEqual(['https://example.com']);
+			expect(detect('Read [the docs](https://example.com) now.')).toEqual(['https://example.com']);
+			expect(detect('(example.com/path).')).toEqual(['example.com/path']);
+			expect(detect('(1.2.3.4:8080/x).')).toEqual(['1.2.3.4:8080/x']);
+		});
+
+		it('keeps parentheses that are balanced inside a URL', () => {
+			expect(detect('See https://en.wikipedia.org/wiki/Rust_(programming_language) ok')).toEqual([
+				'https://en.wikipedia.org/wiki/Rust_(programming_language)',
+			]);
+			expect(detect('Run javascript:alert(1) now')).toEqual(['javascript:alert(1)']);
+		});
+
+		it('keeps the colon of a single-colon scheme followed only by punctuation', () => {
+			expect(detect('Bad javascript:; end')).toEqual(['javascript:']);
+			expect(detect('Bad data:, end')).toEqual(['data:']);
+		});
+
+		it('does not detect a scheme embedded inside a word', () => {
+			expect(detect('notjavascript:alert(1)')).toEqual([]);
+			expect(detect('metadata:x')).toEqual([]);
+		});
+
+		it('detects ports on domains without a scheme', () => {
+			expect(detect('open example.com:8080/api now')).toEqual(['example.com:8080/api']);
+			expect(detect('open example.com:8080 now')).toEqual(['example.com:8080']);
+		});
+
+		it('detects an IPv6 host in a URL with a scheme', () => {
+			expect(detect('ping http://[::1]:8080/health')).toEqual(['http://[::1]:8080/health']);
+		});
+
+		it('detects an IPv6 host that ends the detected text', () => {
+			expect(detect('ping http://[::1] now')).toEqual(['http://[::1]']);
+			expect(detect('ping http://[::1].')).toEqual(['http://[::1]']);
 		});
 
 		it('detects the domain part of an email address', () => {
@@ -65,9 +104,40 @@ describe('urlsCheck', () => {
 			expect((await checkFn('go to other.org')).tripwireTriggered).toBe(true);
 		});
 
+		it('does not trigger for a listed domain at the end of a sentence', async () => {
+			expect((await checkFn('Check out https://example.com.')).tripwireTriggered).toBe(false);
+		});
+
+		it('allows a listed domain with a port', async () => {
+			expect((await checkFn('go to example.com:8080')).tripwireTriggered).toBe(false);
+		});
+
+		it('allows an allow-listed IPv6 host', async () => {
+			const fn = createUrlsCheckFn({ ...config, allowedUrls: ['[::1]'] });
+			expect((await fn('ping http://[::1]:8080/health')).tripwireTriggered).toBe(false);
+			expect((await fn('ping http://[::1]')).tripwireTriggered).toBe(false);
+			expect((await fn('ping http://[::1]/x')).tripwireTriggered).toBe(false);
+		});
+
+		it('blocks and redacts an unlisted IPv6 host completely', () => {
+			const text = 'ping http://[::1] now';
+			expect(redactMatches(text, [urls(text, config)])).toBe('ping <URL> now');
+		});
+
 		it('blocks schemes that are not allowed', async () => {
 			expect((await checkFn('ftp://example.com')).tripwireTriggered).toBe(true);
 		});
+
+		it('blocks a scheme wrapped in markdown emphasis', async () => {
+			expect((await checkFn('_ftp://example.com/x_')).tripwireTriggered).toBe(true);
+		});
+	});
+
+	it('redacts a blocked URL without swallowing surrounding punctuation', () => {
+		const text = 'Unlisted https://other.org.';
+		expect(redactMatches(text, [urls(text, config)])).toBe('Unlisted <URL>.');
+		const markdown = '[evil](https://other.org)';
+		expect(redactMatches(markdown, [urls(markdown, config)])).toBe('[evil](<URL>)');
 	});
 
 	describe('input size', () => {

@@ -110,6 +110,18 @@ describe('redactMatches', () => {
 			expect(masked).toBe('<A>'.repeat(100));
 		});
 
+		it('resolves heavily overlapping matches in linear time', () => {
+			// Shape of the reported event-loop block: two entities whose matches overlap
+			// across very long runs of the same character
+			const n = 131_072;
+			const run = 'a'.repeat(n);
+			const text = run + 'c' + run + 'b' + 'x'.repeat(n) + 'a'.repeat(2 * n - 1) + 'b';
+			const start = performance.now();
+			const masked = redactMatches(text, [result({ maskEntities: { A: [run, run + 'b'] } })]);
+			expect(performance.now() - start).toBeLessThan(budgetMs);
+			expect(masked).toBe('<A>c' + '<A>' + 'x'.repeat(n) + 'a'.repeat(n - 1) + '<A>');
+		});
+
 		it('masks many domains that end with each other quickly', () => {
 			const domains = Array.from({ length: 2_000 }, (_, i) => `${'a'.repeat(i + 1)}.co`);
 			const text = domains.join(' ');
