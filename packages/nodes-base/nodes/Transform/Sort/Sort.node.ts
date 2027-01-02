@@ -13,7 +13,7 @@ import {
 
 import { shuffleArray } from '@utils/utilities';
 
-import { sortByCode } from './utils';
+import { isLessThan, sortByCode } from './utils';
 
 export class Sort implements INodeType {
 	description: INodeTypeDescription = {
@@ -23,7 +23,7 @@ export class Sort implements INodeType {
 		iconColor: 'lavender',
 		group: ['transform'],
 		subtitle: '',
-		version: 1,
+		version: [1, 1.1],
 		description: 'Change items order',
 		defaults: {
 			name: 'Sort',
@@ -163,6 +163,7 @@ export class Sort implements INodeType {
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
+		const nodeVersion = this.getNode().typeVersion;
 		let returnData = [...items];
 		const type = this.getNodeParameter('type', 0) as string;
 		const disableDotNotation = this.getNodeParameter(
@@ -218,6 +219,9 @@ export class Sort implements INodeType {
 				}
 			}
 
+			// From version 1.1, null and undefined values sort after all other values (before them when descending)
+			const lessThanFn = nodeVersion >= 1.1 ? isLessThan : lt;
+
 			const sortFieldsWithDirection = sortFields.map((field) => ({
 				name: field.fieldName,
 				dir: field.order === 'ascending' ? 1 : -1,
@@ -260,7 +264,7 @@ export class Sort implements INodeType {
 								typeof get(b.json, field.name) === 'string'
 									? (get(b.json, field.name) as string).toLowerCase()
 									: get(b.json, field.name);
-							lessThan = lt(_a, _b);
+							lessThan = lessThanFn(_a, _b);
 						} else {
 							const _a =
 								typeof a.json[field.name] === 'string'
@@ -270,7 +274,7 @@ export class Sort implements INodeType {
 								typeof b.json[field.name] === 'string'
 									? (b.json[field.name] as string).toLowerCase()
 									: b.json[field.name];
-							lessThan = lt(_a, _b);
+							lessThan = lessThanFn(_a, _b);
 						}
 						if (lessThan) {
 							result = -1 * field.dir;

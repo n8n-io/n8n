@@ -1,0 +1,294 @@
+{
+	"name": "Sort mixed values with null test",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "0259cc94-7cf2-5d25-ace2-b454b19de1eb",
+			"name": "When clicking \"Execute Workflow\"",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 1,
+						"value": null
+					},
+					{
+						"id": 2,
+						"value": "2"
+					},
+					{
+						"id": 3,
+						"value": 1
+					},
+					{
+						"id": 4,
+						"value": "5"
+					},
+					{
+						"id": 5,
+						"value": 3
+					}
+				]
+			},
+			"id": "b74338ac-17fe-52ca-ba4f-43e596c71281",
+			"name": "Mixed Order A",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [220, 0]
+		},
+		{
+			"parameters": {
+				"sortFieldsUi": {
+					"sortField": [
+						{
+							"fieldName": "value",
+							"order": "ascending"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "b3e37ca2-b5bf-5c2e-8fc6-0736566a0369",
+			"name": "Sort Mixed A",
+			"type": "n8n-nodes-base.sort",
+			"typeVersion": 1.1,
+			"position": [440, 0]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 6,
+						"value": 3
+					},
+					{
+						"id": 7,
+						"value": "5"
+					},
+					{
+						"id": 8,
+						"value": null
+					},
+					{
+						"id": 9,
+						"value": 1
+					},
+					{
+						"id": 10,
+						"value": "2"
+					}
+				]
+			},
+			"id": "510c686c-95b9-55b0-8372-52d1bb373d92",
+			"name": "Mixed Order B",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [220, 300]
+		},
+		{
+			"parameters": {
+				"sortFieldsUi": {
+					"sortField": [
+						{
+							"fieldName": "value",
+							"order": "ascending"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "39e4a44f-8d88-5f99-82ac-543c4b22e4b9",
+			"name": "Sort Mixed B",
+			"type": "n8n-nodes-base.sort",
+			"typeVersion": 1.1,
+			"position": [440, 300]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 1,
+						"value": "5"
+					},
+					{
+						"id": 2,
+						"value": null
+					},
+					{
+						"id": 3,
+						"value": "a"
+					}
+				]
+			},
+			"id": "91fa5e06-97ff-544b-acd8-099bc2d98d29",
+			"name": "Numeric And Text",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [220, 600]
+		},
+		{
+			"parameters": {
+				"sortFieldsUi": {
+					"sortField": [
+						{
+							"fieldName": "value",
+							"order": "ascending"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "238345dc-3377-562e-b0c1-5c772d4e3c72",
+			"name": "Sort Numeric And Text",
+			"type": "n8n-nodes-base.sort",
+			"typeVersion": 1.1,
+			"position": [440, 600]
+		}
+	],
+	"pinData": {
+		"Sort Mixed A": [
+			{
+				"json": {
+					"id": 3,
+					"value": 1
+				}
+			},
+			{
+				"json": {
+					"id": 2,
+					"value": "2"
+				}
+			},
+			{
+				"json": {
+					"id": 5,
+					"value": 3
+				}
+			},
+			{
+				"json": {
+					"id": 4,
+					"value": "5"
+				}
+			},
+			{
+				"json": {
+					"id": 1,
+					"value": null
+				}
+			}
+		],
+		"Sort Mixed B": [
+			{
+				"json": {
+					"id": 9,
+					"value": 1
+				}
+			},
+			{
+				"json": {
+					"id": 10,
+					"value": "2"
+				}
+			},
+			{
+				"json": {
+					"id": 6,
+					"value": 3
+				}
+			},
+			{
+				"json": {
+					"id": 7,
+					"value": "5"
+				}
+			},
+			{
+				"json": {
+					"id": 8,
+					"value": null
+				}
+			}
+		],
+		"Sort Numeric And Text": [
+			{
+				"json": {
+					"id": 1,
+					"value": "5"
+				}
+			},
+			{
+				"json": {
+					"id": 3,
+					"value": "a"
+				}
+			},
+			{
+				"json": {
+					"id": 2,
+					"value": null
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking \"Execute Workflow\"": {
+			"main": [
+				[
+					{
+						"node": "Mixed Order A",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Mixed Order B",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Numeric And Text",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Mixed Order A": {
+			"main": [
+				[
+					{
+						"node": "Sort Mixed A",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Mixed Order B": {
+			"main": [
+				[
+					{
+						"node": "Sort Mixed B",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Numeric And Text": {
+			"main": [
+				[
+					{
+						"node": "Sort Numeric And Text",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	}
+}
