@@ -73,6 +73,14 @@ describe('Data Transformation Functions', () => {
 		});
 
 		describe('.extract', () => {
+			test('should extract the year from an ISO timestamp in the input', () => {
+				expect(
+					evaluate('={{ $json.created.extract("year") }}', [
+						{ created: '2024-07-12T12:00:00.000Z' },
+					]),
+				).toBe(2024);
+			});
+
 			test('.extract("day") should work correctly on a date', () => {
 				expect(evaluate('={{ DateTime.local(2023, 1, 20).extract("day") }}')).toEqual(20);
 			});
@@ -130,6 +138,14 @@ describe('Data Transformation Functions', () => {
 		});
 
 		describe('.format', () => {
+			test('should format an ISO timestamp through an optional call', () => {
+				expect(
+					evaluate('={{ $json.created.format?.("yyyy-MM") }}', [
+						{ created: '2024-07-12T12:00:00.000Z' },
+					]),
+				).toBe('2024-07');
+			});
+
 			test('should format date with custom format', () => {
 				expect(
 					evaluate('={{ DateTime.fromISO("2024-03-30T18:49").format("yyyy LLL dd") }}'),
