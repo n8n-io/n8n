@@ -1,3 +1,4 @@
+import type { WorkflowEntity } from '@n8n/db';
 import type { INode } from 'n8n-workflow';
 
 import type {
@@ -6,12 +7,25 @@ import type {
 } from '../../spec/requirements.schema';
 import type { RequirementSource } from '../requirement-source';
 
-export type NodeTypeSource = RequirementSource & {
-	nodes: Array<Pick<INode, 'type' | 'typeVersion'>>;
-};
+type NodeType = Pick<INode, 'type' | 'typeVersion'>;
+
+export type NodeTypeSource = RequirementSource & { nodes: NodeType[] };
 
 /** A unique node type/version pair and its package consumers. */
 export type NodeTypeUsage = PackageNodeTypeRequirement;
+
+/** Release node parameters after serialization. The manifest needs each type and version once. */
+export function workflowNodeTypes({
+	id,
+	nodes,
+}: Pick<WorkflowEntity, 'id' | 'nodes'>): NodeTypeSource {
+	const distinct = new Map<string, NodeType>();
+	for (const { type, typeVersion } of nodes ?? []) {
+		const key = `${type}@${typeVersion}`;
+		if (!distinct.has(key)) distinct.set(key, { type, typeVersion });
+	}
+	return { workflowId: id, nodes: [...distinct.values()] };
+}
 
 /**
  * Include disabled nodes because they remain part of the authored definition.

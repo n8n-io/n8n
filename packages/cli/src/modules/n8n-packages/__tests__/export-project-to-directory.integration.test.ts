@@ -1,6 +1,6 @@
 import { EventService } from '@n8n/backend-services';
 import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
-import type { User } from '@n8n/db';
+import { ProjectRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -71,6 +71,10 @@ describe('exportPackageToDirectory', () => {
 	it('writes multiple projects into one combined package', async () => {
 		const alpha = await createTeamProject('Alpha Project', owner);
 		const beta = await createTeamProject('Beta Project', owner);
+		// The export sorts by creation time, then by ID. The IDs are random.
+		const projects = Container.get(ProjectRepository);
+		await projects.update(alpha.id, { createdAt: new Date('2026-01-01T00:00:00.000Z') });
+		await projects.update(beta.id, { createdAt: new Date('2026-02-01T00:00:00.000Z') });
 		await createWorkflow({ name: 'Alpha Workflow', nodes: [], connections: {} }, alpha);
 		await createWorkflow({ name: 'Beta Workflow', nodes: [], connections: {} }, beta);
 

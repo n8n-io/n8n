@@ -295,19 +295,22 @@ export class N8nPackagesService {
 		];
 		const agentWorkflowRequirements = agentExportResult?.workflowRequirements ?? [];
 		const exportedWorkflowIds = allWorkflowsBeforeAutoInclude.map(({ id }) => id);
-		const workflowIdsToResolve = [...exportedWorkflowIds];
-		if (!isReferenceOnly) {
-			workflowIdsToResolve.push(
-				...agentWorkflowRequirements.map(({ referencedWorkflowId }) => referencedWorkflowId),
-			);
-		}
+		const selectedRequirements = mergeRequirements(
+			workflowExportResult?.requirements,
+			folderExportResult?.requirements,
+			projectExportResult?.requirements,
+			agentExportResult?.requirements,
+		);
 
 		// Reference-only keeps missing dependencies out of the package, so only the
 		// direct references of packaged workflows matter — a referenced workflow's
 		// own dependency closure is assumed to exist on the target alongside it.
 		const workflowRequirements = await this.workflowDependencyResolver.resolve({
 			user: request.user,
-			workflowIds: workflowIdsToResolve,
+			workflowIds: isReferenceOnly
+				? []
+				: agentWorkflowRequirements.map(({ referencedWorkflowId }) => referencedWorkflowId),
+			exported: { ids: exportedWorkflowIds, requirements: selectedRequirements.subWorkflows ?? [] },
 			traversal: isReferenceOnly ? 'direct' : 'transitive',
 			versionPolicy,
 		});
@@ -353,13 +356,9 @@ export class N8nPackagesService {
 			});
 		}
 
-		const requirements = mergeRequirements(
-			workflowExportResult?.requirements,
-			folderExportResult?.requirements,
-			projectExportResult?.requirements,
-			agentExportResult?.requirements,
-			autoIncludedExportResult?.requirements,
-		);
+		const requirements = autoIncludedExportResult
+			? mergeRequirements(selectedRequirements, autoIncludedExportResult.requirements)
+			: selectedRequirements;
 
 		const includeVariableValues = request.includeVariableValues ?? true;
 		if (

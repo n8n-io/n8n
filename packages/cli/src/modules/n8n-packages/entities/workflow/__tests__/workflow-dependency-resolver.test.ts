@@ -58,6 +58,34 @@ function makeResolver(workflows: WorkflowEntity[]) {
 }
 
 describe('WorkflowDependencyResolver', () => {
+	it('uses the references already written and follows the other workflows in order', async () => {
+		const { resolver, workflowFinder } = makeResolver([
+			makeWorkflow('parent', 'edited-after-export'),
+			makeWorkflow('tool', 'child'),
+			makeWorkflow('child', 'parent'),
+		]);
+
+		const requirements = await resolver.resolve({
+			user,
+			workflowIds: ['parent', 'tool'],
+			exported: {
+				ids: ['parent'],
+				requirements: [{ workflowId: 'parent', referencedWorkflowId: 'child' }],
+			},
+			versionPolicy: 'latest',
+		});
+
+		expect(requirements).toEqual([
+			{ workflowId: 'parent', referencedWorkflowId: 'child' },
+			{ workflowId: 'tool', referencedWorkflowId: 'child' },
+			{ workflowId: 'child', referencedWorkflowId: 'parent' },
+		]);
+		expect(workflowFinder.findWorkflowsByIdsForUser.mock.calls.map(([ids]) => ids)).toEqual([
+			['tool'],
+			['child'],
+		]);
+	});
+
 	it('traverses nested sub-workflow dependencies', async () => {
 		const { resolver } = makeResolver([
 			makeWorkflow('workflow-a', 'workflow-b'),
