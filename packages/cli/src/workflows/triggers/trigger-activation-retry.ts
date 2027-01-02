@@ -19,16 +19,15 @@ export const isTransientActivationError = (error: Error): boolean =>
  * The activate function must be self-atomic — it must leave no partial state behind on
  * failure — so a re-attempt does not conflict with itself and needs no cleanup.
  */
-export async function retryTriggerActivation(
-	activate: () => Promise<void>,
+export async function retryTriggerActivation<T>(
+	activate: () => Promise<T>,
 	maxAttempts: number,
 	signal: AbortSignal,
-): Promise<void> {
+): Promise<T> {
 	for (let attempt = 0; ; attempt++) {
 		signal.throwIfAborted();
 		try {
-			await activate();
-			return;
+			return await activate();
 		} catch (error) {
 			const isLastAttempt = attempt >= maxAttempts - 1;
 			if (!isTransientActivationError(ensureError(error)) || isLastAttempt || signal.aborted)

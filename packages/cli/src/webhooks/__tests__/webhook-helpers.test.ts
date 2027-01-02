@@ -18,14 +18,8 @@ import {
 	type ExpressionEngineConfig,
 	type WorkflowsConfig,
 } from '@n8n/config';
-import type {
-	IExecutionResponse,
-	Project,
-	WebhookEntity,
-	WorkflowEntity,
-	WorkflowRepository,
-} from '@n8n/db';
-import { Person, UserRepository } from '@n8n/db';
+import type { IExecutionResponse, Project, WorkflowEntity, WorkflowRepository } from '@n8n/db';
+import { Person, UserRepository, WebhookEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	ResourceAdmission,
@@ -3543,9 +3537,16 @@ describe('executeWebhook manual chat history', () => {
 		},
 	);
 
-	it.each(['lastNode', 'streaming', 'responseNodes'])(
-		'returns history in %s mode when the worker already finished',
-		async (responseMode) => {
+	it.each([
+		{ responseMode: 'lastNode', type: WEBHOOK_NODE_TYPE, body: { message: 'Hello' } },
+		...['lastNode', 'streaming', 'responseNodes'].map((responseMode) => ({
+			responseMode,
+			type: CHAT_TRIGGER_NODE_TYPE,
+			body: historyRequest,
+		})),
+	])(
+		'returns the last node output for $type in $responseMode mode when the worker already finished',
+		async ({ responseMode, type, body }) => {
 			const scalingService = mockInstance(ScalingService);
 			scalingService.addJob.mockResolvedValueOnce(mock<Job>({ id: 'job-1' }));
 			scalingService.waitForJob.mockResolvedValueOnce();
@@ -3607,7 +3608,7 @@ describe('executeWebhook manual chat history', () => {
 			activeExecutions.finalizeExecution.mockImplementationOnce((_, run) =>
 				postExecute.resolve(run),
 			);
-			const { responseCallback } = await startWebhook(responseMode);
+			const { responseCallback } = await startWebhook(responseMode, body, type);
 			await vi.waitFor(() => expect(responseCallback).toHaveBeenCalled());
 
 			expect(scalingService.popJobResult).toHaveBeenCalledBefore(activeExecutions.setResponseMode);
@@ -3697,7 +3698,12 @@ describe('executeWebhook manual chat history', () => {
 				}),
 			);
 			webhookService.findWebhook.mockResolvedValue(
-				mock<WebhookEntity>({ workflowId: WORKFLOW_ID, node: trigger.name, webhookPath: 'chat' }),
+				Object.assign(new WebhookEntity(), {
+					workflowId: WORKFLOW_ID,
+					node: trigger.name,
+					webhookPath: 'chat',
+					method: 'POST',
+				}),
 			);
 			webhookService.getNodeWebhooks.mockReturnValue([createWebhookData(trigger, responseMode)]);
 			activeExecutions.getPostExecutePromise.mockResolvedValue(successfulRun);

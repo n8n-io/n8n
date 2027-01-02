@@ -1,6 +1,11 @@
 import { Logger } from '@n8n/backend-common';
 import { ExpressionEngineConfig, WorkflowsConfig } from '@n8n/config';
-import { WorkflowRepository, type WorkflowEntity, type WorkflowHistory } from '@n8n/db';
+import {
+	WorkflowRepository,
+	type WebhookEntity,
+	type WorkflowEntity,
+	type WorkflowHistory,
+} from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { Response } from 'express';
 import {
@@ -11,7 +16,7 @@ import {
 	nodeParametersAreStatic,
 	webhookDescriptionIsNativelyResolvable,
 } from 'n8n-workflow';
-import type { INode, IWebhookData, IHttpRequestMethods, IWorkflowBase } from 'n8n-workflow';
+import type { INode, IHttpRequestMethods, IWebhookData, IWorkflowBase } from 'n8n-workflow';
 
 import { NotFoundError } from '@n8n/errors';
 import { WebhookNotFoundError } from '@/errors/response-errors/webhook-not-found.error';
@@ -64,22 +69,25 @@ export class LiveWebhooks implements IWebhookManager {
 	async findAccessControlOptions(path: string, httpMethod: IHttpRequestMethods) {
 		const webhook = await this.findWebhook(path, httpMethod);
 
-		const workflowData = await this.workflowRepository.findOne({
-			where: { id: webhook.workflowId },
-			relations: { activeVersion: true },
-		});
+		const nodes = this.workflowsConfig.useWorkflowPublicationService
+			? (await this.workflowPublishedDataService.getPublishedWorkflowData(webhook.workflowId))
+					?.publishedVersion.nodes
+			: (
+					await this.workflowRepository.findOne({
+						where: { id: webhook.workflowId },
+						relations: { activeVersion: true },
+					})
+				)?.activeVersion?.nodes;
 
 		const isChatWebhookNode = (type: string, webhookId?: string) =>
 			type === CHAT_TRIGGER_NODE_TYPE && `${webhookId}/${CHAT_TRIGGER_PATH_SUFFIX}` === path;
 
-		const nodes = workflowData?.activeVersion?.nodes;
 		const webhookNode = nodes?.find(
 			({ type, parameters, typeVersion, webhookId }) =>
 				(parameters?.path === path &&
 					(parameters?.httpMethod ?? 'GET') === httpMethod &&
 					'webhook' in this.nodeTypes.getByNameAndVersion(type, typeVersion)) ||
-				// Chat Trigger has doesn't have configurable path and is always using POST, so
-				// we need to use webhookId for matching
+				// Chat Trigger uses the webhook ID in its path.
 				isChatWebhookNode(type, webhookId),
 		);
 
@@ -106,21 +114,15 @@ export class LiveWebhooks implements IWebhookManager {
 
 		response.locals.workflowId = webhook.workflowId;
 
-		if (webhook.isDynamic) {
-			const pathElements = path.split('/').slice(1);
-
-			// extracting params from path
-			webhook.webhookPath.split('/').forEach((ele, index) => {
-				if (ele.startsWith(':')) {
-					// write params to req.params
-					request.params[ele.slice(1)] = pathElements[index];
-				}
-			});
+		const data = this.workflowsConfig.useWorkflowPublicationService
+			? await this.workflowPublishedDataService.getPublishedWorkflowData(webhook.workflowId)
+			: await this.loadFromActiveVersion(webhook.workflowId);
+		if (!data) {
+			if (!webhook.isDynamic) await this.webhookService.invalidateWebhookCache([webhook]);
+			throw await this.webhookNotFound(path, httpMethod);
 		}
 
-		const { workflow: workflowData, publishedVersion } = await this.loadWebhookExecutionData(
-			webhook.workflowId,
-		);
+		const { workflow: workflowData, publishedVersion } = data;
 		const { nodes, connections, versionId } = publishedVersion;
 		const settings = this.workflowVersionedSettings.forPublishedRun(
 			workflowData.settings,
@@ -162,36 +164,53 @@ export class LiveWebhooks implements IWebhookManager {
 			),
 		});
 
-		const startNode = workflow.getNode(webhook.node);
+		// A new template can use the same node. Evaluate its expressions only once.
+		let evaluated: { node: INode; webhooks: IWebhookData[] } | undefined;
+		const resolveWebhook = async (route: WebhookEntity) => {
+			const node = workflow.getNode(route.node);
+			if (!node || (route.isDynamic && node.webhookId !== route.webhookId)) return;
+			if (evaluated?.node !== node) {
+				if (this.webhookPhaseNeedsIsolate(node)) await workflow.expression.acquireIsolate();
+				evaluated = {
+					node,
+					webhooks: this.webhookService.getNodeWebhooks(workflow, node, additionalData),
+				};
+			}
 
-		if (this.webhookPhaseNeedsIsolate(startNode)) {
-			await workflow.expression.acquireIsolate();
-		}
+			const webhookData = evaluated.webhooks.find(
+				(w) => w.httpMethod === httpMethod && w.path === route.webhookPath,
+			);
+			return webhookData && { startNode: node, webhookData, route };
+		};
 
 		try {
-			const webhookData = this.webhookService
-				.getNodeWebhooks(workflow, startNode as INode, additionalData)
-				.find((w) => w.httpMethod === httpMethod && w.path === webhook.webhookPath) as IWebhookData;
+			let match = await resolveWebhook(webhook);
+			if (!match && this.workflowsConfig.useWorkflowPublicationService) {
+				// Publication can change the route between the route lookup and the version read.
+				// Check the replacement once against the same published revision.
+				const current = await this.reloadWebhook(webhook, path, httpMethod);
+				if (current?.workflowId === webhook.workflowId) {
+					match = await resolveWebhook(current);
+				}
+			}
 
 			if (
-				expectedNodeType &&
-				!matchesExpectedNodeType(expectedNodeType, webhookData?.webhookDescription.nodeType)
+				!match ||
+				(expectedNodeType &&
+					!matchesExpectedNodeType(expectedNodeType, match.webhookData.webhookDescription.nodeType))
 			) {
-				throw new WebhookNotFoundError(
-					{ path, httpMethod, webhookMethods: await this.getWebhookMethods(path) },
-					{ hint: 'production' },
-				);
+				throw await this.webhookNotFound(path, httpMethod);
 			}
 
-			// Get the node which has the webhook defined to know where to start from and to
-			// get additional data
-			const workflowStartNode = workflow.getNode(webhookData.node);
-
-			if (workflowStartNode === null) {
-				throw new NotFoundError('Could not find node to process webhook.');
+			const { startNode, webhookData, route } = match;
+			if (route.isDynamic) {
+				const pathElements = path.split('/').slice(1);
+				route.webhookPath.split('/').forEach((segment, index) => {
+					if (segment.startsWith(':')) request.params[segment.slice(1)] = pathElements[index];
+				});
 			}
 
-			if (!authAllowlistedNodes.has(workflowStartNode.type)) {
+			if (!authAllowlistedNodes.has(startNode.type)) {
 				sanitizeWebhookRequest(request);
 			}
 
@@ -201,7 +220,7 @@ export class LiveWebhooks implements IWebhookManager {
 					workflow,
 					webhookData,
 					activeWorkflowData, // Use activeWorkflowData instead of workflowData
-					workflowStartNode,
+					startNode,
 					executionMode,
 					undefined,
 					undefined,
@@ -234,9 +253,8 @@ export class LiveWebhooks implements IWebhookManager {
 	 * TODO(native-evaluation rollout, CAT-4699): delete this gate and its flag; under
 	 * lazy acquisition with native evaluation the prediction is unnecessary.
 	 */
-	private webhookPhaseNeedsIsolate(startNode: INode | null): boolean {
+	private webhookPhaseNeedsIsolate(startNode: INode): boolean {
 		if (!this.expressionEngineConfig.allowWebhookIsolateSkip) return true;
-		if (startNode === null) return true;
 
 		// Extend only after reviewing the node type's webhook() for
 		// evaluateExpression() calls or other internal evaluations.
@@ -254,32 +272,6 @@ export class LiveWebhooks implements IWebhookManager {
 		return !webhooks.every(webhookDescriptionIsNativelyResolvable);
 	}
 
-	private async loadWebhookExecutionData(
-		workflowId: string,
-	): Promise<{ workflow: WorkflowEntity; publishedVersion: WorkflowHistory }> {
-		return this.workflowsConfig.useWorkflowPublicationService
-			? await this.loadFromPublishedVersion(workflowId)
-			: await this.loadFromActiveVersion(workflowId);
-	}
-
-	/**
-	 * New path for the workflow publication service. Behind a flag, disabled
-	 * by default.
-	 */
-	private async loadFromPublishedVersion(
-		workflowId: string,
-	): Promise<{ workflow: WorkflowEntity; publishedVersion: WorkflowHistory }> {
-		const publishedData =
-			await this.workflowPublishedDataService.getPublishedWorkflowData(workflowId);
-		if (publishedData === null) {
-			throw new NotFoundError(`Published version not found for workflow with id "${workflowId}"`);
-		}
-		return { workflow: publishedData.workflow, publishedVersion: publishedData.publishedVersion };
-	}
-
-	/**
-	 * Old path, before the workflow publication service. Currently the default.
-	 */
 	private async loadFromActiveVersion(
 		workflowId: string,
 	): Promise<{ workflow: WorkflowEntity; publishedVersion: WorkflowHistory }> {
@@ -296,6 +288,15 @@ export class LiveWebhooks implements IWebhookManager {
 		return { workflow: workflowData, publishedVersion: workflowData.activeVersion };
 	}
 
+	private async reloadWebhook(webhook: WebhookEntity, path: string, method: IHttpRequestMethods) {
+		if (webhook.isDynamic) {
+			const current = await this.findWebhook(path, method);
+			return current.isDynamic && current.webhookId === webhook.webhookId ? current : null;
+		}
+		await this.webhookService.invalidateWebhookCache([webhook]);
+		return await this.webhookService.findStaticWebhookInDb(method, webhook.webhookPath);
+	}
+
 	private async findWebhook(path: string, httpMethod: IHttpRequestMethods) {
 		// Remove trailing slash
 		if (path.endsWith('/')) {
@@ -303,13 +304,13 @@ export class LiveWebhooks implements IWebhookManager {
 		}
 
 		const webhook = await this.webhookService.findWebhook(httpMethod, path);
-		if (webhook === null) {
-			// Only fetch the allowed methods when building the 404, to keep the
-			// happy path free of this uncached query
-			const webhookMethods = await this.getWebhookMethods(path);
-			throw new WebhookNotFoundError({ path, httpMethod, webhookMethods }, { hint: 'production' });
-		}
-
+		if (webhook === null) throw await this.webhookNotFound(path, httpMethod);
 		return webhook;
+	}
+
+	private async webhookNotFound(path: string, httpMethod: IHttpRequestMethods) {
+		// Query the allowed methods only for a 404 response.
+		const webhookMethods = await this.getWebhookMethods(path);
+		return new WebhookNotFoundError({ path, httpMethod, webhookMethods }, { hint: 'production' });
 	}
 }

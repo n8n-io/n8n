@@ -134,7 +134,9 @@ describe('LiveWebhooks', () => {
 		webhookService.getWebhookMethods.mockResolvedValue([httpMethod]);
 		workflowRepository.get.mockResolvedValue(workflowEntity);
 		nodeTypes.getByNameAndVersion.mockReturnValue(webhookNodeType);
-		webhookService.getNodeWebhooks.mockReturnValue([webhookData]);
+		webhookService.getNodeWebhooks.mockImplementation((_, node) =>
+			node.name === NODE_NAME ? [webhookData] : [],
+		);
 
 		(WebhookHelpers.executeWebhook as Mock).mockImplementation(
 			// eslint-disable-next-line @typescript-eslint/require-await
@@ -285,6 +287,168 @@ describe('LiveWebhooks', () => {
 			expect(WorkflowExecuteAdditionalData.getBase).toHaveBeenCalledWith(
 				expect.objectContaining({ userId: 'publisher-1' }),
 			);
+		});
+
+		describe('stale webhook routes', () => {
+			beforeEach(() => {
+				workflowsConfig.useWorkflowPublicationService = true;
+			});
+
+			afterEach(() => {
+				workflowsConfig.useWorkflowPublicationService = false;
+			});
+
+			function route(node: string, workflowId = WORKFLOW_ID) {
+				return mock<WebhookEntity>({
+					workflowId,
+					node,
+					webhookPath: WEBHOOK_PATH,
+					method: 'GET',
+					isDynamic: false,
+				});
+			}
+
+			function setupPublishedRequest() {
+				const workflow = publishedWorkflowEntity();
+				const executed: string[] = [];
+				const request = setupExecuteWebhookMocks(workflow, {
+					onExecuteWebhook: ({ webhookData }) => executed.push(webhookData.node),
+				});
+				workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValue({
+					workflow,
+					publishedVersion: workflow.activeVersion!,
+				});
+				webhookService.findStaticWebhookInDb.mockResolvedValue(route(NODE_NAME));
+				return { request, executed, node: workflow.activeVersion!.nodes[0] };
+			}
+
+			function dynamicRoute(node = NODE_NAME, webhookPath = 'users/:id') {
+				return mock<WebhookEntity>({
+					workflowId: WORKFLOW_ID,
+					node,
+					webhookPath,
+					webhookId: 'original',
+					method: 'GET',
+					isDynamic: true,
+				});
+			}
+
+			function setupDynamicRequest(webhookId = 'original', path = 'users/:id') {
+				const { request, executed, node } = setupPublishedRequest();
+				node.webhookId = webhookId;
+				request.params.path = 'original/users/42/';
+				webhookService.findWebhook.mockResolvedValue(dynamicRoute(NODE_NAME, path));
+				webhookService.getNodeWebhooks.mockReturnValue([
+					mock<IWebhookData>({ node: NODE_NAME, path, webhookId, httpMethod: 'GET' }),
+				]);
+				return { request, executed };
+			}
+
+			it('serves a matching dynamic route with one lookup', async () => {
+				const { request, executed } = setupDynamicRequest();
+
+				await liveWebhooks.executeWebhook(request, mock<Response>());
+
+				expect(executed).toEqual(['Webhook']);
+				expect(request.params).toEqual({ id: '42' });
+				expect(webhookService.findWebhook).toHaveBeenCalledExactlyOnceWith(
+					'GET',
+					'original/users/42',
+				);
+				expect(workflowPublishedDataService.getPublishedWorkflowData).toHaveBeenCalledTimes(1);
+			});
+
+			it('rejects a previous webhook ID even when the node name and template are unchanged', async () => {
+				const { request, executed } = setupDynamicRequest('replacement');
+				webhookService.findWebhook.mockResolvedValueOnce(dynamicRoute()).mockResolvedValue(null);
+
+				await expect(liveWebhooks.executeWebhook(request, mock<Response>())).rejects.toBeInstanceOf(
+					WebhookNotFoundError,
+				);
+
+				expect(executed).toEqual([]);
+				expect(webhookService.findWebhook).toHaveBeenCalledTimes(2);
+			});
+
+			it('resolves a renamed dynamic node with the original request URL', async () => {
+				const { request, executed } = setupDynamicRequest();
+				webhookService.findWebhook.mockResolvedValueOnce(dynamicRoute('Previous node'));
+
+				await liveWebhooks.executeWebhook(request, mock<Response>());
+
+				expect(executed).toEqual(['Webhook']);
+				expect(request.params).toEqual({ id: '42' });
+				expect(webhookService.findWebhook).toHaveBeenNthCalledWith(2, 'GET', 'original/users/42');
+				expect(workflowPublishedDataService.getPublishedWorkflowData).toHaveBeenCalledTimes(1);
+			});
+
+			it('uses the replacement template for request parameters without evaluating the node twice', async () => {
+				const { request, executed } = setupDynamicRequest('original', 'users/:userId');
+				webhookService.findWebhook.mockResolvedValueOnce(dynamicRoute());
+
+				await liveWebhooks.executeWebhook(request, mock<Response>());
+
+				expect(executed).toEqual(['Webhook']);
+				expect(request.params).toEqual({ userId: '42' });
+				expect(webhookService.getNodeWebhooks).toHaveBeenCalledTimes(1);
+			});
+
+			it('executes the renamed node once when the cache still names the previous node', async () => {
+				const { request, executed } = setupPublishedRequest();
+				const stale = route('Old name');
+				webhookService.findWebhook.mockResolvedValueOnce(stale);
+
+				await liveWebhooks.executeWebhook(request, mock<Response>());
+
+				expect(executed).toEqual(['Webhook']);
+				expect(workflowPublishedDataService.getPublishedWorkflowData).toHaveBeenCalledTimes(1);
+				expect(webhookService.invalidateWebhookCache).toHaveBeenCalledWith([stale]);
+			});
+
+			it('does not send an in-flight request to another workflow', async () => {
+				const { request, executed } = setupPublishedRequest();
+				webhookService.findWebhook.mockResolvedValueOnce(route('Previous node'));
+				webhookService.findStaticWebhookInDb.mockResolvedValueOnce(
+					route(NODE_NAME, 'different-workflow'),
+				);
+
+				await expect(liveWebhooks.executeWebhook(request, mock<Response>())).rejects.toBeInstanceOf(
+					WebhookNotFoundError,
+				);
+
+				expect(executed).toEqual([]);
+			});
+
+			it('evicts the route if the workflow is no longer published', async () => {
+				const { request, executed } = setupPublishedRequest();
+				workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValueOnce(null);
+
+				await expect(liveWebhooks.executeWebhook(request, mock<Response>())).rejects.toBeInstanceOf(
+					WebhookNotFoundError,
+				);
+
+				expect(executed).toEqual([]);
+				expect(webhookService.invalidateWebhookCache).toHaveBeenCalledWith([
+					expect.objectContaining({ webhookPath: WEBHOOK_PATH, method: 'GET' }),
+				]);
+			});
+
+			it.each([
+				{ path: 'changed', httpMethod: 'GET' },
+				{ path: WEBHOOK_PATH, httpMethod: 'POST' },
+			] as const)('returns 404 if the node now serves $httpMethod $path', async (description) => {
+				const { request, executed } = setupPublishedRequest();
+				webhookService.getNodeWebhooks.mockReturnValue([
+					mock<IWebhookData>({ ...description, node: NODE_NAME }),
+				]);
+
+				await expect(liveWebhooks.executeWebhook(request, mock<Response>())).rejects.toBeInstanceOf(
+					WebhookNotFoundError,
+				);
+
+				expect(executed).toEqual([]);
+				expect(webhookService.getNodeWebhooks).toHaveBeenCalledTimes(1);
+			});
 		});
 
 		// Publication writes `workflow.activeVersionId` first and swaps the published
@@ -441,8 +605,7 @@ describe('LiveWebhooks', () => {
 			await liveWebhooks.executeWebhook(request, mock<Response>());
 
 			// Verify that workflowData passed to executeWebhook has activeVersion nodes/connections
-			expect(capturedWorkflowData).toBeDefined();
-			expect(capturedWorkflowData!.nodes).toHaveLength(2);
+			expect(capturedWorkflowData?.nodes).toHaveLength(2);
 			expect(capturedWorkflowData!.nodes[0].id).toBe('webhook-node-active');
 			expect(capturedWorkflowData!.nodes[1].id).toBe('set-node-active');
 			expect(capturedWorkflowData!.connections).toEqual(activeConnections);
@@ -613,6 +776,29 @@ describe('LiveWebhooks', () => {
 			expect(workflowRepository.findOne).toHaveBeenCalledWith(
 				expect.objectContaining({ relations: { activeVersion: true } }),
 			);
+		});
+
+		it('uses the published origin while publication is pending', async () => {
+			const workflow = mock<WorkflowEntity>({
+				id: WORKFLOW_ID,
+				activeVersion: mock<WorkflowHistory>({
+					nodes: [buildWebhookNode('pending', 'https://pending.example.com')],
+				}),
+			});
+			setupFindAccessControlMocks(workflow);
+			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValue({
+				workflow,
+				publishedVersion: mock<WorkflowHistory>({
+					nodes: [buildWebhookNode('published', 'https://published.example.com')],
+				}),
+			});
+			workflowsConfig.useWorkflowPublicationService = true;
+			try {
+				const options = await liveWebhooks.findAccessControlOptions(WEBHOOK_PATH, httpMethod);
+				expect(options.allowedOrigins).toBe('https://published.example.com');
+			} finally {
+				workflowsConfig.useWorkflowPublicationService = false;
+			}
 		});
 
 		it('returns undefined when the workflow has no active version', async () => {

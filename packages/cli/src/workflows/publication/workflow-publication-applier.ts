@@ -238,12 +238,16 @@ export class WorkflowPublicationApplier {
 		// against that stored state the same way: re-add any desired webhook node
 		// whose webhooks aren't all registered locally.
 		const nodesWithUnregisteredWebhooks =
-			await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(workflow, newVersion);
+			await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(
+				workflow,
+				newVersion,
+				desiredTriggerNodes,
+			);
 		nodesWithUnregisteredWebhooks.forEach((nodeId) => toAdd.add(nodeId));
 		const asyncTriggersToRegister =
 			await this.workflowTriggerActivator.getAsyncTriggerNodeIdsToRegister(
 				workflow.id,
-				newVersion,
+				desiredTriggerNodes,
 				abort,
 			);
 		asyncTriggersToRegister.forEach((nodeId) => toAdd.add(nodeId));
@@ -266,6 +270,14 @@ export class WorkflowPublicationApplier {
 		// is one a crashed leader could also leave, which retries already handle.
 		abort.signal.throwIfAborted();
 
+		const replacement =
+			oldVersion && !old?.unresolvable.length
+				? this.takeLocalWebhookReplacement(oldTriggerCandidates, desiredTriggerNodes, {
+						toRemove,
+						toAdd,
+					})
+				: undefined;
+
 		// Must happen BEFORE advancing the version, using the currently published
 		// version so the right webhooks are deregistered. Teardown is best-effort
 		// for external webhook state (local routing stops first inside
@@ -284,27 +296,70 @@ export class WorkflowPublicationApplier {
 		// version included — must return a `failed` result (not throw) so the
 		// teardown failures collected above still reach the reporter.
 		try {
-			await this.advancePublishedVersion(record);
+			// A user publication keeps the full attempt budget even when a retry note exists.
+			let retriedNodeIds = new Set<INode['id']>();
+			if ((toAdd.size > 0 || replacement) && !isUserIntent(record)) {
+				retriedNodeIds = await this.triggerStatusRepository.findRetriedTriggerNodeIds(
+					record.workflowId,
+					newVersion.versionId,
+				);
+			}
+
+			let routeFailures: TriggerActivationFailure[] = [];
+			if (oldVersion && replacement) {
+				try {
+					await this.workflowPublishedDataService.invalidateCache(workflow.id);
+					const failures = await this.workflowTriggerActivator.replaceLocalWebhooks(
+						workflow,
+						newVersion,
+						replacement,
+						retriedNodeIds,
+						abort.signal,
+						async (changes) =>
+							await this.workflowPublishedVersionRepository.replacePublishedWebhooks(
+								workflow.id,
+								oldVersion.versionId,
+								newVersion.versionId,
+								{
+									...changes,
+									// Only triggers in the new version can keep it running after a conflict.
+									hasOtherTriggers: desiredTriggerNodes.length > replacement.add.length,
+								},
+							),
+					);
+					if (!failures) return { type: 'skipped', reason: 'superseded' };
+					routeFailures = failures;
+				} catch (error) {
+					// When repair fails, the current version can have no registered triggers.
+					const failure = ensureError(error);
+					const nodeId = replacement.add.length === 1 ? replacement.add[0].id : undefined;
+					const failed = await this.preserveRunningTriggerStatuses(
+						workflow,
+						oldVersion,
+						this.failAllTriggers(newVersion, failure, nodeId),
+						abort,
+					);
+					return withTeardownFailures(failed);
+				}
+				await this.workflowPublishedDataService.refreshCache(workflow.id);
+			} else {
+				await this.advancePublishedVersion(record);
+			}
 
 			abort.signal.throwIfAborted();
-			if (toAdd.size > 0) {
+			if (toAdd.size > 0 || routeFailures.length > 0) {
 				const activationMode = this.resolveActivationMode(record, oldVersion);
-				// A user publication keeps the full attempt budget even when a retry note exists.
-				let retriedNodeIds = new Set<INode['id']>();
-				if (!isUserIntent(record)) {
-					retriedNodeIds = await this.triggerStatusRepository.findRetriedTriggerNodeIds(
-						record.workflowId,
-						newVersion.versionId,
-					);
-				}
-				const outcome = await this.workflowTriggerActivator.activate(
-					workflow,
-					newVersion,
-					toAdd,
-					activationMode,
-					abort,
-					retriedNodeIds,
-				);
+				const outcome: TriggerActivationOutcome = toAdd.size
+					? await this.workflowTriggerActivator.activate(
+							workflow,
+							newVersion,
+							toAdd,
+							activationMode,
+							abort,
+							retriedNodeIds,
+						)
+					: { activated: [], failures: [] };
+				outcome.failures.push(...routeFailures);
 				return withTeardownFailures(
 					this.classifyActivationOutcome(
 						outcome,
@@ -315,7 +370,7 @@ export class WorkflowPublicationApplier {
 				);
 			}
 
-			if (toRemove.size > 0) {
+			if (toRemove.size > 0 && !replacement) {
 				await this.workflowTriggerActivator.updateTriggerCount(workflow, newVersion);
 			}
 		} catch (e) {
@@ -329,6 +384,45 @@ export class WorkflowPublicationApplier {
 				failures: [],
 			}),
 		});
+	}
+
+	/**
+	 * Keep local Webhook replacements out of the separate teardown and activation phases.
+	 * A process can stop between those phases. The database must switch the routes and
+	 * the version in one commit, even if other triggers also need to start.
+	 */
+	private takeLocalWebhookReplacement(
+		previous: INode[],
+		desired: INode[],
+		{ toRemove, toAdd }: TriggerDiff,
+	) {
+		if (!toAdd.size) return;
+		const add = desired.filter(
+			(node) => toAdd.has(node.id) && this.workflowTriggerActivator.isLocalWebhook(node),
+		);
+		if (!add.length) return;
+
+		// If a method is missing, registration includes all methods of that node.
+		// Replace its other methods too so the insert cannot collide with its own rows.
+		const replace = new Set(add.map((node) => node.id));
+		const remove = previous.filter(
+			(node) =>
+				(toRemove.has(node.id) || replace.has(node.id)) &&
+				this.workflowTriggerActivator.isLocalWebhook(node),
+		);
+		if (!remove.length) return;
+
+		// If another trigger must stop and start, keep its activation independent of
+		// the route insert. The database cannot roll back a stopped trigger.
+		if (
+			toAdd.size > add.length &&
+			previous.some((node) => toRemove.has(node.id) && !remove.includes(node))
+		)
+			return;
+
+		for (const node of add) toAdd.delete(node.id);
+		for (const node of remove) toRemove.delete(node.id);
+		return { remove, add };
 	}
 
 	/**
@@ -637,11 +731,12 @@ export class WorkflowPublicationApplier {
 			const missingWebhooks = await this.workflowTriggerActivator.getNodesWithUnregisteredWebhooks(
 				workflow,
 				runnable,
+				triggers,
 			);
 			const missingAsyncTriggers =
 				await this.workflowTriggerActivator.getUnregisteredAsyncTriggerNodeIds(
 					workflow.id,
-					runnable,
+					triggers,
 					abort,
 				);
 			// Stored activation rows alone do not prove that triggers survived a restart.
@@ -664,13 +759,18 @@ export class WorkflowPublicationApplier {
 	 * Report the refused request's trigger failures. Retry suppression prevents
 	 * reconciliation from retrying it when the previous version stays live.
 	 */
-	private failAllTriggers(newVersion: WorkflowHistory, error: Error): PublicationResult {
+	private failAllTriggers(
+		newVersion: WorkflowHistory,
+		error: Error,
+		nodeId?: string,
+	): PublicationResult {
 		const desiredTriggerNodes = this.workflowTriggerActivator.getEnabledTriggerNodes(newVersion);
 		const triggerKinds = this.workflowTriggerActivator.getTriggerKinds(desiredTriggerNodes);
 
 		return {
 			type: 'failed',
 			error,
+			nodeId,
 			triggerState: {
 				versionId: newVersion.versionId,
 				triggerStatuses: this.buildTriggerStatuses(desiredTriggerNodes, triggerKinds, {

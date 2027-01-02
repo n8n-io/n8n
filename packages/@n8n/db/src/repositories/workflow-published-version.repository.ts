@@ -1,10 +1,17 @@
 import { Service } from '@n8n/di';
 import { DataSource, In } from '@n8n/typeorm';
 import type { IWorkflowBase, VersionedWorkflowSettings } from 'n8n-workflow';
+import { WebhookPathTakenError } from 'n8n-workflow';
 
 import { BaseRepository } from './base-repository';
-import { WorkflowPublishedVersion, type WorkflowHistory } from '../entities';
+import {
+	WebhookEntity,
+	WorkflowEntity,
+	WorkflowPublishedVersion,
+	type WorkflowHistory,
+} from '../entities';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
+import { isUniqueConstraintError } from '../utils/is-unique-constraint-error';
 import { getWithWorkflowCollections } from '../utils/workflow-collections';
 
 export type PublishedWorkflowDataForExecution = Pick<
@@ -46,6 +53,66 @@ export class WorkflowPublishedVersionRepository extends BaseRepository<WorkflowP
 
 	async setPublishedVersion(workflowId: string, publishedVersionId: string): Promise<void> {
 		await this.upsert({ workflowId, publishedVersionId }, ['workflowId']);
+	}
+
+	/** Keep the old routes live until the replacement and its version can commit together. */
+	async replacePublishedWebhooks(
+		workflowId: string,
+		previousVersionId: string,
+		publishedVersionId: string,
+		changes: {
+			remove: string[];
+			insert: WebhookEntity[][];
+			refresh?: WebhookEntity[];
+			triggerCount: number;
+			hasOtherTriggers?: boolean;
+		},
+	): Promise<Map<string, Error> | null> {
+		return await this.runInTransaction({}, async (tx) => {
+			// A delayed publisher must not remove routes installed by a newer publication.
+			const result = await tx.update(
+				WorkflowPublishedVersion,
+				{ workflowId, publishedVersionId: previousVersionId },
+				{ publishedVersionId },
+			);
+			if (result.affected !== 1) return null;
+
+			await tx.delete(WebhookEntity, { workflowId, node: In(changes.remove) });
+			for (const { method, webhookPath } of changes.refresh ?? []) {
+				await tx.delete(WebhookEntity, { workflowId, method, webhookPath });
+			}
+			const conflicts = new Map<string, Error>();
+			const allowPartial = changes.hasOtherTriggers || changes.insert.length > 1;
+			for (const routes of changes.insert) {
+				if (!routes.length) continue;
+				// A conflict must not stop independent triggers. Keep all methods of each node together.
+				if (allowPartial) await tx.query('SAVEPOINT webhook_node');
+				try {
+					await tx.insert(WebhookEntity, routes);
+				} catch (error) {
+					if (!(error instanceof Error && isUniqueConstraintError(error))) throw error;
+					const conflict = new WebhookPathTakenError(routes[0].node, error);
+					if (!allowPartial) throw conflict;
+					await tx.query('ROLLBACK TO SAVEPOINT webhook_node');
+					conflicts.set(routes[0].node, conflict);
+				}
+				if (allowPartial) await tx.query('RELEASE SAVEPOINT webhook_node');
+			}
+			// If no replacement can run, roll back to the previous set of routes.
+			if (
+				!changes.hasOtherTriggers &&
+				conflicts.size > 0 &&
+				conflicts.size === changes.insert.length
+			) {
+				const [firstConflict] = conflicts.values();
+				throw firstConflict;
+			}
+			await tx.update(WorkflowEntity, workflowId, {
+				triggerCount: changes.triggerCount,
+				updatedAt: () => '"updatedAt"',
+			});
+			return conflicts;
+		});
 	}
 
 	async removePublishedVersion(workflowId: string): Promise<void> {
