@@ -21,6 +21,7 @@ import { PromotionsGitService } from '../promotions-git.service';
 const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
 	const instance = {
 		env: vi.fn(),
+		outputHandler: vi.fn(),
 		add: vi.fn(),
 		rm: vi.fn(),
 		commit: vi.fn(),
@@ -38,6 +39,7 @@ const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
 		binaryCatFile: vi.fn(),
 	};
 	instance.env.mockReturnValue(instance);
+	instance.outputHandler.mockReturnValue(instance);
 	// Match simple-git's error classes. Every error from Git extends GitError.
 	class GitError extends Error {
 		constructor(

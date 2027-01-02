@@ -20,7 +20,6 @@ import {
 	CheckRepoActions,
 	GitError,
 	GitPluginError,
-	simpleGit,
 	type SimpleGit,
 	type SimpleGitOptions,
 } from 'simple-git';
@@ -28,6 +27,7 @@ import {
 import { BadRequestError, ServiceUnavailableError, UnexpectedError } from '@n8n/errors';
 
 import { MANIFEST_FILE } from '@/modules/n8n-packages';
+import { createGit } from '@/utils/create-git';
 
 import {
 	GIT_COMMAND_STALL_TIMEOUT_MS,
@@ -217,7 +217,7 @@ export class PromotionsGitService {
 
 	async validateBranchName(branchName: string) {
 		try {
-			await simpleGit().raw(['check-ref-format', '--branch', branchName]);
+			await createGit().raw(['check-ref-format', '--branch', branchName]);
 		} catch {
 			throw new BadRequestError(`Invalid Git branch name: ${branchName}`);
 		}
@@ -263,7 +263,7 @@ export class PromotionsGitService {
 								// branchName is check-ref-format validated and passed without a shell.
 								await git.raw(['init', `--initial-branch=${branchName}`, nextRepositoryFolder]);
 								// simple-git 4 blocks `-C`, so add the remote from inside the new repository.
-								await simpleGit({ ...BASE_GIT_OPTIONS, baseDir: nextRepositoryFolder }).addRemote(
+								await createGit({ ...BASE_GIT_OPTIONS, baseDir: nextRepositoryFolder }).addRemote(
 									'origin',
 									remoteUrl,
 								);
@@ -311,7 +311,7 @@ export class PromotionsGitService {
 	async hasCheckout(repositoryFolder: string): Promise<boolean> {
 		try {
 			// Do not accept a directory merely nested under another checkout.
-			return await simpleGit({
+			return await createGit({
 				baseDir: repositoryFolder,
 				binary: 'git',
 				maxConcurrentProcesses: 1,
@@ -518,7 +518,7 @@ export class PromotionsGitService {
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'>): Promise<void> {
 		try {
 			await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const trackingRef = `refs/remotes/origin/${branchName}`;
 				const tracked = (
 					await git.raw(['for-each-ref', '--format=%(objectname)', trackingRef])
@@ -547,7 +547,7 @@ export class PromotionsGitService {
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'>): Promise<string | undefined> {
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const head = (
 					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
 				).trim();
@@ -696,7 +696,7 @@ export class PromotionsGitService {
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				await this.fetchBranch(operation);
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				await git.raw(['reset', '--hard', `origin/${branchName}`]);
 				return { commitSha: (await git.revparse(['HEAD'])).trim() };
 			});
@@ -720,7 +720,7 @@ export class PromotionsGitService {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				try {
 					await this.fetchBranch(operation);
 				} catch (error) {
@@ -759,7 +759,7 @@ export class PromotionsGitService {
 	}): Promise<boolean> {
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const head = (
 					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
 				).trim();
@@ -788,7 +788,7 @@ export class PromotionsGitService {
 		if (filePaths.length === 0) return new Set();
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const output = await git.raw([
 					'ls-tree',
 					'-r',
@@ -834,7 +834,7 @@ export class PromotionsGitService {
 				const options = { ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder };
 				if (limits) {
 					const entries = blobsWithinSize(
-						await simpleGit(options).raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
+						await createGit(options).raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
 						limits.maxEntryBytes,
 					);
 					const totalBytes = entries.reduce((total, { size }) => total + size, 0);
@@ -845,7 +845,7 @@ export class PromotionsGitService {
 						),
 					);
 				}
-				const git = simpleGit({ ...options, maxConcurrentProcesses: GIT_READ_CONCURRENCY });
+				const git = createGit({ ...options, maxConcurrentProcesses: GIT_READ_CONCURRENCY });
 				const files = await Promise.all(
 					filePaths.map(
 						async (filePath) => [filePath, await git.show([`${commitSha}:${filePath}`])] as const,
@@ -874,7 +874,7 @@ export class PromotionsGitService {
 		}
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const tree = await git.raw(['ls-tree', '-r', '-l', '-z', commitSha, '--', `${directory}/`]);
 				return new Map(
 					parseTreeEntries(tree, directory).map(({ path: entryPath, objectName }) => [
@@ -915,7 +915,7 @@ export class PromotionsGitService {
 		const missingCommits = new PromotionReviewCommitsMissingError();
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
 				const hasCommits = async () => {
 					for (const sha of commitShas) if (!(await hasCommit(git, sha))) return false;
 					return true;
@@ -1007,7 +1007,7 @@ export class PromotionsGitService {
 
 	/** Run under the checkout lock. */
 	private async fetchMissingCommit(operation: GitOperation, commitSha: string) {
-		const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: operation.paths.repositoryFolder });
+		const git = createGit({ ...BASE_GIT_OPTIONS, baseDir: operation.paths.repositoryFolder });
 		// Another main may have served the preview, so this checkout can lack its commit.
 		if (await hasCommit(git, commitSha)) return;
 		await this.fetchBranch(operation);
@@ -1044,7 +1044,7 @@ export class PromotionsGitService {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				const options = { ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder };
 				await this.fetchMissingCommit(operation, commitSha);
-				const tree = await simpleGit(options).raw([
+				const tree = await createGit(options).raw([
 					'ls-tree',
 					'-r',
 					'-l',
@@ -1103,7 +1103,7 @@ export class PromotionsGitService {
 					...buildPromotionCaPathConfig(),
 				];
 
-				git = simpleGit({
+				git = createGit({
 					...options,
 					config,
 					allowConfig: HTTPS_GIT_ALLOW_CONFIG,
@@ -1125,7 +1125,7 @@ export class PromotionsGitService {
 					privateKeyPath,
 					knownHostsPath: path.join(sshDir, 'known_hosts'),
 				});
-				git = simpleGit({
+				git = createGit({
 					...options,
 					allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 				})
@@ -1481,7 +1481,7 @@ async function readBlobBatch(
 	entries: TreeEntry[],
 ): Promise<Map<string, Buffer>> {
 	const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
-	const output: Buffer = await simpleGit({
+	const output: Buffer = await createGit({
 		...options,
 		input: () => objectNames,
 	}).binaryCatFile(['--batch']);

@@ -21,6 +21,7 @@ const MOCK_BRANCHES = {
 const mockGitInstance = {
 	branch: vi.fn().mockResolvedValue(MOCK_BRANCHES),
 	env: vi.fn().mockReturnThis(),
+	outputHandler: vi.fn().mockReturnThis(),
 };
 
 vi.mock('simple-git', () => {

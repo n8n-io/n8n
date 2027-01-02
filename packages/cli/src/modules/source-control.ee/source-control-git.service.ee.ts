@@ -132,7 +132,7 @@ export class SourceControlGitService {
 			trimmed: false,
 		};
 
-		const { simpleGit } = await import('simple-git');
+		const { createGit } = await import('@/utils/create-git.js');
 
 		if (preferences.connectionType === 'https') {
 			const credentials = await this.sourceControlPreferencesService.getDecryptedHttpsCredentials();
@@ -147,7 +147,7 @@ export class SourceControlGitService {
 				allowEnvironment: ['GIT_TERMINAL_PROMPT'],
 			};
 
-			this.git = simpleGit(httpsGitOptions)
+			this.git = createGit(httpsGitOptions)
 				.env('GIT_TERMINAL_PROMPT', '0')
 				.env('N8N_GIT_USERNAME', credentials.username)
 				.env('N8N_GIT_PASSWORD', credentials.password);
@@ -160,7 +160,7 @@ export class SourceControlGitService {
 
 			// Allow GIT_SSH_COMMAND so we can point SSH at n8n's own private key and known_hosts.
 			// This is safe because the command is constructed internally above, not from user input.
-			this.git = simpleGit({
+			this.git = createGit({
 				...this.gitOptions,
 				allowEnvironment: ['GIT_SSH_COMMAND', 'GIT_TERMINAL_PROMPT'],
 			})
