@@ -1,9 +1,12 @@
+import type { DateTime } from 'luxon';
 import { describe, it, expect } from 'vitest';
 import { stringExtensions } from '../string-extensions';
 
 const toSentenceCase = stringExtensions.functions.toSentenceCase as (value: string) => string;
 
 const toFloat = stringExtensions.functions.toFloat as (value: string) => number;
+
+const toDateTime = stringExtensions.functions.toDateTime as (value: string) => DateTime;
 
 const removeTags = stringExtensions.functions.removeTags as (value: string) => string;
 
@@ -97,5 +100,15 @@ describe('removeTags', () => {
 		const start = performance.now();
 		expect(removeTags(input)).toBe(' ');
 		expect(performance.now() - start).toBeLessThan(1000);
+	});
+});
+
+describe('toDateTime', () => {
+	it.each([
+		['03.12.2026', '2026-12-03 00:00'],
+		['25.12.2026', '2026-12-25 00:00'],
+		['3.12.2026, 14:30', '2026-12-03 14:30'],
+	])('should read the date with dots %s as day.month.year', (value, expected) => {
+		expect(toDateTime(value).toFormat('yyyy-MM-dd HH:mm')).toBe(expected);
 	});
 });
