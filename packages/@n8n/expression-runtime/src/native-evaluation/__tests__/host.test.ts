@@ -53,4 +53,21 @@ describe('native evaluation host', () => {
 
 		expect(result).toEqual({ handled: true, value: undefined });
 	});
+
+	it('falls back to the engine when a proxy reaches contentWeight', () => {
+		const parameterProxy = new Proxy(
+			{},
+			{
+				get: (_, key) => (key === 'isProxy' ? true : undefined),
+			},
+		);
+
+		const result = evaluateNatively(
+			'{{ [1].map(x => $parameter).length }}',
+			{ ...dataOf({}), $parameter: parameterProxy },
+			hostOf(),
+		);
+
+		expect(result).toEqual({ handled: false, fallbackReason: 'unsupported_type' });
+	});
 });
