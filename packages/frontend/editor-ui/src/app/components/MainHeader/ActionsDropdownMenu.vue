@@ -8,7 +8,7 @@ import {
 	useTemplateRef,
 	watch,
 } from 'vue';
-import { N8nDropdownMenu, N8nIconButton, type DropdownMenuItemProps } from '@n8n/design-system';
+import { N8nDropdownMenu, N8nIconButton } from '@n8n/design-system';
 import WorkflowProductionChecklist from '@/app/components/WorkflowProductionChecklist.vue';
 import HintPopover from '@/app/components/HintPopover.vue';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client';
@@ -21,49 +21,34 @@ import {
 	DUPLICATE_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
-	EnterpriseEditionFeature,
 	WORKFLOW_DESCRIPTION_MODAL_KEY,
 	LOCAL_STORAGE_REVIEW_WITH_ASSISTANT_HINT_DISMISSED,
 } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { hasPermission } from '@/app/utils/rbac/permissions';
 import { useRoute } from 'vue-router';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { useUIStore } from '@/app/stores/ui.store';
-import type { IWorkflowToShare, IWorkflowDb } from '@/Interface';
-import { telemetry } from '@/app/plugins/telemetry';
+import type { IWorkflowDb } from '@/Interface';
 import router from '@/app/router';
-import { sanitizeFilename } from '@n8n/utils/files/sanitize-filename';
-import saveAs from 'file-saver';
 import { nodeViewEventBus } from '@/app/event-bus';
 import type { FolderShortInfo, WorkflowListEventMap } from '@/features/core/folders/folders.types';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import { useRootStore } from '@n8n/stores/useRootStore';
-import { useTagsStore } from '@/features/shared/tags/tags.store';
-import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { getWorkflowId } from '@/app/components/MainHeader/utils';
-import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
 import { useMoveResourceToProjectToast } from '@/features/collaboration/projects/composables/useMoveResourceToProjectToast';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useMcpJsonNudgeTrigger } from '@/experiments/mcpJsonNudge/composables/useMcpJsonNudgeTrigger';
-import { useDependencies } from '@/app/composables/useDependencies';
-import { useDependencyMenu } from '@/app/composables/useDependencyMenu';
+import {
+	useWorkflowMenuItems,
+	type WorkflowMenuItem,
+} from '@/app/composables/useWorkflowMenuItems';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
 import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { useEmptyCanvasGroupsFlag } from '@/features/workflows/canvas/composables/useEmptyCanvasGroupsFlag';
-import { removeEmptyCanvasGroupsFromWorkflowData } from '@/features/workflows/canvas/emptyGroup.utils';
-
-// Dependency submenu ids (`<type>:<id>`) share the menu with the fixed actions.
-type WorkflowMenuItem = DropdownMenuItemProps<WORKFLOW_MENU_ACTIONS | string>;
 
 const props = defineProps<{
 	workflowPermissions: PermissionsRecord['workflow'];
@@ -81,16 +66,9 @@ const productionChecklistRef =
 const toast = useToast();
 const locale = useI18n();
 const route = useRoute();
-const projectsStore = useProjectsStore();
-const sourceControlStore = useSourceControlStore();
-const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
-const collaborationStore = useCollaborationStore();
 const workflowsListStore = useWorkflowsListStore();
 const uiStore = useUIStore();
 const $style = useCssModule();
-const rootStore = useRootStore();
-const tagsStore = useTagsStore();
-const settingsStore = useSettingsStore();
 const usersStore = useUsersStore();
 const moveWorkflowEventBus = createEventBus<WorkflowListEventMap>();
 const { showMoveToProjectToast } = useMoveResourceToProjectToast();
@@ -98,10 +76,15 @@ const workflowTelemetry = useTelemetry();
 const favoritesStore = useFavoritesStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const mcpJsonNudgeTrigger = useMcpJsonNudgeTrigger();
-const { getDependencies, fetchDependencies, fetchDependencyCounts, hasDependencies } =
-	useDependencies();
-const { buildDependencyMenuItems, resolveDependencyMenuId, openDependency } = useDependencyMenu();
-const emptyCanvasGroupsEnabled = useEmptyCanvasGroupsFlag();
+const {
+	buildWorkflowDropdownMenuItems,
+	exportWorkflowJson,
+	getDependencies,
+	fetchDependencies,
+	fetchDependencyCounts,
+	resolveDependencyMenuId,
+	openDependency,
+} = useWorkflowMenuItems();
 const { instanceAi } = useEditorContext();
 const instanceAiReady = useInstanceAiReady();
 const instanceAiCapability = useInstanceAiEditorCapability();
@@ -127,31 +110,6 @@ watch(
 	{ immediate: true },
 );
 
-const dependencyMenuChildren = computed<WorkflowMenuItem[]>(() => {
-	const result = getDependencies(props.id, 'workflow');
-	const items: WorkflowMenuItem[] = buildDependencyMenuItems(result?.dependencies ?? []);
-	if (result && result.inaccessibleCount > 0) {
-		items.push({
-			id: 'dependency-inaccessible',
-			label: locale.baseText('workflows.dependencies.hiddenNotice', {
-				adjustToNumber: result.inaccessibleCount,
-				interpolate: { count: String(result.inaccessibleCount) },
-			}),
-			disabled: true,
-			divided: items.length > 0,
-		});
-	}
-	// Details load when the menu opens; show a placeholder until they arrive
-	if (items.length === 0) {
-		items.push({
-			id: 'dependency-loading',
-			label: locale.baseText('generic.loading'),
-			disabled: true,
-		});
-	}
-	return items;
-});
-
 const onExecutionsTab = computed(() => {
 	return [
 		VIEWS.EXECUTION_HOME.toString(),
@@ -159,12 +117,6 @@ const onExecutionsTab = computed(() => {
 		VIEWS.EXECUTION_PREVIEW,
 	].includes((route.name as string) || '');
 });
-
-const collaborationReadOnly = computed(() => collaborationStore.shouldBeReadOnly);
-
-const isSharingEnabled = computed(
-	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Sharing],
-);
 
 function addWorkflowMenuTestIds(item: WorkflowMenuItem): WorkflowMenuItem {
 	return {
@@ -208,195 +160,17 @@ function handleFileImport() {
 	}
 }
 
-const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
-	const canEdit =
-		(props.workflowPermissions.update === true &&
-			!collaborationReadOnly.value &&
-			!props.isArchived &&
-			!sourceControlStore.preferences.branchReadOnly) ||
-		props.isNewWorkflow;
-
-	const nameAndMetadata: WorkflowMenuItem[] = [];
-
-	if (
-		!collaborationReadOnly.value &&
-		!props.isArchived &&
-		!sourceControlStore.preferences.branchReadOnly
-	) {
-		nameAndMetadata.push({
-			id: WORKFLOW_MENU_ACTIONS.RENAME,
-			label: locale.baseText('generic.rename'),
-			icon: { type: 'icon', value: 'pencil' },
-			disabled: props.workflowPermissions.update !== true,
-			// Focus moves to the name input; returning it to the trigger blurs and ends the edit.
-			suppressCloseAutoFocus: true,
-		});
-	}
-
-	if (canEdit) {
-		nameAndMetadata.push({
-			id: WORKFLOW_MENU_ACTIONS.EDIT_DESCRIPTION,
-			label: locale.baseText('menuActions.editDescriptionAndTags'),
-			icon: { type: 'icon', value: 'tags' },
-			disabled: !props.id,
-		});
-	}
-
-	nameAndMetadata.push({
-		id: WORKFLOW_MENU_ACTIONS.FAVORITE,
-		label: favoritesStore.isFavorite(props.id, 'workflow')
-			? locale.baseText('favorites.remove')
-			: locale.baseText('favorites.add'),
-		icon: { type: 'icon', value: 'star' },
-		disabled: props.isNewWorkflow,
-	});
-
-	if (!props.isNewWorkflow && hasDependencies(props.id, 'workflow')) {
-		nameAndMetadata.push({
-			id: WORKFLOW_MENU_ACTIONS.DEPENDENCIES,
-			label: locale.baseText('menuActions.dependencies'),
-			icon: { type: 'icon', value: 'graph' },
-			children: dependencyMenuChildren.value,
-		});
-	}
-
-	const organization: WorkflowMenuItem[] = [];
-
-	if (props.workflowPermissions.move && projectsStore.isTeamProjectFeatureEnabled) {
-		organization.push({
-			id: WORKFLOW_MENU_ACTIONS.CHANGE_OWNER,
-			label: locale.baseText('workflows.item.changeOwner'),
-			icon: { type: 'icon', value: 'corner-down-right' },
-			disabled: props.isNewWorkflow,
-		});
-	}
-
-	if (canEdit) {
-		organization.push({
-			id: WORKFLOW_MENU_ACTIONS.DUPLICATE,
-			label: locale.baseText('menuActions.duplicate'),
-			icon: { type: 'icon', value: 'copy' },
-			disabled: !props.id,
-		});
-	}
-
-	if (isSharingEnabled.value && props.workflowPermissions.share) {
-		organization.push({
-			id: WORKFLOW_MENU_ACTIONS.SHARE,
-			label: locale.baseText('workflowDetails.share'),
-			icon: { type: 'icon', value: 'share' },
-		});
-	}
-
-	const importExport: WorkflowMenuItem[] = [
-		{
-			id: WORKFLOW_MENU_ACTIONS.DOWNLOAD,
-			label: locale.baseText('menuActions.exportJson'),
-			icon: { type: 'icon', value: 'arrow-block-up' },
-		},
-	];
-
-	if (canEdit) {
-		importExport.push({
-			id: WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE,
-			label: locale.baseText('menuActions.importJson'),
-			icon: { type: 'icon', value: 'arrow-block-down' },
-			disabled: onExecutionsTab.value,
-		});
-	}
-
-	if (
-		!isPromotionsEnabled.value &&
-		hasPermission(['rbac'], { rbac: { scope: 'sourceControl:push' } })
-	) {
-		importExport.push({
-			id: WORKFLOW_MENU_ACTIONS.PUSH,
-			label: locale.baseText('menuActions.push'),
-			icon: { type: 'icon', value: 'git-branch' },
-			disabled:
-				!sourceControlStore.isEnterpriseSourceControlEnabled ||
-				onExecutionsTab.value ||
-				sourceControlStore.preferences.branchReadOnly,
-		});
-	}
-
-	const workflowTools: WorkflowMenuItem[] = [
-		{
-			id: WORKFLOW_MENU_ACTIONS.VERSION_HISTORY,
-			label: locale.baseText('menuActions.versionHistory'),
-			icon: { type: 'icon', value: 'history' },
-			disabled: props.isNewWorkflow,
-		},
-		{
-			id: WORKFLOW_MENU_ACTIONS.SETTINGS,
-			label: locale.baseText('generic.settings'),
-			icon: { type: 'icon', value: 'settings' },
-			disabled: props.isNewWorkflow,
-		},
-	];
-
-	if (showReviewWithAssistant.value) {
-		workflowTools.unshift({
-			id: WORKFLOW_MENU_ACTIONS.REVIEW_WITH_ASSISTANT,
-			label: locale.baseText('menuActions.reviewWithAssistant'),
-			icon: { type: 'icon', value: 'n8n-assistant' },
-			disabled: props.isNewWorkflow,
-		});
-	}
-
-	if (!props.isNewWorkflow && productionChecklistRef.value?.hasActions) {
-		workflowTools.push({
-			id: WORKFLOW_MENU_ACTIONS.PRODUCTION_CHECKLIST,
-			label: locale.baseText('menuActions.productionChecklist'),
-			icon: { type: 'icon', value: 'list-checks' },
-			suppressCloseAutoFocus: true,
-		});
-	}
-
-	const lifecycle: WorkflowMenuItem[] = [];
-
-	if (
-		(props.workflowPermissions.delete === true &&
-			!collaborationReadOnly.value &&
-			!sourceControlStore.preferences.branchReadOnly) ||
-		props.isNewWorkflow
-	) {
-		if (props.isArchived) {
-			lifecycle.push({
-				id: WORKFLOW_MENU_ACTIONS.UNARCHIVE,
-				label: locale.baseText('menuActions.unarchive'),
-				icon: { type: 'icon', value: 'archive-restore' },
-				disabled: props.isNewWorkflow,
-			});
-			lifecycle.push({
-				id: WORKFLOW_MENU_ACTIONS.DELETE,
-				label: locale.baseText('menuActions.delete'),
-				icon: { type: 'icon', value: 'trash-2' },
-				disabled: props.isNewWorkflow,
-				destructive: true,
-			});
-		} else {
-			lifecycle.push({
-				id: WORKFLOW_MENU_ACTIONS.ARCHIVE,
-				label: locale.baseText('menuActions.archive'),
-				icon: { type: 'icon', value: 'archive' },
-				disabled: props.isNewWorkflow,
-				destructive: true,
-			});
-		}
-	}
-
-	const groups = [nameAndMetadata, organization, importExport, workflowTools, lifecycle].filter(
-		(group) => group.length > 0,
-	);
-
-	// A separator above the first item of every group but the first.
-	return groups
-		.flatMap((group, index) =>
-			index === 0 ? group : group.map((item, i) => (i === 0 ? { ...item, divided: true } : item)),
-		)
-		.map(addWorkflowMenuTestIds);
-});
+const workflowMenuItems = computed<WorkflowMenuItem[]>(() =>
+	buildWorkflowDropdownMenuItems({
+		id: props.id,
+		workflowPermissions: props.workflowPermissions,
+		isNewWorkflow: props.isNewWorkflow,
+		isArchived: props.isArchived,
+		onExecutionsTab: onExecutionsTab.value,
+		showReviewWithAssistant: showReviewWithAssistant.value,
+		hasProductionChecklistActions: Boolean(productionChecklistRef.value?.hasActions),
+	}).map(addWorkflowMenuTestIds),
+);
 
 let isHandingOff = false;
 
@@ -503,36 +277,7 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 			if (!workflowDocumentStore?.value) {
 				throw new Error('Cannot download workflow: workflow document store is unavailable');
 			}
-			const workflowData = workflowDocumentStore.value.serialize();
-			const { tags, ...data } = workflowData;
-			const exportData: IWorkflowToShare = {
-				...data,
-				meta: {
-					...data.meta,
-					instanceId: rootStore.instanceId,
-				},
-				tags: (tags ?? []).map((tagId) => {
-					const { usageCount, ...tag } = tagsStore.tagsById[tagId];
-
-					return tag;
-				}),
-			};
-			if (!emptyCanvasGroupsEnabled.value) {
-				removeEmptyCanvasGroupsFromWorkflowData(exportData);
-			}
-
-			const blob = new Blob([JSON.stringify(exportData, null, 2)], {
-				type: 'application/json;charset=utf-8',
-			});
-
-			let name = props.name || 'unsaved_workflow';
-			name = sanitizeFilename(name);
-
-			// Inside the gate: an export abandoned via "Connect n8n" must not count as exported.
-			await mcpJsonNudgeTrigger.gate('export', () => {
-				telemetry.track('User exported workflow', { workflow_id: workflowData.id });
-				saveAs(blob, name + '.json');
-			});
+			await exportWorkflowJson(workflowDocumentStore.value.serialize(), props.name);
 			break;
 		}
 		case WORKFLOW_MENU_ACTIONS.IMPORT_FROM_FILE: {

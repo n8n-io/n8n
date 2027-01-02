@@ -10,7 +10,7 @@ import {
 } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
-import type { ContextMenuItem } from '@n8n/design-system';
+import type { ContextMenuItem, ContextMenuNode } from '@n8n/design-system';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { useTimeoutFn } from '@vueuse/core';
 import { useClipboard } from '@n8n/composables/useClipboard';
@@ -18,11 +18,26 @@ import { useToast } from '@n8n/composables/useToast';
 import { useSkillsStore } from '@/features/settings/context/skills.store';
 import TimeAgo from '@/app/components/TimeAgo.vue';
 import { HOVER_DELAY } from '@/app/constants/durations';
-import { isArtifactTab, type ArtifactTab, type PreviewTab } from '../useCanvasPreview';
+import AgentFolderDialog from '@/features/agents/components/AgentFolderDialog.vue';
+import {
+	isArtifactTab,
+	type ArtifactTab,
+	type PreviewTab,
+} from '@/features/ai/instanceAi/useCanvasPreview';
 import { artifactRoute, useArtifactLinks } from '@/features/ai/instanceAi/artifactLinks';
-import { hasTabSummary, useArtifactTabSummaries } from '../useArtifactTabSummaries';
-import { TAB_DRAG_IGNORE_ATTRIBUTE, useTabDragReorder } from '../composables/useTabDragReorder';
-import InstanceAiResourcePicker from './InstanceAiResourcePicker.vue';
+import {
+	hasTabSummary,
+	useArtifactTabSummaries,
+} from '@/features/ai/instanceAi/useArtifactTabSummaries';
+import {
+	useTabContextMenuActions,
+	type ArtifactContextMenuAction,
+} from '@/features/ai/instanceAi/composables/useTabContextMenuActions';
+import {
+	TAB_DRAG_IGNORE_ATTRIBUTE,
+	useTabDragReorder,
+} from '@/features/ai/instanceAi/composables/useTabDragReorder';
+import InstanceAiResourcePicker from '@/features/ai/instanceAi/components/InstanceAiResourcePicker.vue';
 
 // Experiment cleanup: remove with openWorkflowInAssistant.
 import ManualEditorButton from '@/experiments/openWorkflowInAssistant/components/ManualEditorButton.vue';
@@ -118,11 +133,30 @@ watch(
 	},
 );
 
-type TabContextMenuAction = 'open' | 'copyLink';
+type HoverTarget = { tabId: string; reference: HTMLElement };
 
-function tabContextMenuItems(tab: PreviewTab): Array<ContextMenuItem<TabContextMenuAction>> {
+const {
+	getSummary: getArtifactSummary,
+	displayName,
+	refresh: refreshSummaries,
+} = useArtifactTabSummaries(() => props.tabs.filter(isArtifactTab));
+// A browser tab has no stored resource behind it, so it has no summary.
+const getSummary = (tab: PreviewTab) => (isArtifactTab(tab) ? getArtifactSummary(tab) : undefined);
+
+type TabContextMenuAction = 'open' | 'copyLink' | ArtifactContextMenuAction;
+
+const tabContextMenuActions = useTabContextMenuActions({
+	activeTabId: () => props.activeTabId,
+	defaultProjectId: () => props.projectId,
+	getSummary,
+	displayName,
+	refreshSummaries,
+	onCloseTab: (tabId) => emit('closeTab', tabId),
+});
+
+function tabContextMenuItems(tab: PreviewTab): Array<ContextMenuNode<TabContextMenuAction>> {
 	const disabled = !isArtifactTab(tab) || !artifactRoute(tab.type, tab.id, tab.projectId);
-	return [
+	const staticItems: Array<ContextMenuItem<TabContextMenuAction>> = [
 		{
 			type: 'item',
 			id: 'open',
@@ -142,27 +176,34 @@ function tabContextMenuItems(tab: PreviewTab): Array<ContextMenuItem<TabContextM
 			disabled,
 		},
 	];
+
+	const artifactGroups = tabContextMenuActions.getArtifactContextMenuNodes(tab);
+	if (artifactGroups.length === 0) return staticItems;
+
+	return [
+		{
+			type: 'group',
+			id: 'tab-actions',
+			children: staticItems,
+		},
+		...artifactGroups,
+	];
 }
 
 function handleTabContextMenuSelect(tab: PreviewTab, action: TabContextMenuAction) {
-	if (action === 'open') handleOpenInEditor(tab);
-	else void handleCopyLink(tab);
+	if (action === 'open') {
+		handleOpenInEditor(tab);
+	} else if (action === 'copyLink') {
+		void handleCopyLink(tab);
+	} else {
+		void tabContextMenuActions.handleArtifactAction(tab, action);
+	}
 }
 
 function handleOpenInEditor(tab: PreviewTab) {
 	if (!isArtifactTab(tab)) return;
 	openArtifactInNewTab(tab.type, tab.id, tab.projectId);
 }
-
-type HoverTarget = { tabId: string; reference: HTMLElement };
-
-const {
-	getSummary: getArtifactSummary,
-	displayName,
-	refresh: refreshSummaries,
-} = useArtifactTabSummaries(() => props.tabs.filter(isArtifactTab));
-// A browser tab has no stored resource behind it, so it has no summary.
-const getSummary = (tab: PreviewTab) => (isArtifactTab(tab) ? getArtifactSummary(tab) : undefined);
 
 function tabName(tab: PreviewTab): string {
 	if (!isArtifactTab(tab)) return tab.name;
@@ -314,6 +355,8 @@ async function handleCopyLink(tab: PreviewTab) {
 				:key="tab.id"
 				:items="tabContextMenuItems(tab)"
 				@select="handleTabContextMenuSelect(tab, $event)"
+				@update:open="tabContextMenuActions.onContextMenuOpen(tab, $event)"
+				@close-auto-focus="tabContextMenuActions.handleCloseAutoFocus"
 			>
 				<template #trigger>
 					<!-- The close button cannot sit inside the trigger button, so both share a wrapper. -->
@@ -462,6 +505,13 @@ async function handleCopyLink(tab: PreviewTab) {
 			:title="isExpandDisabled ? undefined : sizeToggleLabel"
 			data-test-id="instance-ai-preview-expand-toggle"
 			@click="handleToggleExpanded"
+		/>
+		<AgentFolderDialog
+			v-if="tabContextMenuActions.agentFolderMoveState.value"
+			:project-id="tabContextMenuActions.agentFolderMoveState.value.projectId"
+			:action="tabContextMenuActions.agentFolderMoveState.value.action"
+			@close="tabContextMenuActions.agentFolderMoveState.value = null"
+			@saved="tabContextMenuActions.onAgentFolderMoved"
 		/>
 	</div>
 </template>

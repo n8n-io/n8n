@@ -9,6 +9,40 @@ type AgentPermissionKey = AgentMutationKey | 'execute' | 'read';
 
 export type AgentPermissions = Record<`can${Capitalize<AgentPermissionKey>}`, ComputedRef<boolean>>;
 
+export type AgentPermissionFlags = Record<`can${Capitalize<AgentPermissionKey>}`, boolean>;
+
+/**
+ * Resolves agent permissions for any project id on demand — useful for surfaces
+ * such as tab bars that inspect permissions across multiple agents/projects.
+ */
+export function useAgentPermissionsResolver() {
+	const projectsStore = useProjectsStore();
+	const usersStore = useUsersStore();
+	const sourceControlStore = useSourceControlStore();
+
+	function getPermissions(projectId: string | undefined): AgentPermissionFlags {
+		const projectScopes = getResourcePermissions(
+			projectsStore.myProjects?.find((p) => p.id === projectId)?.scopes,
+		).agent;
+		const globalScopes = getResourcePermissions(usersStore.currentUser?.globalScopes).agent;
+		const isReadOnly = sourceControlStore.preferences.branchReadOnly;
+		const hasScope = (key: AgentPermissionKey) => Boolean(globalScopes[key] ?? projectScopes[key]);
+		const canMutate = (key: AgentMutationKey) => !isReadOnly && hasScope(key);
+
+		return {
+			canCreate: canMutate('create'),
+			canUpdate: canMutate('update'),
+			canDelete: canMutate('delete'),
+			canPublish: canMutate('publish'),
+			canUnpublish: canMutate('unpublish'),
+			canExecute: hasScope('execute'),
+			canRead: hasScope('read'),
+		};
+	}
+
+	return { getPermissions };
+}
+
 // The mutating permissions are additionally blocked whenever source control puts
 // the instance in a read-only branch. Agents themselves aren't tracked by source
 // control, but `branchReadOnly` doubles as the instance-wide "no writes" signal —
