@@ -316,6 +316,22 @@ describe('flushEvents with an insight that has no shared workflow', () => {
 			value: 1,
 		});
 
+	test('shutdown gives up on a flush the database never answers', async () => {
+		vi.useFakeTimers();
+		let answer!: (projects: Map<string, Project>) => void;
+		sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockReturnValue(
+			new Promise((resolve) => (answer = resolve)),
+		);
+		bufferEvent('known-workflow');
+		const settled = vi.fn();
+
+		void service.shutdown().then(settled);
+		await vi.advanceTimersByTimeAsync(10_000);
+
+		expect(settled).toHaveBeenCalled();
+		answer(new Map());
+	});
+
 	test('saves the rest of the batch and empties the buffer', async () => {
 		bufferEvent('known-workflow');
 		bufferEvent('gone-workflow');

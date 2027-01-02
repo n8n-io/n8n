@@ -2,6 +2,8 @@ import { Logger } from '@n8n/backend-common';
 import { AgentsConfig } from '@n8n/config';
 import { Time } from '@n8n/constants';
 import { Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
 import type { AgentChannelRef } from '../utils/agent-channel';
@@ -21,6 +23,12 @@ const LEASE_INTERVALS = 3;
  * fixes the cause doesn't wonder whether anything is still trying.
  */
 const MAX_BACKOFF_MS = 10 * Time.minutes.toMilliseconds;
+
+/**
+ * How long shutdown waits for the withdrawal. A database that went silent never
+ * answers, and the leases clear the rows anyway.
+ */
+const WITHDRAW_ALL_TIMEOUT_MS = 5 * Time.seconds.toMilliseconds;
 
 /**
  * This process's account of the channels it runs: what it observed, when it
@@ -116,7 +124,11 @@ export class AgentChannelStatusReporter {
 		this.hasWithdrawn = true;
 
 		try {
-			await this.repository.clearOwnHost({});
+			await withTimeout(
+				this.repository.clearOwnHost({}),
+				WITHDRAW_ALL_TIMEOUT_MS,
+				() => new OperationalError('The database did not answer in time'),
+			);
 		} catch (error) {
 			this.logger.warn(
 				`[AgentChannelStatusReporter] Could not withdraw this instance's channel statuses on shutdown: ${this.describe(error)}`,

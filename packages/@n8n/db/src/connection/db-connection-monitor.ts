@@ -480,7 +480,7 @@ export class DbConnectionMonitor {
 	 *
 	 * SQLite uses its own driver `destroyTimeout`; `destroyTimeoutMs <= 0` disables the bound.
 	 */
-	private async destroyDataSource() {
+	async destroyDataSource() {
 		const timeoutMs = Number(this.databaseConfig.postgresdb?.destroyTimeoutMs);
 		if (!this.isPostgres || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
 			await this.dataSource.destroy();
@@ -497,13 +497,13 @@ export class DbConnectionMonitor {
 			if (await this.settlesWithin(drain, timeoutMs)) return;
 
 			this.logger.warn(
-				`Database pool teardown exceeded ${timeoutMs}ms; force-closing connection sockets to continue recovery`,
+				`Database pool teardown exceeded ${timeoutMs}ms; force-closing connection sockets`,
 			);
 			this.forceClosePostgresPool(pool);
 			if (await this.settlesWithin(drain, FORCE_CLOSE_GRACE_MS)) return;
 
 			this.logger.error(
-				`Database pool teardown did not complete ${FORCE_CLOSE_GRACE_MS}ms after force-closing sockets; abandoning the pool to continue recovery`,
+				`Database pool teardown did not complete ${FORCE_CLOSE_GRACE_MS}ms after force-closing sockets; abandoning the pool`,
 			);
 		};
 
@@ -560,7 +560,9 @@ export class DbConnectionMonitor {
 		// Snapshot: `release(error)` mutates `_clients` as it discards.
 		for (const client of [...clients]) {
 			try {
-				client?.release?.(new OperationalError('Connection force-closed during database recovery'));
+				client?.release?.(
+					new OperationalError('Connection force-closed during database pool teardown'),
+				);
 			} catch {
 				// Already released; the socket destroy below still applies.
 			}

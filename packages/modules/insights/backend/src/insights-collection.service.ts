@@ -5,9 +5,12 @@ import {
 	isInsightsProduction,
 	toLedgerFact,
 } from '@n8n/backend-services';
+import { Time } from '@n8n/constants';
 import { SharedWorkflowRepository } from '@n8n/db';
 import { OnLifecycleEvent, type WorkflowExecuteAfterContext } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import { DateTime } from 'luxon';
 
 import { InsightsMetadata } from './insights-metadata.entity';
@@ -16,6 +19,9 @@ import { InsightsMetadataRepository } from './insights-metadata.repository';
 import { InsightsRawRepository } from './insights-raw.repository';
 import { clampRuntimeMs } from './insights-shared';
 import { InsightsConfig } from './insights.config';
+
+/** How long shutdown waits for the last flush. A database that went silent never answers. */
+const SHUTDOWN_FLUSH_TIMEOUT_MS = 5 * Time.seconds.toMilliseconds;
 
 /**
  * `insights_raw.value` is stored as BIGINT in PostgreSQL. Non-integer JavaScript
@@ -102,7 +108,15 @@ export class InsightsCollectionService {
 		// Wait for all in-progress asynchronous flushes
 		// Flush any remaining events
 		this.logger.debug('Flushing remaining insights before shutdown');
-		await Promise.all([...this.flushesInProgress, this.flushEvents()]);
+		try {
+			await withTimeout(
+				Promise.all([...this.flushesInProgress, this.flushEvents()]),
+				SHUTDOWN_FLUSH_TIMEOUT_MS,
+				() => new OperationalError('The database did not answer in time'),
+			);
+		} catch (error) {
+			this.logger.warn('Could not flush the remaining insights before shutdown', { error });
+		}
 
 		this.isInitialized = false;
 	}
