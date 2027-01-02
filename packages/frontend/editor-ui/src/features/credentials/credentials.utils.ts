@@ -42,11 +42,15 @@ export function toOverrideCredentials(
  *
  * `overrideCredentials` must match what the host's dropdown renders from, so
  * "nothing to auto-select" and "dropdown is empty" stay the same condition.
+ *
+ * Callers that don't change the node's authentication (paste/import) pass
+ * `keepAuthentication`, so only the current auth type's credentials are picked.
  */
 export function getAutoSelectedCredential(
 	node: INodeUi,
 	overrideCredType: NodeParameterValueType = '',
 	overrideCredentials?: ICredentialsResponse[],
+	{ keepAuthentication = false }: { keepAuthentication?: boolean } = {},
 ): AutoSelectedCredential | undefined {
 	if (!isEmpty(node.credentials ?? {})) return undefined;
 
@@ -60,7 +64,9 @@ export function getAutoSelectedCredential(
 	);
 
 	const allOptions = credentialTypesNodeDescriptionDisplayed.value
-		.flatMap((type) => type.options)
+		.flatMap(({ type, options }) =>
+			keepAuthentication ? options.filter((option) => option.type === type.name) : options,
+		)
 		.filter((option) => !getCredentialTypeRestriction(option.type));
 	if (allOptions.length === 0) return undefined;
 
