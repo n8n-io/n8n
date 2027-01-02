@@ -2,7 +2,7 @@ import type { GoldCaseRecord, GoldCaseState } from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 
-// Both routes are gated per user on `101_agent_evals` server-side, like the eval routes.
+// Both routes are gated per user on `165_agents_model_comparison` server-side, like the eval routes.
 const agentPath = (projectId: string, agentId: string) =>
 	`/projects/${projectId}/agents/v2/${agentId}`;
 
@@ -31,5 +31,38 @@ export const setGoldCaseState = async (
 		'PUT',
 		`${agentPath(projectId, agentId)}/threads/${threadId}/gold-case`,
 		{ state },
+	);
+};
+
+/**
+ * Asks the server to save the user messages of the session again. Only a gold case changes, and the
+ * state never changes. `refreshed` is `false` when the session has no gold case.
+ */
+export const refreshGoldCaseMessages = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+) => {
+	return await makeRestApiRequest<{ refreshed: boolean }>(
+		context,
+		'POST',
+		`${agentPath(projectId, agentId)}/threads/${threadId}/gold-case/refresh`,
+	);
+};
+
+/** Changes the goal of the session. The server keeps what it returns. */
+export const updateGoal = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+	goal: string,
+) => {
+	return await makeRestApiRequest<{ goal: string }>(
+		context,
+		'PATCH',
+		`${agentPath(projectId, agentId)}/threads/${threadId}/gold-case/goal`,
+		{ goal },
 	);
 };

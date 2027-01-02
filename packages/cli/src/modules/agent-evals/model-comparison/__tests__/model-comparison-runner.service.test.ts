@@ -369,6 +369,31 @@ describe('ModelComparisonRunner', () => {
 		});
 	});
 
+	it('stores the goal of each case on its runs, so a later edit of the goal does not change them', async () => {
+		planner.resolveGoals.mockImplementation(async (_user, _project, _agent, cases) => ({
+			cases: cases.map((item) => ({ ...item, goal: 'Resolved goal' })),
+			skipped: [],
+		}));
+
+		await start();
+		await finished();
+
+		const inserted = runs.insertMany.mock.calls[0][0];
+		expect(inserted).toHaveLength(4);
+		expect(inserted.every((row) => row.goal === 'Resolved goal')).toBe(true);
+	});
+
+	it('stores the user messages of each case on its runs, so a later turn of the chat does not change them', async () => {
+		await start();
+		await finished();
+
+		const inserted = runs.insertMany.mock.calls[0][0];
+		expect(inserted).toHaveLength(4);
+		expect(inserted.every((row) => row.userMessages?.join('|') === 'Where is my order?')).toBe(
+			true,
+		);
+	});
+
 	it('finds the goals in the job, stores the skipped cases and makes runs for the others only', async () => {
 		const kept = plan().cases[0];
 		const missing = { ...kept, goldCaseId: 'c9', threadId: 't9', goal: '' };
@@ -568,6 +593,19 @@ describe('ModelComparisonRunner', () => {
 		const overrides = conversationRun.mock.calls.map(([, , options]) => options?.modelOverride);
 		expect(overrides.filter((o) => o === undefined)).toHaveLength(2);
 		expect(overrides.filter((o) => o?.model === CANDIDATE.model)).toEqual([CANDIDATE, CANDIDATE]);
+	});
+
+	it('records the first start of each candidate on the comparison, and not of the baseline', async () => {
+		await start();
+		await finished();
+
+		const recorded = comparisons.recordCandidateStart.mock.calls;
+		expect(recorded).toHaveLength(2);
+		for (const [comparisonId, modelKey, at] of recorded) {
+			expect(comparisonId).toBe('cmp-1');
+			expect(modelKey).toBe(`${CANDIDATE.model}@${CANDIDATE.credential}`);
+			expect(at).toBeInstanceOf(Date);
+		}
 	});
 
 	it('hands the goal and the user messages of the case to the conversation', async () => {
@@ -1332,6 +1370,113 @@ describe('ModelComparisonRunner', () => {
 			expect(conversationRun).not.toHaveBeenCalled();
 			// The transaction rolled back, so the old runs still point at their sessions.
 			expect(replaySessions.delete).not.toHaveBeenCalled();
+		});
+
+		it('judges and stores the new runs with the goal saved when the comparison started', async () => {
+			runs.listByComparison.mockResolvedValue([
+				{ ...stored('case-1', true), goal: 'Goal A' },
+				{ ...stored('case-1', false), goal: 'Goal A' },
+			]);
+			// The user changed the goal of the gold case after the comparison started.
+			planner.plan.mockResolvedValue(
+				plan({ cases: [{ ...plan().cases[0], goal: 'Goal B' }], candidates: [CANDIDATE] }),
+			);
+
+			await replay();
+			await finished();
+
+			const inserted = runs.insertMany.mock.calls[0][0];
+			expect(inserted).toHaveLength(2);
+			expect(inserted.every((row) => row.goal === 'Goal A')).toBe(true);
+			expect(goalChecker.check).toHaveBeenCalledTimes(2);
+			for (const [, , goal] of goalChecker.check.mock.calls) expect(goal).toBe('Goal A');
+			for (const [seed] of conversationRun.mock.calls) expect(seed.goal).toBe('Goal A');
+			expect(planner.resolveGoals).not.toHaveBeenCalledWith(
+				expect.anything(),
+				expect.anything(),
+				expect.anything(),
+				[expect.objectContaining({ goldCaseId: 'case-1' })],
+			);
+		});
+
+		it('runs the new runs with the user messages saved when the comparison started', async () => {
+			runs.listByComparison.mockResolvedValue([
+				{
+					...stored('case-1', true),
+					goal: 'Goal A',
+					caseTitle: 'Saved title',
+					userMessages: ['First', 'Second'],
+				},
+				{
+					...stored('case-1', false),
+					goal: 'Goal A',
+					caseTitle: 'Saved title',
+					userMessages: ['First', 'Second'],
+				},
+			]);
+			// The user continued the chat of the gold case after the comparison started.
+			planner.plan.mockResolvedValue(
+				plan({
+					cases: [
+						{
+							...plan().cases[0],
+							caseTitle: 'New title',
+							userMessages: ['First', 'Second', 'Third'],
+						},
+					],
+				}),
+			);
+
+			await replay();
+			await finished();
+
+			const inserted = runs.insertMany.mock.calls[0][0];
+			expect(inserted).toHaveLength(2);
+			for (const row of inserted) {
+				expect(row.userMessages).toEqual(['First', 'Second']);
+				expect(row.caseTitle).toBe('Saved title');
+			}
+			expect(conversationRun).toHaveBeenCalledTimes(2);
+			for (const [seed] of conversationRun.mock.calls) {
+				expect(seed.userMessages).toEqual(['First', 'Second']);
+			}
+		});
+
+		it('uses the current user messages for an example whose runs have no saved messages', async () => {
+			runs.listByComparison.mockResolvedValue([
+				{ ...stored('case-1', true), goal: 'Goal A', userMessages: null },
+				{ ...stored('case-1', false), goal: 'Goal A', userMessages: null },
+			]);
+
+			await replay();
+			await finished();
+
+			const inserted = runs.insertMany.mock.calls[0][0];
+			expect(inserted.every((row) => row.userMessages?.join('|') === 'Where is my order?')).toBe(
+				true,
+			);
+			for (const [seed] of conversationRun.mock.calls) {
+				expect(seed.userMessages).toEqual(['Where is my order?']);
+			}
+		});
+
+		it('finds the current goal for an example whose runs have no saved goal', async () => {
+			// Runs of a comparison from before the goal was saved on the runs.
+			runs.listByComparison.mockResolvedValue([
+				{ ...stored('case-1', true), goal: null },
+				{ ...stored('case-1', false), goal: null },
+			]);
+			planner.plan.mockResolvedValue(plan({ cases: [{ ...plan().cases[0], goal: 'Goal B' }] }));
+
+			await replay();
+			await finished();
+
+			expect(planner.resolveGoals).toHaveBeenCalledWith(user, 'project-1', 'agent-1', [
+				expect.objectContaining({ goldCaseId: 'case-1', goal: 'Goal B' }),
+			]);
+			const inserted = runs.insertMany.mock.calls[0][0];
+			expect(inserted.every((row) => row.goal === 'Goal B')).toBe(true);
+			for (const [, , goal] of goalChecker.check.mock.calls) expect(goal).toBe('Goal B');
 		});
 
 		it('ends the comparison as cancelled when it is cancelled during the replay', async () => {

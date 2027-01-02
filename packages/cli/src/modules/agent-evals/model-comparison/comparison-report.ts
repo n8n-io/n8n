@@ -80,6 +80,24 @@ export const countFinishedRuns = (runs: RunRow[]): number =>
 const byRepeat = (a: RunRow, b: RunRow) =>
 	a.repeatIndex - b.repeatIndex || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/** The goal that the runs of a case were judged against. `null` for runs from before it was saved. */
+const savedGoalOf = (caseRuns: RunRow[]): string | null =>
+	caseRuns.find((run) => run.goal?.trim())?.goal ?? null;
+
+/** The sessions of the cases whose runs have no saved goal. Only these need the current goal. */
+export const threadsWithoutSavedGoal = (runs: RunRow[]): string[] => {
+	const withGoal = new Set(
+		runs.filter((run) => run.goal?.trim()).map(({ originalThreadId }) => originalThreadId),
+	);
+	return [
+		...new Set(
+			runs
+				.map(({ originalThreadId }) => originalThreadId)
+				.filter((threadId) => !withGoal.has(threadId)),
+		),
+	];
+};
+
 function buildCases(runs: RunRow[], goalByThread: Map<string, string>): ModelComparisonCaseRow[] {
 	const grouped = new Map<string, RunRow[]>();
 	for (const run of runs) {
@@ -107,7 +125,7 @@ function buildCases(runs: RunRow[], goalByThread: Map<string, string>): ModelCom
 				goldCaseId: caseRuns[0].goldCaseId,
 				originalThreadId,
 				caseTitle: caseRuns[0].caseTitle,
-				goal: goalByThread.get(originalThreadId) ?? null,
+				goal: savedGoalOf(caseRuns) ?? goalByThread.get(originalThreadId) ?? null,
 				byModel,
 			};
 		})
@@ -124,7 +142,8 @@ function buildCases(runs: RunRow[], goalByThread: Map<string, string>): ModelCom
  * runs and other failures are not in it, and the report shows them apart. Means use completed runs
  * only, and a mean of an unknown value says how many runs it uses. The latency of a run is the time of
  * the model, without the time inside tool calls, so the recording runs count too.
- * `goalByThread` holds the goal of each original session that is known.
+ * A case shows the goal saved on its runs when the comparison started. `goalByThread` holds the
+ * current goal of each original session that is known, for a case whose runs have no saved goal.
  */
 export function buildReport(
 	comparison: ComparisonRow,

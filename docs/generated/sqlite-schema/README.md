@@ -33,9 +33,10 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_history](agent_history.md) | 11 |  | table |
 | [agent_knowledge_dependency](agent_knowledge_dependency.md) | 3 |  | table |
 | [agent_message_queue](agent_message_queue.md) | 10 |  | table |
-| [agent_model_comparison](agent_model_comparison.md) | 16 |  | table |
+| [agent_model_comparison](agent_model_comparison.md) | 17 |  | table |
 | [agent_model_comparison_recording](agent_model_comparison_recording.md) | 5 |  | table |
-| [agent_model_comparison_run](agent_model_comparison_run.md) | 29 |  | table |
+| [agent_model_comparison_run](agent_model_comparison_run.md) | 31 |  | table |
+| [agent_model_dismissal](agent_model_dismissal.md) | 7 |  | table |
 | [agent_plan](agent_plan.md) | 8 |  | table |
 | [agent_plan_history](agent_plan_history.md) | 6 |  | table |
 | [agent_publish_history](agent_publish_history.md) | 8 |  | table |
@@ -286,6 +287,8 @@ erDiagram
 "agent_model_comparison_recording" |o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_model_comparison_run" }o--o| "agent_gold_case" : "FOREIGN KEY (goldCaseId) REFERENCES agent_gold_case (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_model_comparison_run" }o--|| "agent_model_comparison" : "FOREIGN KEY (comparisonId) REFERENCES agent_model_comparison (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_model_dismissal" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"agent_model_dismissal" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_plan" }o--|| "agent_execution_threads" : "FOREIGN KEY (threadId) REFERENCES agent_execution_threads (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_plan_history" |o--|| "agent_plan" : "FOREIGN KEY (planId) REFERENCES agent_plan (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_publish_history" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -910,6 +913,7 @@ erDiagram
 "agent_model_comparison" {
   varchar_36_ agentId FK
   TEXT baseline
+  TEXT candidateStartedAt
   datetime_3_ createdAt
   varchar createdBy FK
   TEXT error
@@ -941,6 +945,7 @@ erDiagram
   INTEGER deviations
   TEXT error
   datetime_3_ finishedAt
+  TEXT goal
   varchar goldCaseId FK
   varchar id PK
   boolean isBaseline
@@ -960,8 +965,18 @@ erDiagram
   INTEGER totalTokens
   INTEGER turns
   datetime_3_ updatedAt
+  TEXT userMessages
   varchar_16_ verdict
   TEXT verdictReason
+}
+"agent_model_dismissal" {
+  varchar_36_ agentId PK
+  varchar_512_ baselineKey PK
+  varchar comparisonId
+  datetime_3_ createdAt
+  varchar_512_ modelKey PK
+  datetime_3_ updatedAt
+  varchar userId FK
 }
 "agent_plan" {
   datetime_3_ closedAt

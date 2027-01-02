@@ -86,6 +86,40 @@ export class ModelComparisonRepository {
 		await this.table.managerFor(ctx).update(AgentModelComparison, { id }, patch);
 	}
 
+	/**
+	 * Records `at` as the first start of the candidate, only when the comparison has no start of it
+	 * yet. A replay starts the runs again, but the first start stays. One conditional statement, so
+	 * runs that start at the same time do not remove the start of another candidate.
+	 */
+	async recordCandidateStart(
+		comparisonId: string,
+		modelKey: string,
+		at: Date,
+		ctx: OperationContext = {},
+	): Promise<void> {
+		const manager = this.table.managerFor(ctx);
+		const column = manager.connection.driver.escape('candidateStartedAt');
+		const isPostgres = manager.connection.options.type === 'postgres';
+		const starts = isPostgres
+			? `COALESCE(${column}::jsonb, '{}'::jsonb)`
+			: `COALESCE(${column}, '{}')`;
+		// SQLite reads the key as a quoted label of the JSON path, so a `/` or a `@` in it is safe.
+		const added = isPostgres
+			? `(${starts} || jsonb_build_object(CAST(:modelKey AS text), CAST(:at AS text)))::json`
+			: `json_set(${starts}, '$.' || json_quote(:modelKey), :at)`;
+		const missing = isPostgres
+			? `(${starts} -> CAST(:modelKey AS text)) IS NULL`
+			: `json_extract(${starts}, '$.' || json_quote(:modelKey)) IS NULL`;
+		await manager
+			.createQueryBuilder()
+			.update(AgentModelComparison)
+			.set({ candidateStartedAt: () => added })
+			.where('id = :comparisonId', { comparisonId })
+			.andWhere(missing)
+			.setParameters({ modelKey, at: at.toISOString() })
+			.execute();
+	}
+
 	/** The heartbeat of a running job: it shows that an instance still runs the comparison. */
 	async touch(id: string, ctx: OperationContext = {}): Promise<void> {
 		await this.table

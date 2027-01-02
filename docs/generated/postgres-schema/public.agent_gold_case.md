@@ -118,6 +118,7 @@ erDiagram
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
+  text goal
   uuid goldCaseId FK
   uuid id
   boolean isBaseline
@@ -137,6 +138,7 @@ erDiagram
   integer totalTokens
   integer turns
   timestamp_3__with_time_zone updatedAt
+  json userMessages
   varchar_16_ verdict
   text verdictReason
 }

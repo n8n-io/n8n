@@ -12,6 +12,7 @@
 | deviations | integer | 0 | false |  |  |  |
 | error | text |  | true |  |  |  |
 | finishedAt | timestamp(3) with time zone |  | true |  |  |  |
+| goal | text |  | true |  |  | The goal the run was judged against, saved when the comparison started |
 | goldCaseId | uuid |  | true |  | [public.agent_gold_case](public.agent_gold_case.md) | NULL after the user removes the gold case |
 | id | uuid |  | false |  |  | UUIDv7, made by the application |
 | isBaseline | boolean | false | false |  |  |  |
@@ -31,6 +32,7 @@
 | totalTokens | integer |  | true |  |  |  |
 | turns | integer | 0 | false |  |  |  |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
+| userMessages | json |  | true |  |  | The user messages the run was given, saved when the comparison started |
 | verdict | varchar(16) |  | true |  |  | achieved, not_achieved or inconclusive. NULL when the goal check did not run |
 | verdictReason | text |  | true |  |  |  |
 
@@ -84,6 +86,7 @@ erDiagram
   integer deviations
   text error
   timestamp_3__with_time_zone finishedAt
+  text goal
   uuid goldCaseId FK
   uuid id
   boolean isBaseline
@@ -103,12 +106,14 @@ erDiagram
   integer totalTokens
   integer turns
   timestamp_3__with_time_zone updatedAt
+  json userMessages
   varchar_16_ verdict
   text verdictReason
 }
 "public.agent_model_comparison" {
   varchar_36_ agentId FK
   json baseline
+  json candidateStartedAt
   timestamp_3__with_time_zone createdAt
   uuid createdBy FK
   text error

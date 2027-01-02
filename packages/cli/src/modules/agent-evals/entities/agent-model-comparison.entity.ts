@@ -52,4 +52,15 @@ export class AgentModelComparison extends WithTimestamps {
 
 	@DateTimeColumn({ nullable: true, comment: 'When a user last replayed the comparison' })
 	replayedAt: Date | null;
+
+	/**
+	 * For each candidate model key, the ISO time that its first run started. A replay replaces the runs,
+	 * but does not change this value. `null` until the first run of a candidate starts.
+	 */
+	@JsonColumn({
+		nullable: true,
+		comment:
+			'For each candidate model key, the ISO time that its first run started. A replay does not change it',
+	})
+	candidateStartedAt: Record<string, string> | null;
 }

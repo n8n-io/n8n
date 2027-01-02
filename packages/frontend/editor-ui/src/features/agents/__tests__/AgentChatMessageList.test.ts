@@ -178,6 +178,13 @@ vi.mock('@/features/agents/components/AgentBudgetNoticeCard.vue', () => ({
 	},
 }));
 
+vi.mock('@/features/agents/components/quality/AgentChatExampleButton.vue', () => ({
+	default: {
+		name: 'AgentChatExampleButton',
+		template: '<button data-test-id="agent-chat-mark-example" />',
+	},
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
 		baseText: (key: string, opts?: { interpolate?: Record<string, unknown> }) => {
@@ -194,6 +201,27 @@ vi.mock('@n8n/i18n', () => ({
 beforeEach(() => setActivePinia(createPinia()));
 
 describe('AgentChatMessageList', () => {
+	describe('mark as example', () => {
+		const reply: ChatMessage = { id: 'r', role: 'assistant', content: 'Done', status: 'success' };
+		const base = {
+			messages: [reply],
+			messagingState: 'idle' as const,
+			projectId: 'p',
+			agentId: 'a',
+			sessionId: 's',
+		};
+
+		it('shows the button under the final reply of a test run', () => {
+			const wrapper = mount(AgentChatMessageList, { props: { ...base, testRun: true } });
+			expect(wrapper.find('[data-test-id="agent-chat-mark-example"]').exists()).toBe(true);
+		});
+
+		it('hides the button without a test run', () => {
+			const wrapper = mount(AgentChatMessageList, { props: base });
+			expect(wrapper.find('[data-test-id="agent-chat-mark-example"]').exists()).toBe(false);
+		});
+	});
+
 	it('shows the active model check stage', async () => {
 		const wrapper = mount(AgentChatMessageList, {
 			props: { messages: [], messagingState: 'checkingInput' },

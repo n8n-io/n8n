@@ -80,6 +80,8 @@ import {
 } from '../constants';
 
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
+import AgentChatExampleButton from './quality/AgentChatExampleButton.vue';
+import { useMarkedChatExampleRefresh } from '@/features/agents/composables/useMarkedChatExampleRefresh';
 
 const standaloneBuilder = inject(AGENT_BUILDER_STANDALONE_KEY, false);
 
@@ -166,6 +168,10 @@ function showsReferences(message: ChatMessage): boolean {
 }
 
 const i18n = useI18n();
+
+// A test chat that is an example keeps the user messages of each new turn.
+useMarkedChatExampleRefresh(() => props);
+
 const modelCheckLabel = computed(() =>
 	i18n.baseText(
 		props.messagingState === 'checkingInput'
@@ -1150,6 +1156,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 								@send-to-assistant="emit('sendToAssistant')"
 							>
 								<template v-if="group.finalMessage" #extra-actions>
+									<AgentChatExampleButton
+										v-if="testRun && projectId && agentId && sessionId"
+										:project-id="projectId"
+										:agent-id="agentId"
+										:session-id="sessionId"
+									/>
 									<slot
 										name="message-actions"
 										:message="group.finalMessage"
@@ -1427,6 +1439,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 								@send-to-assistant="emit('sendToAssistant')"
 							>
 								<template #extra-actions>
+									<AgentChatExampleButton
+										v-if="testRun && projectId && agentId && sessionId"
+										:project-id="projectId"
+										:agent-id="agentId"
+										:session-id="sessionId"
+									/>
 									<slot
 										name="message-actions"
 										:message="group.message"

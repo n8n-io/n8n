@@ -1,10 +1,12 @@
 import type { GoldCaseRecord, GoldCaseState } from '@n8n/api-types';
+import { UserRepository } from '@n8n/db';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ConflictError, NotFoundError } from '@n8n/errors';
 import { truncate } from '@n8n/utils/string/truncate';
 
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { renderAuthor } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
 
@@ -25,6 +27,7 @@ export class GoldCaseService {
 		private readonly agents: AgentRepository,
 		private readonly readableSessions: ReadableSessions,
 		private readonly comparisons: ModelComparisonRepository,
+		private readonly users: UserRepository,
 	) {}
 
 	/**
@@ -78,6 +81,36 @@ export class GoldCaseService {
 		return { state };
 	}
 
+	/**
+	 * Writes the user messages of the session again into its gold case, so that the turns after the
+	 * mark are also replayed. It never makes or changes the state: a rejected case or a session with
+	 * no case is not written. A session that cannot be a gold case (gone, a replay, failed, or with no
+	 * user message) gives `refreshed: false` and no error, because the editor calls this after each
+	 * turn without a user action.
+	 */
+	async refreshMessages(
+		user: User,
+		projectId: string,
+		agentId: string,
+		threadId: string,
+	): Promise<{ refreshed: boolean }> {
+		await assertAgentInProject(this.agents, projectId, agentId);
+		const detail = await this.executionService.getThreadDetail(
+			threadId,
+			projectId,
+			agentId,
+			user.id,
+		);
+		if (!detail || detail.thread.isReplay) return { refreshed: false };
+		const session = toAgentSessionDetail(detail);
+		if (session.executions.at(-1)?.status === 'error') return { refreshed: false };
+		const userMessages = userMessagesOf(session);
+		if (userMessages.length === 0) return { refreshed: false };
+
+		const refreshed = await this.repository.updateGoldMessages(agentId, threadId, userMessages);
+		return { refreshed };
+	}
+
 	/** Only the cases whose session the user can read: a case shows the text of its session. */
 	async list(user: User, projectId: string, agentId: string): Promise<GoldCaseRecord[]> {
 		await assertAgentInProject(this.agents, projectId, agentId);
@@ -88,14 +121,39 @@ export class GoldCaseService {
 			agentId,
 			rows.map(({ threadId }) => threadId),
 		);
-		return rows
-			.filter(({ threadId }) => readable.has(threadId))
-			.map(({ id, threadId, state, userMessages, goal }) => ({
-				id,
-				threadId,
-				state,
-				firstUserMessage: truncate(userMessages[0] ?? '', FIRST_MESSAGE_LENGTH),
-				goal,
-			}));
+		const visible = rows.filter(({ threadId }) => readable.has(threadId));
+		const creatorIds = [
+			...new Set(visible.flatMap(({ createdBy }) => (createdBy ? [createdBy] : []))),
+		];
+		const creators = creatorIds.length > 0 ? await this.users.findManyByIds(creatorIds) : [];
+		const names = new Map(creators.map((creator) => [creator.id, renderAuthor(creator)]));
+		return visible.map(({ id, threadId, state, userMessages, goal, createdBy }) => ({
+			id,
+			threadId,
+			state,
+			firstUserMessage: truncate(userMessages[0] ?? '', FIRST_MESSAGE_LENGTH),
+			goal,
+			createdBy,
+			createdByName: (createdBy && names.get(createdBy)) ?? null,
+		}));
+	}
+
+	/** Replaces the goal of a gold case. The user edits the goal that n8n found. */
+	async setGoal(
+		user: User,
+		projectId: string,
+		agentId: string,
+		threadId: string,
+		goal: string,
+	): Promise<{ goal: string }> {
+		await assertAgentInProject(this.agents, projectId, agentId);
+		const readable = await this.readableSessions.of(user.id, projectId, agentId, [threadId]);
+		if (!readable.has(threadId)) {
+			throw new NotFoundError(`Gold case for session "${threadId}" not found`);
+		}
+		if (!(await this.repository.updateGoal(agentId, threadId, goal))) {
+			throw new NotFoundError(`Gold case for session "${threadId}" not found`);
+		}
+		return { goal };
 	}
 }
