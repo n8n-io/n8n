@@ -2,9 +2,10 @@ import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { ExecutionRepository, WorkflowRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import EventEmitter from 'events';
 import uniqby from 'lodash/uniqBy';
-import { InstanceSettings } from 'n8n-core';
+import { ErrorReporter, InstanceSettings } from 'n8n-core';
 import { existsSync } from 'node:fs';
 
 import { WorkflowCrashJournal } from '../../crash-loop/workflow-crash-journal';
@@ -65,6 +66,7 @@ export class MessageEventBus extends EventEmitter {
 		private readonly globalConfig: GlobalConfig,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly workflowCrashJournal: WorkflowCrashJournal,
+		private readonly errorReporter: ErrorReporter,
 	) {
 		super();
 	}
@@ -316,15 +318,20 @@ export class MessageEventBus extends EventEmitter {
 
 			for (const executionId of unfinishedExecutionIds) {
 				const logMessages = unsentAndUnfinished.unfinishedExecutions[executionId];
-				const recoveredExecution = await this.recoveryService.recoverFromLogs(
-					executionId,
-					logMessages ?? [],
-				);
-				if (recoveredExecution) {
-					if (recoveredExecution.status === 'crashed') {
-						crashedWorkflowIds.add(recoveredExecution.workflowId);
+				try {
+					const recoveredExecution = await this.recoveryService.recoverFromLogs(
+						executionId,
+						logMessages ?? [],
+					);
+					if (recoveredExecution) {
+						if (recoveredExecution.status === 'crashed') {
+							crashedWorkflowIds.add(recoveredExecution.workflowId);
+						}
+						recoveredIds.push(executionId);
 					}
-					recoveredIds.push(executionId);
+				} catch (error) {
+					const crashed = await this.handleFailedRecovery(executionId, error);
+					for (const { workflowId } of crashed) crashedWorkflowIds.add(workflowId);
 				}
 			}
 
@@ -343,6 +350,23 @@ export class MessageEventBus extends EventEmitter {
 
 		// remove the recovery process flag file
 		this.logWriter?.endRecoveryProcess();
+	}
+
+	private async handleFailedRecovery(executionId: string, error: unknown) {
+		this.errorReporter.error(error, { executionId, shouldBeLogged: false });
+		this.logger.warn('Failed to recover execution', {
+			executionId,
+			error: ensureError(error).message,
+		});
+
+		if (this.globalConfig.executions.mode === 'queue') return [];
+
+		try {
+			return await this.executionCrashService.markAsCrashed(executionId, 'startup-recovery');
+		} catch (markError) {
+			this.errorReporter.error(markError, { executionId });
+			return [];
+		}
 	}
 
 	/**

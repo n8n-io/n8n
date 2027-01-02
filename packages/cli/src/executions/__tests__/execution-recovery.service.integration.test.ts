@@ -30,6 +30,7 @@ import { WorkflowCrashedError } from '@/errors/workflow-crashed.error';
 import type { EventMessageTypes as EventMessage } from '@/eventbus/event-message-classes';
 import { EventMessageNode } from '@/eventbus/event-message-classes/event-message-node';
 import { ExecutionCrashService } from '@/executions/execution-crash.service';
+import { MissingExecutionDataError } from '@/executions/execution-data/missing-execution-data.error';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { ExecutionRecoveryService } from '@/executions/execution-recovery.service';
 import { ExternalHooks } from '@/external-hooks';
@@ -203,6 +204,20 @@ describe('ExecutionRecoveryService', () => {
 
 				expect(amendedExecution.status).toBe('crashed');
 				expect(amendedExecution.stoppedAt).not.toBe(execution.stoppedAt);
+			});
+
+			test('should not claim an execution whose data cannot be read', async () => {
+				const workflow = await createWorkflow(OOM_WORKFLOW);
+				const execution = await createExecution({ status: 'running' }, workflow);
+				await executionRepository.update(execution.id, { storedAt: 'fs' });
+
+				await expect(executionRecoveryService.recoverFromLogs(execution.id, [])).rejects.toThrow(
+					MissingExecutionDataError,
+				);
+
+				const row = await executionRepository.findOneByOrFail({ id: execution.id });
+				expect(row.status).toBe('running');
+				expect(eventService.emit).not.toHaveBeenCalled();
 			});
 
 			test('pushes `executionRecovered` only to users with workflow access, once a client connects', async () => {
