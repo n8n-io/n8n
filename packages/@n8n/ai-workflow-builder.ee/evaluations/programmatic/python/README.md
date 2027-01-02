@@ -32,7 +32,7 @@ Install [just](https://github.com/casey/just)
 ```bash
 # on macOS via homebrew
 brew install just
-# or gloabl install via NPM
+# or global install via NPM
 npm install -g rust-just
 # or cross platform via curl to DEST
 curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to DEST
