@@ -17,7 +17,7 @@ describe('Affinity > Workflows', () => {
 		mock
 			.get('/lists/450/list-entries')
 			.query({ page_size: 500 })
-			.reply(200, { list_entries: [{ id: 16368 }], page_token: null });
+			.reply(200, { list_entries: [{ id: 16368 }], next_page_token: null });
 		mock.delete('/lists/450/list-entries/16369').reply(200, { success: true });
 		mock.post('/persons').reply(200, { id: 38706 });
 		mock.put('/persons/38707').reply(200, { id: 38707 });
@@ -25,7 +25,7 @@ describe('Affinity > Workflows', () => {
 		mock
 			.get('/persons')
 			.query({ page_size: 500 })
-			.reply(200, { persons: [{ id: 38709 }], page_token: null });
+			.reply(200, { persons: [{ id: 38709 }], next_page_token: null });
 		mock.delete('/persons/38710').reply(200, { success: true });
 		mock.post('/organizations').reply(200, { id: 64779 });
 		mock.put('/organizations/64780', { name: 'Acme Inc' }).reply(200, { id: 64780 });
@@ -33,7 +33,7 @@ describe('Affinity > Workflows', () => {
 		mock
 			.get('/organizations')
 			.query({ page_size: 500 })
-			.reply(200, { organizations: [{ id: 64782 }], page_token: null });
+			.reply(200, { organizations: [{ id: 64782 }], next_page_token: null });
 		mock.delete('/organizations/64783').reply(200, { success: true });
 	});
 

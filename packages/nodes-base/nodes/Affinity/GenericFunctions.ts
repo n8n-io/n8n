@@ -65,9 +65,10 @@ export async function affinityApiRequestAllItems(
 
 	do {
 		responseData = await affinityApiRequest.call(this, method, resource, body, query);
-		query.page_token = responseData.page_token;
+		// The caller can reuse `query`, so leave no token behind after the last page
+		query.page_token = responseData.next_page_token ?? undefined;
 		returnData.push.apply(returnData, responseData[propertyName] as IDataObject[]);
-	} while (responseData.page_token !== undefined && responseData.page_token !== null);
+	} while (query.page_token !== undefined);
 
 	return returnData;
 }
