@@ -1271,9 +1271,9 @@ describe('McpClientTool', () => {
 				}),
 			});
 
-			const result = await new McpClientTool().execute.call(mockExecuteFunctions);
-
-			expect(result).toEqual([[]]);
+			await expect(new McpClientTool().execute.call(mockExecuteFunctions)).rejects.toThrow(
+				'Tool "different_tool" was not found on the MCP server',
+			);
 			expect(Client.prototype.callTool).not.toHaveBeenCalled();
 		});
 
@@ -1742,7 +1742,7 @@ describe('McpClientTool', () => {
 				getInputData: vi.fn(() => [
 					{
 						json: {
-							tool: 'get_weather',
+							tool: 'McpClientTool_get_weather',
 							location: 'Berlin',
 						},
 					},
