@@ -27,6 +27,7 @@ import {
 	TIME_SAVED_DOCS_URL,
 	EVALUATIONS_DOCS_URL,
 	ERROR_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import type { INodeTypeDescription } from 'n8n-workflow';
@@ -438,23 +439,44 @@ describe('WorkflowProductionChecklist', () => {
 			});
 		});
 
-		it('should not show error workflow action when workflow contains an enabled Error Trigger node', async () => {
+		it('should hide time saved when workflow contains an enabled Error Trigger node', async () => {
 			workflowDocumentStoreRef.value?.setNodes([
-				createTestNode({ type: ERROR_TRIGGER_NODE_TYPE, typeVersion: 1 }),
+				createTestNode({
+					type: ERROR_TRIGGER_NODE_TYPE,
+					typeVersion: 1,
+				}),
+			]);
+
+			renderComponent({ pinia: createTestingPinia() });
+
+			await flushPromises();
+
+			expect(mockN8nSuggestedActionsProps.actions ?? []).not.toContainEqual(
+				expect.objectContaining({ id: 'errorWorkflow' }),
+			);
+			expect(mockN8nSuggestedActionsProps.actions ?? []).not.toContainEqual(
+				expect.objectContaining({ id: 'timeSaved' }),
+			);
+		});
+
+		it('should hide time saved when workflow contains an enabled Execute Workflow Trigger node', async () => {
+			workflowDocumentStoreRef.value?.setNodes([
+				createTestNode({
+					type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+					typeVersion: 1,
+				}),
 			]);
 
 			renderComponent({ pinia: createTestingPinia() });
 
 			await vi.waitFor(() => {
-				expect(mockN8nSuggestedActionsProps.actions).toEqual([
-					{
-						id: 'timeSaved',
-						title: 'workflowProductionChecklist.timeSaved.title',
-						description: 'workflowProductionChecklist.timeSaved.description',
-						moreInfoLink: TIME_SAVED_DOCS_URL,
-						completed: false,
-					},
-				]);
+				expect(mockN8nSuggestedActionsProps.actions).toContainEqual(
+					expect.objectContaining({ id: 'errorWorkflow' }),
+				);
+
+				expect(mockN8nSuggestedActionsProps.actions).not.toContainEqual(
+					expect.objectContaining({ id: 'timeSaved' }),
+				);
 			});
 		});
 

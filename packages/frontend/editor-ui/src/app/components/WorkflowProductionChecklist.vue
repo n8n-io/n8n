@@ -16,6 +16,7 @@ import {
 	TIME_SAVED_DOCS_URL,
 	TIME_SAVED_NODE_TYPE,
 	ERROR_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useMessage } from '@/app/composables/useMessage';
@@ -76,6 +77,13 @@ const isErrorWorkflow = computed(() => {
 		(node) => node.type === ERROR_TRIGGER_NODE_TYPE && node.disabled !== true,
 	);
 });
+const isSubWorkflow = computed(() => {
+	return nodes.value.some(
+		(node) => node.type === EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE && node.disabled !== true,
+	);
+});
+
+const isTimeSavedSupported = computed(() => !isSubWorkflow.value && !isErrorWorkflow.value);
 
 const hasSavedTimeNodes = computed(() => {
 	return nodes.value.some((node) => node.type === TIME_SAVED_NODE_TYPE && node.disabled !== true);
@@ -171,7 +179,11 @@ const availableActions = computed(() => {
 	}
 
 	// Time saved action
-	if (hasPublishedVersion && !suggestedActionSettings.timeSaved?.ignored) {
+	if (
+		hasPublishedVersion &&
+		isTimeSavedSupported.value &&
+		!suggestedActionSettings.timeSaved?.ignored
+	) {
 		actions.push({
 			id: 'timeSaved',
 			title: i18n.baseText('workflowProductionChecklist.timeSaved.title'),
