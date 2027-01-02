@@ -244,8 +244,12 @@ export function aggregateAndSplitData({
 			continue;
 		}
 
-		const group = groupedItems.get(splitValue) ?? [];
-		groupedItems.set(splitValue, group.concat([item]));
+		const group = groupedItems.get(splitValue);
+		if (group) {
+			group.push(item);
+		} else {
+			groupedItems.set(splitValue, [item]);
+		}
 	}
 
 	const splits = new Map(

@@ -400,4 +400,35 @@ describe('Test Summarize Node, aggregateAndSplitData', () => {
 			{ returnData: { Sku: 'B', average_Qty: null, sum_Qty: 0 }, pairedItems: [2, 3] },
 		]);
 	});
+
+	test('should append items to a group without calling concat', () => {
+		const data = [
+			{ country: 0, qty: 1, _itemIndex: 0 },
+			{ country: 0, qty: 1, _itemIndex: 1 },
+			{ country: 0, qty: 1, _itemIndex: 2 },
+			{ country: 0, qty: 1, _itemIndex: 3 },
+		];
+
+		const aggregations: Aggregations = [{ aggregation: 'sum', field: 'qty' }];
+		let result: ReturnType<typeof aggregateAndSplitData>;
+		let concatCalls: number;
+		const concatSpy = vi.spyOn(Array.prototype, 'concat');
+		try {
+			result = aggregateAndSplitData({
+				splitKeys: ['country'],
+				inputItems: data,
+				fieldsToSummarize: aggregations,
+				options: { continueIfFieldNotFound: true },
+				getValue: fieldValueGetter(),
+			});
+			concatCalls = concatSpy.mock.calls.length;
+		} finally {
+			concatSpy.mockRestore();
+		}
+
+		expect(flattenAggregationResultToArray(result)).toEqual([
+			{ returnData: { country: 0, sum_qty: 4 }, pairedItems: [0, 1, 2, 3] },
+		]);
+		expect(concatCalls).toBe(0);
+	});
 });
