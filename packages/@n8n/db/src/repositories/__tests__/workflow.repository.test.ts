@@ -218,10 +218,10 @@ describe('WorkflowRepository', () => {
 			await workflowRepository.getMany(workflowIds, options);
 
 			expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-				expect.any(String),
+				expect.stringContaining("LIKE :searchWord1 ESCAPE '\\'"),
 				expect.objectContaining({
-					searchWord0: '%test%%',
-					searchWord1: '%_query%',
+					searchWord0: '%test\\%%',
+					searchWord1: '%\\_query%',
 				}),
 			);
 		});

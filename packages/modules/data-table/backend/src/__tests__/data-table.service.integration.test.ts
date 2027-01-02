@@ -1147,6 +1147,23 @@ describe('dataTable', () => {
 				expect(filtered.data[0].name).toBe('dataTable2');
 			});
 
+			it('matches % and _ in a name filter as plain text', async () => {
+				// ARRANGE
+				for (const name of ['orders_2026', 'orders 2026', 'discount 50%']) {
+					await dataTableService.createDataTable(project1.id, { name, columns: [] });
+				}
+
+				// ACT
+				const names = async (name: string) =>
+					(
+						await dataTableService.getManyAndCount({ filter: { projectId: project1.id, name } })
+					).data.map((x) => x.name);
+
+				// ASSERT
+				expect(await names('S_2')).toEqual(['orders_2026']);
+				expect(await names('%')).toEqual(['discount 50%']);
+			});
+
 			it('filters by multiple names (AND)', async () => {
 				// ARRANGE
 				await dataTableService.createDataTable(project1.id, {

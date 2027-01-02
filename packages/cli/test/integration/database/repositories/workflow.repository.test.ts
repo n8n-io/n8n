@@ -814,6 +814,20 @@ describe('WorkflowRepository', () => {
 			expect(workflows.map((w) => w.id)).toEqual([publishedWithTrigger.id]);
 		});
 
+		it('should match % and _ in a search as plain text', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const ids: string[] = [];
+			for (const name of ['sync_orders', 'sync orders', 'Discount 50%']) {
+				ids.push((await createWorkflow({ name })).id);
+			}
+			const names = async (filter: { query?: string; name?: string }) =>
+				(await workflowRepository.getMany(ids, { filter })).map((w) => w.name);
+
+			expect(await names({ query: 'c_o' })).toEqual(['sync_orders']);
+			expect(await names({ name: 'c_o' })).toEqual(['sync_orders']);
+			expect(await names({ query: '%' })).toEqual(['Discount 50%']);
+		});
+
 		it('should combine with the name filter and match any of the given trigger types', async () => {
 			const workflowRepository = Container.get(WorkflowRepository);
 			const errorHandler = await createWorkflow({
