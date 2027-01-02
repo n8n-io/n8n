@@ -41,6 +41,7 @@ const MockedClient = Client as MockedClass<typeof Client>;
 const MockedStreamableHTTPClientTransport = StreamableHTTPClientTransport as MockedClass<
 	typeof StreamableHTTPClientTransport
 >;
+const MockedSSEClientTransport = SSEClientTransport as MockedClass<typeof SSEClientTransport>;
 
 const createTestEgressFilter = (): NodeEgressFilter => ({
 	validateUrl: vi.fn().mockResolvedValue(createResultOk(undefined)),
@@ -680,6 +681,54 @@ describe('utils', () => {
 					expect(result.error.type).toBe('connection');
 				}
 			});
+
+			if (transport === 'sse') {
+				it('should close the SSE transport when connect fails so EventSource does not reconnect', async () => {
+					const closeMock = vi.fn().mockResolvedValue(undefined);
+					MockedSSEClientTransport.mockImplementationOnce(function () {
+						return { close: closeMock } as unknown as SSEClientTransport;
+					});
+					mockClient.connect.mockRejectedValueOnce(new Error('Connection refused'));
+
+					const result = await connectMcpClient({
+						serverTransport: 'sse',
+						secureEgressFilter: createTestEgressFilter(),
+						endpointUrl: 'https://example.com/sse',
+						name: 'test-client',
+						version: 1,
+					});
+
+					expect(closeMock).toHaveBeenCalledTimes(1);
+					expect(result.ok).toBe(false);
+					if (!result.ok) {
+						expect(result.error.type).toBe('connection');
+						expect(result.error.error.message).toBe('Connection refused');
+					}
+				});
+
+				it('should swallow SSE transport close rejections and preserve the original connect error', async () => {
+					const closeMock = vi.fn().mockRejectedValue(new Error('close failed'));
+					MockedSSEClientTransport.mockImplementationOnce(function () {
+						return { close: closeMock } as unknown as SSEClientTransport;
+					});
+					mockClient.connect.mockRejectedValueOnce(new Error('Request failed with status 401'));
+
+					const result = await connectMcpClient({
+						serverTransport: 'sse',
+						secureEgressFilter: createTestEgressFilter(),
+						endpointUrl: 'https://example.com/sse',
+						name: 'test-client',
+						version: 1,
+					});
+
+					expect(closeMock).toHaveBeenCalledTimes(1);
+					expect(result.ok).toBe(false);
+					if (!result.ok) {
+						expect(result.error.type).toBe('auth');
+						expect(result.error.error.message).toBe('Request failed with status 401');
+					}
+				});
+			}
 
 			it('should remove the abort listener when connect fails with an auth error', async () => {
 				mockClient.connect.mockRejectedValueOnce(new Error('Request failed with status 401'));
