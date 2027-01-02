@@ -2378,11 +2378,12 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 		return await this.findBy({ activeVersionId: activeState ? Not(IsNull()) : IsNull() });
 	}
 
-	async findIdsInFolders(folderIds: string[]): Promise<string[]> {
+	async findIdsInFolders(folderIds: string[], ctx: OperationContext = {}): Promise<string[]> {
 		const ids: string[] = [];
+		const manager = this.managerFor(ctx);
 
 		for (const batch of chunkIds(folderIds)) {
-			const workflows = await this.find({
+			const workflows = await manager.find(WorkflowEntity, {
 				where: { parentFolder: { id: In(batch) } },
 				select: { id: true },
 			});

@@ -1,10 +1,12 @@
 import { LicenseState } from '@n8n/backend-common';
-import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
+import { createTeamProject, createWorkflow, testDb, testModules } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
-import { FolderRepository, WorkflowRepository } from '@n8n/db';
+import { FolderRepository, SharedWorkflowRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { ConflictError, ForbiddenError, UnprocessableRequestError } from '@n8n/errors';
+import { TransferWorkflowError } from '@/errors/response-errors/transfer-workflow.error';
+import { EnterpriseWorkflowService } from '@/workflows/workflow.service.ee';
 import { createFolder } from '@test-integration/db/folders';
 import { createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
@@ -383,6 +385,80 @@ describe('folder shell import', () => {
 			parentFolderId: 'P',
 		});
 	});
+
+	it.each(['enters', 'leaves'])(
+		'cancels the transfer when a folder %s the subtree after the initial read',
+		async (change) => {
+			const root = await createFolder(project);
+			const nested = await createFolder(project, { parentFolder: root });
+			const sibling = await createFolder(project);
+			const [before, after] = change === 'enters' ? [sibling, nested] : [nested, sibling];
+			const child = await createFolder(project, { parentFolder: before });
+			const other = await createTeamProject('Other', owner);
+			const folders = Container.get(FolderRepository);
+			const workflows = Container.get(WorkflowRepository);
+			const read = workflows.findInFoldersForTransfer.bind(workflows);
+			vi.spyOn(workflows, 'findInFoldersForTransfer').mockImplementationOnce(async (...args) => {
+				const snapshot = await read(...args);
+				await folders.update(child.id, { parentFolderId: after.id });
+				return snapshot;
+			});
+
+			const service = Container.get(EnterpriseWorkflowService);
+			await expect(
+				service.transferFolder(owner, project.id, root.id, other.id, '0'),
+			).rejects.toThrow(TransferWorkflowError);
+
+			expect((await findFolder(root.id))?.homeProject.id).toBe(project.id);
+			expect((await findFolder(nested.id))?.homeProject.id).toBe(project.id);
+			expect(await findFolder(child.id)).toMatchObject({
+				homeProject: { id: project.id },
+				parentFolderId: after.id,
+			});
+		},
+	);
+
+	it.each([0, 1])(
+		'keeps the folder and its %i original workflows together when an import commits during a move',
+		async (originalCount) => {
+			const root = await createFolder(project);
+			const child = await createFolder(project, { parentFolder: root });
+			const other = await createTeamProject('Other', owner);
+			if (originalCount) await createWorkflow({ parentFolder: root }, project);
+			const packageBuffer = await buildEntityPackageBuffer({
+				workflows: ['first', 'second'].map((id) => ({
+					target: `workflows/${id}`,
+					workflow: serializedWorkflow({ id, name: id }),
+				})),
+			});
+			const workflows = Container.get(WorkflowRepository);
+			const shares = Container.get(SharedWorkflowRepository);
+			const service = Container.get(EnterpriseWorkflowService);
+			const read = workflows.findInFoldersForTransfer.bind(workflows);
+			vi.spyOn(workflows, 'findInFoldersForTransfer').mockImplementationOnce(async (...args) => {
+				const snapshot = await read(...args);
+				await importFolders({
+					user: owner,
+					projectId: project.id,
+					folderId: child.id,
+					packageBuffer,
+				});
+				return snapshot;
+			});
+
+			await expect(
+				service.transferFolder(owner, project.id, root.id, other.id, '0'),
+			).rejects.toThrow(TransferWorkflowError);
+
+			expect((await findFolder(root.id))?.homeProject.id).toBe(project.id);
+			expect((await findFolder(child.id))?.homeProject.id).toBe(project.id);
+			expect(await workflows.countBy({ parentFolder: { id: child.id } })).toBe(2);
+			expect(await shares.findOwnedWorkflowIdsByProjects([project.id])).toHaveLength(
+				originalCount + 2,
+			);
+			expect(await shares.findOwnedWorkflowIdsByProjects([other.id])).toEqual([]);
+		},
+	);
 
 	it('imports a folder-nested workflow into its folder', async () => {
 		const packageBuffer = await buildEntityPackageBuffer({
