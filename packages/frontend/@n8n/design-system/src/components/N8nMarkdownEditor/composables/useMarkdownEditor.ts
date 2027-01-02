@@ -1,4 +1,6 @@
 /** These probably should be lazy loaded */
+import { type EditorEvents, findChildren } from '@tiptap/core';
+import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import { Table } from '@tiptap/extension-table';
@@ -13,6 +15,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
 import { useEditor } from '@tiptap/vue-3';
+import { createLowlight } from 'lowlight';
 import { watch } from 'vue';
 import type { SetupContext } from 'vue';
 
@@ -43,12 +46,51 @@ const getMarkdownAttributes = (attributes: EditorAttributes): EditorAttributes =
 	return mergeMarkdownAttributes(attributes);
 };
 
+const lowlight = {
+	...createLowlight(),
+	/** Tiptap calls this for missing and unknown languages. Leave the text without decorations. */
+	highlightAuto: () => ({ children: [] }),
+};
+
+const MarkdownCodeBlock = CodeBlockLowlight.configure({ lowlight }).extend({
+	addProseMirrorPlugins() {
+		const plugins = this.parent?.() ?? [];
+		const highlighter = plugins.find((plugin) => plugin.props.decorations);
+		if (!highlighter || lowlight.listLanguages().length) return plugins;
+
+		/** Delay only the decoration plugin. It reads the current document when it starts. */
+		const { editor } = this;
+		const loadLanguages = async (event?: EditorEvents['transaction']) => {
+			if (event && !event.transaction.docChanged) return;
+			const blocks = findChildren(
+				editor.state.doc,
+				(node) => node.type.name === this.name && !!node.attrs.language,
+			);
+			if (!blocks.length) return;
+
+			editor.off('transaction', loadLanguages);
+			try {
+				const languages = await import('../../N8nCodeBlock/languageModules');
+				if (!lowlight.listLanguages().length) lowlight.register(languages);
+			} catch {
+				/** Keep the code as plain text if the languages cannot load. */
+				return;
+			}
+			if (!editor.isDestroyed) editor.registerPlugin(highlighter);
+		};
+		editor.on('transaction', loadLanguages);
+		void loadLanguages();
+		return plugins.filter((plugin) => plugin !== highlighter);
+	},
+});
+
 export const useMarkdownEditor = (
 	props: Readonly<N8nMarkdownEditorProps>,
 	emit: SetupContext<Omit<N8nMarkdownEditorEmits, 'update:collapsed'>>['emit'],
 ) => {
 	const baseExtensions = [
-		StarterKit.configure({ link: false }),
+		StarterKit.configure({ link: false, codeBlock: false }),
+		MarkdownCodeBlock,
 		Link.configure({
 			openOnClick: false,
 		}),
