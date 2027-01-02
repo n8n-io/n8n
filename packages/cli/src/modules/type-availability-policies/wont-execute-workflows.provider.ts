@@ -1,10 +1,11 @@
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
-import { LICENSE_FEATURES } from '@n8n/constants';
+import { LicenseState, Logger } from '@n8n/backend-common';
+import { LICENSE_FEATURES, Time } from '@n8n/constants';
 import type { WorkflowIdsQuery } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { createEventLoopYielder } from '@n8n/utils/promise/create-event-loop-yielder';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
+import { CREDENTIAL_ERRORS, type CredentialDataError } from 'n8n-core';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -24,6 +25,10 @@ import {
 	TypeAvailabilityPolicyService,
 	type ComposedTypeVerdict,
 } from './type-availability-policy.service';
+
+const UNREADABLE_CREDENTIALS_WARNING_INTERVAL_MS = Time.hours.toMilliseconds;
+
+type UnreadableCredential = { credentialId: string; error: CredentialDataError };
 
 const deniedNames = (verdicts: ComposedTypeVerdict[]) =>
 	verdicts.filter((verdict) => verdict.action === 'deny').map((verdict) => verdict.name);
@@ -56,10 +61,15 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 			const credentials = await this.restrictedWorkflowRepository.findRunningCredentials({});
 			const yieldToOtherWork = createEventLoopYielder();
 			const empty: string[] = [];
+			const unreadable: UnreadableCredential[] = [];
 			for (const credential of credentials) {
 				await yieldToOtherWork();
-				if (await this.credentialsService.hasNoData(credential)) empty.push(credential.id);
+				const hasNoData = await this.credentialsService.hasNoData(credential, (error) =>
+					unreadable.push({ credentialId: credential.id, error }),
+				);
+				if (hasNoData) empty.push(credential.id);
 			}
+			this.warnAboutUnreadableCredentials(unreadable);
 
 			return empty.length > 0
 				? this.restrictedWorkflowRepository.credentialNeedsSetupWorkflowIdsQuery(empty, {})
@@ -67,13 +77,18 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 		},
 	);
 
+	private lastUnreadableWarningAt: number | null = null;
+
 	constructor(
 		private readonly service: TypeAvailabilityPolicyService,
 		private readonly licenseState: LicenseState,
 		private readonly restrictedWorkflowRepository: RestrictedWorkflowRepository,
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly credentialsService: CredentialsService,
-	) {}
+		private readonly logger: Logger,
+	) {
+		this.logger = this.logger.scoped('policy');
+	}
 
 	async findExecutionBlockedWorkflowIds(
 		causes: readonly WorkflowExecutionBlockCause[],
@@ -99,6 +114,39 @@ export class WontExecuteWorkflowsProvider implements ExecutionBlockedWorkflowsPr
 			case 'credentialNeedsSetup':
 				return await this.credentialNeedsSetupWorkflowIds();
 		}
+	}
+
+	/**
+	 * Writes at most one warning per hour, so a wrong encryption key does not flood the log.
+	 * The cause of a parse error is left out, because it can quote the decrypted data.
+	 */
+	private warnAboutUnreadableCredentials(unreadable: UnreadableCredential[]): void {
+		if (unreadable.length === 0) return;
+
+		const now = Date.now();
+		if (
+			this.lastUnreadableWarningAt !== null &&
+			now - this.lastUnreadableWarningAt < UNREADABLE_CREDENTIALS_WARNING_INTERVAL_MS
+		) {
+			return;
+		}
+		this.lastUnreadableWarningAt = now;
+
+		const [{ credentialId, error }] = unreadable;
+		const cause =
+			error.message === CREDENTIAL_ERRORS.DECRYPTION_FAILED && error.cause instanceof Error
+				? error.cause.message
+				: undefined;
+		// The default text log format prints the message alone, so the facts go into it as well.
+		this.logger.warn(
+			`Cannot read the data of credentials that running workflows use (count: ${unreadable.length}, first: ${credentialId}): ${error.message}${cause ? ` (${cause})` : ''}`,
+			{
+				count: unreadable.length,
+				firstCredentialId: credentialId,
+				reason: error.message,
+				...(cause ? { cause } : {}),
+			},
+		);
 	}
 
 	/**
