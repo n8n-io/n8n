@@ -30,7 +30,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
-import { branchOf, collectPullRequests, upgradesBranchOf } from './base-image-alerts.mjs';
+import { branchesOf, collectPullRequests, upgradesBranchOf } from './base-image-alerts.mjs';
 import {
 	PLATFORMS,
 	SEVERITIES,
@@ -147,8 +147,11 @@ export function statusOf(key, image, { results, nightlyKeys, prs, runUrl, chains
 	const removes = (platforms) => platforms?.some((platform) => has(platform.removed, key)) ?? false;
 	const ready = sources.find((result) => result.status === 'ready' && removes(result.platforms));
 	if (ready) {
-		const branch = branchOf(ready);
-		return { status: 'pr-open', link: prs.find((pr) => pr.branch === branch)?.url ?? null };
+		const branches = branchesOf(ready);
+		return {
+			status: 'pr-open',
+			link: prs.find((pr) => branches.includes(pr.branch))?.url ?? null,
+		};
 	}
 	// An open upgrades PR comes before a digest that waits: it moves the fix first.
 	const osImage = image.base ?? image.runtime;

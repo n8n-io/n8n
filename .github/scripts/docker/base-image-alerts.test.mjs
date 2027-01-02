@@ -6,8 +6,9 @@ import {
 	REPEAT_MS,
 	STALE_MS,
 	WAIT_MS,
+	branchesOf,
 	chainsOf,
-	isReady,
+	collectPullRequests,
 	joinBackports,
 	upgradesCovered,
 	nodeMismatch,
@@ -315,11 +316,37 @@ describe('planAlerts for the Node pins', () => {
 	});
 });
 
-describe('isReady', () => {
-	it('reads the auto-merge decision from the PR body', () => {
-		assert.equal(isReady('Intro.\n\n**Ready for auto-merge: yes.**\n'), true);
-		assert.equal(isReady('**Ready for auto-merge: no.** A person must review this PR.'), false);
-		assert.equal(isReady(null), false);
+describe('collectPullRequests', () => {
+	it('reads the auto-merge decision from the branch, not from the PR body', async (t) => {
+		process.env.GITHUB_REPOSITORY = 'n8n-io/n8n';
+		t.after(() => delete process.env.GITHUB_REPOSITORY);
+		t.mock.method(globalThis, 'fetch', async (url) => {
+			const branch = /head=n8n-io:([^&]+)/.exec(String(url))?.[1];
+			if (!branch) return Response.json({ check_runs: [], statuses: [] });
+			const bodies = {
+				'base-image-refresh/python': '**Ready for auto-merge: no.**',
+				'base-image-refresh/review-python': '**Ready for auto-merge: yes.**',
+			};
+			if (!bodies[branch]) return Response.json([]);
+			return Response.json([{ head: { ref: branch, sha: 'a' }, body: bodies[branch] }]);
+		});
+		const prs = await collectPullRequests();
+		assert.deepEqual(
+			prs.map(({ branch, ready }) => [branch, ready]),
+			[
+				['base-image-refresh/python', true],
+				['base-image-refresh/review-python', false],
+			],
+		);
+	});
+});
+
+describe('branchesOf', () => {
+	it('gives the auto-merge branch and the review branch of a ready result', () => {
+		assert.deepEqual(branchesOf({ group: 'node' }), [
+			'base-image-refresh/node',
+			'base-image-refresh/review-node',
+		]);
 	});
 });
 
@@ -563,7 +590,7 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 	});
 
 	it('alerts at once on a PR that needs a review, because auto-merge does not take it', () => {
-		const prs = [pr('base-image-refresh/python', { createdAt: ago(0), ready: false })];
+		const prs = [pr('base-image-refresh/review-python', { createdAt: ago(0), ready: false })];
 		const { alerts, state } = planAlerts([], {}, { now, prs });
 		assert.deepEqual(alerts, [
 			'<https://github.com/n8n-io/n8n/pull/45000|#45000> waits for a review.',
@@ -582,7 +609,7 @@ describe('planAlerts for the refresh PRs and the chains', () => {
 			{},
 			{
 				now,
-				prs: [pr('base-image-refresh/node', { ...old, ready: false })],
+				prs: [pr('base-image-refresh/review-node', { ...old, ready: false })],
 			},
 		);
 		const rebuild = planAlerts([], {}, { now, prs: [pr('base-image-refresh/rebuild', old)] });

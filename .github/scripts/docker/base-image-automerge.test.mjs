@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide } from './base-image-automerge.mjs';
+import { decide, renderAlert } from './base-image-automerge.mjs';
 
 const head = 'a'.repeat(40);
 const repository = 'n8n-io/n8n';
@@ -27,15 +27,11 @@ function ready() {
 		prs: [
 			{
 				number: 48572,
-				state: 'OPEN',
 				isDraft: false,
 				baseRefName: 'master',
-				headRefName: 'base-image-refresh/daily',
 				headRefOid: head,
 				headRepository: { nameWithOwner: repository },
 				author: bot,
-				editor: bot,
-				body: 'Pins the digests.\n\n**Ready for auto-merge: yes.**\n\nRemoved findings:',
 			},
 		],
 		activity: {
@@ -46,18 +42,25 @@ function ready() {
 	};
 }
 
+/** The same input for the PR of another refresh branch. */
+function onBranch(branch) {
+	const input = ready();
+	input.run.head_branch = branch;
+	return input;
+}
+
 describe('decide', () => {
 	it('selects a refresh PR that the App wrote and pushed, after the smoke run passed on its head', () => {
 		assert.deepEqual(decide(ready()), {
 			number: 48572,
 			sha: head,
 			reason: 'PR #48572 is ready for auto-merge',
+			stalled: null,
 		});
 	});
 
-	it('selects a new PR that has no body edit and only the push that created the branch', () => {
+	it('selects a new PR that has only the push that created the branch', () => {
 		const input = ready();
-		input.prs[0].editor = null;
 		input.activity.activity_type = 'branch_creation';
 		assert.equal(decide(input).number, 48572);
 	});
@@ -68,16 +71,27 @@ describe('decide', () => {
 		assert.equal(decide(input).number, 48572);
 	});
 
-	const skips = [
+	for (const branch of [
+		'node',
+		'python',
+		'rebuild',
+		'upgrades',
+		'runners-upgrades',
+		'chain-build-base-image',
+		'chain-build-node-pc-image',
+		'chain-node',
+	]) {
+		it(`selects a PR of the auto-merge branch ${branch}`, () => {
+			assert.equal(decide(onBranch(`base-image-refresh/${branch}`)).number, 48572);
+		});
+	}
+
+	// No person must act: another run decides, or the decision of the PR is "no".
+	const quiet = [
 		[
 			'a run of another workflow with the same name',
 			(input) => (input.run.path = '.github/workflows/other.yml'),
 			'run 7 is not a pull_request run of .github/workflows/docker-build-smoke.yml',
-		],
-		[
-			'a failed smoke run',
-			(input) => (input.run.conclusion = 'failure'),
-			'the smoke run concluded failure',
 		],
 		[
 			'a smoke run on a branch of a fork',
@@ -89,6 +103,56 @@ describe('decide', () => {
 			(input) => (input.run.head_branch = 'feature/x'),
 			'feature/x is not a refresh branch',
 		],
+		...['review', 'review-node', 'review-python', 'review-rebuild'].map((name) => [
+			`the PR of ${name}, which a person reviews`,
+			(input) => Object.assign(input, onBranch(`base-image-refresh/${name}`)),
+			`a person reviews the PR of base-image-refresh/${name}`,
+		]),
+		[
+			'no open PR from this repository',
+			(input) => (input.prs[0].headRepository.nameWithOwner = 'x/n8n'),
+			'no open PR comes from base-image-refresh/daily',
+		],
+		[
+			'a smoke run on an older head',
+			(input) => (input.prs[0].headRefOid = 'b'.repeat(40)),
+			`the smoke run tested ${head}, not the head of PR #48572`,
+		],
+		[
+			'a cancelled smoke run on an older head',
+			(input) => {
+				input.run.conclusion = 'cancelled';
+				input.prs[0].headRefOid = 'b'.repeat(40);
+			},
+			`the smoke run tested ${head}, not the head of PR #48572`,
+		],
+	];
+
+	for (const [name, change, reason] of quiet) {
+		it(`skips ${name}, without an alert`, () => {
+			const input = ready();
+			change(input);
+			assert.deepEqual(decide(input), { number: null, sha: null, reason, stalled: null });
+		});
+	}
+
+	// The PR must auto-merge, but it does not.
+	const stalls = [
+		[
+			'a refresh branch without a known decision',
+			(input) => Object.assign(input, onBranch('base-image-refresh/review-daily')),
+			'base-image-refresh/review-daily has no auto-merge decision',
+		],
+		[
+			'a failed smoke run',
+			(input) => (input.run.conclusion = 'failure'),
+			'the smoke run concluded failure',
+		],
+		[
+			'a cancelled smoke run on the current head',
+			(input) => (input.run.conclusion = 'cancelled'),
+			'the smoke run concluded cancelled',
+		],
 		[
 			'a smoke run that skipped the builds',
 			(input) => {
@@ -97,49 +161,16 @@ describe('decide', () => {
 			},
 			'these smoke jobs did not pass: Docker Build (no cache, amd64), Docker Build (no cache, arm64)',
 		],
-		[
-			'no open PR from this repository',
-			(input) => (input.prs[0].headRepository.nameWithOwner = 'x/n8n'),
-			'0 open PRs come from base-image-refresh/daily',
-		],
-		[
-			'a draft PR',
-			(input) => (input.prs[0].isDraft = true),
-			'PR #48572 is not open, or is a draft',
-		],
+		['a draft PR', (input) => (input.prs[0].isDraft = true), 'it is a draft'],
 		[
 			'a PR on a release branch',
 			(input) => (input.prs[0].baseRefName = 'release/2.x'),
-			'PR #48572 merges on release/2.x',
-		],
-		[
-			'a smoke run on an older head',
-			(input) => (input.prs[0].headRefOid = 'b'.repeat(40)),
-			`the smoke run tested ${head}, not the head of PR #48572`,
+			'it merges on release/2.x',
 		],
 		[
 			'a PR that a person opened',
 			(input) => (input.prs[0].author = { __typename: 'User', login: 'n8n-assistant' }),
-			'n8n-assistant did not open PR #48572',
-		],
-		[
-			'a body that a person edited last',
-			(input) => (input.prs[0].editor = { __typename: 'User', login: 'someone' }),
-			'someone wrote the last edit of the body of PR #48572',
-		],
-		[
-			'a body that is not ready for auto-merge',
-			(input) =>
-				(input.prs[0].body =
-					'**Ready for auto-merge: no.** A person must review this PR before the merge.'),
-			'the body of PR #48572 does not tell that it is ready for auto-merge',
-		],
-		[
-			'a body with a "yes" line and a "no" line',
-			(input) =>
-				(input.prs[0].body =
-					'**Ready for auto-merge: yes.**\n**Ready for auto-merge: no.** A person must review this PR before the merge.'),
-			'the body of PR #48572 does not tell that it is ready for auto-merge',
+			'n8n-assistant did not open it',
 		],
 		[
 			'a last push by a person',
@@ -154,15 +185,30 @@ describe('decide', () => {
 		[
 			'a last push that did not write the PR head',
 			(input) => (input.activity.after = 'c'.repeat(40)),
-			'the last push to base-image-refresh/daily did not write the head of PR #48572',
+			'the last push to base-image-refresh/daily did not write its head',
 		],
 	];
 
-	for (const [name, change, reason] of skips) {
-		it(`skips ${name}`, () => {
+	for (const [name, change, reason] of stalls) {
+		it(`stops on ${name}, and names the PR for the alert`, () => {
 			const input = ready();
 			change(input);
-			assert.deepEqual(decide(input), { number: null, sha: null, reason });
+			assert.deepEqual(decide(input), { number: null, sha: null, reason, stalled: 48572 });
 		});
 	}
+});
+
+describe('renderAlert', () => {
+	it('links the PR and the smoke run, and tells the reason', () => {
+		assert.equal(
+			renderAlert({
+				serverUrl: 'https://github.com',
+				repository,
+				stalled: 48572,
+				reason: 'the smoke run concluded failure',
+				runUrl: 'https://github.com/n8n-io/n8n/actions/runs/7',
+			}),
+			'<https://github.com/n8n-io/n8n/pull/48572|#48572> did not get auto-merge: the smoke run concluded failure. Check the PR and the <https://github.com/n8n-io/n8n/actions/runs/7|smoke run>.',
+		);
+	});
 });

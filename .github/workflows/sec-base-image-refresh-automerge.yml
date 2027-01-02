@@ -2,9 +2,10 @@ name: 'Security: Base Image Refresh Auto-merge'
 
 # Approves a PR of sec-base-image-refresh.yml and sets it to auto-merge, after
 # the Docker smoke test passed on the PR head. The smoke test is not a required
-# check, so an earlier auto-merge can merge before the smoke test ends. Only a
-# PR whose body tells that it is ready for auto-merge gets it. See
+# check, so an earlier auto-merge can merge before the smoke test ends. The
+# branch of the PR tells whether it can auto-merge. See
 # .github/scripts/docker/base-image-automerge.mjs for all the checks.
+# When a PR that can auto-merge does not get it, #updates-security gets an alert.
 #
 # The repository variable BASE_REFRESH_AUTOMERGE turns it on: 'true'.
 
@@ -17,12 +18,12 @@ permissions:
   contents: read
 
 jobs:
+  # Also runs after a smoke run that did not pass, to send the alert.
   check:
     name: Check the refresh PR
     if: >-
       github.repository == 'n8n-io/n8n' && vars.BASE_REFRESH_AUTOMERGE == 'true' &&
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       startsWith(github.event.workflow_run.head_branch, 'base-image-refresh/')
     runs-on: ubuntu-latest
@@ -45,7 +46,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
-        run: node .github/scripts/docker/base-image-automerge.mjs --run-id "$RUN_ID"
+        run: node .github/scripts/docker/base-image-automerge.mjs --run-id "$RUN_ID" --text alert.txt
+
+      - name: Send the alert
+        if: steps.check.outputs.alert == 'true'
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+        run: node .github/scripts/slack/notify.mjs --channel '#updates-security' --text "$(cat alert.txt)"
 
   approve-and-automerge:
     name: Approve the tested head and set auto-merge
@@ -84,3 +91,29 @@ jobs:
           else
             gh pr merge "$PR_NUMBER" --repo "$REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
           fi
+
+  alert-on-failure:
+    name: Alert on failure
+    needs: [check, approve-and-automerge]
+    # A job that reaches its time limit has the result 'cancelled'.
+    if: >-
+      !cancelled() &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Alert on failure
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          node .github/scripts/slack/notify.mjs --channel '#updates-security' \
+            --text "<${REPO_URL}/actions/runs/${RUN_ID}|The auto-merge workflow failed>. Check whether <${REPO_URL}/pulls?q=is:open+head:${BRANCH}|the PR of ${BRANCH}> has the approval and auto-merge."

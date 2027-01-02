@@ -147,6 +147,9 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      # The branch of a PR is its auto-merge decision (refreshBranchOf in base-image-pin-pr.mjs).
+      # A PR on a `review` branch waits for a person. Any other refresh PR auto-merges after
+      # its smoke test (sec-base-image-refresh-automerge.yml).
       - name: Prepare the daily PR
         id: daily
         run: |
@@ -215,7 +218,7 @@ jobs:
           commit-message: ${{ steps.node.outputs.title }}
           title: ${{ steps.node.outputs.title }}
           body-path: node-pr.md
-          branch: base-image-refresh/node
+          branch: ${{ steps.node.outputs.branch }}
           base: master
           labels: ${{ env.PR_LABELS }}
           delete-branch: true
@@ -245,7 +248,7 @@ jobs:
           commit-message: ${{ steps.python.outputs.title }}
           title: ${{ steps.python.outputs.title }}
           body-path: python-pr.md
-          branch: base-image-refresh/python
+          branch: ${{ steps.python.outputs.branch }}
           base: master
           labels: ${{ env.PR_LABELS }}
           delete-branch: true
@@ -482,7 +485,7 @@ jobs:
         shell: bash # Sets pipefail.
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          BRANCH: base-image-refresh/rebuild
+          BRANCH: ${{ steps.rebuild.outputs.branch }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH" \
             --jq '.[] | "\(.number)/labels/" + (.labels[].name | select(startswith("Backport to ")) | @uri)' |
@@ -497,7 +500,7 @@ jobs:
           commit-message: 'build: Pin the rebuilt base images with fewer OS findings'
           title: 'build: Pin the rebuilt base images with fewer OS findings'
           body-path: rebuild-pr.md
-          branch: base-image-refresh/rebuild
+          branch: ${{ steps.rebuild.outputs.branch }}
           base: master
           labels: ${{ steps.rebuild.outputs.labels }}
           delete-branch: true

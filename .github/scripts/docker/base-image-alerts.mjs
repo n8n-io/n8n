@@ -34,7 +34,7 @@ import { pathToFileURL } from 'node:url';
 import { readNodeVersion } from '../resolve-node-version.mjs';
 import { NODE_PINS, gateHoursOf, readPin, readVariable } from './base-image-candidates.mjs';
 import { UPGRADE_TARGETS, parseUpgrades } from './base-image-upgrades.mjs';
-import { READY_LINE } from './base-image-pin-pr.mjs';
+import { REFRESH_BRANCH, refreshBranchOf } from './base-image-pin-pr.mjs';
 import {
 	BASE_WORKFLOW,
 	CHAIN,
@@ -59,13 +59,6 @@ export const NODE_WAIT_MS = 3 * DAY_MS;
 /** A merged refresh PR older than this gets alerts only for its open backports. */
 export const BACKPORT_WINDOW_MS = 14 * DAY_MS;
 
-const REFRESH_BRANCH = 'base-image-refresh/';
-export const DAILY_BRANCH = `${REFRESH_BRANCH}daily`;
-export const REVIEW_BRANCH = `${REFRESH_BRANCH}review`;
-export const NODE_BRANCH = `${REFRESH_BRANCH}node`;
-export const PYTHON_BRANCH = `${REFRESH_BRANCH}python`;
-export const REBUILD_BRANCH = `${REFRESH_BRANCH}rebuild`;
-
 /** The branch of the upgrades PR of each group of UPGRADE_TARGETS. */
 const UPGRADES_BRANCHES = {
 	base: `${REFRESH_BRANCH}upgrades`,
@@ -76,24 +69,26 @@ const UPGRADES_BRANCHES = {
 export const upgradesBranchOf = (source) =>
 	UPGRADES_BRANCHES[UPGRADE_TARGETS.find((target) => target.source === source)?.group];
 
-/** The PRs that get the open-PR alert. The chain alert covers the chain PRs. */
-const OPEN_ALERT_BRANCHES = new Set([
-	DAILY_BRANCH,
-	REVIEW_BRANCH,
-	NODE_BRANCH,
-	PYTHON_BRANCH,
-	REBUILD_BRANCH,
+/** The chain PRs. The chain alert covers them, so they get no open-PR alert. */
+const CHAIN_BRANCHES = [...Object.keys(CHAIN).map(chainBranchOf), NODE_CHAIN.branch];
+
+/** The branches of the PRs that auto-merge: see sec-base-image-refresh.yml and refreshBranchOf. */
+export const AUTO_MERGE_BRANCHES = [
+	...['daily', 'node', 'python', 'rebuild'].map((name) => refreshBranchOf(name, true)),
 	...Object.values(UPGRADES_BRANCHES),
-]);
+	...CHAIN_BRANCHES,
+];
 
-/** Whether the body of a refresh PR tells that it is ready for auto-merge. */
-export const isReady = (body) => (body ?? '').includes(READY_LINE);
+/** The branches of the PRs that a person reviews. */
+export const REVIEW_BRANCHES = ['review', 'node', 'python', 'rebuild'].map((name) =>
+	refreshBranchOf(name, false),
+);
 
-/** The branch of the PR that pins a ready result. */
-export const branchOf = (result) =>
-	({ daily: DAILY_BRANCH, review: REVIEW_BRANCH, node: NODE_BRANCH, python: PYTHON_BRANCH })[
-		result.group ?? (result.autoMerge ? 'daily' : 'review')
-	];
+/** The branches that can have the PR of a ready result: with auto-merge, and with a review. */
+export const branchesOf = (result) => {
+	const group = result.group ?? (result.autoMerge ? 'daily' : 'review');
+	return [refreshBranchOf(group, true), refreshBranchOf(group, false)];
+};
 
 /** The PR of a group in the alert text. */
 const PR_NAMES = { node: 'Node', python: 'Python' };
@@ -323,7 +318,7 @@ export function planAlerts(
 		}
 		const open = now - Date.parse(pr.createdAt);
 		const days = Math.floor(open / DAY_MS);
-		if (!OPEN_ALERT_BRANCHES.has(pr.branch)) continue;
+		if (CHAIN_BRANCHES.includes(pr.branch)) continue;
 		// Auto-merge takes a ready PR. Any other PR waits for a person from the start.
 		if ((pr.ready && open < WAIT_MS) || !due(`open ${pr.number}`)) continue;
 		if (pr.ready) alerts.push(`${link} is open for ${days} days without a merge.`);
@@ -416,17 +411,7 @@ const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure', '
 
 const json = async (path) => await (await github(path, 'application/vnd.github+json')).json();
 
-/** The branches of the refresh PRs: see sec-base-image-refresh.yml. */
-const REFRESH_BRANCHES = [
-	DAILY_BRANCH,
-	REVIEW_BRANCH,
-	NODE_BRANCH,
-	PYTHON_BRANCH,
-	REBUILD_BRANCH,
-	...Object.values(UPGRADES_BRANCHES),
-	...Object.keys(CHAIN).map(chainBranchOf),
-	NODE_CHAIN.branch,
-];
+const REFRESH_BRANCHES = [...AUTO_MERGE_BRANCHES, ...REVIEW_BRANCHES];
 
 /** The names of the failed checks of a commit. */
 async function failedChecksOf(sha) {
@@ -459,7 +444,7 @@ export async function collectPullRequests() {
 			branch: pr.head.ref,
 			sha: pr.head.sha,
 			createdAt: pr.created_at,
-			ready: isReady(pr.body),
+			ready: AUTO_MERGE_BRANCHES.includes(pr.head.ref),
 			failedChecks: await failedChecksOf(pr.head.sha),
 		})),
 	);

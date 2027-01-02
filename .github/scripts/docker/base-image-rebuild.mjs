@@ -70,6 +70,7 @@ import {
 	addedPackages,
 	autoMergeOf,
 	autoMergeOutput,
+	refreshBranchOf,
 	removedFindings,
 	renderAutoMerge,
 	renderFindings,
@@ -79,7 +80,6 @@ import {
 
 const BAKE_FILE = 'docker/docker-bake.hcl';
 const BUILD_WORKFLOW = BASE_WORKFLOW;
-export const REBUILD_BRANCH = 'base-image-refresh/rebuild';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The hours of the rebuild gate when the workflow does not set REBUILD_GATE_HOURS. */
@@ -422,12 +422,17 @@ async function findRun(entry) {
 	return runs.at(-1) ?? null;
 }
 
-/** The newest PR of the rebuild branch, or null. */
-async function lastPullRequest() {
+/** The newest rebuild PR of the auto-merge branch and the review branch, or null. */
+export async function lastPullRequest() {
 	const owner = process.env.GITHUB_REPOSITORY.split('/')[0];
-	const [pr] = await json(
-		`pulls?state=all&head=${owner}:${REBUILD_BRANCH}&sort=created&direction=desc&per_page=1`,
+	const pulls = await Promise.all(
+		[true, false].map((ready) =>
+			json(
+				`pulls?state=all&head=${owner}:${refreshBranchOf('rebuild', ready)}&sort=created&direction=desc&per_page=1`,
+			),
+		),
 	);
+	const [pr] = pulls.flat().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 	if (!pr) return null;
 	return { closed: pr.state === 'closed', merged: Boolean(pr.merged_at), createdAt: pr.created_at };
 }
@@ -515,9 +520,10 @@ async function main() {
 	if (process.env.GITHUB_STEP_SUMMARY)
 		appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary.join('\n')}\n`);
 	if (process.env.GITHUB_OUTPUT) {
+		const decision = autoMergeOf(changes);
 		appendFileSync(
 			process.env.GITHUB_OUTPUT,
-			`changed=${changes.length > 0}\nalert=${events.length > 0}\n${autoMergeOutput(autoMergeOf(changes))}${labelsOutput(otherBuild)}`,
+			`changed=${changes.length > 0}\nalert=${events.length > 0}\nbranch=${refreshBranchOf('rebuild', decision.ready)}\n${autoMergeOutput(decision)}${labelsOutput(otherBuild)}`,
 		);
 	}
 }
