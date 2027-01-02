@@ -36,6 +36,7 @@ import {
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import { useBackOrFallback } from '@/features/agents/composables/useBackOrFallback';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import AgentSessionDetails from '@/features/agents/components/session-details/AgentSessionDetails.vue';
 import AgentExampleGoalLine from '@/features/agents/components/quality/AgentExampleGoalLine.vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -51,6 +52,7 @@ import type { SessionTimelineMetadata } from '@/features/agents/types';
 import { useI18n } from '@n8n/i18n';
 import type { DropdownMenuItemProps, IconName, PathItem } from '@n8n/design-system';
 import { computed, onScopeDispose, provide, ref, watch } from 'vue';
+import type { TimelineItem } from '@/features/agents/session-timeline.types';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 const i18n = useI18n();
@@ -135,6 +137,7 @@ async function deleteSession() {
 // title/metrics/trigger without a second fetch of the same thread.
 const thread = ref<AgentExecutionThread | null>(null);
 const executions = ref<AgentExecution[]>([]);
+const timelineItems = ref<TimelineItem[]>([]);
 const pendingWakeups = ref<AgentWakeupTimerDto[]>([]);
 
 const triggerSource = computed((): string | null => {
@@ -466,7 +469,6 @@ async function onIncreaseBudget(payload: {
 			:session-options="sessionOptions"
 			:show-langsmith-export="isLangSmithExportEnabled && hasLoadedThread"
 			:langsmith-export-loading="isExporting"
-			:metadata="hasLoadedThread ? sessionMetadata : undefined"
 			:has-session="hasLoadedThread"
 			:can-delete-session="canDeleteSession"
 			:is-deleting-session="isDeletingSession"
@@ -500,6 +502,12 @@ async function onIncreaseBudget(payload: {
 				:personalisation="localConfig?.personalisation"
 				:tools="localConfig?.tools"
 				@loaded="onPanelLoaded"
+				@items-change="timelineItems = $event"
+			/>
+			<AgentSessionDetails
+				v-if="hasLoadedThread"
+				:metadata="sessionMetadata"
+				:items="timelineItems"
 			/>
 		</div>
 	</div>

@@ -13,9 +13,10 @@ import { ASSISTANT_AGENT_ID } from '../assistantAgentThreads';
 import { useAssistantAgentThreadsStore } from '../assistantAgentThreads.store';
 import AssistantAgentSessionView from '../AssistantAgentSessionView.vue';
 
-const { getSystemAgentThread, headerProps, panel } = vi.hoisted(() => ({
+const { getSystemAgentThread, headerProps, detailsProps, panel } = vi.hoisted(() => ({
 	getSystemAgentThread: vi.fn(),
-	headerProps: { current: {} as { metadata?: SessionTimelineMetadata; sessionTitle?: string } },
+	headerProps: { current: {} as { sessionTitle?: string } },
+	detailsProps: { current: {} as { metadata?: SessionTimelineMetadata } },
 	panel: {
 		props: undefined as Record<string, unknown> | undefined,
 		emitLoaded: undefined as ((detail: unknown) => void) | undefined,
@@ -39,9 +40,20 @@ vi.mock('@/features/agents/composables/useAgentExecutionUpdates', () => ({
 vi.mock('@/features/agents/components/AgentSessionTimelineHeader.vue', () => ({
 	default: defineComponent({
 		name: 'AgentSessionTimelineHeader',
-		props: ['metadata', 'sessionTitle'],
+		props: ['sessionTitle'],
 		setup(props) {
 			headerProps.current = props;
+			return () => null;
+		},
+	}),
+}));
+
+vi.mock('@/features/agents/components/session-details/AgentSessionDetails.vue', () => ({
+	default: defineComponent({
+		name: 'AgentSessionDetails',
+		props: ['metadata'],
+		setup(props) {
+			detailsProps.current = props;
 			return () => null;
 		},
 	}),
@@ -98,7 +110,7 @@ async function renderLoaded(pinia: ReturnType<typeof createTestingPinia>) {
 	await flushPromises();
 	panel.emitLoaded?.(detail);
 	await flushPromises();
-	return headerProps.current.metadata;
+	return detailsProps.current.metadata;
 }
 
 describe('AssistantAgentSessionView', () => {
@@ -106,6 +118,7 @@ describe('AssistantAgentSessionView', () => {
 		getSystemAgentThread.mockResolvedValue(summary);
 		panel.props = undefined;
 		headerProps.current = {};
+		detailsProps.current = {};
 	});
 
 	it('loads the timeline of the thread from its project on the system channel', async () => {

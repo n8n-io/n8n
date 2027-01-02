@@ -4,7 +4,6 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils';
 
 import AgentSessionTimelineHeader from '../components/AgentSessionTimelineHeader.vue';
-import type { SessionTimelineMetadata } from '../types';
 
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 
@@ -42,11 +41,6 @@ vi.mock('@n8n/design-system', () => ({
 	N8nTooltip: {
 		name: 'N8nTooltip',
 		template: '<div><slot /><slot name="content" /></div>',
-	},
-	// Renders the card in place, so the tests read it without hovering.
-	N8nHoverCard: {
-		name: 'N8nHoverCard',
-		template: '<div><slot name="trigger" /><slot name="content" /></div>',
 	},
 	N8nToggle: {
 		name: 'N8nToggle',
@@ -131,13 +125,6 @@ describe('AgentTestHeader', () => {
 	});
 });
 
-const metadata: SessionTimelineMetadata = {
-	trigger: { source: 'slack', icon: 'message-circle', label: 'Slack' },
-	totalTokens: 1250,
-	totalCost: 0.012,
-	durationLabel: '12 seconds',
-};
-
 const iconStub = {
 	props: ['icon'],
 	template: '<span :data-icon="icon" />',
@@ -156,7 +143,6 @@ function mountHeader(
 			sessionOptions: [],
 			showLangsmithExport: false,
 			langsmithExportLoading: false,
-			metadata,
 			...props,
 		},
 		global: { stubs: { N8nIcon: iconStub } },
@@ -216,12 +202,6 @@ describe('AgentSessionTimelineHeader', () => {
 		expect(icon.props('size')).toBe('mini');
 	});
 
-	it('does not render session metadata before it loads', () => {
-		const wrapper = mountNavigationHeader();
-
-		expect(wrapper.find('[data-testid="agent-session-timeline-metadata"]').exists()).toBe(false);
-	});
-
 	it('emits timeline header actions', async () => {
 		const wrapper = mountNavigationHeader();
 		const breadcrumbs = wrapper.findComponent({ name: 'N8nBreadcrumbs' }) as BreadcrumbsStubWrapper;
@@ -248,170 +228,6 @@ describe('AgentSessionTimelineHeader', () => {
 		expect(editButton.find('[data-icon="x"]').exists()).toBe(true);
 		expect(editButton.text()).toBe('');
 		expect(editButton.attributes('aria-label')).toBe('generic.close');
-	});
-});
-
-describe('AgentSessionTimelineHeader metadata', () => {
-	it('omits an empty trigger but keeps token, cost, and duration details', () => {
-		const wrapper = mountHeader({
-			metadata: { ...metadata, trigger: { source: null, icon: 'bolt-filled', label: '' } },
-		});
-		const details = wrapper.get('[data-testid="agent-session-timeline-metadata"]');
-
-		expect(details.findAll('li')).toHaveLength(2);
-		expect(details.find('[data-icon="bolt-filled"]').exists()).toBe(false);
-		expect(details.text()).toContain('1.3K ($0.012)');
-		expect(details.text()).toContain('12 seconds');
-	});
-
-	it('displays the trigger, cost, and duration', () => {
-		const wrapper = mountHeader();
-
-		expect(wrapper.text()).toContain('Slack');
-		expect(wrapper.text()).toContain('($0.012)');
-		expect(wrapper.text()).toContain('12 seconds');
-	});
-
-	it('uses the supplied trigger icon', () => {
-		const wrapper = mountHeader({
-			metadata: { ...metadata, trigger: { source: null, icon: 'calendar', label: 'Schedule' } },
-		});
-
-		expect(wrapper.find('[data-icon="calendar"]').exists()).toBe(true);
-		expect(wrapper.find('[data-icon="message-circle"]').exists()).toBe(false);
-	});
-
-	it.each([
-		[0, '0'],
-		[999, '999'],
-		[1250, '1.3K'],
-		[1000000, '1M'],
-	])('formats %i tokens as %s', (totalTokens, expected) => {
-		const wrapper = mountHeader({ metadata: { ...metadata, totalTokens } });
-
-		expect(
-			wrapper.get('[data-testid="agent-session-timeline-metadata"] li:nth-child(2)').text(),
-		).toBe(`${expected} ($0.012)`);
-	});
-
-	it.each([
-		[0, '0'],
-		[0.012, '0.012'],
-		[0.123456, '0.1235'],
-		[1.5, '1.5'],
-	])('formats cost %s as %s', (totalCost, expected) => {
-		const wrapper = mountHeader({ metadata: { ...metadata, totalCost } });
-
-		expect(wrapper.get('[data-testid="agent-session-timeline-metadata"]').text()).toContain(
-			`($${expected})`,
-		);
-	});
-
-	it('shows credits instead of the cost when the session used Assistant credits', () => {
-		const wrapper = mountHeader({ metadata: { ...metadata, totalCredits: 3.456 } });
-
-		const usage = wrapper.get('[data-testid="agent-session-timeline-metadata"] li:nth-child(2)');
-		expect(usage.find('[data-testid="agent-session-timeline-credits"]').exists()).toBe(true);
-		expect(usage.text()).not.toContain('$');
-	});
-
-	describe('usage breakdown', () => {
-		const usage = {
-			inputTokens: 26_328,
-			cacheReadTokens: 25_864,
-			cacheWriteTokens: 460,
-			outputTokens: 43,
-			totalTokens: 26_371,
-			turns: 3,
-		};
-
-		function mountWithUsage(extra: Partial<SessionTimelineMetadata> = {}) {
-			return mount(AgentSessionTimelineHeader, {
-				props: {
-					breadcrumbItems: [],
-					projectIcon: { type: 'icon', value: 'user' },
-					sessionTitle: 'Review invoices',
-					sessionOptions: [],
-					showLangsmithExport: false,
-					langsmithExportLoading: false,
-					metadata: { ...metadata, usage, ...extra },
-				},
-				global: { stubs: { N8nIcon: iconStub } },
-			});
-		}
-
-		it('shows the token split and cost of the whole session', () => {
-			const detail = mountWithUsage()
-				.get('[data-testid="agent-session-timeline-usage-detail"]')
-				.text();
-
-			expect(detail).toContain('agentSessions.timeline.usage.sessionTitle');
-			expect(detail).toContain('25,864');
-			expect(detail).toContain('26,371');
-			expect(detail).toContain('$0.012');
-		});
-
-		it('shows credits instead of the cost when the session used Assistant credits', () => {
-			const detail = mountWithUsage({ totalCredits: 36.724 })
-				.get('[data-testid="agent-session-timeline-usage-detail"]')
-				.text();
-
-			expect(detail).toContain('agentSessions.timeline.usage.credits');
-			expect(detail).toContain('36.72');
-			expect(detail).not.toContain('$');
-		});
-
-		it('makes the token count a button only when the session has a breakdown', () => {
-			const withTurns = mountWithUsage();
-			expect(withTurns.get('[data-testid="agent-session-timeline-usage"]').element.tagName).toBe(
-				'BUTTON',
-			);
-
-			const withoutTurns = mountWithUsage({ usage: { ...usage, turns: 0 } });
-			expect(withoutTurns.get('[data-testid="agent-session-timeline-usage"]').element.tagName).toBe(
-				'SPAN',
-			);
-			expect(
-				withoutTurns.find('[data-testid="agent-session-timeline-usage-detail"]').exists(),
-			).toBe(false);
-		});
-	});
-
-	it('does not show metadata before it loads', () => {
-		const wrapper = mountHeader({ metadata: undefined });
-
-		expect(wrapper.find('[data-testid="agent-session-timeline-metadata"]').exists()).toBe(false);
-	});
-
-	it('removes metadata when the loaded session is cleared', async () => {
-		const wrapper = mountHeader();
-		expect(wrapper.find('[data-testid="agent-session-timeline-metadata"]').exists()).toBe(true);
-
-		await wrapper.setProps({ metadata: undefined });
-
-		expect(wrapper.find('[data-testid="agent-session-timeline-metadata"]').exists()).toBe(false);
-	});
-
-	it('updates the displayed details when props change', async () => {
-		const wrapper = mountHeader();
-
-		await wrapper.setProps({
-			metadata: {
-				trigger: { source: null, icon: 'calendar', label: 'Schedule' },
-				totalTokens: 1000000,
-				totalCost: 0.5,
-				durationLabel: '1 minute',
-			},
-		});
-
-		expect(wrapper.text()).toContain('Schedule');
-		expect(
-			wrapper.get('[data-testid="agent-session-timeline-metadata"] li:nth-child(2)').text(),
-		).toBe('1M ($0.5)');
-		expect(wrapper.text()).toContain('1 minute');
-		expect(wrapper.text()).not.toContain('Slack');
-		expect(wrapper.text()).not.toContain('12 seconds');
-		expect(wrapper.find('[data-icon="calendar"]').exists()).toBe(true);
 	});
 });
 

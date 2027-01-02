@@ -80,6 +80,8 @@ const props = defineProps<{
 // fetch. Emitted `null` at the start of every load to reset that header.
 const emit = defineEmits<{
 	loaded: [detail: ThreadDetail | null];
+	/** The timeline items, after each change. The session details panel reads its alerts from them. **/
+	'items-change': [items: TimelineItem[]];
 }>();
 
 const i18n = useI18n();
@@ -200,6 +202,8 @@ const items = computed<TimelineItem[]>(() =>
 		return name ? { ...item, subAgentName: name } : item;
 	}),
 );
+watch(items, (next) => emit('items-change', next), { immediate: true });
+
 const resolvedBudgetStopExecutionId = ref<string | null>(null);
 const budgetIncreasePending = ref(false);
 const budgetStop = computed<{

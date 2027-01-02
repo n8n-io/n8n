@@ -6,7 +6,7 @@ import { computed, inject, ref } from 'vue';
 import type { TimelineTurnUsage } from '../../session-timeline.types';
 import { formatDuration } from '../../session-timeline.utils';
 import { SESSION_TIMELINE_SHOW_COST_KEY } from '../agentChatInjectionKeys';
-import SessionUsageBreakdown from './SessionUsageBreakdown.vue';
+import AgentSessionUsageBreakdown from '../session-details/AgentSessionUsageBreakdown.vue';
 
 /**
  * The token count of one turn. Hovering, focusing or clicking it shows where the
@@ -55,6 +55,7 @@ const price = computed(() =>
 		align="end"
 		:side-offset="6"
 		max-width="22rem"
+		:content-class="$style.hoverCardContent"
 	>
 		<template #trigger>
 			<button
@@ -73,7 +74,7 @@ const price = computed(() =>
 			</button>
 		</template>
 		<template #content>
-			<SessionUsageBreakdown
+			<AgentSessionUsageBreakdown
 				:usage="props.usage"
 				:title="i18n.baseText('agentSessions.timeline.usage.title')"
 				:meta="duration"
@@ -86,6 +87,10 @@ const price = computed(() =>
 </template>
 
 <style module lang="scss">
+.hoverCardContent {
+	padding: var(--spacing--2xs);
+}
+
 .trigger {
 	display: inline-flex;
 	align-items: center;

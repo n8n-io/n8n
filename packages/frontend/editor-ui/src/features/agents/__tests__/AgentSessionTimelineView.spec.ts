@@ -8,6 +8,7 @@ import { N8nIconButton } from '@n8n/design-system';
 import AgentSessionTimelineView from '../views/AgentSessionTimelineView.vue';
 import AgentSessionTimelinePanel from '../components/AgentSessionTimelinePanel.vue';
 import AgentSessionTimelineHeader from '../components/AgentSessionTimelineHeader.vue';
+import AgentSessionDetails from '../components/session-details/AgentSessionDetails.vue';
 import SessionExecutionErrorItem from '@/features/agents/components/timeline-items/SessionExecutionErrorItem.vue';
 import {
 	AGENT_BUILDER_VIEW,
@@ -337,7 +338,7 @@ describe('AgentSessionTimelineView', () => {
 		expect(wrapper.findComponent(AgentSessionTimelineHeader).props('sessionTitle')).toBe(
 			'Session title',
 		);
-		expect(wrapper.findComponent(AgentSessionTimelineHeader).props('metadata')).toEqual({
+		expect(wrapper.findComponent(AgentSessionDetails).props('metadata')).toEqual({
 			trigger: { source: null, icon: 'bolt-filled', label: '' },
 			totalTokens: 30,
 			// The loaded executions record no tokens of their own.
@@ -362,7 +363,7 @@ describe('AgentSessionTimelineView', () => {
 		});
 		await nextTick();
 
-		expect(wrapper.getComponent(AgentSessionTimelineHeader).props('metadata')?.trigger).toEqual(
+		expect(wrapper.getComponent(AgentSessionDetails).props('metadata')?.trigger).toEqual(
 			expect.objectContaining({ label: 'API', icon: 'plug' }),
 		);
 	});
