@@ -15,8 +15,8 @@ export function matchesRegex(value1: NodeParameterValue, value2: NodeParameterVa
 export const compareOperationFunctions: {
 	[key: string]: (value1: NodeParameterValue, value2: NodeParameterValue) => boolean;
 } = {
-	after: (value1: NodeParameterValue, value2: NodeParameterValue) => (value1 || 0) > (value2 || 0),
-	before: (value1: NodeParameterValue, value2: NodeParameterValue) => (value1 || 0) < (value2 || 0),
+	after: (value1: NodeParameterValue, value2: NodeParameterValue) => (value1 ?? 0) > (value2 ?? 0),
+	before: (value1: NodeParameterValue, value2: NodeParameterValue) => (value1 ?? 0) < (value2 ?? 0),
 	contains: (value1: NodeParameterValue, value2: NodeParameterValue) =>
 		(value1 || '').toString().includes((value2 || '').toString()),
 	notContains: (value1: NodeParameterValue, value2: NodeParameterValue) =>
@@ -27,13 +27,13 @@ export const compareOperationFunctions: {
 		!(value1 as string).endsWith(value2 as string),
 	equal: (value1: NodeParameterValue, value2: NodeParameterValue) => value1 === value2,
 	notEqual: (value1: NodeParameterValue, value2: NodeParameterValue) => value1 !== value2,
-	larger: (value1: NodeParameterValue, value2: NodeParameterValue) => (value1 || 0) > (value2 || 0),
+	larger: (value1: NodeParameterValue, value2: NodeParameterValue) => (value1 ?? 0) > (value2 ?? 0),
 	largerEqual: (value1: NodeParameterValue, value2: NodeParameterValue) =>
-		(value1 || 0) >= (value2 || 0),
+		(value1 ?? 0) >= (value2 ?? 0),
 	smaller: (value1: NodeParameterValue, value2: NodeParameterValue) =>
-		(value1 || 0) < (value2 || 0),
+		(value1 ?? 0) < (value2 ?? 0),
 	smallerEqual: (value1: NodeParameterValue, value2: NodeParameterValue) =>
-		(value1 || 0) <= (value2 || 0),
+		(value1 ?? 0) <= (value2 ?? 0),
 	startsWith: (value1: NodeParameterValue, value2: NodeParameterValue) =>
 		(value1 as string).startsWith(value2 as string),
 	notStartsWith: (value1: NodeParameterValue, value2: NodeParameterValue) =>
