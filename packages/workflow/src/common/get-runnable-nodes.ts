@@ -1,4 +1,5 @@
-import { getExecutableNodeNames } from './get-executable-nodes';
+import { getConnectedNodeNames } from './get-connected-nodes';
+import { NodeConnectionTypes } from '../interfaces';
 import type { IConnections, INode } from '../interfaces';
 
 /**
@@ -43,22 +44,13 @@ export function getReachableNodeNames(
 	connectionsByDestinationNode: IConnections,
 	isTriggerLike: (node: INode) => boolean,
 ): Set<string> {
-	const reachable = new Set<string>();
+	const starts = nodes
+		.filter((node) => !node.disabled && isTriggerLike(node))
+		.map((node) => node.name);
+	const main = getConnectedNodeNames(connectionsBySourceNode, starts, NodeConnectionTypes.Main);
 
-	for (const node of nodes) {
-		if (node.disabled) continue;
-		if (!isTriggerLike(node)) continue;
-
-		for (const name of getExecutableNodeNames(
-			connectionsBySourceNode,
-			connectionsByDestinationNode,
-			node.name,
-		)) {
-			reachable.add(name);
-		}
-	}
-
-	return reachable;
+	// Sub-nodes supply inputs to the main path. Do not follow their own main outputs.
+	return getConnectedNodeNames(connectionsByDestinationNode, main, 'ALL_NON_MAIN');
 }
 
 /**
