@@ -190,6 +190,8 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 		});
 	}
 
+	let lostLeaseToHolder = false;
+
 	const runRefresh = async () => {
 		const {
 			credentials,
@@ -201,30 +203,57 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 			logger,
 			helpers,
 		} = ctx;
-		const currentCredential = (await additionalData.credentialsHelper.getDecrypted(
-			additionalData,
-			nodeCredentials,
-			ctx.credentialsType,
-			ctx.mode,
-			undefined,
-			true,
-		)) as unknown as OAuth2CredentialData;
+		const readTokenRefreshedElsewhere = async () => {
+			const currentCredential = (await additionalData.credentialsHelper.getDecrypted(
+				additionalData,
+				nodeCredentials,
+				ctx.credentialsType,
+				ctx.mode,
+				undefined,
+				true,
+			)) as unknown as OAuth2CredentialData;
 
-		// Resolve the stored token through the same property path used to build `token`,
-		// otherwise the comparison misfires for nodes using `oAuth2Options.property` (e.g. Slack),
-		// where `token.accessToken` is a nested value rather than the top-level `access_token`.
-		const currentAccessToken =
-			get(currentCredential?.oauthTokenData, oAuth2Options?.property as string) ||
-			currentCredential?.oauthTokenData?.access_token;
+			// Resolve the stored token through the same property path used to build `token`,
+			// otherwise the comparison misfires for nodes using `oAuth2Options.property` (e.g. Slack),
+			// where `token.accessToken` is a nested value rather than the top-level `access_token`.
+			const currentAccessToken =
+				get(currentCredential?.oauthTokenData, oAuth2Options?.property as string) ||
+				currentCredential?.oauthTokenData?.access_token;
 
-		// if the access token value changed, the refresh already happend in another process, so we can just return the new token
-		if (currentAccessToken && currentAccessToken !== token.accessToken) {
-			return buildSigningToken(
-				token.client,
-				currentCredential?.oauthTokenData as ClientOAuth2TokenData,
-				oAuth2Options,
-			);
-		}
+			// if the access token value changed, the refresh already happend in another process, so we can just return the new token
+			if (currentAccessToken && currentAccessToken !== token.accessToken) {
+				return buildSigningToken(
+					token.client,
+					currentCredential?.oauthTokenData as ClientOAuth2TokenData,
+					oAuth2Options,
+				);
+			}
+			return undefined;
+		};
+
+		// Never throws: a failure here must not hide the refresh error, so it is only logged.
+		const readNewerStoredToken = async () => {
+			try {
+				if (lostLeaseToHolder) {
+					// Only waits for the lock holder to save its token. The read below decides, not the wait.
+					await Container.get(LockService)
+						.withLease(LockNamespace.CREDENTIALS, credentialId, async () => {}, {
+							waitTimeoutMs: 5_000,
+						})
+						.catch(() => {});
+				}
+				return await readTokenRefreshedElsewhere();
+			} catch (error) {
+				logger.warn(
+					`Could not read the stored OAuth2 token for "${credentialsType}" after a failed refresh`,
+					{ error },
+				);
+				return undefined;
+			}
+		};
+
+		const tokenRefreshedElsewhere = await readTokenRefreshedElsewhere();
+		if (tokenRefreshedElsewhere) return tokenRefreshedElsewhere;
 
 		const tokenRefreshOptions: IDataObject = {};
 		if (oAuth2Options?.includeCredentialsOnRefreshOnBody) {
@@ -256,8 +285,13 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 				newToken = await token.refresh(tokenRefreshOptions as unknown as ClientOAuth2Options);
 			}
 		} catch (error) {
-			if (isRevokedOAuth2GrantError(error)) {
-				if (credentials.grantType !== 'clientCredentials') {
+			const isRevoked = isRevokedOAuth2GrantError(error);
+			if (lostLeaseToHolder || isRevoked) {
+				const storedToken = await readNewerStoredToken();
+				if (storedToken) return storedToken;
+			}
+			if (isRevoked) {
+				if (credentials.grantType !== 'clientCredentials' && !lostLeaseToHolder) {
 					await discardRejectedToken(ctx, nodeCredentials);
 				}
 				throw buildOAuth2ReconnectError(node, credentialsType);
@@ -338,6 +372,7 @@ async function refreshOrFetchToken(ctx: RefreshOAuth2TokenContext): Promise<Clie
 		waitTimeoutMs: 10_000,
 		leaseTtlMs: 30_000,
 		onLeaseTimeout: (error) => {
+			lostLeaseToHolder = error.sawContention;
 			ctx.logger.warn(
 				`Could not acquire refresh lock for credential "${credentialId}"; refreshing without cross-process coordination`,
 				{ error },

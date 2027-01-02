@@ -23,7 +23,7 @@ import type {
 	INodeProperties,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-import type { Mock } from 'vitest';
+import type { Mock, MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { AuthService } from '@/auth/auth.service';
@@ -7100,6 +7100,189 @@ describe('OauthService', () => {
 			await expect(service.refreshOAuth2CredentialById(credentialId, projectId)).rejects.toThrow(
 				'This credential needs to be reconnected.',
 			);
+		});
+
+		describe('parallel refresh of the same credential', () => {
+			const staleCredentials = {
+				clientId: 'id',
+				clientSecret: 'secret',
+				accessTokenUrl: 'https://example.com/token',
+				grantType: 'authorizationCode',
+				authentication: 'header',
+				oauthTokenData: { access_token: 'stale', refresh_token: 'refresh-token' },
+			} as unknown as OAuth2CredentialData;
+			const freshCredentials = {
+				...staleCredentials,
+				oauthTokenData: { access_token: 'fresh', refresh_token: 'new-refresh-token' },
+			} as unknown as OAuth2CredentialData;
+			const reconnectMessage = 'This credential needs to be reconnected.';
+
+			const invalidGrant = () => new OAuth2AuthError('invalid grant', { error: 'invalid_grant' });
+			const unavailable = () =>
+				new OAuth2AuthError('temporarily unavailable', { error: 'temporarily_unavailable' });
+			const leaseTimeout = () =>
+				new LockAcquisitionTimeoutError('Timed out waiting for the credential lock');
+
+			let getOAuthCredentials: MockInstance<OauthService['getOAuthCredentials']>;
+
+			const failRefreshWith = async (error: Error) => {
+				const { ClientOAuth2 } = await import('@n8n/client-oauth2');
+				const refresh = vi.fn().mockRejectedValue(error);
+				vi.mocked(ClientOAuth2).mockImplementation(function () {
+					return { createToken: vi.fn().mockReturnValue({ refresh, client: {} }) } as never;
+				});
+				return refresh;
+			};
+
+			const loseLease = (duringLockWait?: () => void) =>
+				lockService.withLease
+					.mockRejectedValueOnce(leaseTimeout())
+					.mockImplementationOnce(async (_namespace, _key, operation) => {
+						duringLockWait?.();
+						return await operation(new AbortController().signal);
+					});
+
+			beforeEach(() => {
+				credentialsRepository.findOne.mockResolvedValue(
+					makeCredential({ isGlobal: true }) as never,
+				);
+				getOAuthCredentials = vi
+					.spyOn(service, 'getOAuthCredentials')
+					.mockResolvedValue(staleCredentials);
+				vi.spyOn(service, 'encryptAndSaveData').mockResolvedValue(undefined);
+			});
+
+			afterEach(() => {
+				lockService.withLease.mockReset();
+			});
+
+			it('uses the stored token when another refresh rotated it before invalid_grant', async () => {
+				await failRefreshWith(invalidGrant());
+				loseLease(() => getOAuthCredentials.mockResolvedValue(freshCredentials));
+
+				const result = await service.refreshOAuth2CredentialById(credentialId, projectId);
+
+				expect(result).toEqual({ headers: { Authorization: 'Bearer fresh' } });
+				expect(service.encryptAndSaveData).not.toHaveBeenCalled();
+				expect(lockService.withLease).toHaveBeenCalledTimes(2);
+			});
+
+			it('uses the stored token when a refresh without the lease fails and another refresh finished', async () => {
+				await failRefreshWith(unavailable());
+				loseLease(() => getOAuthCredentials.mockResolvedValue(freshCredentials));
+
+				const result = await service.refreshOAuth2CredentialById(credentialId, projectId);
+
+				expect(result).toEqual({ headers: { Authorization: 'Bearer fresh' } });
+				expect(service.encryptAndSaveData).not.toHaveBeenCalled();
+				expect(lockService.withLease).toHaveBeenCalledTimes(2);
+			});
+
+			it('returns null when a refresh without the lease fails and the stored token did not change', async () => {
+				const refresh = await failRefreshWith(unavailable());
+				loseLease();
+
+				const result = await service.refreshOAuth2CredentialById(credentialId, projectId);
+
+				expect(result).toBeNull();
+				expect(refresh).toHaveBeenCalledTimes(1);
+				expect(lockService.withLease).toHaveBeenCalledTimes(2);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to refresh OAuth2 token for credential',
+					expect.objectContaining({ credentialId, error: 'temporarily unavailable' }),
+				);
+			});
+
+			it('asks the user to reconnect when the stored token did not change after the lock wait timed out', async () => {
+				await failRefreshWith(invalidGrant());
+				lockService.withLease
+					.mockRejectedValueOnce(leaseTimeout())
+					.mockRejectedValueOnce(leaseTimeout());
+
+				await expect(service.refreshOAuth2CredentialById(credentialId, projectId)).rejects.toThrow(
+					reconnectMessage,
+				);
+
+				expect(lockService.withLease).toHaveBeenCalledTimes(2);
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(3);
+			});
+
+			it('uses the stored token when it changed after invalid_grant while this refresh holds the lease', async () => {
+				await failRefreshWith(invalidGrant());
+				getOAuthCredentials
+					.mockResolvedValueOnce(staleCredentials)
+					.mockResolvedValueOnce(staleCredentials)
+					.mockResolvedValueOnce(freshCredentials);
+
+				const result = await service.refreshOAuth2CredentialById(credentialId, projectId);
+
+				expect(result).toEqual({ headers: { Authorization: 'Bearer fresh' } });
+				expect(service.encryptAndSaveData).not.toHaveBeenCalled();
+				expect(lockService.withLease).toHaveBeenCalledTimes(1);
+			});
+
+			it('returns null when the second stored read fails', async () => {
+				await failRefreshWith(unavailable());
+				loseLease(() => getOAuthCredentials.mockRejectedValue(new Error('decryption failed')));
+
+				const result = await service.refreshOAuth2CredentialById(credentialId, projectId);
+
+				expect(result).toBeNull();
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(3);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to refresh OAuth2 token for credential',
+					expect.objectContaining({ credentialId, error: 'temporarily unavailable' }),
+				);
+			});
+
+			it('asks the user to reconnect and returns no token when the credential is no longer accessible at the second read', async () => {
+				await failRefreshWith(invalidGrant());
+				loseLease(() => {
+					credentialsRepository.findOne.mockResolvedValue(
+						makeCredential({ shared: [{ projectId: 'other-project' }] as never }) as never,
+					);
+					getOAuthCredentials.mockResolvedValue(freshCredentials);
+				});
+
+				await expect(service.refreshOAuth2CredentialById(credentialId, projectId)).rejects.toThrow(
+					reconnectMessage,
+				);
+
+				expect(credentialsRepository.findOne).toHaveBeenCalledTimes(3);
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(2);
+			});
+
+			it('asks the user to reconnect when the changed stored token data has no access token', async () => {
+				await failRefreshWith(invalidGrant());
+				getOAuthCredentials
+					.mockResolvedValueOnce(staleCredentials)
+					.mockResolvedValueOnce(staleCredentials)
+					.mockResolvedValueOnce({
+						...staleCredentials,
+						oauthTokenData: { refresh_token: 'new-refresh-token' },
+					} as unknown as OAuth2CredentialData);
+
+				await expect(service.refreshOAuth2CredentialById(credentialId, projectId)).rejects.toThrow(
+					reconnectMessage,
+				);
+
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(3);
+			});
+
+			it('does not wait for the lock or read again when no other holder was seen', async () => {
+				await failRefreshWith(unavailable());
+				lockService.withLease.mockRejectedValueOnce(
+					new LockAcquisitionTimeoutError('Timed out waiting for the credential lock', {
+						sawContention: false,
+					}),
+				);
+
+				const result = await service.refreshOAuth2CredentialById(credentialId, projectId);
+
+				expect(result).toBeNull();
+				expect(lockService.withLease).toHaveBeenCalledTimes(1);
+				expect(getOAuthCredentials).toHaveBeenCalledTimes(2);
+			});
 		});
 
 		it('rejects the refreshed token when persisting the new token data fails', async () => {

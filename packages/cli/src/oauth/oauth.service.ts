@@ -1008,6 +1008,44 @@ export class OauthService {
 		if (!oauthTokenData) return null;
 		const tokenRevision = knownTokenRevision ?? getOAuth2TokenRevision(oauthTokenData);
 
+		let lostLeaseToHolder = false;
+
+		// Never throws: a failure here must not hide the refresh error, so it is only logged.
+		const readNewerStoredTokenData = async (): Promise<ClientOAuth2TokenData | undefined> => {
+			try {
+				if (lostLeaseToHolder) {
+					// Only waits for the lock holder to save its token. The read below decides, not the wait.
+					await this.lockService
+						.withLease(LockNamespace.CREDENTIALS, credentialId, async () => {}, {
+							waitTimeoutMs: 5_000,
+						})
+						.catch(() => {});
+				}
+				const storedCredential = await this.credentialsRepository.findOne({
+					where: { id: credentialId, usageScope: 'project' },
+					relations: { shared: true },
+				});
+				if (!storedCredential) return undefined;
+				if (!this.credentialIsAccessibleToProject(storedCredential, projectId)) return undefined;
+
+				const storedOAuthCredentials =
+					await this.getOAuthCredentials<OAuth2CredentialData>(storedCredential);
+				const storedTokenData = storedOAuthCredentials.oauthTokenData as
+					| ClientOAuth2TokenData
+					| undefined;
+				if (storedTokenData && this.oauth2TokenRevisionChanged(tokenRevision, storedTokenData)) {
+					return storedTokenData;
+				}
+				return undefined;
+			} catch (error) {
+				this.logger.warn('Could not read the stored OAuth2 token after a failed refresh', {
+					credentialId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+				return undefined;
+			}
+		};
+
 		const runRefresh = async (): Promise<OAuth2CredentialRefreshResult | null> => {
 			const currentCredential = await this.credentialsRepository.findOne({
 				where: { id: credentialId, usageScope: 'project' },
@@ -1047,7 +1085,13 @@ export class OauthService {
 						? await token.client.credentials.getToken()
 						: await token.refresh();
 			} catch (error) {
-				if (this.isRevokedOAuth2GrantError(error)) {
+				const isRevoked = this.isRevokedOAuth2GrantError(error);
+				if (lostLeaseToHolder || isRevoked) {
+					const storedTokenData = await readNewerStoredTokenData();
+					const result = storedTokenData && this.buildOAuth2RefreshResult(storedTokenData);
+					if (result) return result;
+				}
+				if (isRevoked) {
 					throw new UserError('This credential needs to be reconnected.', { cause: error });
 				}
 				this.logger.warn('Failed to refresh OAuth2 token for credential', {
@@ -1082,6 +1126,7 @@ export class OauthService {
 			waitTimeoutMs: 10_000,
 			leaseTtlMs: 30_000,
 			onLeaseTimeout: (error) => {
+				lostLeaseToHolder = error.sawContention;
 				this.logger.warn('Refreshing the OAuth2 credential without cross-process coordination', {
 					credentialId,
 					error: error.message,
