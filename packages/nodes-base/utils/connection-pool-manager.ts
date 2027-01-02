@@ -60,6 +60,8 @@ export class ConnectionPoolManager {
 
 	private map = new Map<string, Registration<unknown>>();
 
+	private pending = new Map<string, Promise<Registration<unknown>>>();
+
 	/**
 	 * Private constructor that initializes the connection pool manager.
 	 * Sets up cleanup handlers for process exit and stale connections.
@@ -105,42 +107,67 @@ export class ConnectionPoolManager {
 	async getConnection<T>(options: GetConnectionOption<T>): Promise<T> {
 		const key = this.makeKey(options);
 
-		let value = this.map.get(key);
+		const existing = this.map.get(key);
 
-		if (value) {
-			value.lastUsed = Date.now();
-			options.wasUsed(value.pool as T);
-			return value.pool as T;
+		if (existing) {
+			existing.lastUsed = Date.now();
+			options.wasUsed(existing.pool as T);
+			return existing.pool as T;
 		}
 
-		const abortController = new AbortController();
-		value = {
-			pool: await options.fallBackHandler(abortController),
-			abortController,
-			isIdle: options.isIdle,
-		} as Registration<unknown>;
+		const inFlight = this.pending.get(key);
+		if (inFlight) {
+			const registration = await inFlight;
+			registration.lastUsed = Date.now();
+			options.wasUsed(registration.pool as T);
+			return registration.pool as T;
+		}
 
-		// It's possible that `options.fallBackHandler` already called the abort
-		// function. If that's the case let's not continue.
-		if (abortController.signal.aborted) {
-			throw new OperationalError('Could not create pool. Connection attempt was aborted.', {
-				cause: abortController.signal.reason,
+		const creationPromise = (async (): Promise<Registration<unknown>> => {
+			const abortController = new AbortController();
+			const pool = await options.fallBackHandler(abortController);
+
+			// It's possible that `options.fallBackHandler` already called the abort
+			// function. If that's the case let's not continue.
+			if (abortController.signal.aborted) {
+				throw new OperationalError('Could not create pool. Connection attempt was aborted.', {
+					cause: abortController.signal.reason,
+				});
+			}
+
+			const isIdle = options.isIdle;
+			const registration: Registration<unknown> = {
+				pool,
+				abortController,
+				isIdle: isIdle ? (p) => isIdle(p as T) : undefined,
+				lastUsed: Date.now(),
+			};
+
+			this.map.set(key, registration);
+			abortController.signal.addEventListener('abort', () => {
+				this.logger.debug('ConnectionPoolManager: Got abort signal, cleaning up pool.');
+				this.cleanupConnection(key, registration);
 			});
+
+			return registration;
+		})();
+
+		this.pending.set(key, creationPromise);
+
+		try {
+			const registration = await creationPromise;
+			return registration.pool as T;
+		} finally {
+			if (this.pending.get(key) === creationPromise) {
+				this.pending.delete(key);
+			}
 		}
-
-		this.map.set(key, { ...value, lastUsed: Date.now() });
-		abortController.signal.addEventListener('abort', async () => {
-			this.logger.debug('ConnectionPoolManager: Got abort signal, cleaning up pool.');
-			this.cleanupConnection(key);
-		});
-
-		return value.pool as T;
 	}
 
-	private cleanupConnection(key: string) {
+	private cleanupConnection(key: string, expectedRegistration?: Registration<unknown>) {
 		const registration = this.map.get(key);
 
-		if (registration) {
+		if (registration && (!expectedRegistration || registration === expectedRegistration)) {
 			this.map.delete(key);
 			registration.abortController.abort();
 		}
