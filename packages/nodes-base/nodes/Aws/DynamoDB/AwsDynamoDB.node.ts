@@ -135,7 +135,7 @@ export class AwsDynamoDB implements INodeType {
 							body.ConditionExpression = conditionExpession;
 						}
 
-						const dataToSend = this.getNodeParameter('dataToSend', 0) as
+						const dataToSend = this.getNodeParameter('dataToSend', i) as
 							| 'defineBelow'
 							| 'autoMapInputData';
 						const autoParseNumbers = this.getNodeParameter('autoParseNumbers', i, true) as boolean;
@@ -175,7 +175,7 @@ export class AwsDynamoDB implements INodeType {
 						const body: { [key: string]: any } = {
 							TableName: this.getNodeParameter('tableName', i) as string,
 							Key: {},
-							ReturnValues: this.getNodeParameter('returnValues', 0) as string,
+							ReturnValues: this.getNodeParameter('returnValues', i) as string,
 						};
 
 						const eavUi = this.getNodeParameter(
@@ -189,7 +189,7 @@ export class AwsDynamoDB implements INodeType {
 							[],
 						) as IAttributeNameUi[];
 						const additionalFields = this.getNodeParameter('additionalFields', i);
-						const simple = this.getNodeParameter('simple', 0, false) as boolean;
+						const simple = this.getNodeParameter('simple', i, false) as boolean;
 
 						const keyValues = this.getNodeParameter('keysUi.keyValues', i, []) as [
 							{ key: string; type: string; value: string },
@@ -238,9 +238,9 @@ export class AwsDynamoDB implements INodeType {
 
 						// https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_GetItem.html
 
-						const tableName = this.getNodeParameter('tableName', 0) as string;
-						const simple = this.getNodeParameter('simple', 0, false) as boolean;
-						const select = this.getNodeParameter('select', 0) as string;
+						const tableName = this.getNodeParameter('tableName', i) as string;
+						const simple = this.getNodeParameter('simple', i, false) as boolean;
+						const select = this.getNodeParameter('select', i) as string;
 						const additionalFields = this.getNodeParameter('additionalFields', i);
 						const eanUi = this.getNodeParameter(
 							'additionalFields.eanUi.eanValues',
@@ -300,10 +300,10 @@ export class AwsDynamoDB implements INodeType {
 						// https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_Query.html
 
 						const eavUi = this.getNodeParameter('eavUi.eavValues', i, []) as IAttributeValueUi[];
-						const simple = this.getNodeParameter('simple', 0, false) as boolean;
-						const select = this.getNodeParameter('select', 0) as string;
-						const returnAll = this.getNodeParameter('returnAll', 0);
-						const scan = this.getNodeParameter('scan', 0) as boolean;
+						const simple = this.getNodeParameter('simple', i, false) as boolean;
+						const select = this.getNodeParameter('select', i) as string;
+						const returnAll = this.getNodeParameter('returnAll', i);
+						const scan = this.getNodeParameter('scan', i) as boolean;
 						const eanUi = this.getNodeParameter(
 							'options.eanUi.eanValues',
 							i,
@@ -378,7 +378,7 @@ export class AwsDynamoDB implements INodeType {
 								headers,
 							);
 						} else {
-							body.Limit = this.getNodeParameter('limit', 0, 1);
+							body.Limit = this.getNodeParameter('limit', i, 1);
 							responseData = await awsApiRequest.call(this, 'dynamodb', 'POST', '/', body, headers);
 							if (select !== 'COUNT') {
 								responseData = responseData.Items;
